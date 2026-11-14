@@ -8,6 +8,7 @@ import {
   summariseGatewayClients,
   type GatewayClientUsage,
 } from "@/lib/gateway-client-usage";
+import { StatusTileRows } from "@/components/shell/provider-status/StatusTileFace";
 
 const CLIENT_USAGE_POLL_ACTIVE_MS = 4_000;
 const CLIENT_USAGE_POLL_IDLE_MS = 30_000;
@@ -148,20 +149,24 @@ function GatewayClientsPanel({
  *  the collapsible row used to carry, now sitting in the tab strip beside the
  *  providers. Kept here so the summary wording has one definition. */
 /**
- * The Background services tile's face, in the provider tiles' three rows
- * (private-repo/1p/plans/ui-shell/ B61): the plug glyph where a provider's logo sits, the
- * readout in the value's type ("idle" and the loading "…" quiet, the active
- * count in the foreground) and an invisible meter, so the readout sits on the
- * providers' line. The tile itself is the strip's trigger, which lays the rows
- * out. Only the glyph pulses while something is active; nothing with text in
- * it fades.
+ * The Background services tile's face, in the provider tiles' three rows (private-repo/1p/plans/ui-shell/ B61,
+ * `StatusTileRows`): the plug glyph where a provider's logo sits and "Background" where an account's name does, then
+ * the state in words, "Idle" or "2 active" (nothing while the first reading is out, never a placeholder glyph), and
+ * the live call rate under it while something runs. Only the glyph pulses while something is active; nothing with
+ * text in it fades.
  */
-export function PassthroughTabLabel({ clients }: { clients: GatewayClientUsage[] | null }) {
+export function PassthroughTabLabel({
+  clients,
+  selected = false,
+}: {
+  clients: GatewayClientUsage[] | null;
+  selected?: boolean;
+}) {
   const summary = useMemo(() => summariseGatewayClients(clients), [clients]);
   const active = summary.activeClients > 0;
   return (
-    <>
-      <span className="flex h-3.5 items-center justify-center">
+    <StatusTileRows
+      glyph={
         <span
           className={`inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-[4px] bg-primary ${
             active ? "motion-safe:animate-pulse" : ""
@@ -169,18 +174,17 @@ export function PassthroughTabLabel({ clients }: { clients: GatewayClientUsage[]
         >
           <Plug className="h-2.5 w-2.5 text-primary-foreground" strokeWidth={2.5} aria-hidden />
         </span>
-      </span>
-      <span
-        className={`whitespace-nowrap text-[12.5px] leading-none tabular-nums tracking-[-0.015em] ${
-          active ? "font-semibold text-foreground" : "font-medium text-muted-foreground"
-        }`}
-      >
-        {clients === null ? "…" : active ? `${summary.activeClients}` : "idle"}
-      </span>
-      <span aria-hidden className="invisible flex h-[3px] w-12">
-        <span className="flex-1" />
-      </span>
-    </>
+      }
+      name="Background"
+      selected={selected}
+      value={clients === null ? "" : active ? `${summary.activeClients} active` : "Idle"}
+      quiet={!active}
+      bottom={
+        active ? (
+          <span className="max-w-full truncate text-[11px] leading-3 text-muted-foreground">{summary.callsPerMinute}/min</span>
+        ) : null
+      }
+    />
   );
 }
 

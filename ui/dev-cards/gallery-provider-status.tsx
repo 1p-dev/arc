@@ -1,0 +1,272 @@
+/**
+ * The header's provider status panel (`ProviderStatusIndicator`), the real control in a stand-in status corner over a
+ * fake gateway, in three sets (`?set=`):
+ *
+ * - `one`: a single Claude account, named "Work", paused over its weekly limit (the case that stood its cooldown
+ *   sentence in a tall column of single words while the panel was as narrow as its tiles);
+ * - `two`: that account and a ChatGPT sign-in;
+ * - `full`: several Claude accounts (paused, in use, idle, and one near its limit), a ChatGPT sign-in and an xAI sign-in
+ *   with tokens counted today, then Background services.
+ *
+ * Each account carries the usage, cooldown, Used for answer and catalogue links a live instance would send. Nothing
+ * here ships; it sits outside the app's entry graph and is served by `vite` from `ui/` at
+ * `/dev-cards/gallery-provider-status.html`. `gallery-provider-status.shoot.mjs` opens the panel and shoots it.
+ * `theme=dark` applies the app's theme class.
+ */
+/* eslint-disable react-refresh/only-export-components -- a page entry: it renders and exports nothing */
+import { StrictMode, useEffect } from "react";
+import { createRoot } from "react-dom/client";
+import { MemoryRouter } from "react-router-dom";
+import "../src/index.css";
+import { ProviderStatusIndicator } from "../src/components/shell/provider-status/ProviderStatusIndicator";
+import { TooltipProvider } from "../src/components/ui/tooltip";
+import type { GatewayClient } from "../src/gateway/client";
+import { GatewayContext } from "../src/gateway/store";
+import type { ResponseFrame } from "../src/gateway/types";
+import { createShellGateway } from "./gallery-shell-gateway";
+
+const params = new URLSearchParams(window.location.search);
+const SET = params.get("set") ?? "full";
+const NOW = Date.now();
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+const PLAN = "in_your_plan";
+const EXTRA = "plan_can_cost_extra";
+
+const ANTHROPIC_LINKS = { status: "https://status.anthropic.com/" };
+const OPENAI_LINKS = { status: "https://status.openai.com/" };
+
+type Account = {
+  id: string;
+  provider: string;
+  customName?: string;
+  account: Record<string, unknown>;
+  catalogueLinks?: Record<string, string>;
+  /** Usage windows as `usage.status` reports them; none for a provider counted from the session index. */
+  windows?: Array<{ label: string; usedPercent: number; resetAt?: number }>;
+  /** Paused until this long from now. */
+  pausedFor?: number;
+  uses?: Array<[kind: string, phrase: string]>;
+};
+
+function claude(id: string, extra: Partial<Account> & { email: string; plan: string; tier: string; org: string }): Account {
+  const { email, plan, tier, org, ...rest } = extra;
+  return {
+    id,
+    provider: "anthropic",
+    catalogueLinks: ANTHROPIC_LINKS,
+    account: {
+      provider: "anthropic",
+      profileSource: "oauth",
+      email,
+      planLabel: plan,
+      orgName: org,
+      rateTier: tier,
+      fetchedAt: NOW - 6 * MINUTE,
+      details: { subscriptionStatus: "active", hasExtraUsageEnabled: false },
+    },
+    uses: [["chat", PLAN], ["image-description", PLAN], ["pdf-reading", PLAN]],
+    ...rest,
+  };
+}
+
+const WORK = claude("anthropic:work", {
+  customName: "Work",
+  email: "frank@example.com",
+  plan: "Claude Max",
+  tier: "default_claude_max_20x",
+  org: "Main organisation",
+  windows: [
+    { label: "5h", usedPercent: 13, resetAt: NOW + 3 * HOUR + 27 * MINUTE },
+    { label: "Week", usedPercent: 100, resetAt: NOW + DAY + 18 * HOUR + 5 * MINUTE },
+    { label: "Fable 5", usedPercent: 100, resetAt: NOW + DAY + 18 * HOUR + 5 * MINUTE },
+  ],
+  pausedFor: DAY + 18 * HOUR + 5 * MINUTE,
+});
+
+const PERSONAL = claude("anthropic:personal", {
+  customName: "Personal",
+  email: "alex.morgan@example.com",
+  plan: "Claude Max",
+  tier: "default_claude_max_5x",
+  org: "Personal",
+  windows: [
+    { label: "5h", usedPercent: 4, resetAt: NOW + 4 * HOUR },
+    { label: "Week", usedPercent: 56, resetAt: NOW + 3 * DAY },
+    { label: "Fable 5", usedPercent: 22, resetAt: NOW + 3 * DAY },
+  ],
+});
+
+const SIDE = claude("anthropic:side", {
+  customName: "Side projects",
+  email: "side@example.com",
+  plan: "Claude Pro",
+  tier: "default_claude_pro",
+  org: "Side projects",
+  windows: [
+    { label: "5h", usedPercent: 0 },
+    { label: "Week", usedPercent: 0, resetAt: NOW + 6 * DAY },
+  ],
+});
+
+const LAB = claude("anthropic:lab", {
+  email: "lab@example.com",
+  plan: "Claude Pro",
+  tier: "default_claude_pro",
+  org: "Research lab",
+  windows: [
+    { label: "5h", usedPercent: 35, resetAt: NOW + 2 * HOUR },
+    { label: "Week", usedPercent: 91, resetAt: NOW + 2 * DAY },
+  ],
+});
+
+const CHATGPT: Account = {
+  id: "openai-codex:plus",
+  provider: "openai-codex",
+  catalogueLinks: OPENAI_LINKS,
+  account: {
+    provider: "openai-codex",
+    profileSource: "oauth",
+    email: "frank@example.com",
+    planLabel: "ChatGPT Plus",
+    fetchedAt: NOW - 12 * MINUTE,
+    details: { planType: "plus", emailVerified: true },
+  },
+  windows: [
+    { label: "5h", usedPercent: 31, resetAt: NOW + HOUR + 12 * MINUTE },
+    { label: "Week", usedPercent: 18, resetAt: NOW + 5 * DAY },
+  ],
+  uses: [["chat", PLAN], ["image-generation", EXTRA], ["image-description", PLAN]],
+};
+
+const XAI: Account = {
+  id: "xai:supergrok",
+  provider: "xai",
+  account: { provider: "xai", profileSource: "oauth", email: "frank@example.com", planLabel: "SuperGrok", fetchedAt: NOW - 30 * MINUTE },
+  uses: [["chat", PLAN], ["image-description", PLAN]],
+};
+
+const SETS: Record<string, Account[]> = {
+  one: [WORK],
+  two: [WORK, CHATGPT],
+  full: [WORK, PERSONAL, SIDE, LAB, CHATGPT, XAI],
+};
+const ACCOUNTS = SETS[SET] ?? SETS.full!;
+
+function usedFor(profileId: string) {
+  const account = ACCOUNTS.find((entry) => entry.id === profileId);
+  return {
+    profileId,
+    stepOpen: false,
+    rows: (account?.uses ?? []).map(([kind, phrase]) => ({
+      kind,
+      place: "routable",
+      routable: true,
+      phrase,
+      canBill: phrase !== PLAN,
+      decidedBy: "nothing",
+    })),
+  };
+}
+
+function answer(method: string, request: Record<string, unknown>): unknown {
+  switch (method) {
+    case "onboard.status":
+      return {
+        providers: ACCOUNTS.map(({ id, provider, customName, account, catalogueLinks }) => ({
+          id,
+          provider,
+          type: "oauth",
+          ...(customName ? { customName } : {}),
+          account,
+          ...(catalogueLinks ? { catalogueLinks } : {}),
+        })),
+        accountOrder: { anthropic: ACCOUNTS.filter((a) => a.provider === "anthropic").map((a) => a.id) },
+      };
+    case "usage.status":
+      return {
+        updatedAt: NOW - 7 * MINUTE,
+        providers: ACCOUNTS.filter((entry) => entry.windows).map((entry) => ({
+          provider: entry.provider,
+          displayName: entry.provider === "anthropic" ? "Claude" : "ChatGPT",
+          profileId: entry.id,
+          windows: entry.windows,
+          // The last reading was seven minutes ago and the next try is in three, as the footer says.
+          observedAt: NOW - 7 * MINUTE,
+          lastSuccessAt: NOW - 7 * MINUTE,
+          nextRefreshAt: NOW + 3 * MINUTE,
+          stale: true,
+        })),
+      };
+    case "cooldowns.list":
+      return {
+        cooldowns: ACCOUNTS.filter((entry) => entry.pausedFor).map((entry) => ({
+          profileId: entry.id,
+          provider: entry.provider,
+          label: entry.id.split(":")[1],
+          until: NOW + (entry.pausedFor ?? 0),
+          reason: "weekly-limit",
+        })),
+      };
+    case "cooldowns.clear":
+      return { ok: true };
+    case "providers.health":
+      return { updatedAt: NOW, issues: [] };
+    case "providers.usedFor":
+      return usedFor(typeof request.profileId === "string" ? request.profileId : "");
+    case "routing.get":
+      return { table: { providerOrder: ["anthropic", "openai-codex", "xai"] } };
+    case "usage.clients":
+      return { clients: [] };
+    case "debug.session.tokenUsage":
+      // Only the xAI sign-in has run anything today; Ollama is not set up here.
+      return request.providerContains === "xai"
+        ? {
+            windows: [
+              { hours: 1, totalTokens: 2_100, sessionCount: 1 },
+              { hours: 24, totalTokens: 12_400, sessionCount: 3 },
+              { hours: 168, totalTokens: 58_000, sessionCount: 9 },
+            ],
+          }
+        : { windows: [] };
+    default:
+      return undefined;
+  }
+}
+
+const gateway = createShellGateway({ chats: false });
+const shellRequest = gateway.request.bind(gateway) as GatewayClient["request"];
+gateway.request = (async (method: string, request?: Record<string, unknown>): Promise<ResponseFrame> => {
+  const own = answer(method, request ?? {});
+  return own === undefined ? shellRequest(method, request ?? {}) : ({ type: "res", id: method, ok: true, payload: own } as ResponseFrame);
+}) as GatewayClient["request"];
+
+function Page() {
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", params.get("theme") === "dark");
+    document.body.setAttribute("data-gallery-ready", "true");
+  }, []);
+  return (
+    <div className="page-backdrop min-h-screen bg-background text-foreground">
+      {/* The status corner's place (12px in, 10px down): the round control the corner shows, the panel below it.
+          Inline styles for the frame: dev-cards is outside tailwind's content globs. */}
+      <div data-gallery-corner style={{ position: "fixed", top: 10, right: 12, display: "flex", gap: 8 }}>
+        <ProviderStatusIndicator variant="corner" />
+      </div>
+    </div>
+  );
+}
+
+createRoot(document.getElementById("root") as HTMLElement).render(
+  <StrictMode>
+    <GatewayContext.Provider value={gateway}>
+      <TooltipProvider>
+        <MemoryRouter initialEntries={["/"]}>
+          <Page />
+        </MemoryRouter>
+      </TooltipProvider>
+    </GatewayContext.Provider>
+  </StrictMode>,
+);

@@ -108,11 +108,13 @@ describe("background services tab", () => {
 
   // Both of these were wrong on the first attempt and the tab was invisible:
   // the panel was sized for the provider tabs alone, so the extra one sat off
-  // the right edge, and selecting it bounced straight back to a provider.
-  it("is counted in the panel width, so it is not pushed off the edge", () => {
-    expect(layout).toContain("const stripTabCount = tabs.length + 1;");
-    expect(layout).toMatch(/stripTabCount \* STATUS_TAB_WIDTH_PX/);
-    expect(layout).not.toMatch(/\n\s+tabs\.length \* STATUS_TAB_WIDTH_PX/);
+  // the right edge, and selecting it bounced straight back to a provider. The
+  // panel no longer grows with its tiles at all (2026-11-14): it has one width,
+  // and a strip with more tiles than fit scrolls, this one included.
+  it("sits in a panel of one width, which never follows the number of tiles", () => {
+    expect(layout).toContain("STATUS_PANEL_WIDTH_CLASS");
+    expect(layout).not.toContain("stripTabCount");
+    expect(layout).not.toContain("statusPanelWidth");
   });
 
   it("stays selected when chosen", () => {
@@ -123,6 +125,6 @@ describe("background services tab", () => {
     // Inside the panel it would only run once that tab was open, and the
     // strip's own count would sit at "…" until then.
     expect(layout).toContain("const backgroundClients = useGatewayClients();");
-    expect(layout).toContain("<PassthroughTabLabel clients={backgroundClients} />");
+    expect(layout).toMatch(/<PassthroughTabLabel\s+clients=\{backgroundClients\}/);
   });
 });

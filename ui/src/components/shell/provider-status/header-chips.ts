@@ -1,14 +1,13 @@
 /**
  * Pure helpers behind the provider status panel (private-repo/1p/plans/ui-shell/ B28: moved
  * verbatim out of Layout.tsx). No React here: the per-account chip fan-out,
- * the operator's ordering, the tab list, the compact values, the alert
- * resolution and the footer's freshness line, so each can be unit-tested
- * directly (Layout.headerChips.test.ts). The control that renders them is
- * ./ProviderStatusIndicator.tsx.
+ * the operator's ordering, the tab list, the alert resolution and the
+ * footer's freshness line, so each can be unit-tested directly
+ * (Layout.headerChips.test.ts). What a tile says is ./tile-state.ts; the
+ * control that renders them is ./ProviderStatusIndicator.tsx.
  */
 import type { ProviderAccount, ProviderAccountsMap, ProviderUsageSnapshot } from "@/gateway/jobsApi";
 import {
-  formatProviderUsageBalance,
   formatProviderUsageFreshness,
   providerUsageAccountIssue,
   type ProviderAccountCooldown,
@@ -260,12 +259,15 @@ export function buildHeaderChips(args: {
   };
 
   // Ollama / Grok have no rate-limit windows like Claude/ChatGPT. They show as a
-  // standing indicator (24h token count, or "·" when idle) -- NOT gated on recent
+  // standing indicator (the 24h token count, or idle) -- NOT gated on recent
   // activity -- but ONLY where the provider is actually configured on this
   // instance. "Configured" is matched by the same substring the chip's token
   // aggregate uses (so `cloud-ollama` counts for Ollama, `xai` for Grok), against
   // the configured provider ids from onboard.status. Otherwise the chip would
-  // wrongly appear on instances that never set the provider up.
+  // wrongly appear on instances that never set the provider up. When the
+  // provider has exactly one account (an xAI sign-in, a named Ollama
+  // connection), the chip carries it, so its tile is named by the one rule
+  // and its cooldowns and health read against that account.
   const tokenChip = (
     family: "Ollama" | "Grok",
     providerMatch: string,
@@ -274,9 +276,24 @@ export function buildHeaderChips(args: {
     const configured = (accounts?.providerIds ?? []).some((id) =>
       id.toLowerCase().includes(providerMatch),
     );
-    return configured
-      ? [{ key: family, family, provider: null, percents: [0, 0], max: 0, tokenUsage, account: null }]
-      : [];
+    if (!configured) return [];
+    const own = Object.entries(accounts?.byProfile ?? {}).filter(
+      ([, account]) =>
+        (account.provider ?? "").toLowerCase().includes(providerMatch) && !isDisableStanding(account.disabled, now),
+    );
+    const [profileId, account] = own.length === 1 ? own[0] : [undefined, null];
+    return [
+      {
+        key: family,
+        family,
+        ...(profileId ? { profileId } : {}),
+        provider: null,
+        percents: [0, 0],
+        max: 0,
+        tokenUsage,
+        account,
+      },
+    ];
   };
 
   return [
@@ -356,12 +373,10 @@ export function sortHeaderChipsByProviderOrder(
 
 export type HeaderStatusTab = {
   value: string;
+  /** What the tile and the detail call the account, by the one rule (`accountDisplayName`): its name, else its
+   *  email, else the provider's ("Claude 2" when the family repeats, so several nameless Claude tiles can be told apart). */
   label: string;
-  /** The name the tile shows beside the logo (private-repo/1p/plans/ui-shell/ B61): the
-   *  account's own name, or "#N", when its family has more than one account,
-   *  so several Claude tiles can be told apart. Null for a family with one
-   *  account, whose logo says it all. The full name stays in the title. */
-  shortLabel: string | null;
+  /** The provider and the account in one line ("Claude: work@example.com"), the tile's tooltip. */
   title: string;
   chip: HeaderChip;
 };
@@ -370,17 +385,10 @@ export type HeaderStatusTab = {
  *  and carries no mute control: there is nothing about it to alert on. */
 export const BACKGROUND_STATUS_TAB_VALUE = "background";
 
-/** A tile's floor (B61): wide enough for "13/96/100". Tiles share any spare
- *  width equally and never shrink below this or their own content. */
-export const STATUS_TAB_WIDTH_PX = 76;
+/** A tile's floor (B61): room for "Signed out" and "back in 12m 05s". Tiles share any spare width equally and never
+ *  shrink below this; a longer name is cut with an ellipsis. */
+export const STATUS_TAB_WIDTH_PX = 96;
 export const STATUS_TAB_GAP_PX = 2;
-/** Enough for the identity block and an alert to share the subscription row
- *  before flex-wrap drops the alert onto its own line. Only a floor: the panel
- *  grows with the tab strip, and is capped at the viewport (minus a gutter) so
- *  a phone gets a panel that fits rather than one that overflows. */
-export const STATUS_PANEL_MIN_WIDTH_PX = 380;
-/** The strip's 8px side padding plus the track's 3px inset, on both sides. */
-export const STATUS_PANEL_HORIZONTAL_CHROME_PX = 22;
 
 /** Repeated provider families keep one tab per account, with a short numeric
  * suffix so no account disappears into an aggregate. */
@@ -406,35 +414,10 @@ export function buildHeaderStatusTabs(chips: HeaderChip[]): HeaderStatusTab[] {
     return {
       value: `provider:${chip.key}`,
       label,
-      // "#4", not "4": beside the Claude logo a bare number reads as a model.
-      shortLabel: repeated ? customName || `#${index}` : null,
       title: identity ? `${chip.family}: ${identity}` : chip.family,
       chip,
     };
   });
-}
-
-/** The tile meter's bars (B61): one per usage window, in the order of the
- *  value's numbers, and only when the tile's value is those numbers. A signed
- *  out account ("–"), a balance and a token count draw no meter. */
-export function headerChipMeterPercents(chip: HeaderChip): number[] | null {
-  if (chip.percents.length === 0) return null;
-  return formatHeaderChipValue(chip) === chip.percents.join("/") ? chip.percents : null;
-}
-
-/** The compact value shown beside the original provider glyph in a status tab. */
-export function formatHeaderChipValue(chip: HeaderChip): string {
-  if (chip.provider?.error?.trim() === "Signed out") return "–";
-  if (chip.provider?.balance && chip.percents.length === 0) {
-    return formatProviderUsageBalance(chip.provider.balance);
-  }
-  if (chip.tokenUsage) {
-    return chip.tokenUsage.day.totalTokens > 0
-      ? formatTokenCount(chip.tokenUsage.day.totalTokens)
-      : "·";
-  }
-  if (chip.provider) return chip.percents.join("/");
-  return "·";
 }
 
 export type ResolvedHeaderProviderAlert =

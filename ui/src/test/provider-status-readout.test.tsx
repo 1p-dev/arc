@@ -11,7 +11,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProviderAccountsMap } from "@/gateway/providerAccounts";
-import type { ProviderAccountIssue } from "@/gateway/providerUsage";
+import type { ProviderAccountCooldown, ProviderAccountIssue } from "@/gateway/providerUsage";
 
 // Every stubbed hook hands back the SAME objects on every render: the
 // indicator keys effects on the gateway, the routing api and the usage data,
@@ -58,7 +58,8 @@ vi.mock("@/components/ProviderDetailModal", () => ({
   providerStatusUrl: () => undefined,
 }));
 
-import { ProviderStatusIndicator } from "@/components/shell/provider-status/ProviderStatusIndicator";
+import { clearAccountCooldown } from "@/gateway/jobsApi";
+import { ProviderStatusIndicator, STATUS_PANEL_WIDTH_CLASS } from "@/components/shell/provider-status/ProviderStatusIndicator";
 
 function account(provider: string, profileId: string): ProviderAccountsMap["byProfile"][string] {
   return { provider, profileId, profileSource: "oauth", email: `${profileId}@example.test`, fetchedAt: Date.now() };
@@ -71,6 +72,24 @@ function accounts(): ProviderAccountsMap {
     byProvider: { anthropic: claude, "openai-codex": chatgpt },
     byProfile: { "anthropic:default": claude, "openai-codex:default": chatgpt },
     providerIds: ["anthropic", "openai-codex"],
+  };
+}
+
+/** One Claude account and nothing else: the panel at its narrowest strip. */
+function oneAccount(): ProviderAccountsMap {
+  const claude = { ...account("anthropic", "anthropic:default"), customName: "Work" };
+  return { byProvider: { anthropic: claude }, byProfile: { "anthropic:default": claude }, providerIds: ["anthropic"] };
+}
+
+function pausedFor(ms: number): Record<string, ProviderAccountCooldown> {
+  return {
+    "anthropic:default": {
+      profileId: "anthropic:default",
+      provider: "anthropic",
+      label: "default",
+      until: Date.now() + ms,
+      reason: "weekly-limit",
+    },
   };
 }
 
@@ -108,9 +127,14 @@ beforeEach(() => {
 });
 
 /** Hand the hooks their fixtures as stable objects for this test. */
-function arrange({ accounts: map = null, issues = [] as ProviderAccountIssue[] }: { accounts?: ProviderAccountsMap | null; issues?: ProviderAccountIssue[] } = {}) {
+function arrange({
+  accounts: map = null,
+  issues = [] as ProviderAccountIssue[],
+  cooldowns = {},
+}: { accounts?: ProviderAccountsMap | null; issues?: ProviderAccountIssue[]; cooldowns?: Record<string, ProviderAccountCooldown> } = {}) {
   state.accountsHook = { data: map, loading: false, refetch: vi.fn() };
   state.health = { data: { updatedAt: 1, issues }, loading: false, refetch: vi.fn() };
+  state.cooldowns = { data: cooldowns, refetch: vi.fn() };
 }
 
 afterEach(() => {
@@ -262,6 +286,8 @@ describe("the provider strip", () => {
   }
 
   const claudeTitle = "Claude: anthropic:default@example.test";
+  // The tile's name: the account's own, by the one rule (here its email), then its state in words.
+  const claudeTile = `${account("anthropic", "anthropic:default").email}, Signed out`;
 
   it("draws tiles without borders or rings, the selected one lifted on the surface tier", async () => {
     arrange({ accounts: accounts() });
@@ -293,7 +319,7 @@ describe("the provider strip", () => {
     arrange({ accounts: accounts(), issues: [signedOut()] });
     renderOpenPanel();
     // Opening the panel selects the alerting provider and marks its alert seen.
-    expect(await screen.findByRole("tab", { name: `${claudeTitle}, ·, alert seen` })).toBeTruthy();
+    expect(await screen.findByRole("tab", { name: `${claudeTile}, alert seen` })).toBeTruthy();
     const toggle = screen.getByRole("button", { name: `Mute ${claudeTitle} alerts permanently` });
     expect(toggle.getAttribute("aria-pressed")).toBe("false");
     // The visible word starts the accessible name (WCAG 2.5.3).
@@ -310,13 +336,13 @@ describe("the provider strip", () => {
     expect(pressed.className).toContain("bg-sidebar-primary");
     expect(document.activeElement).toBe(pressed);
     // The tile shows the exception, and stays red: health is not the mute.
-    const tile = screen.getByRole("tab", { name: `${claudeTitle}, ·, alerts muted` });
+    const tile = screen.getByRole("tab", { name: `${claudeTile}, alerts muted` });
     expect(tile.className).toContain("text-red-700");
     expect(tile.querySelector("svg.lucide-volume-x")).not.toBeNull();
 
     // Unmuting a current alert re-applies the seen state, so it does not ring again.
     fireEvent.click(pressed);
-    expect(screen.getByRole("tab", { name: `${claudeTitle}, ·, alert seen` })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: `${claudeTile}, alert seen` })).toBeTruthy();
     expect(toggle.getAttribute("aria-pressed")).toBe("false");
   });
 
@@ -343,12 +369,12 @@ describe("the provider strip", () => {
 
   it("fills a track too narrow for every tile with whole tiles", async () => {
     // jsdom has no layout: the track gets a phone's width and no stylesheet,
-    // so no inset or gap. 160px holds two 76px tiles, so each takes half and
+    // so no inset or gap. 200px holds two 96px tiles, so each takes half and
     // the third starts the next page; no tile is left cut at the edge.
     const width = vi
       .spyOn(Element.prototype, "clientWidth", "get")
       .mockImplementation(function (this: Element) {
-        return this.getAttribute("role") === "tablist" ? 160 : 0;
+        return this.getAttribute("role") === "tablist" ? 200 : 0;
       });
     try {
       arrange({ accounts: accounts() });
@@ -357,10 +383,87 @@ describe("the provider strip", () => {
       await waitFor(() => {
         const tiles = Array.from(tablist.children) as HTMLElement[];
         expect(tiles).toHaveLength(3);
-        for (const tile of tiles) expect(tile.style.flexBasis).toBe("80px");
+        for (const tile of tiles) expect(tile.style.flexBasis).toBe("100px");
       });
     } finally {
       width.mockRestore();
     }
+  });
+});
+
+/**
+ * The redrawn panel (2026-11-14, Frank: "a proper redesign of this, as you did with the other one", and "with less
+ * providers in the top this shows a huge vertical column of text where paused is"): its width never follows the
+ * number of tiles, a tile says its state in words, a pause is a red line with a quiet Clear cooldown rather than a
+ * bordered box, and the footer leads to the Accounts page by its new name.
+ */
+describe("the redrawn provider panel", () => {
+  function openPanel() {
+    render(
+      <MemoryRouter>
+        <ProviderStatusIndicator variant="corner" />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByLabelText(/^Provider status/));
+  }
+
+  const panel = () => document.querySelector<HTMLElement>("[data-provider-status-panel]")!;
+
+  it("keeps one width however many tiles the strip holds", async () => {
+    for (const map of [oneAccount(), accounts()]) {
+      arrange({ accounts: map });
+      openPanel();
+      await screen.findByRole("tablist", { name: "Provider status" });
+      // A fixed class, never an inline width worked out from the tiles: two tiles made a two-tile-wide panel.
+      expect(panel().className).toContain(STATUS_PANEL_WIDTH_CLASS);
+      expect(panel().style.width).toBe("");
+      cleanup();
+    }
+    expect(STATUS_PANEL_WIDTH_CLASS).toBe("w-[min(34rem,calc(100vw-1rem))]");
+  });
+
+  it("says a paused account's state on its tile and its pause as one red line with Clear cooldown, not a box", async () => {
+    arrange({ accounts: oneAccount(), cooldowns: pausedFor((42 * 3600 + 5 * 60) * 1000) });
+    openPanel();
+    const tile = await screen.findByRole("tab", { name: /^Work, paused, back in 1d 18h/ });
+    expect(tile.querySelector("[data-tile-value]")!.textContent).toBe("Paused");
+    expect(tile.textContent).toContain("back in 1d 18h");
+    // No slash-joined figures and no placeholder dot on any tile.
+    for (const each of screen.getAllByRole("tab")) expect(each.textContent).not.toMatch(/\d\/\d|·/);
+
+    const line = document.querySelector<HTMLElement>('[data-account-alert="cooldown"]')!;
+    expect(line).not.toBeNull();
+    expect(line.textContent).toContain("Paused, over its usage limit. Back in 1d 18h.");
+    // Red text on the popover: no border, no fill, no tint, and no Notice around it.
+    expect(line.className).toContain("text-[hsl(var(--tone-danger-fg))]");
+    expect(line.className).not.toMatch(/\bborder|\bbg-|shadow/);
+    expect(line.closest("[data-notice]")).toBeNull();
+    const clear = screen.getByRole("button", { name: "Clear cooldown" });
+    expect(line.contains(clear)).toBe(true);
+    expect(clear.className).not.toMatch(/\bborder\b/);
+    fireEvent.click(clear);
+    await waitFor(() => expect(clearAccountCooldown).toHaveBeenCalledWith(state.gateway, "anthropic:default"));
+  });
+
+  it("names the selected account as the account window does, with its status", async () => {
+    arrange({ accounts: oneAccount() });
+    openPanel();
+    await screen.findByRole("tablist", { name: "Provider status" });
+    const detail = document.querySelector<HTMLElement>("[data-account-detail]")!;
+    expect(detail.querySelector("[data-account-name]")!.textContent).toBe("Work");
+    // The provider and the email follow a name of the operator's own.
+    expect(detail.textContent).toContain("Claude");
+    expect(detail.textContent).toContain(oneAccount().byProfile["anthropic:default"]!.email!);
+    expect(screen.getByRole("button", { name: /Mute Claude: Work alerts permanently/ })).toBeTruthy();
+  });
+
+  it("leads to the Accounts page as Manage accounts", async () => {
+    arrange({ accounts: accounts() });
+    openPanel();
+    const link = await screen.findByRole("link", { name: /Manage accounts/ });
+    expect(link.textContent).toBe("Manage accounts →");
+    expect(link.getAttribute("href")).toBe("/admin/accounts");
+    expect(screen.queryByText(/Manage providers/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Refresh provider status" })).toBeTruthy();
   });
 });

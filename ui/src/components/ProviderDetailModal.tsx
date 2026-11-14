@@ -19,6 +19,7 @@ import { BillingSection } from "@/components/provider-detail/BillingSection";
 import { billingLines } from "@/components/provider-detail/billing-lines";
 import { ConnectionTitle } from "@/components/provider-detail/ConnectionTitle";
 import { FactSection } from "@/components/provider-detail/DetailSection";
+import { PlanTag } from "@/components/provider-detail/PlanTag";
 import { ProviderAbout } from "@/components/provider-detail/ProviderAbout";
 
 /**
@@ -201,11 +202,7 @@ export function ProviderDetailModal({
                 </span>
               ))}
               <AccountKindLabel kind={accountKind} />
-              {badge ? (
-                <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-semibold leading-none text-foreground">
-                  {badge}
-                </span>
-              ) : null}
+              <PlanTag plan={badge} />
               {subtitle.length === 0 && !accountKind && !badge ? <span>{credential?.authType ?? "Provider details"}</span> : null}
             </DialogDescription>
           </div>
