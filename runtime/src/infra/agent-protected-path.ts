@@ -401,6 +401,12 @@ function buildDefaultProtectedPathSpecs(params: {
     ...sqlitePathSpecs(path.join(stateDir, "vault.db"), "vault database"),
     ...sqlitePathSpecs(path.join(stateDir, "providers.db"), "provider store"),
     ...sqlitePathSpecs(path.join(stateDir, "sessions.db"), "session store"),
+    // The scheduler's store (`cron/store.ts`): a job's `writtenBy`, `payload.origin`
+    // and `createdBy` are the gateway's to stamp, and an agent changes a job through
+    // the cron tool only. The folder holds the store's backup and temp files, the
+    // run logs and the watch state. A `cron.store` moved elsewhere is registered by
+    // `cron/protect-store.ts`.
+    treePathSpec(path.join(stateDir, "cron"), "scheduled jobs store"),
     ...sqlitePathSpecs(path.join(stateDir, "1p.db"), "gateway data store"),
     ...sqlitePathSpecs(path.join(stateDir, "routing.db"), "model routing store"),
     ...sqlitePathSpecs(path.join(stateDir, "team-chat.db"), "team chat store"),

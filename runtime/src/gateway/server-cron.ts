@@ -15,6 +15,7 @@ import { resolveFailureDestination, sendFailureNotificationAnnounce } from "../c
 import { runCronIsolatedAgentTurn } from "../cron/isolated-agent.js";
 import { resolveDeliveryTarget } from "../cron/isolated-agent/delivery-target.js";
 import { formatCronOwnerNoticeText } from "../cron/owner-notice.js";
+import { protectCronStoreFromAgentFileTools } from "../cron/protect-store.js";
 import { appendCronRunLog, resolveCronRunLogPath, resolveCronRunLogPruneOptions } from "../cron/run-log.js";
 import { CronService } from "../cron/service.js";
 import { resolveCronStorePath } from "../cron/store.js";
@@ -172,6 +173,7 @@ export function buildGatewayCronService(params: {
 }): GatewayCronState {
   const cronLogger = createServiceLogger({ module: "cron" });
   const storePath = resolveCronStorePath(params.cfg.cron?.store);
+  protectCronStoreFromAgentFileTools(storePath);
   const cronEnabled = process.env.PLAYER_ONE_SKIP_CRON !== "1" && params.cfg.cron?.enabled !== false;
 
   const resolveCronAgent = (requested?: string | null) => {
