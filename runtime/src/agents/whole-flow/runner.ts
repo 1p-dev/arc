@@ -234,14 +234,6 @@ export async function runScenario(scenario: WholeFlowScenario): Promise<Scenario
 
   resetModelFallbackFixture();
   seedRoutingDefaultChain(scenario.route);
-  // The scenarios route on the test harness, which is never used by itself (canon/fixture-providers.ts): the operator
-  // allows each of its models in the route, as they turn one on, so the fallbacks the walk must reach stay in it.
-  for (const ref of scenario.route) {
-    if (isFixtureProvider(ref.split("/")[0] ?? "")) {
-      setModelSwitch("chat", ref, "always");
-    }
-  }
-  flushRouterCaches();
 
   // A throwaway agent directory per scenario -- with an honest account of what
   // it does and does not buy. Under the single-store DEFAULT, path resolution
@@ -268,6 +260,15 @@ export async function runScenario(scenario: WholeFlowScenario): Promise<Scenario
   const storeBytesBefore = readStoreBytes(agentDir);
 
   const cfg: PlayerOneConfig = makeModelFallbackCfg();
+  // The scenarios route on the test harness, which is never used by itself (canon/fixture-providers.ts): the operator
+  // allows each of its models in the route, as they turn one on, so the fallbacks the walk must reach stay in it.
+  // After the cfg, which seeds a fresh routing store.
+  for (const ref of scenario.route) {
+    if (isFixtureProvider(ref.split("/")[0] ?? "")) {
+      setModelSwitch("chat", ref, "always");
+    }
+  }
+  flushRouterCaches();
   const primary = splitCandidate(scenario.route[0]);
   const fallbacks = scenario.route.slice(1);
 

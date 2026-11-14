@@ -26,7 +26,7 @@
  * below the RPC, recorded here as the known gap.
  */
 
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { setLoggerOverride } from "../../logging/logger.js";
 import { MODEL_FIT_DOWNSIZE_MARGIN } from "../../sessions/model-fit-check.js";
 import { collectModelAvailabilityAnnotations } from "../availability-annotation.js";
@@ -100,14 +100,17 @@ afterEach(() => {
 });
 
 /**
- * The test harness is never used by itself (canon/fixture-providers.ts), so a harness model only a fallback names
- * would be dropped before the walk. The operator turns each one on, as for any model kept out of automatic use; the
- * file-level reset above clears the switches with the store.
+ * A harness chain the operator wrote, each model of it allowed. The test harness is never used by itself
+ * (canon/fixture-providers.ts), so a harness model only a fallback names would be dropped before the walk; the operator
+ * turns each one on, as for any model kept out of automatic use. After the cfg, which seeds a fresh routing store, and
+ * the file-level reset clears them with it.
  */
-function allowHarnessModels(...refs: string[]): void {
-  for (const ref of refs) {
+function harnessChainCfg(primary: string, fallbacks: string[]): ReturnType<typeof makeModelFallbackCfg> {
+  const cfg = makeModelFallbackCfg({ agents: { defaults: { model: { primary, fallbacks } } } } as never);
+  for (const ref of [primary, ...fallbacks]) {
     setModelSwitch("chat", ref, "always");
   }
+  return cfg;
 }
 
 describe("combination: fallback flow + the reported story (#496 family)", () => {
@@ -238,10 +241,6 @@ describe("combination: availability-state mixes with fallback (group C)", () => 
   const DEFAULT = "player-one-test-harness/opus-like";
   const EXPLICIT_WINDOW = 372_000; // the live codex-surface figure from the sol->opus case
 
-  beforeEach(() => {
-    allowHarnessModels(EXPLICIT, DEFAULT);
-  });
-
   afterEach(() => {
     MODEL_CONTEXT_TOKEN_CACHE.delete(EXPLICIT);
     MODEL_CONTEXT_TOKEN_CACHE.delete(DEFAULT);
@@ -250,9 +249,7 @@ describe("combination: availability-state mixes with fallback (group C)", () => 
   function arrangeFit() {
     MODEL_CONTEXT_TOKEN_CACHE.set(EXPLICIT, EXPLICIT_WINDOW);
     MODEL_CONTEXT_TOKEN_CACHE.set(DEFAULT, 1_000_000);
-    return makeModelFallbackCfg({
-      agents: { defaults: { model: { primary: EXPLICIT, fallbacks: [DEFAULT] } } },
-    } as never);
+    return harnessChainCfg(EXPLICIT, [DEFAULT]);
   }
 
   async function driveWithProjected(
@@ -324,9 +321,7 @@ describe("combination: availability-state mixes with fallback (group C)", () => 
     // window is not a tokenizer disagreement, so provenance stops mattering.
     MODEL_CONTEXT_TOKEN_CACHE.set(EXPLICIT, 8_000);
     MODEL_CONTEXT_TOKEN_CACHE.set(DEFAULT, 1_000_000);
-    const cfg = makeModelFallbackCfg({
-      agents: { defaults: { model: { primary: EXPLICIT, fallbacks: [DEFAULT] } } },
-    } as never);
+    const cfg = harnessChainCfg(EXPLICIT, [DEFAULT]);
 
     const { attempted, servedModel } = await driveWithProjected(cfg, 180_000, { tokens: 180_000 });
 
@@ -409,10 +404,6 @@ describe("combination: the success record explains the displacement (#497)", () 
   const REQUESTED = "player-one-test-harness/req";
   const OTHER = "player-one-test-harness/other";
 
-  beforeEach(() => {
-    allowHarnessModels(REQUESTED, OTHER);
-  });
-
   afterEach(() => {
     MODEL_CONTEXT_TOKEN_CACHE.delete(REQUESTED);
     MODEL_CONTEXT_TOKEN_CACHE.delete(OTHER);
@@ -452,9 +443,7 @@ describe("combination: the success record explains the displacement (#497)", () 
     // no attempt to source a reason from and reported `unknown`.
     MODEL_CONTEXT_TOKEN_CACHE.set(REQUESTED, 372_000);
     MODEL_CONTEXT_TOKEN_CACHE.set(OTHER, 1_000_000);
-    const cfg = makeModelFallbackCfg({
-      agents: { defaults: { model: { primary: REQUESTED, fallbacks: [OTHER] } } },
-    } as never);
+    const cfg = harnessChainCfg(REQUESTED, [OTHER]);
 
     const { outcome, decisions } = await driveCapturing({
       cfg,
@@ -484,9 +473,7 @@ describe("combination: the success record explains the displacement (#497)", () 
     // a window it fits, and the requested primary is the only deferred one.
     MODEL_CONTEXT_TOKEN_CACHE.set(REQUESTED, 8_000);
     MODEL_CONTEXT_TOKEN_CACHE.set(OTHER, 1_000_000);
-    const cfg = makeModelFallbackCfg({
-      agents: { defaults: { model: { primary: REQUESTED, fallbacks: [OTHER] } } },
-    } as never);
+    const cfg = harnessChainCfg(REQUESTED, [OTHER]);
 
     let projected = 180_000;
     const { outcome, decisions } = await driveCapturing({
