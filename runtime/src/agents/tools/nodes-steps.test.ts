@@ -277,7 +277,9 @@ describe("input_steps", () => {
     older.deps.features = NO_FEATURE;
     const stopped = await runInputSteps(older.deps, { window: "100", steps: steps(FILL_AND_SAVE) });
     expect(older.calls.filter((call) => call.leg === "action")).toEqual([]);
-    expect(stopped.text).toContain('1. type s1:2: not sent, another window of this app, "Session expiring" (window 200)');
+    expect(stopped.text).toContain(
+      '1. type s1:2: not sent, another window of this app, "Session expiring" (window 200)',
+    );
     const newer = computer(fields);
     expect((await runInputSteps(newer.deps, { window: "100", steps: steps(FILL_AND_SAVE) })).details.ok).toBe(true);
   });
@@ -537,11 +539,7 @@ describe("input_steps", () => {
         // A prompt opened by the dialog the form opened is still the form's.
         const prompt = { id: "250", pid: 7, enabled: true, owner: "200" };
         expect(
-          windowInFront(
-            [prompt, { ...dialog, enabled: false }, { id: "100", pid: 7, enabled: false }],
-            "100",
-            OWNERS,
-          ),
+          windowInFront([prompt, { ...dialog, enabled: false }, { id: "100", pid: 7, enabled: false }], "100", OWNERS),
         ).toEqual({ kind: "dialog", window: prompt });
         const palette = { id: "300", pid: 7, enabled: true, owner: "100" };
         expect(windowInFront([palette, { id: "100", pid: 7, enabled: true }], "100", OWNERS)).toEqual({
