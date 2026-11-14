@@ -282,6 +282,7 @@ describe("a secret field filled by something other than the loop", () => {
     const out = await h.run();
     expect(out.stop).toBe("secret");
     expect(out.detail).toContain(label);
+    expect(out.detail).toContain(`${label} holds a value the loop did not type`);
     expect(out.detail).not.toContain("0000");
     expect(h.calls.click).toEqual([]);
     // It stops before the commit question is even asked.
@@ -312,6 +313,7 @@ describe("a secret field filled by something other than the loop", () => {
     const out = await h.run();
     expect(out.stop).toBe("secret");
     expect(out.detail).toContain("could not check");
+    expect(out.detail).toContain("Passwort holds a secret");
   });
 
   it("goes ahead with an ordinary prefilled field", async () => {

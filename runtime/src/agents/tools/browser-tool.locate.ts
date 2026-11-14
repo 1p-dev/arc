@@ -26,6 +26,7 @@ import type { LocateContext, LocateOutcome, LocateParams } from "../../browser/l
 import { pageStructureFingerprint } from "../../browser/locate/page-change.js";
 import type { LocateStep } from "../../browser/locate/questions.js";
 import { timingLine } from "../../browser/locate/timing.js";
+import { maskSecretValues, type SecretFieldProbe } from "../../browser/secret-fields.js";
 import { wrapExternalContent } from "../../security/external-content.js";
 import { executeActAction } from "./browser-tool.actions.js";
 import { ToolInputError } from "./common.js";
@@ -147,13 +148,18 @@ export type SnapshotPlace = {
   profile?: string;
   proxyRequest: BrowserProxyRequest | null;
   targetId?: string;
+  /**
+   * Asks which fields are secret, so their values are masked in the snapshot: a prefilled password never
+   * reaches a side model, and never the agent in a candidate's label or a stop's snapshot.
+   */
+  secretProbe?: SecretFieldProbe;
 };
 
 /** An AI snapshot of the tab for a side call; it never reaches the agent. */
 export async function takeSnapshot(
   place: SnapshotPlace,
 ): Promise<{ snapshot: string; url: string; targetId?: string }> {
-  const { baseUrl, profile, proxyRequest, targetId } = place;
+  const { baseUrl, profile, proxyRequest, targetId, secretProbe } = place;
   const query = {
     format: "ai" as const,
     refs: "aria" as const,
@@ -168,7 +174,9 @@ export async function takeSnapshot(
   if (taken.format !== "ai") {
     throw new Error("the browser returned no AI snapshot to read");
   }
-  return { snapshot: taken.snapshot, url: taken.url, targetId: taken.targetId || targetId };
+  const tab = taken.targetId || targetId;
+  const snapshot = secretProbe ? (await maskSecretValues(taken.snapshot, secretProbe, tab)).snapshot : taken.snapshot;
+  return { snapshot, url: taken.url, targetId: tab };
 }
 
 type ExpectReport = { verdict: ExpectOutcome["verdict"]; p?: number; model?: string; looks: number };
@@ -227,6 +235,7 @@ export async function executeExpectedAct(params: {
   profile?: string;
   proxyRequest: BrowserProxyRequest | null;
   locate: LocateContext | null;
+  secretProbe?: SecretFieldProbe;
 }): Promise<AgentToolResult<unknown>> {
   const { expect, baseUrl, profile, proxyRequest } = params;
   const { expect: _expect, ...request } = params.request;
@@ -241,7 +250,7 @@ export async function executeExpectedAct(params: {
     (typeof details.targetId === "string" && details.targetId) ||
     (typeof request.targetId === "string" && request.targetId.trim()) ||
     undefined;
-  const checked = await checkAfterAct(expect, { baseUrl, profile, proxyRequest, targetId }, params.locate);
+  const checked = await checkAfterAct(expect, { baseUrl, profile, proxyRequest, targetId, secretProbe: params.secretProbe }, params.locate);
   return {
     content: [
       ...acted.content,
@@ -479,7 +488,7 @@ export async function executeLocateAct(params: LocateActParams): Promise<AgentTo
     targetId = batched.targetId ?? targetId;
   } else {
     const look = async (): Promise<{ snapshot: string; url: string }> => {
-      const taken = await takeSnapshot({ baseUrl, profile, proxyRequest, targetId });
+      const taken = await takeSnapshot({ baseUrl, profile, proxyRequest, targetId, secretProbe: params.secretProbe });
       targetId = taken.targetId;
       return { snapshot: taken.snapshot, url: taken.url };
     };
@@ -643,7 +652,7 @@ export async function executeLocateAct(params: LocateActParams): Promise<AgentTo
   const ok = reports.every((report) => report.outcome === "acted");
   let expected: ExpectReport | undefined;
   if (expect && ok) {
-    const checked = await checkAfterAct(expect, { baseUrl, profile, proxyRequest, targetId }, params.locate);
+    const checked = await checkAfterAct(expect, { baseUrl, profile, proxyRequest, targetId, secretProbe: params.secretProbe }, params.locate);
     lines.push(checked.line);
     expected = checked.report;
   } else if (expect) {

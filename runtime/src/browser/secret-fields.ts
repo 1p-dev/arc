@@ -159,3 +159,54 @@ export function secretFieldProbeInPage(element: Element | null, tokens: string[]
   }
   return autocomplete.split(/\s+/).some((token) => tokens.includes(token));
 }
+
+/**
+ * Asks which snapshot refs are secret fields. `null` answers where the browser
+ * masks its own snapshot (the Sidekick extension prints `[masked]` itself).
+ * `targetId` is the tab the snapshot was taken of.
+ */
+export type SecretFieldProbe = (refs: string[], targetId?: string) => Promise<Record<string, boolean | null> | null>;
+
+/**
+ * The snapshot with the value of every secret field (password, one-time code,
+ * card) replaced by `[masked]`, as the extension does on the person's browser,
+ * so that a snapshot handed to a model, or to the agent that called the tool,
+ * carries none. Only fields holding a value are asked about, and what the loop
+ * typed itself is masked too: this reads the page, not who wrote the value. A
+ * field the page cannot be asked about, and every field past the probe's cap,
+ * is masked rather than read, and so is every filled field when the probe
+ * itself fails: it cannot be shown to be safe.
+ */
+export async function maskSecretValues(
+  snapshot: string,
+  probe: SecretFieldProbe,
+  targetId?: string,
+): Promise<{ snapshot: string; masked: number }> {
+  const filled = findSnapshotValueLines(snapshot).filter(
+    (line) => line.value !== null && line.value.trim() !== "" && line.value !== MASKED_VALUE,
+  );
+  if (filled.length === 0) {
+    return { snapshot, masked: 0 };
+  }
+  const refs = [...new Set(filled.map((line) => line.ref))];
+  const asked = refs.slice(0, SECRET_FIELDS_MAX_REFS);
+  let toMask: Set<string>;
+  try {
+    const answers = await probe(asked, targetId);
+    if (answers === null) {
+      return { snapshot, masked: 0 };
+    }
+    toMask = new Set([...asked.filter((ref) => answers[ref] !== false), ...refs.slice(SECRET_FIELDS_MAX_REFS)]);
+  } catch {
+    toMask = new Set(refs);
+  }
+  const hidden = new Map(filled.filter((line) => toMask.has(line.ref)).map((line) => [line.index, line]));
+  if (hidden.size === 0) {
+    return { snapshot, masked: 0 };
+  }
+  const lines = snapshot.split("\n");
+  for (const [index, line] of hidden) {
+    lines[index] = `${line.indent}- ${line.key}: ${MASKED_VALUE}`;
+  }
+  return { snapshot: lines.join("\n"), masked: hidden.size };
+}

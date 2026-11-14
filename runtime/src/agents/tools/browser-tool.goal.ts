@@ -20,6 +20,7 @@ import type { LocateContext } from "../../browser/locate/locate.runtime.js";
 import { wrapExternalContent } from "../../security/external-content.js";
 import { executeSnapshotAction } from "./browser-tool.actions.js";
 import { createGoalBrowser, goalBrowserDeps } from "./browser-tool.goal.browser.js";
+import type { SecretFieldProbe } from "../../browser/secret-fields.js";
 import type { SnapshotPlace } from "./browser-tool.locate.js";
 import { ToolInputError } from "./common.js";
 
@@ -121,7 +122,7 @@ export const __testing = {
 
 type Place = Omit<SnapshotPlace, "targetId">;
 type GoalPlace = Place & {
-  maskedByExtension?: () => boolean;
+  maskedByExtension?: () => boolean | Promise<boolean>;
   nodeId?: string;
   isUnknownCommand?: (error: unknown) => boolean;
 };
@@ -138,6 +139,7 @@ async function currentSnapshot(
   outcome: GoalOutcome,
   place: Place,
   targetId: string | undefined,
+  secretProbe: SecretFieldProbe,
 ): Promise<{ content: AgentToolResult<unknown>["content"]; taken: boolean }> {
   if (GOAL_STOPS_WITHOUT_SNAPSHOT.has(outcome.stop)) {
     return { content: [], taken: false };
@@ -146,6 +148,8 @@ async function currentSnapshot(
     const snapshot = await deps.executeSnapshotAction({
       input: { snapshotFormat: "ai", refs: "aria", ...(targetId ? { targetId } : {}) },
       ...place,
+      // The page's secret fields are masked in the snapshot handed back, the loop's own typing included.
+      secretProbe,
     });
     return { content: snapshot.content, taken: true };
   } catch (error) {
@@ -208,7 +212,7 @@ export async function executeGoalAct(
     now: deps.now,
   });
   runtime.logGoal(params.locate, outcome, judge.model);
-  const snapshot = await currentSnapshot(outcome, place, browser.targetId());
+  const snapshot = await currentSnapshot(outcome, place, browser.targetId(), browser.probe);
   return {
     // Step lines carry element names from the page, so the report is marked as page content.
     content: [

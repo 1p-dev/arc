@@ -8,6 +8,7 @@
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import type { LocateContext } from "../../browser/locate/locate.runtime.js";
 import { READ_MAX_CHARS, readLines } from "../../browser/locate/read.js";
+import type { SecretFieldProbe } from "../../browser/secret-fields.js";
 import type { ReadOutcome, ReadParams } from "../../browser/locate/read.runtime.js";
 import { wrapExternalContent } from "../../security/external-content.js";
 import { type SnapshotPlace, takeSnapshot } from "./browser-tool.locate.js";
@@ -55,9 +56,16 @@ export async function executeRead(params: {
   profile?: string;
   proxyRequest: SnapshotPlace["proxyRequest"];
   locate: LocateContext | null;
+  secretProbe?: SecretFieldProbe;
 }): Promise<AgentToolResult<unknown>> {
   const { question, baseUrl, profile, proxyRequest } = params;
-  const page = await deps.takeSnapshot({ baseUrl, profile, proxyRequest, targetId: params.targetId });
+  const page = await deps.takeSnapshot({
+    baseUrl,
+    profile,
+    proxyRequest,
+    targetId: params.targetId,
+    secretProbe: params.secretProbe,
+  });
   const outcome = await deps.readPage(params.locate, { question, snapshot: page.snapshot, page: { url: page.url } });
   const text = readLines(question, outcome.found, page.url, outcome.model);
   return {

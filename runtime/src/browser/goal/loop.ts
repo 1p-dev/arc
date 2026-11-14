@@ -240,12 +240,13 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
     }
     const typed = typedNow(page.snapshot);
     const held = await secretFieldsHeld({ snapshot: page.snapshot, typedRefs: typed, probe: deps.probe });
+    const verb = held.fields.length === 1 ? "holds" : "hold";
     return held.fields.length > 0
       ? {
           stop: "secret",
           detail: held.unchecked
-            ? `could not check whether ${held.fields.join(", ")} hold a secret, so nothing was pressed`
-            : `${held.fields.join(", ")} hold a value the loop did not type, so nothing was pressed`,
+            ? `could not check whether ${held.fields.join(", ")} ${verb} a secret, so nothing was pressed`
+            : `${held.fields.join(", ")} ${verb} a value the loop did not type, so nothing was pressed`,
         }
       : null;
   }

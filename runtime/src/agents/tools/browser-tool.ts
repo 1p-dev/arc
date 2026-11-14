@@ -86,6 +86,7 @@ import {
   executeTabsAction,
 } from "./browser-tool.actions.js";
 import { executeGoalAct, isGoalRequest } from "./browser-tool.goal.js";
+import { createSecretProbe } from "./browser-tool.secrets.js";
 import { executeExpectedAct, executeLocateAct, isLocateRequest, readExpectation } from "./browser-tool.locate.js";
 import { executeRead, readQuestion } from "./browser-tool.read.js";
 import { BrowserToolSchema } from "./browser-tool.schema.js";
@@ -1550,6 +1551,22 @@ export function createBrowserTool(opts?: {
           }
         : null;
 
+      // Whether the browser behind this call masks secret fields in its own snapshot: the person's browser
+      // through the extension does (`[masked]`); over the relay, or on a headless node host or the managed
+      // browser, nothing does, and a snapshot handed back is masked here by asking the page.
+      let sidekickNode: Promise<boolean> | undefined;
+      const maskedByExtension = async (): Promise<boolean> => {
+        if (!nodeTarget || relay !== null) {
+          return false;
+        }
+        sidekickNode ??= browserToolDeps
+          .listNodes({})
+          .then((nodes) => isSidekickBrowserSurfaceNode(nodes.find((node) => node.nodeId === nodeTarget.nodeId)))
+          .catch(() => false);
+        return await sidekickNode;
+      };
+      const secretProbe = createSecretProbe({ baseUrl, profile, proxyRequest, maskedByExtension });
+
       switch (action) {
         case "status":
           if (proxyRequest) {
@@ -1741,6 +1758,7 @@ export function createBrowserTool(opts?: {
               profile,
               proxyRequest,
               locate: opts?.locate ?? null,
+              secretProbe,
             });
           }
           return await executeSnapshotAction({
@@ -1748,6 +1766,7 @@ export function createBrowserTool(opts?: {
             baseUrl,
             profile,
             proxyRequest,
+            secretProbe,
           });
         }
         case "screenshot": {
@@ -1911,17 +1930,13 @@ export function createBrowserTool(opts?: {
             throw new Error("request required");
           }
           if (isGoalRequest(request)) {
-            // The extension masks secret fields in the snapshot it serves itself; over the relay, or
-            // on a headless node host, nothing does, and the loop asks the browser instead.
-            const nodes = nodeTarget ? await browserToolDeps.listNodes({}) : [];
-            const sidekickNode = isSidekickBrowserSurfaceNode(nodes.find((node) => node.nodeId === nodeTarget?.nodeId));
             return await executeGoalAct({
               request,
               baseUrl,
               profile,
               proxyRequest,
               locate: opts?.locate ?? null,
-              maskedByExtension: () => sidekickNode && relay === null,
+              maskedByExtension,
               nodeId: nodeTarget?.nodeId,
               isUnknownCommand: (error) =>
                 normalizeLegacySidekickErrorCode(readNodeErrorCode(error)) === SIDEKICK_UNKNOWN_COMMAND,
@@ -1937,6 +1952,7 @@ export function createBrowserTool(opts?: {
               nodeId: nodeTarget?.nodeId,
               isUnknownCommand: (error) =>
                 normalizeLegacySidekickErrorCode(readNodeErrorCode(error)) === SIDEKICK_UNKNOWN_COMMAND,
+              secretProbe,
             });
           }
           const expect = readExpectation(request);
@@ -1948,6 +1964,7 @@ export function createBrowserTool(opts?: {
               profile,
               proxyRequest,
               locate: opts?.locate ?? null,
+              secretProbe,
             });
           }
           return await executeActAction({

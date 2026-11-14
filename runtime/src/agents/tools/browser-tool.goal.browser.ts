@@ -13,6 +13,7 @@ import type { GoalDeps } from "../../browser/goal/loop.js";
 import { GoalBrowserError, type GoalRefusalKind } from "../../browser/goal/refusal.js";
 import { executeActAction } from "./browser-tool.actions.js";
 import { takeSnapshot, type SnapshotPlace } from "./browser-tool.locate.js";
+import { createSecretProbe } from "./browser-tool.secrets.js";
 import { sidekickCodeInMessage, sidekickDetailInMessage, sidekickRefusalCode } from "./nodes-screen-capture.js";
 
 /** How long to wait before looking again at a page that showed no elements (a tab not yet attached). */
@@ -80,7 +81,7 @@ export function toGoalError(error: unknown): unknown {
 type Place = Omit<SnapshotPlace, "targetId"> & {
   targetId?: string;
   /** Whether the browser behind the proxy masks secret fields in the snapshot it serves (the person's own, through the extension). */
-  maskedByExtension?: () => boolean;
+  maskedByExtension?: () => boolean | Promise<boolean>;
   /** The node this call goes to, to remember that its extension does not serve a route. */
   nodeId?: string;
   /** Whether an error is the browser answering that it serves no such route (`SIDEKICK_UNKNOWN_COMMAND`). */
@@ -155,9 +156,19 @@ export function createGoalBrowser(place: Place, effects: BrowserEffects = goalBr
         proxyRequest: place.proxyRequest,
       }),
     );
+  const probe = createSecretProbe(
+    {
+      baseUrl: place.baseUrl,
+      profile: place.profile,
+      proxyRequest: place.proxyRequest,
+      targetId: () => targetId,
+      maskedByExtension: place.maskedByExtension,
+    },
+    effects.browserSecretFields,
+  );
   const look = async () => {
     const take = async () => {
-      const taken = await effects.takeSnapshot({ ...place, targetId });
+      const taken = await effects.takeSnapshot({ ...place, targetId, secretProbe: probe });
       targetId = taken.targetId ?? targetId;
       return taken;
     };
@@ -182,25 +193,7 @@ export function createGoalBrowser(place: Place, effects: BrowserEffects = goalBr
     },
     // The person's browser masks its own snapshot (`[masked]`) and answers null. Every other browser is
     // asked: the managed one here, a headless node host or a relayed browser through the proxy.
-    probe: async (refs) => {
-      const { proxyRequest } = place;
-      if (!proxyRequest) {
-        return (await effects.browserSecretFields(place.baseUrl, { refs, targetId, profile: place.profile })).isSecret;
-      }
-      if (place.maskedByExtension?.() === true) {
-        return null;
-      }
-      const answer = (await proxyRequest({
-        method: "POST",
-        path: "/secret-fields",
-        profile: place.profile,
-        body: { refs, targetId },
-      })) as { isSecret?: Record<string, boolean | null> };
-      if (!answer.isSecret) {
-        throw new Error("the browser did not say which fields hold a secret");
-      }
-      return answer.isSecret;
-    },
+    probe,
     settle: () => effects.pause(GOAL_SETTLE_MS),
     // What covers a control: the managed browser, a headless node host and the person's own browser through
     // the extension all answer `POST /cover`. An extension release that does not serve it (1.0.3, 1.0.4, the
