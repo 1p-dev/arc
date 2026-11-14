@@ -83,7 +83,7 @@ describe("teammate start with harness", () => {
       sessionKey: HARNESS_KEY,
       harness: "claude",
       label: "ui-parser",
-      arcTeam: "team-ui",
+      arcDivision: "team-ui",
       role: "worker",
     });
     expect(spawned[0]?.params).toMatchObject({

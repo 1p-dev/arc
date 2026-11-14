@@ -201,7 +201,7 @@ export async function startHarnessTeammate(
       sessionKey: spawned.childSessionKey,
       harness,
       ...(label ? { label } : {}),
-      ...(placed.team ? { arcTeam: placed.team } : {}),
+      ...(placed.team ? { arcDivision: placed.team } : {}),
       ...(placed.role ? { role: placed.role } : {}),
       ...(spawned.note ? { note: spawned.note } : {}),
     };
