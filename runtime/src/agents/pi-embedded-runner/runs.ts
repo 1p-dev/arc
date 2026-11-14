@@ -62,6 +62,13 @@ type EmbeddedSteerOptions = {
    * on mai in about six hours on 2026-10-18.
    */
   quietRefusal?: boolean;
+  /**
+   * Refuse a run that holds the owner's authority for its turn (`ownerTurn`).
+   * Set for a message from a harness SESSION, which has no operator
+   * delegation behind it: joined into an owner turn it would be read by a model
+   * that holds the owner's tools, so it takes a turn of its own instead.
+   */
+  refuseOwnerTurn?: boolean;
 };
 
 type EmbeddedPiQueueHandle = {
@@ -87,6 +94,13 @@ type EmbeddedPiQueueHandle = {
    * is not armed for it and becomes a turn of its own behind it.
    */
   closedToSteering?: EmbeddedRunSteeringClosure;
+  /**
+   * The run is the owner's turn: it holds the owner's authority and tools
+   * (`senderIsOwner` on its params). Unlike `closedToSteering` this closes the
+   * run only to the messages that ask to be refused by it (`refuseOwnerTurn`),
+   * so a teammate's reply still joins it.
+   */
+  ownerTurn?: boolean;
 };
 
 export type ActiveEmbeddedRunSnapshot = {
@@ -250,6 +264,9 @@ export function steerEmbeddedPiMessages(
   }
   if (handle.closedToSteering) {
     return refuse("origin_mismatch", ` (${handle.closedToSteering.replaceAll("-", " ")})`);
+  }
+  if (opts?.refuseOwnerTurn && handle.ownerTurn) {
+    return refuse("origin_mismatch", " (owner turn)");
   }
   const activeSessionKey = ACTIVE_EMBEDDED_RUN_INFO.get(sessionId)?.sessionKey;
   // The origin gate is an authority check between two identified sources, and a

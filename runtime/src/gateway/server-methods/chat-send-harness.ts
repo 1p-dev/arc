@@ -48,13 +48,15 @@ import { sanitizeChatSendMessageInput } from "./chat-send-sanitize.js";
  * joins a run whose tools were fixed when it started, so a harness steered
  * into the operator's running turn would reach the owner's tools. A key
  * without `mcp.owner` delivers `defer` (its own turn, after the running one);
- * a key with it delivers `interrupt`. The one exception is a harness SESSION
- * reporting to the session that started it (`sendHarnessSessionReport`), which
- * interrupts: accepted by the operator (2026-11-14), on the same footing as a
- * teammate's or a subagent's message into a running turn, and marked as not the
- * operator's wherever the model reads it. It cannot claim owner authority; what
- * it can do, steered into a running owner turn, is be read by a model that
- * holds that turn's tools.
+ * a key with it delivers `interrupt`. A harness SESSION reporting to the
+ * session that started it (`sendHarnessSessionReport`) interrupts too, but not
+ * into an owner turn: a run that holds the owner's authority refuses the steer
+ * (`refuseOwnerTurn`, `agents/steering.ts`) and the report takes a turn of its
+ * own behind it, with the owner's tools stripped. Idle, or in a turn that is
+ * not the owner's, it is delivered at once. THE DEFAULT, set by the review of
+ * 2026-11-14 and for the operator to overrule: steering a harness's words into
+ * an owner turn would put them in front of a model holding the owner's tools,
+ * and a harness reads untrusted repo and web content.
  *
  * NO REDIRECTS AND NO COMMANDS. The chat must exist under the key given: an
  * alias never resolves, and a missing chat is refused rather than falling
@@ -204,11 +206,10 @@ export async function sendHarnessChatMessage(
  * middle of one takes it into that turn, as a teammate's message to a running
  * session does (operator, 2026-11-14: "the mcp should allow interrupt or
  * turn"). `defer` made it wait behind the starter's own turn, and a starter
- * often is in a turn waiting for exactly this report. That is safe here where
- * it is not for a key: this session was started by that starter, and the
- * delivery claims nothing of the starter's authority (`remote_peer` is never
- * the owner's). A harness session has no contact, so no participant is kept;
- * the tag names it from the stored name.
+ * often is in a turn waiting for exactly this report. The one turn it does not
+ * join is the owner's: that run refuses the steer and the report gets a turn
+ * of its own (see the header). A harness session has no contact, so no
+ * participant is kept; the tag names it from the stored name.
  */
 export async function sendHarnessSessionReport(
   params: { principal: HarnessSessionPrincipal; displayName: string; message: string; idempotencyKey: string },

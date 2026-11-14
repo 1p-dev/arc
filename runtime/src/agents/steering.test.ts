@@ -426,3 +426,59 @@ describe("mid-turn steering", () => {
     expect(section).toContain('"[System message]"');
   });
 });
+
+describe("a harness session's report and the owner's turn", () => {
+  // A harness session reporting to its starter (`manager_respond`) interrupts,
+  // but never into a run that holds the owner's authority: a model holding the
+  // owner's tools would read a harness's words, and a harness reads untrusted
+  // repo and web content. Such a run refuses the steer, and the report takes a
+  // turn of its own behind it. The default for the operator to overrule
+  // (2026-11-14).
+  const SESSION_PEER = "mcp:agent:claude:acp:44444444-4444-4444-8444-444444444444";
+  const harnessSession = { kind: "agent" as const, displayName: "Claude Code", peerId: SESSION_PEER };
+  const keyHarness = { kind: "agent" as const, displayName: "Claude Code (laptop)", peerId: "mcp:ak_laptop" };
+  const steerFrom = (
+    author: { kind: "agent"; displayName: string; peerId: string },
+    source: "remote_peer" | "inter_session" = "remote_peer",
+  ) => {
+    const onRejected = vi.fn();
+    const steered = steerIntoActiveRun("owner-run", "tests pass", {
+      source,
+      sessionKey: "agent:main:main",
+      inputProvenance: { kind: source, remoteAuthor: author } as never,
+      onRejected,
+    });
+    return { steered, onRejected };
+  };
+
+  afterEach(() => {
+    __testing.resetActiveEmbeddedRuns();
+    __testingPendingSteers.reset();
+  });
+
+  it("refuses the owner's running turn, as an authority refusal, so the report waits for a turn of its own", () => {
+    setActiveEmbeddedRun("owner-run", createRunHandle({ ownerTurn: true }), "agent:main:main");
+
+    const { steered, onRejected } = steerFrom(harnessSession);
+
+    expect(steered).toBe(false);
+    expect(onRejected).toHaveBeenCalledWith("origin_mismatch");
+  });
+
+  it("joins a running turn that is not the owner's", () => {
+    setActiveEmbeddedRun("owner-run", createRunHandle(), "agent:main:main");
+
+    expect(steerFrom(harnessSession).steered).toBe(true);
+  });
+
+  it("leaves a key's harness and a teammate's reply as they were: they still join the owner's turn", () => {
+    setActiveEmbeddedRun("owner-run", createRunHandle({ ownerTurn: true }), "agent:main:main");
+
+    // A key with the owner switch acts for the operator (`mcp.owner`), and a
+    // teammate's reply must reach a busy receiver (ruling 2026-09-06).
+    expect(steerFrom(keyHarness).steered).toBe(true);
+    expect(
+      steerFrom({ kind: "agent", displayName: "Researcher", peerId: "agent:research:aa:x" }, "inter_session").steered,
+    ).toBe(true);
+  });
+});

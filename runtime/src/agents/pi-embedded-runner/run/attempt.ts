@@ -3733,6 +3733,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         // An owner turn, a scheduled task's run and a passive system-entry
         // turn take no other message mid-turn (`resolveRunSteeringClosure`).
         closedToSteering: resolveRunSteeringClosure(params),
+        // The owner's turn: a harness session's report is not steered into it.
+        ownerTurn: params.senderIsOwner === true,
         runAbortSignal: runAbortController.signal,
       });
       setActiveEmbeddedRun(params.sessionId, queueHandle, params.sessionKey, params.agentId);

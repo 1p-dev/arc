@@ -80,6 +80,8 @@ export function createEmbeddedRunQueueHandle(params: {
   abort: () => void;
   origin: EmbeddedRunOrigin;
   closedToSteering?: EmbeddedRunSteeringClosure;
+  /** The run holds the owner's authority for its turn (`EmbeddedPiQueueHandle.ownerTurn`). */
+  ownerTurn?: boolean;
   /**
    * The attempt's run signal. Once it has aborted (Stop, a run timeout, a
    * yield) the run is ending and answers nothing more, so a steer is refused
@@ -122,6 +124,7 @@ export function createEmbeddedRunQueueHandle(params: {
     origin: params.origin,
     sourceId: createEmbeddedRunSourceId(params.origin),
     ...(params.closedToSteering ? { closedToSteering: params.closedToSteering } : {}),
+    ...(params.ownerTurn ? { ownerTurn: true } : {}),
   };
 }
 

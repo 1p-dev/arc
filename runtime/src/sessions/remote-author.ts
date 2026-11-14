@@ -253,6 +253,16 @@ export function mcpHarnessKeyId(peerId: string | undefined): string | undefined 
   return isMcpHarnessPeerId(peerId) ? peerId?.slice(MCP_HARNESS_PEER_ID_PREFIX.length) : undefined;
 }
 
+/**
+ * A peer id that names a harness SESSION Player One started
+ * (`mcp:<session key>`, `buildHarnessSessionRemoteAuthor`) rather than an API
+ * key's harness (`mcp:ak_...`). The sessions are the ones with no operator
+ * delegation behind them, so the steering gate reads this.
+ */
+export function isHarnessSessionPeerId(peerId: string | undefined): boolean {
+  return mcpHarnessKeyId(peerId)?.startsWith("agent:") === true;
+}
+
 /** The author block for one harness, named by its key. */
 export function buildMcpHarnessRemoteAuthor(input: { keyId: string; displayName: string }): TeamChatRemoteAuthor {
   return { kind: "agent", displayName: input.displayName, peerId: mcpHarnessPeerId(input.keyId) };

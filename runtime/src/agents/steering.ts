@@ -9,6 +9,7 @@ import {
   buildFlowModelMarker,
   buildRemoteAuthorModelMarker,
   type FlowInputSource,
+  isHarnessSessionPeerId,
   MID_TURN_FLOW_HEADER,
   midTurnRemoteAuthorHeader,
   OWNER_PRIVATE_AUTHOR_MODEL_MARKER,
@@ -190,6 +191,7 @@ type SteerPushParams = {
     origin?: EmbeddedRunOrigin;
     sessionKey?: string;
     onRejected?: (reason: MidTurnSteerRejectReason) => void;
+    refuseOwnerTurn?: boolean;
   };
   /** Undefined for runtime steers, which are not drain-tracked. */
   steerId?: string;
@@ -377,6 +379,9 @@ export function steerIntoActiveRun(
     origin: opts?.origin,
     sessionKey: opts?.sessionKey,
     onRejected: opts?.onRejected,
+    // A harness session's report, steered into the owner's running turn, would
+    // be read by a model holding the owner's tools: it takes a turn of its own.
+    ...(source === "remote_peer" && isHarnessSessionPeerId(remoteAuthor?.peerId) ? { refuseOwnerTurn: true } : {}),
   };
   const steerId = source !== "runtime" ? (opts?.steerId ?? generateSecureUuid()) : undefined;
   const guidance = buildTeamChatGuidanceSystemEntry({
