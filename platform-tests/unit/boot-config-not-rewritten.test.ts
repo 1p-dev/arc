@@ -166,9 +166,12 @@ const FIXTURE = {
 const LEGACY_FIXTURE = structuredClone(FIXTURE) as typeof FIXTURE & {
   models: { providers: Record<string, Record<string, unknown>> };
 };
-LEGACY_FIXTURE.models.providers["cloud-ollama"].apiKey = CLOUD_OLLAMA_KEY; // secret-scan-ok -- fixture
-LEGACY_FIXTURE.models.providers.acme.apiKey = INLINE_CREDENTIAL; // secret-scan-ok -- fixture
-LEGACY_FIXTURE.models.providers.acme.headers = {
+// The fixture's own provider rows are typed by the current schema, which has no
+// key or auth header, so the legacy fields go on through an untyped view.
+const legacyProviders = LEGACY_FIXTURE.models.providers as Record<string, Record<string, unknown>>;
+legacyProviders["cloud-ollama"].apiKey = CLOUD_OLLAMA_KEY; // secret-scan-ok -- fixture
+legacyProviders.acme.apiKey = INLINE_CREDENTIAL; // secret-scan-ok -- fixture
+legacyProviders.acme.headers = {
   ...BEHAVIOUR_HEADER,
   Authorization: `Bearer ${INLINE_CREDENTIAL}`,
 };

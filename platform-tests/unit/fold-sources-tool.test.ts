@@ -42,6 +42,7 @@ describe("fold_sources agent tool", () => {
         source: {
           id: "source-a",
           displayName: "Handbook",
+          backend: "fold" as const,
           endpointUrl: "https://fold.example.com",
           foldProjectId: "20282ba8-2222-4222-8222-222222222222",
           hasApiKey: true,
