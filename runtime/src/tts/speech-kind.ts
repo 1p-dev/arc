@@ -55,7 +55,9 @@ function speechModelKey(cfg: PlayerOneConfig, provider: SpeechProviderPlugin): s
   return model ? modelKey(provider.connection, model) : undefined;
 }
 
-export function speechKindOrder(params: { cfg: PlayerOneConfig; config: ResolvedTtsConfig } & SpeechKindDeps): KindOrder {
+export function speechKindOrder(
+  params: { cfg: PlayerOneConfig; config: ResolvedTtsConfig } & SpeechKindDeps,
+): KindOrder {
   const { cfg, config } = params;
   const sources = params.sources ?? productionKindSources("spoken-replies");
   const providers = params.providers ?? listSpeechProviders(cfg);

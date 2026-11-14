@@ -180,7 +180,8 @@ describe("the old one-pick settings read into the kinds' lists", () => {
     });
   });
   describe("spoken replies (phase 6)", () => {
-    const speech = (provider?: string) => ({ messages: { tts: provider ? { provider } : {} } }) as unknown as PlayerOneConfig;
+    const speech = (provider?: string) =>
+      ({ messages: { tts: provider ? { provider } : {} } }) as unknown as PlayerOneConfig;
 
     it("reads messages.tts.provider into the first row, once, and reports it under speech", async () => {
       const carried = await seedKindListsFromConfig(speech("ElevenLabs"));

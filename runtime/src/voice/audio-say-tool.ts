@@ -508,7 +508,12 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
       /** One provider's render, start to finish: its connection, voice, model and settings, then the request. */
       const renderOn = async (provider: SupportedProvider): Promise<Rendered> => {
         // `why` is the few fixed words a notice to the operator may carry: never the provider's own message.
-        const refuse = (code: string, message: string, extra?: Record<string, unknown>, why = "its render failed"): Rendered => ({
+        const refuse = (
+          code: string,
+          message: string,
+          extra?: Record<string, unknown>,
+          why = "its render failed",
+        ): Rendered => ({
           ok: false,
           result: fail(code, message, extra),
           why,
@@ -522,7 +527,12 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
           baseUrl = connection.baseUrl;
         } catch (error) {
           if (error instanceof VoiceConnectionError) {
-            return refuse("provider_not_connected", error.message, { provider, reason: error.reason }, "its connection cannot serve");
+            return refuse(
+              "provider_not_connected",
+              error.message,
+              { provider, reason: error.reason },
+              "its connection cannot serve",
+            );
           }
           return refuse("connection_failed", (error as Error).message, undefined, "its connection failed");
         }

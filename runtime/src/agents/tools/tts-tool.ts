@@ -12,7 +12,11 @@ const TtsToolSchema = Type.Object({
   channel: Type.Optional(Type.String({ description: "Optional channel id to pick output format (e.g. telegram)." })),
 });
 
-export function createTtsTool(opts?: { config?: PlayerOneConfig; agentChannel?: GatewayMessageChannel; agentId?: string }): AnyAgentTool {
+export function createTtsTool(opts?: {
+  config?: PlayerOneConfig;
+  agentChannel?: GatewayMessageChannel;
+  agentId?: string;
+}): AnyAgentTool {
   return {
     label: "TTS",
     name: "tts",
@@ -34,7 +38,12 @@ export function createTtsTool(opts?: { config?: PlayerOneConfig; agentChannel?: 
       if (result.success && result.audioPath) {
         return {
           // A later row of the Spoken replies list than the first spoke: the agent is told, to say so.
-          content: [{ type: "text", text: result.notice ? `Generated audio reply. ${result.notice}` : "Generated audio reply." }],
+          content: [
+            {
+              type: "text",
+              text: result.notice ? `Generated audio reply. ${result.notice}` : "Generated audio reply.",
+            },
+          ],
           details: {
             audioPath: result.audioPath,
             provider: result.provider,

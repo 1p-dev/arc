@@ -17,8 +17,8 @@ import { buildOpenAISpeechProvider } from "../../extensions/openai/speech-provid
 import { realCatalogue } from "../../test/helpers/models.js";
 import { createEmptyPluginRegistry } from "../plugins/registry-empty.js";
 import { setActivePluginRegistry } from "../plugins/runtime.js";
-import { placeKindRows } from "../test-utils/kind-lists.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
+import { placeKindRows } from "../test-utils/kind-lists.js";
 import { installFixtureVoiceProviderAs } from "./voice-models.test-support.js";
 
 // The models come from the real catalogue by purpose: each voice provider's

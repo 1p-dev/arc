@@ -1058,7 +1058,11 @@ describe("spoken replies choose by one list (routable model lists plan, phase 6)
     const registry = createEmptyPluginRegistry();
     registry.speechProviders = [
       { pluginId: "openai", provider: buildOpenAISpeechProvider(), source: "test" },
-      { pluginId: "elevenlabs", provider: { ...buildElevenLabsSpeechProvider(), synthesize: elevenlabs }, source: "test" },
+      {
+        pluginId: "elevenlabs",
+        provider: { ...buildElevenLabsSpeechProvider(), synthesize: elevenlabs },
+        source: "test",
+      },
       { pluginId: "microsoft", provider: buildMicrosoftSpeechProvider(), source: "test" },
     ];
     setActivePluginRegistry(registry, `tts-test-placed-${Math.random()}`);

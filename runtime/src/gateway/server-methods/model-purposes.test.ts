@@ -605,7 +605,11 @@ describe("models.purposes", () => {
       [
         { id: "fixture-voice", label: "Fixture Voice", connection: KINDS },
         { id: "fixture-other", label: "Fixture Other", connection: "fixture-unconnected" },
-        { id: "microsoft", label: "Microsoft", isConfigured: ({ config }: { config: { edge: { enabled: boolean } } }) => config.edge.enabled },
+        {
+          id: "microsoft",
+          label: "Microsoft",
+          isConfigured: ({ config }: { config: { edge: { enabled: boolean } } }) => config.edge.enabled,
+        },
       ] as unknown as NonNullable<ReturnType<NonNullable<ModelPurposesDeps["speechProviders"]>>>;
 
     it("draws the one list of speech providers, the free Microsoft voice last, and one that cannot serve marked", () => {
@@ -613,8 +617,17 @@ describe("models.purposes", () => {
       const lists = payload.purposes.speech.lists;
       expect(lists?.routable.map((row) => row.key)).toEqual(["fixture-voice", "fixture-other", "microsoft"]);
       expect(lists?.customised).toBe(false);
-      expect(lists?.routable[0]).toMatchObject({ name: "Fixture Voice", provider: KINDS, usable: true, accountKind: "api" });
-      expect(lists?.routable[1]).toMatchObject({ usable: false, reason: "not-connected", provider: "fixture-unconnected" });
+      expect(lists?.routable[0]).toMatchObject({
+        name: "Fixture Voice",
+        provider: KINDS,
+        usable: true,
+        accountKind: "api",
+      });
+      expect(lists?.routable[1]).toMatchObject({
+        usable: false,
+        reason: "not-connected",
+        provider: "fixture-unconnected",
+      });
       // The free voice has no account and needs no connection: it is always a row that can serve.
       expect(lists?.routable[2]).toMatchObject({ name: "Microsoft", provider: "microsoft", usable: true });
       expect(lists?.routable[2]).not.toHaveProperty("accountKind");

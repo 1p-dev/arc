@@ -122,10 +122,11 @@ function fixturePayload() {
     platformProviders: () => [],
     voiceProviders: () => [KINDS],
     // The Spoken replies list: the fixture's voice provider on its connection, and the free voice that needs none.
-    speechProviders: () => [
-      { id: "fixture-voice", label: "Fixture Voice", connection: KINDS },
-      { id: "microsoft", label: "Microsoft" },
-    ] as unknown as SpeechProviderPlugin[],
+    speechProviders: () =>
+      [
+        { id: "fixture-voice", label: "Fixture Voice", connection: KINDS },
+        { id: "microsoft", label: "Microsoft" },
+      ] as unknown as SpeechProviderPlugin[],
     memoryEmbeddingProviders: () => [KINDS],
     judgementProviders: () => [JUDGE],
     webSearchProviders: () => [

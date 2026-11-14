@@ -41,10 +41,6 @@ import {
 } from "../../judge/service.js";
 import { defaultImageModelFor } from "../../media-understanding/defaults.js";
 import { mediaKindOrder } from "../../media-understanding/media-kind.js";
-import type { SpeechProviderPlugin } from "../../plugins/types.js";
-import { listSpeechProviders } from "../../tts/provider-registry.js";
-import { speechKindOrder, speechProviderName, speechRowKey, speechRowProvider } from "../../tts/speech-kind.js";
-import { resolveTtsConfig } from "../../tts/tts.js";
 import {
   buildMediaUnderstandingRegistry,
   normalizeMediaProviderId,
@@ -53,7 +49,11 @@ import { listManagedInfrastructureProviders } from "../../media-understanding/re
 import { resolveConfiguredEntries } from "../../media-understanding/resolve.js";
 import type { MediaUnderstandingProvider } from "../../media-understanding/types.js";
 import { embeddingCatalogueProvider, MEMORY_REMOTE_EMBEDDING_PROVIDERS } from "../../memory/embedding-catalogue.js";
+import type { SpeechProviderPlugin } from "../../plugins/types.js";
 import { sortWebSearchProvidersForAutoDetect } from "../../plugins/web-search-providers.shared.js";
+import { listSpeechProviders } from "../../tts/provider-registry.js";
+import { speechKindOrder, speechProviderName, speechRowKey, speechRowProvider } from "../../tts/speech-kind.js";
+import { resolveTtsConfig } from "../../tts/tts.js";
 import { listWebSearchProviders, webSearchCandidates } from "../../web-search/runtime.js";
 import { purposeLists, type PurposeLists } from "./model-purpose-lists.js";
 import type { GatewayRequestHandlers } from "./types.js";

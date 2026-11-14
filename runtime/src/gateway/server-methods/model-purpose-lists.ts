@@ -49,10 +49,9 @@ function rowOf(
   const { row } = state;
   // Web search and spoken replies list providers, not models: the row's key is the provider's id.
   const byProvider = kind === "web-search" || kind === "spoken-replies";
-  const entry =
-    byProvider
-      ? providers.find((candidate) => (candidate.settingId ?? candidate.provider) === row.key)
-      : providers.find((candidate) => candidate.provider === row.provider);
+  const entry = byProvider
+    ? providers.find((candidate) => (candidate.settingId ?? candidate.provider) === row.key)
+    : providers.find((candidate) => candidate.provider === row.provider);
   if (!entry) {
     return undefined;
   }

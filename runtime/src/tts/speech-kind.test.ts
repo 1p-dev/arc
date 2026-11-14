@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
 import type { KindSources } from "../agents/routing/kind-sources.js";
 import type { SpeechProviderPlugin } from "../plugins/types.js";
-import { resolveTtsConfig } from "./tts.js";
 import {
   speechCandidates,
   speechFallbackNotice,
@@ -10,6 +9,7 @@ import {
   speechProviderName,
   type SpeechBlock,
 } from "./speech-kind.js";
+import { resolveTtsConfig } from "./tts.js";
 
 /**
  * Spoken replies, narration and `audio_say` choose by one list of speech
@@ -26,7 +26,9 @@ const ELEVEN = provider("elevenlabs", { connection: "elevenlabs" });
 const MICROSOFT = provider("microsoft", { isConfigured: ({ config }) => config.edge.enabled });
 const ALL = [OPENAI, ELEVEN, MICROSOFT];
 
-const sources = (over: Partial<{ routable: string[]; notRoutable: string[]; order: string[]; ignored: string[] }> = {}): KindSources => ({
+const sources = (
+  over: Partial<{ routable: string[]; notRoutable: string[]; order: string[]; ignored: string[] }> = {},
+): KindSources => ({
   stored: () => ({ routable: over.routable ?? [], notRoutable: over.notRoutable ?? [] }),
   providerOrder: () => over.order ?? [],
   ignored: () => new Set(over.ignored ?? []),
@@ -85,7 +87,9 @@ describe("the Spoken replies list's default order", () => {
   it("passes the free voice over when the speech settings switch it off", () => {
     const result = order({ microsoftEnabled: false });
     expect(speechCandidates(result, ALL).map((entry) => entry.id)).toEqual(["openai", "elevenlabs"]);
-    expect(result.passedOver).toMatchObject([{ row: { key: "microsoft" }, drop: "provider_unavailable", detail: "switched-off" }]);
+    expect(result.passedOver).toMatchObject([
+      { row: { key: "microsoft" }, drop: "provider_unavailable", detail: "switched-off" },
+    ]);
   });
 });
 
