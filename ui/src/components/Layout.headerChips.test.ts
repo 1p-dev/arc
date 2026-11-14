@@ -896,7 +896,7 @@ describe("header chips: the operator's own offs are decluttered", () => {
 });
 
 /**
- * The header's tabs were built in a fixed sequence while the Providers page
+ * The header's tabs were built in a fixed sequence while the Accounts page
  * sorts by the operator's saved `providerOrder`, so the two lists disagreed
  * about which provider comes first -- including which one the fallback engine
  * actually tries first.
@@ -923,7 +923,7 @@ describe("header chips follow the operator's provider order", () => {
     const sorted = sortHeaderChipsByProviderOrder(chips, ["moonshot", "openai-codex"]);
 
     // moonshot and openai-codex are ranked; anthropic is not, so it follows
-    // them -- the same rule the Providers page applies to the same list.
+    // them -- the same rule the Accounts page applies to the same list.
     expect(sorted.map((c) => c.family)).toEqual(["Kimi API", "ChatGPT", "Claude"]);
   });
 
@@ -966,7 +966,7 @@ describe("header chips follow the operator's provider order", () => {
       chip("ChatGPT", "openai-codex"),
     ];
 
-    // The operator dragged `default` above `work` on the Providers page, which
+    // The operator dragged `default` above `work` on the Accounts page, which
     // is also the order the fallback engine tries them. Providers were already
     // right; the accounts under one provider kept their build order and so
     // disagreed with the page directly below.

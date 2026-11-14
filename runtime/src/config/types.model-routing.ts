@@ -112,7 +112,7 @@ export type ModelRoutingConfig = {
    * Provider priority for the implicit default (no catch-all configured):
    * providers are tried in this order, each contributing its flagship.
    * Providers not listed follow after (safelisted subscription providers
-   * first). Operator-draggable in Settings -> Providers.
+   * first). Operator-draggable in Settings -> Accounts.
    */
   providerOrder?: string[];
   /**

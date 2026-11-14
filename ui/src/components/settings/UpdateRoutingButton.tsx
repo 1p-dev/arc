@@ -7,7 +7,7 @@ import { ASSIST_PILL_CLASS, AssistPromptButton } from "@/site-assist/AssistPromp
  * routing change.
  *
  * One definition, used wherever the product asks the operator to review their
- * routing -- the Providers page header and the model news on the home page --
+ * routing -- the Accounts page header and the model news on the home page --
  * so it looks and behaves the same in each place.
  */
 export function UpdateRoutingButton() {

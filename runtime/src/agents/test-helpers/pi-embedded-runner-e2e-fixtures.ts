@@ -19,7 +19,7 @@ export async function createEmbeddedPiRunnerTestWorkspace(prefix: string): Promi
 }
 
 /**
- * Connect the openai provider the way the Providers page does: a run takes its
+ * Connect the openai provider the way the Accounts page does: a run takes its
  * key from the agent's auth store and from nowhere else (one-provider-connection,
  * phase 7). The store saves where the runtime reads it, which is the canonical
  * store rather than `agentDir` when the single store is on.

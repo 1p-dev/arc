@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 /**
- * The Providers page says what kind each connected account is, from the
+ * The Accounts page says what kind each connected account is, from the
  * account's own credential: "API" (an API key, billed per token by the
  * provider), "Subscription" (a plan or sign-in, not a pay-per-token key) or
  * "Included". Two accounts of one provider can differ: an Anthropic API key and
@@ -88,7 +88,7 @@ beforeEach(() => {
 
 const rows = () => [...document.querySelectorAll<HTMLElement>("[data-routing-row]")];
 
-describe("the Providers page's account rows", () => {
+describe("the Accounts page's account rows", () => {
   it("label each account from its own credential, and keep the kind out of the name", async () => {
     render(<ProvidersSection />);
     await waitFor(() => expect(rows()).toHaveLength(5));

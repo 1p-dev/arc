@@ -16,7 +16,7 @@ import { getProvider, type ProviderRecord } from "./store.js";
  * THE ONE WAY a part other than chat's own dispatch asks for a provider: "this
  * provider, for this use". It answers with the key, the endpoint and the
  * account it chose, or with a reason it cannot, from the one connection the
- * Providers page (or an agent's `providers` tool) made: the credential store's
+ * Accounts page (or an agent's `providers` tool) made: the credential store's
  * accounts and the providers store's row, and nothing else. No environment
  * variable, no inline config key, no synthetic local key and no store of a
  * part's own is ever read, whatever the Vault's cutover state (operator,
@@ -138,7 +138,7 @@ export function providerAccessDepsForStore(store: AuthProfileStore): ProviderAcc
   };
 }
 
-/** True when the operator switched the provider off on the Providers page. */
+/** True when the operator switched the provider off on the Accounts page. */
 export function isProviderSwitchedOff(
   provider: string,
   deps: ProviderAccessDeps = productionProviderAccessDeps,

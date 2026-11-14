@@ -939,7 +939,7 @@ function isConnectedConfigProvider(providerId: string): boolean {
  * THE RULE (first-class, also what routing.test/the simulator reports): with
  * no default chain configured, the route is the FIRST PROVIDER's FIRST
  * NON-SPECIALISED MODEL. "First provider" = the operator's dragged order
- * (Settings -> Providers, stored in the routing store; revision-keyed so a
+ * (Settings -> Accounts, stored in the routing store; revision-keyed so a
  * re-order takes effect on the next resolution). "First model" = the
  * provider's flagship: the first models[] config row that is not a
  * specialist (coding specialists and limited-reasoning rows are skipped --

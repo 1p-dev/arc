@@ -508,7 +508,7 @@ export function createPdfTool(options?: {
       const pdfModelConfig = modelOverride ? {} : resolvePdfModelConfigForTool({ cfg: options?.config, agentDir });
       if (!pdfModelConfig) {
         throw new Error(
-          "No model can read a PDF now: no row of the Reading PDFs list (Image Models, Vision) can serve. Connect a provider on the Providers page, or name a model.",
+          "No model can read a PDF now: no row of the Reading PDFs list (Image Models, Vision) can serve. Connect a provider on the Accounts page, or name a model.",
         );
       }
       const result = await runPdfPrompt({

@@ -233,7 +233,7 @@ describe("runConfigureWizard", () => {
     return mocks.note.mock.calls.filter(([, title]) => title === "Web search").map(([message]) => String(message));
   }
 
-  it("selects a search provider without asking for a key, and says to connect it on the Providers page", async () => {
+  it("selects a search provider without asking for a key, and says to connect it on the Accounts page", async () => {
     await startWebSection();
 
     expect(mocks.clackText).not.toHaveBeenCalled();
@@ -247,7 +247,7 @@ describe("runConfigureWizard", () => {
     const note = webSearchNotes().at(-1) ?? "";
     expect(note).toContain("Firecrawl Search runs on your Firecrawl connection.");
     expect(note).toContain(
-      "Firecrawl is not connected. Connect Firecrawl on the Providers page (Settings, Providers).",
+      "Firecrawl is not connected. Connect Firecrawl on the Accounts page (Settings, Accounts).",
     );
   });
 

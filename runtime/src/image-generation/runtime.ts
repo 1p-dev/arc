@@ -39,7 +39,7 @@ export { imageGenerationProviderAccess, isImageGenerationProviderConnected };
 /**
  * The connection an adapter is called with, or the sentence a candidate fails
  * with when its connection cannot serve: the seam's reason as plain words with
- * the Providers page, never a throw.
+ * the Accounts page, never a throw.
  */
 async function resolveAdapterConnection(params: {
   provider: ImageGenerationProvider;
@@ -359,7 +359,7 @@ function buildNoImageGenerationModelConfiguredMessage(cfg: PlayerOneConfig): str
     : (curatedImageGenerationChain()[0] ?? "<provider>/<model>");
   return [
     `No image-generation model can serve. Put a model like "${sampleRef}" in the routable list on Image Models, Generation.`,
-    "Its provider must be connected on the Providers page (Settings, Providers), or with the `providers` tool.",
+    "Its provider must be connected on the Accounts page (Settings, Accounts), or with the `providers` tool.",
   ].join(" ");
 }
 
@@ -382,7 +382,7 @@ function buildEmptySelectionPlanMessage(params: { cfg: PlayerOneConfig; plan: Im
     return plan.connectedProviders.length === 0
       ? [
           "No image-generation provider is connected for this request.",
-          "Connect one on the Providers page (Settings, Providers), or with the `providers` tool.",
+          "Connect one on the Accounts page (Settings, Accounts), or with the `providers` tool.",
           ...why,
         ].join(" ")
       : [buildNoImageGenerationModelConfiguredMessage(params.cfg), ...why].join(" ");
@@ -419,7 +419,7 @@ function buildEmptySelectionPlanMessage(params: { cfg: PlayerOneConfig; plan: Im
   return [
     "No image-generation provider is connected for this request.",
     ...(unknown.length > 0 ? [`Unregistered providers in the configured chain: ${unknown.join(", ")}.`] : []),
-    "Connect one on the Providers page (Settings, Providers), or with the `providers` tool.",
+    "Connect one on the Accounts page (Settings, Accounts), or with the `providers` tool.",
   ].join(" ");
 }
 

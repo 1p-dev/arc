@@ -21,7 +21,7 @@
  */
 
 /** Where what a retired setting held lives now, for the boot's change log. */
-export const RETIRED_WEB_SEARCH_KEYS_NOTE = "web search runs on its provider's connection (Providers page)";
+export const RETIRED_WEB_SEARCH_KEYS_NOTE = "web search runs on its provider's connection (Accounts page)";
 
 /** The old shared Brave slot, `tools.web.search.apiKey`. */
 export const RETIRED_SHARED_SEARCH_KEY = "apiKey";

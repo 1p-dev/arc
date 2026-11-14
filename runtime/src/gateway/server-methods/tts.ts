@@ -37,7 +37,7 @@ export const ttsHandlers: GatewayRequestHandlers = {
         fallbackProviders,
         prefsPath,
         // The provider's connection when it speaks on one: connected, or the seam's
-        // reason and the sentence naming the Providers page.
+        // reason and the sentence naming the Accounts page.
         connection: speechProviderConnectionStatus(provider, cfg) ?? null,
         // OpenAI and ElevenLabs speak on their connection (one-provider-connection, phase 6).
         hasOpenAIKey: isTtsProviderConfigured(config, "openai", cfg),

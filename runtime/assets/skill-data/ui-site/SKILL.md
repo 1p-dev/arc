@@ -27,7 +27,7 @@ Branding is one section, **Identity** (name, description, the two images and a l
 Common destinations from here, shown to the operator as readable labels, never bare paths; or use the `page.navigate` panel command when they ask to be taken there:
 
 - Runtime (toggles, cache flush, restart, versions) -- `/admin/gateway`
-- Providers -- `/admin/providers`
+- Accounts -- `/admin/accounts`
 - Models default chain -- `/admin/models`
 - Chat Index -- `/admin/search`
 - Fold -- `/admin/fold`

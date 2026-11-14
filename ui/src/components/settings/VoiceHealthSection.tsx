@@ -155,7 +155,7 @@ export function VoiceHealthSection() {
       });
     }
 
-    // 3: The voice providers' connections (Settings, Providers): voice keeps no key of its own.
+    // 3: The voice providers' connections (Settings, Accounts): voice keeps no key of its own.
     updateCheck(3, { status: "running" });
     try {
       const t0 = performance.now();
@@ -168,7 +168,7 @@ export function VoiceHealthSection() {
         status: connected.length > 0 && noLiveCalls.length === 0 ? "pass" : "warn",
         detail: connected.length > 0
           ? [`Connected: ${connected.map(voiceProviderLabel).join(", ")}`, ...noLiveCalls.map((connection) => connection.liveCallsMessage)].join(" ")
-          : "No voice provider is connected. Connect OpenAI or ElevenLabs on the Providers page.",
+          : "No voice provider is connected. Connect OpenAI or ElevenLabs on the Accounts page.",
         durationMs: ms,
       });
     } catch (err) {

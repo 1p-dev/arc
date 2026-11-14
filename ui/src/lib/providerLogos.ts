@@ -114,7 +114,7 @@ export const PROVIDER_LOGOS: Record<string, ProviderLogoAsset> = {
   groq: file("groq.svg"),
   vllm: file("vllm.svg"),
   sglang: file("sglang.png"),
-  // Voice and embedding providers: no chat rows, but they show on the Providers page.
+  // Voice and embedding providers: no chat rows, but they show on the Accounts page.
   deepgram: file("deepgram.svg"),
   elevenlabs: file("elevenlabs.svg"),
   voyage: file("voyage.svg"),

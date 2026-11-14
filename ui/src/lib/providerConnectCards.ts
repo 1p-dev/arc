@@ -1,7 +1,7 @@
 /**
  * The generic connect card's data, read from `providers.available` (C3).
  *
- * A provider the catalogue curates can be connected from the Providers page
+ * A provider the catalogue curates can be connected from the Accounts page
  * without a hand-written card: its KNOWN_PROVIDERS entry declares a `card`
  * (the copy below), and its catalogue file may declare an `account` block
  * (terms and billing notes, and whether an account can be on a plan). The

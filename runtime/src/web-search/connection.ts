@@ -16,7 +16,7 @@ import type { WebSearchConnection } from "../plugins/types.js";
  * fetch's Firecrawl step and the Tavily and Firecrawl tools ask the provider
  * access seam, and the one place a missing connection becomes the answer the
  * agent reads: the seam's reason as a value, with a plain sentence that names
- * the provider and the Providers page. A missing connection is an answer,
+ * the provider and the Accounts page. A missing connection is an answer,
  * never a throw.
  */
 

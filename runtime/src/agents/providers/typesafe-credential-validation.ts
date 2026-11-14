@@ -23,7 +23,7 @@ function isOfficialTypeSafeBaseUrl(baseUrl?: string): boolean {
 
 /**
  * Verify a TypeSafe key before `providers.connect` links it. TypeSafe is a
- * judgment-only provider, so there is no chat model for the Providers page's
+ * judgment-only provider, so there is no chat model for the Accounts page's
  * Test button to probe; without this a mistyped key would sit "configured" until
  * the first `decide` call failed. GET /v1/models answers 200 for a live key and
  * 401 for anything else, spends no tokens, and has no side effects (verified

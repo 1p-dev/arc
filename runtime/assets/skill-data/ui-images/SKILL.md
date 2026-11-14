@@ -20,15 +20,15 @@ The page is **Image Models**. It has two tabs, each its own route: **Generation*
 
 - **Generating images is the `image_generate` tool, not this page** -- the page only sets the default the tool falls back to. The `image-generation` skill covers the tool and the per-provider differences (OpenAI uses size; Google and fal use aspect ratio plus resolution); its `list` action shows the available image models and what each needs.
 - **Describing an image** is the `oc_image` tool, or happens by itself when an image arrives for a chat model that cannot see it; the page only sets which model does it.
-- **What can appear here** comes from the model catalogue; the `models` tool lists it. A provider can be picked once it is connected on the Providers page.
+- **What can appear here** comes from the model catalogue; the `models` tool lists it. A provider can be picked once it is connected on the Accounts page.
 - **Setting the order**: the operator moves rows on this page, or you set the first row with the `models` tool's `set` (setting `image-generation` or `image-description`, a `provider/model` from its `list` with that kind): the row goes first among those the kind uses automatically. As the main agent it applies at once; any other agent's set asks the operator on an approval card in its chat. An agent never moves a row up from below the line: only the operator does, on this page.
 
 ## Related places
 
-Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Providers](/admin/providers)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
+Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Accounts](/admin/accounts)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
 
 - The models that describe images, video and PDFs, when that is what the operator means -- `/admin/images/vision` (the Vision tab; `/admin/images` opens Generation)
-- Connect an image provider -- `/admin/providers`
+- Connect an image provider -- `/admin/accounts`
 - Agent Models (chat, jobs, flows) -- `/admin/models`
 - Per-image cost and usage -- `/admin/usage`
 

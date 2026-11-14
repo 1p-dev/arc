@@ -132,7 +132,7 @@ describe("a call for an agent with no voice of its own", () => {
     await placeKindRows({ "live-voice": ["elevenlabs", "openai"] });
     connectedVoiceProviders.mockReturnValue([]);
     resolveVoiceCallConnections.mockRejectedValue(
-      new Error("ElevenLabs is not connected. Connect it on the Providers page."),
+      new Error("ElevenLabs is not connected. Connect it on the Accounts page."),
     );
     const outcome = await start();
     expect(outcome.ok).toBe(false);
@@ -155,7 +155,7 @@ describe("an agent with a voice of its own", () => {
     getAgentVoiceConfig.mockReturnValue({ ttsProvider: "openai", sttProvider: "openai" });
     connectedVoiceProviders.mockReturnValue(["elevenlabs"]);
     resolveVoiceCallConnections.mockRejectedValue(
-      new Error("OpenAI is not connected. Connect it on the Providers page."),
+      new Error("OpenAI is not connected. Connect it on the Accounts page."),
     );
     await placeKindRows({ "live-voice": ["elevenlabs"] });
     const outcome = await start();

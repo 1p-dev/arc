@@ -316,7 +316,7 @@ describe("empty states, rows and the words", () => {
       <Page
         start={[
           row("a", "routable", { billing: "in_your_plan", account: "Claude", accountKind: "subscription" }),
-          row("b", "routable", { billing: "pay_per_use", fix: { reason: "Signed out", action: <a href="/admin/providers">Sign in</a> } }),
+          row("b", "routable", { billing: "pay_per_use", fix: { reason: "Signed out", action: <a href="/admin/accounts">Sign in</a> } }),
         ]}
         renderControls={(r) => <span data-testid={`control-${r.id}`}>control</span>}
         renderFooter={(r) => <span data-testid={`footer-${r.id}`}>footer</span>}

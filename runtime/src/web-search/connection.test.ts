@@ -133,7 +133,7 @@ describe("resolveWebToolConnection", () => {
     ],
     ["unavailable", "provider_unavailable", depsFor({ profiles: braveAccount, resolveKey: async () => undefined })],
   ] as const)(
-    "answers %s with the error code %s, the provider and a sentence naming the Providers page",
+    "answers %s with the error code %s, the provider and a sentence naming the Accounts page",
     async (reason, code, deps) => {
       const resolved = await resolveWebToolConnection({ tool: "tavily_extract", provider: "brave" }, deps);
 

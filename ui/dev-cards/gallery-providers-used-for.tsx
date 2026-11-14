@@ -1,5 +1,5 @@
 /**
- * The Providers page with each account's Used for panel and the last step of adding a provider (routing experience,
+ * The Accounts page with each account's Used for panel and the last step of adding a provider (routing experience,
  * lane 5; frames 1 and 2 of `routing-experience-mockups.md`): the real `ProvidersSection` over a fake gateway that
  * keeps its own places, so a switch, the dialog that asks once and the step's Done all write and read back. Nothing
  * here ships; it sits outside the app's entry graph and is served by `vite` from `ui/` at
@@ -212,7 +212,7 @@ createRoot(document.getElementById("root") as HTMLElement).render(
     <GatewayContext.Provider value={gateway}>
       <SiteAssistProvider>
         <TooltipProvider>
-          <MemoryRouter initialEntries={["/admin/providers"]}>
+          <MemoryRouter initialEntries={["/admin/accounts"]}>
             <Page />
           </MemoryRouter>
         </TooltipProvider>

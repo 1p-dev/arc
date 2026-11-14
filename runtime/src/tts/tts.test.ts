@@ -763,7 +763,7 @@ describe("tts", () => {
           overrides: { provider: "elevenlabs" },
         });
         expect(result.success).toBe(false);
-        expect(result.error).toContain("ElevenLabs is not connected. Connect ElevenLabs on the Providers page");
+        expect(result.error).toContain("ElevenLabs is not connected. Connect ElevenLabs on the Accounts page");
         expect(fetchMock).not.toHaveBeenCalled();
         expect(microsoft).not.toHaveBeenCalled();
       });
@@ -775,7 +775,7 @@ describe("tts", () => {
         connection: "elevenlabs",
         connected: false,
         reason: "needs-api-key",
-        message: expect.stringContaining("Add an API key to ElevenLabs on the Providers page"),
+        message: expect.stringContaining("Add an API key to ElevenLabs on the Accounts page"),
       });
       access.state.set("elevenlabs", "ok");
       expect(tts.speechProviderConnectionStatus("elevenlabs")).toEqual({ connection: "elevenlabs", connected: true });

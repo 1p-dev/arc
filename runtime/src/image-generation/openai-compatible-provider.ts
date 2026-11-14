@@ -238,7 +238,7 @@ export function buildOpenAICompatibleImageGenerationProvider(providerId: string)
       const baseUrl = req.connection?.baseUrl?.trim();
       if (!apiKey) {
         throw new Error(
-          `The ${providerId} connection was not resolved for this call. Connect it on the Providers page.`,
+          `The ${providerId} connection was not resolved for this call. Connect it on the Accounts page.`,
         );
       }
       if (!baseUrl) {

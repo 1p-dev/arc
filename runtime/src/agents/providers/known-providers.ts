@@ -55,13 +55,13 @@ export interface KnownProvider {
    * to say so. `providers.available` is built from plugin registrations, and the
    * agent `providers` tool refuses any id missing from it, so a runtime-native
    * provider (no extension, no chat models) would be connectable from the
-   * Providers page yet "unknown" to an agent. Declaring the auth kind here is
+   * Accounts page yet "unknown" to an agent. Declaring the auth kind here is
    * what lists it. A provider that has a plugin leaves this unset: the plugin's
    * own auth methods are the truth.
    */
   agentConnectableAuth?: "api_key";
   /**
-   * The generic connect card's copy. Set it and the Providers page offers this
+   * The generic connect card's copy. Set it and the Accounts page offers this
    * provider under "Add a provider" with an API-key form, built from these
    * fields and `displayName`; leave it out and no generic card is shown. A
    * provider with a hand-written card in the UI never sets it. Caveats about
@@ -670,7 +670,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
   // convention for a non-chat provider: they are the store's connection tags,
   // and nothing chat-dispatches a row that carries no `api` of its own. The
   // judge service's TypeSafe adapter owns the real wire format. No `envVars`:
-  // the key arrives through the vault (Providers page or the `providers` tool),
+  // the key arrives through the vault (Accounts page or the `providers` tool),
   // and naming an env var the runtime does not resolve would be a false hint.
   typesafe: {
     id: "typesafe",
@@ -684,7 +684,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
   // Voyage AI -- EMBEDDING models only (catalog/models/voyage.jsonc, its
   // `embedding` block). Like TypeSafe it has no chat models and no plugin, so
   // `agentConnectableAuth` lists it for an agent's `providers` tool, and the
-  // card lists it on the Providers page. curated:true keeps discovery off (its
+  // card lists it on the Accounts page. curated:true keeps discovery off (its
   // GET /v1/models answers 404). `type`/`api` are the store's connection tags
   // only: memory search's Voyage adapter owns the wire format and reaches the
   // key through the provider access seam (provider-access.ts).

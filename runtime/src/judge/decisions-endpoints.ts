@@ -116,7 +116,7 @@ export function decisionsEndpointsFrom(records: readonly ProviderRecord[]): Deci
 
 /**
  * The endpoints in the operator's provider order (the routing store's
- * `providerOrder`, which the Providers page writes): the one order providers
+ * `providerOrder`, which the Accounts page writes): the one order providers
  * have. An endpoint the order does not list comes after every one it does, and
  * endpoints the order does not separate keep the order they were connected in.
  */

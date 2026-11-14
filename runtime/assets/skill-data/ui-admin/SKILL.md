@@ -1,6 +1,6 @@
 ---
 name: ui-admin
-description: "Router for the Admin area (/admin). Load when the operator asks about an Admin page whose page skill is not yet known: Branding, Runtime, Providers, Agent Models, Decision Models, Image Models, Embedding Models, Voice Models, LLM Endpoints, Messaging, Phone lines, Webhooks, Alerts, Sharing, MCP, Vault, API keys, Devices, Engram, Skills, Fold, Chat Index, Resources, Usage or Backups."
+description: "Router for the Admin area (/admin). Load when the operator asks about an Admin page whose page skill is not yet known: Branding, Runtime, Accounts, Agent Models, Decision Models, Image Models, Embedding Models, Voice Models, LLM Endpoints, Messaging, Phone lines, Webhooks, Alerts, Sharing, MCP, Vault, API keys, Devices, Engram, Skills, Fold, Chat Index, Resources, Usage or Backups."
 tags: [admin, admin-menu, overview, back-to-site, settings, configure, supervise, installation, memory-models, decision-models, judgement-models, large-judgement-models, background-tasks, maintenance]
 parent: ui-assistant
 metadata:
@@ -29,7 +29,7 @@ Match the page in front of the operator to its skill -- one hop, not the family:
 | User (`/admin/user`) | the `ui-site` skill | a link to the operator's contact card (their name, line, picture, timezone and notes for agents live there), and the browser-local theme |
 | Usage (`/admin/usage`) | -- (info) | two tabs: **Overview** (token and cost totals, an over-time chart of Tokens, Cost or Messages that opens on Tokens, and breakdowns by model and by agent, over Today, the last 7, 30 or 90 days or All Time; a notice says the figures are estimates, with turns a subscription or plan serves recorded at $0) and **API calls** (`/admin/usage/calls`, one row per call external apps made through the LLM endpoints) |
 | Backups (`/admin/backups`) | the `backup-router` skill (the page itself: the `ui-backups` skill) | back up, move or restore the whole instance: the Backup tab, the Restore tab (`/admin/backups/restore`), the Log tab (`/admin/backups/log`), and per-type sections and Import chosen items in its "..." menu |
-| Providers (`/admin/providers`) | the `ui-providers` skill | connected AI services, signed-in accounts, healing stale models |
+| Accounts (`/admin/accounts`) | the `ui-providers` skill (the skill keeps its old name) | the accounts with AI providers: sign-in, what each is used for, healing stale models; was Providers, and `/admin/providers` redirects here |
 | Agent Models (`/admin/models`) | the `ui-models` skill | model routing for agents (chat, jobs, flows): default chain, effort defaults, rules, simulate, and the web search model |
 | Decision Models (`/admin/decision-models`) | the `ui-decision-models` skill | the model the decide tool answers typed questions with when a call names none |
 | Image Models (`/admin/images`) | the `ui-images` skill | two tabs: **Generation** (the default image-generation model) and **Vision** (`/admin/images/vision`, the models that describe the images, videos and PDFs agents are sent) |
@@ -58,6 +58,6 @@ Sub-tabs are separate routes throughout: Agent Models has Default (`/admin/model
 
 **Redirects.** `/settings/*`, `/manage/*` and bare paths such as `/skills`, `/usage`, `/devices`, `/backups` and `/debug/logs` redirect permanently into their `/admin/*` home, keeping their sub-path. Use the `/admin/*` form when pointing an operator somewhere.
 
-A question asked from one page about another (a models question from Providers) just pulls that sibling skill the same way.
+A question asked from one page about another (a models question from Accounts) just pulls that sibling skill the same way.
 
 Standing rule from the `ui-assistant` skill: the operator can see the page. Don't open by reciting the cards, rows, or toggles on screen -- answer the question, act with your tools, and name only what the page is not currently showing.

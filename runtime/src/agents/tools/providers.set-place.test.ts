@@ -56,7 +56,7 @@ describe("providers tool: set_place", () => {
       requests.length = 0;
       const result = await setPlace({ profileId: "openai:default", place: "routable", kind });
       expect(result, kind).toMatchObject({ status: "error", error: "operator_only" });
-      expect(String(result.message), kind).toContain("/admin/providers");
+      expect(String(result.message), kind).toContain("/admin/accounts");
       expect(requests, kind).toEqual([]);
     }
   });

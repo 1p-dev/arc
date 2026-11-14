@@ -60,7 +60,7 @@ export function liveVoiceKindOrder(deps: LiveVoiceDeps): KindOrder {
  * The provider a call for an agent with no voice of its own starts on: the
  * first row that can serve, else the first row of the list, so a start that
  * cannot be served fails with that provider's own reason (the connection's
- * sentence, naming the Providers page), as a start always did.
+ * sentence, naming the Accounts page), as a start always did.
  */
 export function chooseLiveVoiceProvider(order: KindOrder): string | undefined {
   return (order.candidates[0] ?? order.routable[0]?.row)?.provider;

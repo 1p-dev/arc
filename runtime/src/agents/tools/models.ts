@@ -368,7 +368,7 @@ const COMPACT_LEGEND =
   "inputs · image=GENERATES images. route:ignored=operator ignore; route:quarantined=automatic routing " +
   "currently skips the model after an availability failure. Both remain manually selectable. " +
   "off:provider=the operator switched this PROVIDER off (no model of it can be picked, pinned or " +
-  "routed -- you cannot change that; point at Settings → Providers) · off:account=every account " +
+  "routed -- you cannot change that; point at Settings → Accounts) · off:account=every account " +
   "of the provider is off · off:model=model unavailable · cooled=temporarily cooling. " +
   ROW_DECISION_LEGEND +
   " A row that is not routable is still selectable and serves when chosen on purpose; routing never picks it or fails " +

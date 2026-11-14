@@ -179,9 +179,9 @@ describe("legacy migrate retired memory search provider settings", () => {
     });
     expect(res.changes).toEqual(
       expect.arrayContaining([
-        "Removed retired agents.defaults.memorySearch.remote.apiKey: a remote provider embeds on its connection (Providers page), and Ollama on models.providers.ollama.",
-        "Removed retired agents.defaults.memorySearch.remote.baseUrl: a remote provider embeds on its connection (Providers page), and Ollama on models.providers.ollama.",
-        "Removed retired agents.defaults.memorySearch.remote.headers: a remote provider embeds on its connection (Providers page), and Ollama on models.providers.ollama.",
+        "Removed retired agents.defaults.memorySearch.remote.apiKey: a remote provider embeds on its connection (Accounts page), and Ollama on models.providers.ollama.",
+        "Removed retired agents.defaults.memorySearch.remote.baseUrl: a remote provider embeds on its connection (Accounts page), and Ollama on models.providers.ollama.",
+        "Removed retired agents.defaults.memorySearch.remote.headers: a remote provider embeds on its connection (Accounts page), and Ollama on models.providers.ollama.",
       ]),
     );
     // Names only: no value reaches the change log the boot prints.
@@ -202,7 +202,7 @@ describe("legacy migrate retired memory search provider settings", () => {
     expect(res.config?.agents?.list?.[0]?.memorySearch).toEqual({ provider: "openai" });
     expect(res.config?.agents?.list?.[1]?.memorySearch).toEqual({ enabled: false });
     expect(res.changes).toContain(
-      "Removed retired agents.list.0.memorySearch.remote.apiKey: a remote provider embeds on its connection (Providers page), and Ollama on models.providers.ollama.",
+      "Removed retired agents.list.0.memorySearch.remote.apiKey: a remote provider embeds on its connection (Accounts page), and Ollama on models.providers.ollama.",
     );
     expect(JSON.stringify(res.config)).not.toContain("fixture-item");
   });
@@ -236,7 +236,7 @@ describe("legacy migrate retired web search provider settings", () => {
   // Inert fixture values, never real keys.
   const STALE_KEY = "fixture-stale-search-key"; // secret-scan-ok: inert fixture
   const VAULT_REF = { source: "vault", provider: "player-one", id: "fixture-search-item" } as const;
-  const NOTE = "web search runs on its provider's connection (Providers page)";
+  const NOTE = "web search runs on its provider's connection (Accounts page)";
 
   it("removes the shared slot and a legacy block's key and endpoint, and keeps the settings that move to the plugin", () => {
     const res = migrateLegacyConfig({

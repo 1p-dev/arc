@@ -9,7 +9,7 @@ import { UsedForList, UsedForRowLine } from "./UsedForRows";
 import { usedForCounts, usedForNote, usedForSummary } from "./usedForWords";
 
 /**
- * An account's Used for panel on the Providers page (routing experience,
+ * An account's Used for panel on the Accounts page (routing experience,
  * section 05, frame 1): a row for each kind the runtime says it serves, with
  * how the use bills and a switch. Switching a use that can bill on asks once,
  * with the dialog every page shares; switching anything off writes at once,

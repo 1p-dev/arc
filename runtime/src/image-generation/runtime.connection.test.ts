@@ -111,7 +111,7 @@ describe("image generation on the provider's connection, with the real seam", ()
     writeAuthStore({});
 
     await expect(generateImage({ cfg: OLD_CONFIG, prompt: "a lighthouse", agentDir })).rejects.toThrow(
-      "fal is not connected. Connect fal on the Providers page",
+      "fal is not connected. Connect fal on the Accounts page",
     );
     expect(seen).toHaveLength(0);
   });
@@ -126,7 +126,7 @@ describe("image generation on the provider's connection, with the real seam", ()
     } as never);
 
     await expect(generateImage({ cfg: OLD_CONFIG, prompt: "a lighthouse", agentDir })).rejects.toThrow(
-      "fal is switched off on the Providers page",
+      "fal is switched off on the Accounts page",
     );
     expect(seen).toHaveLength(0);
   });

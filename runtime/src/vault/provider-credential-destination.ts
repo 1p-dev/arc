@@ -42,7 +42,7 @@ function isFreshCaptureFor(params: {
     return false;
   }
   const namedProvider = provenance?.provider?.trim().toLowerCase();
-  // The Providers page's capture names the provider it was typed for.
+  // The Accounts page's capture names the provider it was typed for.
   if (provenance?.sourceType === "provider-ui-capture") {
     return namedProvider === params.provider;
   }
@@ -71,7 +71,7 @@ function isFreshCaptureFor(params: {
  *
  * - never a known provider's: its keys go to its own endpoints only, and a
  *   custom endpoint connects under a name of its own;
- * - a fresh capture: the Providers page's for this provider, or a form card's
+ * - a fresh capture: the Accounts page's for this provider, or a form card's
  *   secret field the asking agent requested, made in the last half hour;
  * - otherwise only a key whose provenance names this connection, at the
  *   endpoint its stored connection already has.
@@ -107,5 +107,5 @@ export function providerCredentialDestinationProblem(params: {
   ) {
     return undefined;
   }
-  return "credentialRef is a key already in the Vault, and a custom endpoint takes only a key entered for it: enter the key for this endpoint (the Providers page, or a secret field)";
+  return "credentialRef is a key already in the Vault, and a custom endpoint takes only a key entered for it: enter the key for this endpoint (the Accounts page, or a secret field)";
 }

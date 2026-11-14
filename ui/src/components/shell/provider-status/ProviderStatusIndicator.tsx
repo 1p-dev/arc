@@ -685,7 +685,7 @@ function ProviderStatusTab({
                 ) : signedOut ? (
                   <>
                     <NoticeText>Signed out: this account's sign-in has expired.</NoticeText>
-                    <NoticeText>Reconnect it under Settings → Providers to use it again.</NoticeText>
+                    <NoticeText>Reconnect it under Settings → Accounts to use it again.</NoticeText>
                   </>
                 ) : (
                   <>
@@ -786,7 +786,7 @@ export function ProviderStatusIndicator({ variant = "corner" }: ProviderStatusIn
   // tile class's own 76px). See fitTilesToTrack.
   const [tileBasis, setTileBasis] = useState<number | null>(null);
 
-  // The operator's provider order, the same list the Providers page sorts its
+  // The operator's provider order, the same list the Accounts page sorts its
   // cards by. Read when the panel opens as well as on connect, so a reorder
   // made on that page is reflected the next time the panel is looked at
   // instead of on the next reload.
@@ -1359,7 +1359,7 @@ export function ProviderStatusIndicator({ variant = "corner" }: ProviderStatusIn
                 type="button"
                 onClick={() => {
                   setOpen(false);
-                  navigate("/admin/providers");
+                  navigate("/admin/accounts");
                 }}
                 className="shrink-0 rounded-md px-2 py-1 text-sm font-medium text-primary transition-colors hover:bg-accent"
               >

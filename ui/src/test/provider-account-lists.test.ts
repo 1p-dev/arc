@@ -4,7 +4,7 @@ import { planReorder, type AccountListRow } from "@/lib/providerAccountLists";
 
 const row = (id: string): AccountListRow => ({ id, provider: id.split(":")[0] });
 
-// The Providers page's one list of accounts, in the order the runtime reads
+// The Accounts page's one list of accounts, in the order the runtime reads
 // them: a move writes the accounts' order or the providers' order, nothing else.
 describe("a move in the list of accounts", () => {
   it("onto another account of the same provider reorders that provider's accounts", () => {

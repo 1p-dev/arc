@@ -304,7 +304,7 @@ describe("provider-usage.load", () => {
             reason: "auth_permanent",
             severity: "error",
             title: "Claude credentials rejected",
-            message: "Reconnect this Claude account under Settings → Providers.",
+            message: "Reconnect this Claude account under Settings → Accounts.",
             action: "reconnect",
             actionLabel: "Reconnect Claude",
             attention: true,

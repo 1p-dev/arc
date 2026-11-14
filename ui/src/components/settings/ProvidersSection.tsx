@@ -48,7 +48,7 @@ import {
   UsedForNeedsRebuild,
 } from "@/gateway/accountUsedFor";
 import { useModelPurposes } from "@/gateway/modelPurposesApi";
-import { useRegisterProviderAddTrigger } from "@/components/settings/provider-add-trigger";
+import { useRegisterAccountCount, useRegisterProviderAddTrigger } from "@/components/settings/provider-add-trigger";
 // The choosing surfaces' shared presentation module owns availability copy and
 // tones (ruling 23). This row states an ACCOUNT-scoped sentence the module's
 // model-scoped one cannot, but the deadline FORMAT is the same fact on every
@@ -457,7 +457,7 @@ function showRemoveError(label: string, message?: string): void {
 
 const PROVIDERS_ASSIST_DEF = defineAssist({
   id: "settings-providers",
-  title: "Providers",
+  title: "Accounts",
   coverage: {
     level: "partial",
     notes:
@@ -467,7 +467,7 @@ const PROVIDERS_ASSIST_DEF = defineAssist({
       "connect or remove API-key and custom providers, set provider and account order, and fix stale model lists.",
   },
   summary:
-    "Settings → Providers shows one card per connected account, with same-provider accounts grouped together. " +
+    "Settings → Accounts shows one card per connected account, with same-provider accounts grouped together. " +
     "Each card shows its sign-in type, default model, account and plan, plus test, refresh, turn-off and remove " +
     "controls. Turning an account off parks it for a chosen time or until it is turned back on: it stays " +
     "connected and signed in, nothing routes to it meanwhile, and reconnecting the account also turns it back " +
@@ -481,7 +481,7 @@ const PROVIDERS_ASSIST_DEF = defineAssist({
   skills: ["ui-providers"],
   panel: {
     autoOpen: true,
-    title: "Providers",
+    title: "Accounts",
     placeholder: "Ask about your connected services…",
     greeting: "I can check which services are connected, what each is signed in as, and fix stale model lists.",
   },
@@ -562,7 +562,7 @@ function ProviderAccountActionItem({
 }
 
 /**
- * The Providers page's header actions: routing.
+ * The Accounts page's header actions: routing.
  *
  * Routing is the question this page raises and cannot answer -- which of these
  * providers actually gets used, and when -- so rather than sending the
@@ -681,7 +681,7 @@ export function ProvidersSection({
       return null;
     }
   });
-  // The last step of adding an account, in the Add provider dialog.
+  // The last step of adding an account, in the Add an account dialog.
   const [lastStep, setLastStep] = useState<{ profileId: string; name: string } | null>(null);
   const purposes = useModelPurposes();
 
@@ -1202,7 +1202,7 @@ export function ProvidersSection({
     setShowModal(true);
   }, []);
 
-  // The page title's own "Add provider" button (Settings.tsx's PageHeader
+  // The page title's own "Add an account" button (Settings.tsx's PageHeader
   // actions) opens this same dialog; hidden while the list is empty, since
   // the empty state carries its own quick-add CTA. Memoized: the registered
   // function's identity must stay stable across renders, or re-registering
@@ -1213,6 +1213,7 @@ export function ProvidersSection({
     [providersPresent, openModal],
   );
   useRegisterProviderAddTrigger(addProviderTrigger);
+  useRegisterAccountCount(embedded || loading || accountRows.length === 0 ? null : accountRows.length);
 
   // The row of an account whose last step was closed early offers it again,
   // in the same dialog.
@@ -2160,7 +2161,7 @@ export function ProvidersSection({
   const rowParts = new Map(orderedProviders.map((row, index) => [row.id, accountRowParts(row, index)]));
 
   return (
-    // No card wrapper: this section IS the Providers page body, so a card here
+    // No card wrapper: this section IS the Accounts page body, so a card here
     // was a container inside the page container. `embedded` now only marks the
     // in-modal use, which already sits on its own surface.
     <div className="space-y-4">
@@ -2215,7 +2216,7 @@ export function ProvidersSection({
             rows={accountRows}
             line={false}
             label="Accounts"
-            automaticHeading="Accounts"
+            automaticHeading={embedded ? "Accounts" : undefined}
             automaticHint="Tried in this order when more than one can serve."
             onChange={(_next, move) => void handleListMove(move)}
             disabled={movingAccount}
@@ -2231,7 +2232,7 @@ export function ProvidersSection({
       )}
 
       {/* Embedded (the first-run and update gates) has no page header to carry
-          the top-right "Add provider" action, so it keeps its own button here;
+          the top-right "Add an account" action, so it keeps its own button here;
           the real Settings page gets it from the title row instead. */}
       {embedded && providers.length > 0 && (
         <button
@@ -2239,7 +2240,7 @@ export function ProvidersSection({
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors whitespace-nowrap"
         >
           <Plus className="w-3.5 h-3.5 shrink-0" />
-          Add provider
+          Add an account
         </button>
       )}
 
@@ -2291,7 +2292,7 @@ export function ProvidersSection({
             <>
           <DialogHeader className="shrink-0 border-b border-border px-6 pb-4 pt-5 pr-12">
             <DialogTitle className="text-base">
-              {modalProviderId ? "Re-authenticate" : addingName ? `Add ${addingName}` : "Add a provider"}
+              {modalProviderId ? "Re-authenticate" : addingName ? `Add ${addingName}` : "Add an account"}
             </DialogTitle>
             <DialogDescription className="sr-only">
               Choose and connect an AI provider.

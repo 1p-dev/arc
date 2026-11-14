@@ -67,7 +67,7 @@ Pages subscribe to runtime events, so you act on a page by using your normal too
 
 Two ways, with a hard consent line between them:
 
-- **Default: a link.** Root-relative routes (`[Providers](/admin/providers)`) open in place when clicked — the click IS the consent. Offer links freely whenever another page is relevant.
+- **Default: a link.** Root-relative routes (`[Accounts](/admin/accounts)`) open in place when clicked — the click IS the consent. Offer links freely whenever another page is relevant.
 - **Direct move: `panel_command` with `page.navigate`** (path = a root-relative route). Call it ONLY when the operator explicitly asked to be taken somewhere ("take me there", "open that page") or has just said yes to your offer. Never redirect as a surprise — being moved off a page they were reading is hostile. It works only while the web UI is open; on any other surface give a full URL instead.
 
 Routes come from the `web-ui-pages` skill in both cases — never guess one.

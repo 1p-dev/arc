@@ -1,8 +1,8 @@
 /**
  * A voice provider's connection, as `voice.connections` answers: it can serve
  * voice, or the provider access seam's reason and the sentence naming the
- * Providers page. Voice keeps no key of its own: a provider is connected once,
- * on the Providers page, for every kind of model it offers. A connected
+ * Accounts page. Voice keeps no key of its own: a provider is connected once,
+ * on the Accounts page, for every kind of model it offers. A connected
  * provider also says whether it takes live calls: a connection with an
  * endpoint of its own speaks replies there but takes no live call, and
  * `liveCallsMessage` is the runtime's sentence a call would be refused with.

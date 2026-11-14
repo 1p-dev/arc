@@ -168,7 +168,7 @@ describe("ProvidersSection credential changes", () => {
                 reason: "auth",
                 severity: "error",
                 title: "ChatGPT sign-in expired",
-                message: "Reconnect this ChatGPT account under Settings → Providers.",
+                message: "Reconnect this ChatGPT account under Settings → Accounts.",
                 action: "reconnect",
                 actionLabel: "Reconnect ChatGPT",
                 attention: true,
@@ -198,7 +198,7 @@ describe("ProvidersSection credential changes", () => {
     fireEvent.click(screen.getByRole("button", { name: "Test" }));
     expect(await screen.findByText("ChatGPT sign-in expired")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Add provider" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add an account" }));
     fireEvent.click(await screen.findByRole("button", { name: "Complete provider sign-in" }));
 
     await waitFor(() => {
@@ -257,15 +257,15 @@ describe("ProvidersSection credential changes", () => {
     expect(screen.queryByRole("button", { name: "Sign in again" })).not.toBeInTheDocument();
   });
 
-  it("returns focus to Add provider when the provider picker closes", async () => {
+  it("returns focus to Add an account when the provider picker closes", async () => {
     render(<ProvidersSection embedded />);
 
     await screen.findByText("ChatGPT");
-    const addProvider = screen.getByRole("button", { name: "Add provider" });
+    const addProvider = screen.getByRole("button", { name: "Add an account" });
     addProvider.focus();
     fireEvent.click(addProvider);
 
-    expect(await screen.findByRole("heading", { name: "Add a provider" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Add an account" })).toBeInTheDocument();
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(addProvider).toHaveFocus();

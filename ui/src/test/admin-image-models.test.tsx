@@ -250,8 +250,8 @@ describe("Image Models: image generation, on the Generation tab", () => {
     expect(keysIn(routableIn("image-generation"))).toEqual([CODEX.key, OPENAI.key]);
     const row = rowIn("image-generation", OPENAI.key);
     expect(within(row).getByText(/^Its accounts can't be used right now\./)).toBeTruthy();
-    expect(within(row).getByRole("link", { name: "Open Providers" }).getAttribute("href")).toBe("/admin/providers");
-    expect(within(sectionOf("image-generation")).getByRole("link", { name: "Add a provider" })).toBeTruthy();
+    expect(within(row).getByRole("link", { name: "Open Providers" }).getAttribute("href")).toBe("/admin/accounts");
+    expect(within(sectionOf("image-generation")).getByRole("link", { name: "Add an account" })).toBeTruthy();
   });
 
   it("says why a key's model is below the line, and asks before it is used automatically", async () => {

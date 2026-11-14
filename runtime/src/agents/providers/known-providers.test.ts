@@ -183,7 +183,7 @@ describe("Deepgram's regions", () => {
 
 describe("the transcription providers' connections", () => {
   // Every provider the catalogue transcribes with can be connected from the
-  // Providers page (plan one-provider-connection, phase 5), since transcription
+  // Accounts page (plan one-provider-connection, phase 5), since transcription
   // takes its key from the connection and nothing else. Player One Provider is
   // the platform's own, never connected by an operator.
   const NOT_CONNECTED_HERE = new Set(["player-one-voice"]);
@@ -218,7 +218,7 @@ describe("the transcription providers' connections", () => {
 describe("the voice providers' connections", () => {
   // A live call, audio_say and spoken replies take a voice provider's key from
   // its connection (plan one-provider-connection, phase 6), so every provider a
-  // live call can use is connected from the Providers page.
+  // live call can use is connected from the Accounts page.
   it("has a connection entry for every voice call provider", () => {
     for (const provider of VOICE_CALL_PROVIDERS) {
       expect(KNOWN_PROVIDERS[provider], provider).toBeDefined();

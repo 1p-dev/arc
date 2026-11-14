@@ -40,11 +40,11 @@ Every page below is its own route, and so is every sub-tab, so a link opens exac
 | `/admin/backups/log` | Backups: Log | What has been backed up, restored, moved or deleted here, and when. |
 | `/admin/backups/<section>` | Backups: one "..." section | `projects` (the Project Bundle), `agents`, `skills`, `flows-jobs`, `workspaces`, `memory-spaces`, `scheduled-tasks`, `contacts` and `chats`; the menu's first entry, Back up or restore everything, leads back to the tabs. |
 
-## Models
+## AI Providers
 
 | Route | Page | What the operator does here |
 |-------|------|------------------------------|
-| `/admin/providers` | Providers | Connect AI providers (OAuth or API key) and manage their accounts. Drag to set the order, which decides which is tried first. Keys are held in the vault. |
+| `/admin/accounts` | Accounts | Connect an account with each AI provider (OAuth or API key) and manage it. Drag to set the order, which decides which is tried first. Keys are held in the vault. |
 | `/admin/models` | Agent Models: Default | The models agents use when no rule matches: the first answers, the rest are fallbacks. Edits auto-save. |
 | `/admin/models/effort` | Agent Models: Effort | Installation-wide thinking defaults, global and per-model. An explicit chat setting still wins. |
 | `/admin/models/routing` | Agent Models: Advanced Routing | First-match rules sending particular work to particular models. Rules auto-save; a non-agentic chain gets a warning. |

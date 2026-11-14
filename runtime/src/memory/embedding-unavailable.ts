@@ -26,7 +26,7 @@ export type EmbeddingUnavailable =
 /** Why the model an index is bound to cannot serve: a reason a provider gives, or that the catalogue now serves the model under another id. */
 export type BoundCause = ProviderAccessReason | "does-not-embed" | "model-changed";
 
-/** The provider's name on the Providers page, else its id. */
+/** The provider's name on the Accounts page, else its id. */
 function providerName(provider: string): string {
   return getKnownProvider(provider)?.displayName ?? provider;
 }
@@ -42,14 +42,14 @@ function unavailableParts(unavailable: EmbeddingUnavailable): { cause: string; f
   if (unavailable.reason === "no-provider") {
     return {
       cause: "No embedding provider is connected",
-      fix: `Connect a provider that embeds (${embeddingProviderNames()}) on the Providers page.`,
+      fix: `Connect a provider that embeds (${embeddingProviderNames()}) on the Accounts page.`,
     };
   }
   if (unavailable.reason === "index-bound") {
     const name = providerName(unavailable.provider);
     const why: Record<BoundCause, string> = {
       "not-connected": `${name} is not connected`,
-      "switched-off": `${name} is switched off on the Providers page`,
+      "switched-off": `${name} is switched off on the Accounts page`,
       unavailable: `${name} has no account that can serve right now`,
       "needs-api-key": `${name} is connected by a sign-in, and embeddings need an API key`,
       "kept-out": `${name}'s account is not used automatically for memory search`,
@@ -58,7 +58,7 @@ function unavailableParts(unavailable: EmbeddingUnavailable): { cause: string; f
     };
     return {
       cause: `The memory index is built on ${unavailable.model}, and ${why[unavailable.cause]}`,
-      fix: "Fix that on the Providers page. The index is never rebuilt on another model by itself: rebuilding it is the operator's choice, on Admin > Embedding Models.",
+      fix: "Fix that on the Accounts page. The index is never rebuilt on another model by itself: rebuilding it is the operator's choice, on Admin > Embedding Models.",
     };
   }
   const name = providerName(unavailable.provider);
@@ -71,22 +71,22 @@ function unavailableParts(unavailable: EmbeddingUnavailable): { cause: string; f
     case "not-connected":
       return {
         cause: `${name} is not connected`,
-        fix: `Connect ${name} on the Providers page, or choose another embedding model.`,
+        fix: `Connect ${name} on the Accounts page, or choose another embedding model.`,
       };
     case "switched-off":
       return {
-        cause: `${name} is switched off on the Providers page`,
+        cause: `${name} is switched off on the Accounts page`,
         fix: "Switch it on there, or choose another embedding model.",
       };
     case "unavailable":
       return {
         cause: `${name} has no account that can serve right now`,
-        fix: "Check its accounts on the Providers page.",
+        fix: "Check its accounts on the Accounts page.",
       };
     case "needs-api-key":
       return {
         cause: `${name} is connected by a sign-in, and embeddings need an API key`,
-        fix: `Add an API key to ${name} on the Providers page.`,
+        fix: `Add an API key to ${name} on the Accounts page.`,
       };
     case "kept-out":
       return {

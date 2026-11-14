@@ -54,7 +54,7 @@ const PROVIDER_ISSUE_PRESENTERS: Record<string, ProviderIssuePresenter> = {
     return {
       title: "Claude sign-in blocked by the organisation",
       message:
-        "This account's organisation does not allow signing in with a Claude subscription, so reconnecting will not help. Add a Claude API key under Settings → Providers, or connect an account whose organisation allows it.",
+        "This account's organisation does not allow signing in with a Claude subscription, so reconnecting will not help. Add a Claude API key under Settings → Accounts, or connect an account whose organisation allows it.",
       action: "replace_credential",
       actionLabel: "Add a Claude API key",
       attention: true,
@@ -66,7 +66,7 @@ const PROVIDER_ISSUE_PRESENTERS: Record<string, ProviderIssuePresenter> = {
     }
     return {
       title: "ChatGPT sign-in expired",
-      message: "Reconnect this ChatGPT account under Settings → Providers.",
+      message: "Reconnect this ChatGPT account under Settings → Accounts.",
       action: "reconnect",
       actionLabel: "Reconnect ChatGPT",
       attention: true,
@@ -93,12 +93,12 @@ function genericProviderIssue(context: ProviderIssueContext): ProviderIssue {
       ? {
           action: "replace_credential" as const,
           actionLabel: "Update API key",
-          message: `Verify or replace this ${label} API key under Settings → Providers.`,
+          message: `Verify or replace this ${label} API key under Settings → Accounts.`,
         }
       : {
           action: "reconnect" as const,
           actionLabel: `Reconnect ${label}`,
-          message: `Reconnect this ${label} account under Settings → Providers.`,
+          message: `Reconnect this ${label} account under Settings → Accounts.`,
         };
 
   switch (context.reason) {

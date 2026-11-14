@@ -16,7 +16,7 @@ export function imageConnection(
   const apiKey = request.connection?.apiKey?.trim(); // secret-scan-ok: the connection's key passed on, no literal
   if (!apiKey) {
     throw new Error(
-      `${request.provider} image generation has no connection. Connect ${request.provider} on the Providers page (Settings, Providers).`,
+      `${request.provider} image generation has no connection. Connect ${request.provider} on the Accounts page (Settings, Accounts).`,
     );
   }
   return { apiKey, baseUrl: (request.connection?.baseUrl?.trim() || defaultBaseUrl).replace(/\/+$/u, "") };

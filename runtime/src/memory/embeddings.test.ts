@@ -410,7 +410,7 @@ describe("a local model that cannot load", () => {
 
   it("points local setup guidance at connecting a provider that embeds", async () => {
     mockMissingLocalEmbeddingDependency();
-    await expect(createLocalProvider()).rejects.toThrow(/gemini, voyage, mistral, perplexity\) on the Providers page/i);
+    await expect(createLocalProvider()).rejects.toThrow(/gemini, voyage, mistral, perplexity\) on the Accounts page/i);
   });
 });
 
@@ -670,14 +670,14 @@ describe("no usable provider: a value, and memory search matches by text", () =>
     expect(result.providerUnavailableReason).toMatch(
       /^No embedding provider is connected, so memory search matches by text only\./,
     );
-    expect(result.providerUnavailableReason).toContain("Providers page");
+    expect(result.providerUnavailableReason).toContain("Accounts page");
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("names the provider and its reason when the chosen provider cannot serve", async () => {
     for (const [reason, phrase] of [
       ["not-connected", "is not connected"],
-      ["switched-off", "is switched off on the Providers page"],
+      ["switched-off", "is switched off on the Accounts page"],
       ["unavailable", "has no account that can serve right now"],
       ["needs-api-key", "is connected by a sign-in, and embeddings need an API key"],
     ] as const) {

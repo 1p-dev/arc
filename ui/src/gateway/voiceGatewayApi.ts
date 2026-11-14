@@ -29,12 +29,12 @@ function classifyGatewayVoiceError(message: string): string {
   if (/no voice.*config|voice.*not.*configured/i.test(lower)) {
     return "This agent has no voice configuration. Set up a TTS voice in the agent's voice settings.";
   }
-  // The runtime's own sentence for a provider whose connection cannot serve names the Providers page: shown as it is.
+  // The runtime's own sentence for a provider whose connection cannot serve names the Accounts page: shown as it is.
   if (/providers page|rejected this api key|permission to use voice/i.test(lower)) {
     return message;
   }
   if (/credential|api.?key|unauthorized|auth/i.test(lower)) {
-    return "The voice provider refused its key. Check its connection on the Providers page (Settings, Providers).";
+    return "The voice provider refused its key. Check its connection on the Accounts page (Settings, Accounts).";
   }
   if (/voice_id.*does not exist|voice.*not found/i.test(lower)) {
     return message + " Update the agent's voice settings with a valid voice ID from your TTS provider.";
@@ -43,7 +43,7 @@ function classifyGatewayVoiceError(message: string): string {
   return message;
 }
 
-/** Each voice provider's connection: connected, or why not and where to fix it (the Providers page). */
+/** Each voice provider's connection: connected, or why not and where to fix it (the Accounts page). */
 export async function listVoiceConnections(gateway: GatewayClient): Promise<VoiceConnectionStatus[]> {
   const response = await gateway.request("voice.connections", {}) as GatewayResponse<{
     providers?: VoiceConnectionStatus[];

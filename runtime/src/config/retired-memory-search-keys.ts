@@ -21,7 +21,7 @@ import { isValidAgentId } from "../routing/session-key.js";
  * Ollama's host, key and headers are its own `models.providers.ollama` block.
  */
 export const RETIRED_MEMORY_SEARCH_KEYS_NOTE =
-  "a remote provider embeds on its connection (Providers page), and Ollama on models.providers.ollama";
+  "a remote provider embeds on its connection (Accounts page), and Ollama on models.providers.ollama";
 
 /**
  * `memorySearch.fallback`, retired with the bound embeddings kind (routable

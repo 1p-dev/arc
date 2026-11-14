@@ -249,7 +249,7 @@ describe("Admin > Voice Models > Speech", () => {
     await waitFor(() => upperList());
     expect(within(rowOf("fixture-voice")).getByText(/^Its accounts can't be used right now\./)).toBeTruthy();
     expect(hasRow("fixture-other")).toBe(false);
-    expect(screen.getByRole("link", { name: "Add a provider" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Add an account" })).toBeTruthy();
   });
 
   it("puts narration's model under the list, one per provider, and says when a saved pick was replaced", async () => {

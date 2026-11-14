@@ -4,7 +4,7 @@
  * counts them (runtime `auth-profiles/onboard-status.ts`, `runsWithoutKey`).
  * A config entry holds no key (an inline key is retired, plan
  * one-provider-connection, phase 7), so any other config-only entry has no
- * connection: the Providers page does not list it as usable, and the re-add
+ * connection: the Accounts page does not list it as usable, and the re-add
  * notice names it. The host's Vertex credentials are not visible here; the
  * runtime lists a Vertex entry itself when the host has them.
  */

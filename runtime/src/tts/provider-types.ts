@@ -7,7 +7,7 @@ export type SpeechSynthesisTarget = "audio-file" | "voice-note";
 
 /**
  * The key and endpoint a speech provider speaks with: the connection
- * (Settings, Providers) of the provider it names in `connection`, handed over
+ * (Settings, Accounts) of the provider it names in `connection`, handed over
  * by the provider access seam just before the call. Never a key from the
  * environment or the speech settings (plan one-provider-connection, phase 6).
  */

@@ -448,7 +448,7 @@ describe("gateway sessions patch", () => {
       expect(result.ok && result.modelRefused).toMatchObject({
         kind: "PROVIDER_SWITCHED_OFF",
         candidate: "openai/gpt-5.2",
-        message: 'Provider "openai" is switched off. Re-enable it under Settings → Providers to use "openai/gpt-5.2".',
+        message: 'Provider "openai" is switched off. Re-enable it under Settings → Accounts to use "openai/gpt-5.2".',
       });
 
       // Switched back on: the same patch is accepted.

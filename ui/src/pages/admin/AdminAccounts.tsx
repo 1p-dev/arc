@@ -1,5 +1,5 @@
 import SettingsSurface from "@/pages/Settings";
 
-export default function AdminProviders() {
+export default function AdminAccounts() {
   return <SettingsSurface tab="Providers" />;
 }

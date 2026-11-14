@@ -394,7 +394,7 @@ describe("run-level fallback failure event", () => {
           expect(event?.data?.error).toContain("OpenAI is connected");
           expect(event?.data?.modelFailure).toMatchObject({
             reason: "auth",
-            action: { path: "/admin/providers" },
+            action: { path: "/admin/accounts" },
             availableProviders: [{ provider: "openai", label: "OpenAI" }],
           });
         } finally {

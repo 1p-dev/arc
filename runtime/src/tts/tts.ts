@@ -559,7 +559,7 @@ function resolveEdgeOutputFormat(config: ResolvedTtsConfig): string {
 /**
  * Whether a speech provider that speaks on a connection (`connection` in its
  * registration) can serve now, and if not, the seam's reason and the sentence
- * naming the Providers page: what speech status shows. Undefined for a
+ * naming the Accounts page: what speech status shows. Undefined for a
  * provider that needs no connection (Microsoft's voice) or is not registered.
  */
 export function speechProviderConnectionStatus(

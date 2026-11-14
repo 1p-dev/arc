@@ -324,7 +324,7 @@ describe("transcribeWithRecordingChain: the next provider when one cannot serve 
     const refused = new Error("Audio transcription failed (HTTP 401): Invalid API Key");
     const notConnected = new MediaUnderstandingSkipError(
       "no-connection",
-      "OpenAI is connected only by a sign-in, and this needs an API key. Add one on the Providers page (Settings, Providers).",
+      "OpenAI is connected only by a sign-in, and this needs an API key. Add one on the Accounts page (Settings, Accounts).",
       "needs-api-key",
     );
     for (const failure of [refused, notConnected]) {

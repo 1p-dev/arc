@@ -20,7 +20,7 @@ type UseVoiceConnectionsResult = {
 /**
  * The voice providers' connections (`voice.connections`). Voice keeps no key
  * of its own: a call, a spoken reply and a voice list run on the provider's
- * one connection, made on the Providers page, so this hook only reads.
+ * one connection, made on the Accounts page, so this hook only reads.
  */
 export function useVoiceConnections(): UseVoiceConnectionsResult {
   const gateway = useGateway();

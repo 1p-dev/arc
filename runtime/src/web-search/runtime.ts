@@ -58,7 +58,7 @@ export function resolveWebSearchEnabled(params: { search?: WebSearchConfig; sand
  * always can; one that runs on a provider's connection can while the provider
  * access seam says that connection serves (connected, switched on, an API-key
  * account able to serve). Read live, without reading a key, so a provider
- * connected on the Providers page counts at once.
+ * connected on the Accounts page counts at once.
  */
 export function webSearchProviderAccess(
   provider: Pick<PluginWebSearchProviderEntry, "connection">,
@@ -150,7 +150,7 @@ function noConnectedSearchProviderNotice(providers: PluginWebSearchProviderEntry
   ];
   const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${names.at(-1)}` : (names[0] ?? "");
   return list
-    ? `No search provider is connected, so this search ran on ${used}, which needs no key. Connecting ${list} on the Providers page (Settings, Providers) gives web search a provider of its own.`
+    ? `No search provider is connected, so this search ran on ${used}, which needs no key. Connecting ${list} on the Accounts page (Settings, Accounts) gives web search a provider of its own.`
     : `No search provider is connected, so this search ran on ${used}, which needs no key.`;
 }
 
@@ -405,7 +405,7 @@ function nothingRoutableResult(order: KindOrder): Record<string, unknown> {
     passedOver,
     message: `web_search cannot run: no search provider in the Web Search list can serve now (${passedOver
       .map((entry) => `${entry.provider}: ${entry.why}`)
-      .join("; ")}). Connect one on the Providers page, or move one into the routable list on the Web Search page.`,
+      .join("; ")}). Connect one on the Accounts page, or move one into the routable list on the Web Search page.`,
   };
 }
 

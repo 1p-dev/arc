@@ -114,7 +114,7 @@ describe("orderEndpointsByOperator: providers have one order, the operator's", (
     api: "openai-decisions" as const,
   });
 
-  it("puts the endpoints in the order the Providers page wrote, and the unlisted after them in the order connected", () => {
+  it("puts the endpoints in the order the Accounts page wrote, and the unlisted after them in the order connected", () => {
     const connected = [endpoint("a"), endpoint("b"), endpoint("c"), endpoint("d")];
     expect(orderEndpointsByOperator(connected, ["c", "B"]).map((e) => e.provider)).toEqual(["c", "b", "a", "d"]);
   });

@@ -1,7 +1,7 @@
 /**
  * "What is my OpenAI key used for?" (the routing experience, lane 8a): the
  * providers tool answers from the runtime's own Used for rows, the ones the
- * Providers page draws, in the page's words, and derives none of them. The
+ * Accounts page draws, in the page's words, and derives none of them. The
  * loopback gateway is replaced.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";

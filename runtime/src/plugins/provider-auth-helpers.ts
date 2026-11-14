@@ -67,7 +67,7 @@ function resolveProviderDefaultEnvVar(provider: string): string {
  * The key an environment variable holds, imported: a profile that only
  * references the environment is not a provider connection (operator,
  * 2026-11-13), so the key itself is stored, in the Vault, as the one-click
- * import on the Providers page does. The value never leaves this process
+ * import on the Accounts page does. The value never leaves this process
  * except into the store.
  */
 function importEnvironmentKey(provider: string, envVar: string): string {

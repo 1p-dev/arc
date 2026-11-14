@@ -85,7 +85,7 @@ export function DecisionModelsSection() {
         what="the decision models"
         use="Decisions"
         label="Decision models"
-        rightNowEmpty="Nothing answers right now. Connect a provider that answers decisions on the Providers page, or move a model up."
+        rightNowEmpty="Nothing answers right now. Connect a provider that answers decisions on the Accounts page, or move a model up."
         renderFooter={(row) => (
           <ModelTestLine
             label={`Test ${row.name}, ${listRowProviderTitle(row)}`}

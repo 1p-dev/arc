@@ -5,7 +5,7 @@ import { useDevMode } from "@/contexts/DevModeContext";
 import { DEVELOPMENT_ENABLED, useDevelopmentMode } from "@/contexts/DevelopmentModeContext";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import PageShell from "@/components/PageShell";
-import PageHeader from "@/components/PageHeader";
+import PageHeader, { type PageHeaderProps } from "@/components/PageHeader";
 import { Binary, Bug, Globe, Plug, Scale, Wrench } from "lucide-react";
 import { loadConfig, saveConfig, defaultConfig } from "@/gateway/settings";
 import { useGateway, useGatewayStatus, useServerInfo } from "@/gateway/hooks";
@@ -13,7 +13,7 @@ import { useJobsApi, type SearchIndexerStatus, type SearchIndexerReindexResult, 
 import { useAgentList } from "@/monitors/hooks";
 import { ConnectionStatus } from "@/components/setup/ConnectionStatus";
 import { ProvidersHeaderActions, ProvidersSection } from "@/components/settings/ProvidersSection";
-import { ProviderAddButton, ProviderAddTriggerProvider } from "@/components/settings/provider-add-trigger";
+import { ProviderAddButton, ProviderAddTriggerProvider, useAccountCount } from "@/components/settings/provider-add-trigger";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import { RoutingSection } from "@/components/settings/RoutingSection";
 import { MemoryModelsSection } from "@/components/settings/MemoryModelsSection";
@@ -63,7 +63,7 @@ const SETTINGS_ASSIST = defineAssist({
       "The Models tab has dedicated coverage; other tabs rely on general platform knowledge and tools.",
   },
   summary:
-    "Admin: installation configuration as pages under /admin (Site, Maintenance, Providers, Agent " +
+    "Admin: installation configuration as pages under /admin (Site, Maintenance, Accounts, Agent " +
     "Models, Decision Models, Image Models, Embedding Models, Voice Models, Chat Index and Development Testing). The on-screen markers name " +
     "the active page. Most settings map to runtime config or dedicated tools.",
   panel: {
@@ -74,7 +74,7 @@ const SETTINGS_ASSIST = defineAssist({
 });
 
 // Tab-level definitions for the tabs whose content lives in this file (Site
-// and Search). Models and Providers publish their own from their section
+// and Search). Models and Accounts publish their own from their section
 // components. Each overrides SETTINGS_ASSIST while its tab is active; the Site
 // def keeps the auto-open greeter because Site is the default landing tab.
 const SITE_ASSIST_DEF = defineAssist({
@@ -170,7 +170,7 @@ function useGatewayRestart() {
 const PAGE_PROMPTS: Partial<Record<SettingsTab, string>> = {
   Branding: "Explain the Branding page: where the name, logo and app icon actually show up, who sees them, and what the theme changes.",
   Runtime: "Explain the Runtime page: what the runtime does for me, what restarting it interrupts, and when I would need to.",
-  Providers: "Explain providers: what connecting one gives my agents, how account order decides which is tried first, and where the keys are kept.",
+  Providers: "Explain accounts: what connecting one gives my agents, how account order decides which is tried first, and where the keys are kept.",
   Models: "Explain agent models: which model answers by default, what happens when it cannot, and how I change that.",
   Memory: "Explain embedding models: what an embedding model does, how the ones I can pick differ, and when I would change mine.",
   Decision: "Explain decision models: what the decide tool asks them, when an agent or a flow would use one instead of reasoning itself, and which one my installation uses.",
@@ -190,8 +190,8 @@ const PAGE_HEADERS: Record<SettingsTab, { icon: typeof Globe; title: string; des
   },
   Providers: {
     icon: Plug,
-    title: "Providers",
-    description: "Connect AI providers and choose what each account is used for. Keys are stored in the encrypted vault; account order decides which is tried first.",
+    title: "Accounts",
+    description: "Connect an account with each AI provider and choose what it is used for. Keys are stored in the encrypted vault; account order decides which is tried first.",
   },
   Models: {
     icon: Plug,
@@ -219,6 +219,17 @@ const PAGE_HEADERS: Record<SettingsTab, { icon: typeof Globe; title: string; des
     description: "Internal test surfaces, including disk-health simulation for exercising the low-disk safeguard.",
   },
 };
+
+/**
+ * The page header. On the Accounts page the title carries the count in
+ * brackets, "Accounts (17)", so the list below needs no heading of its own. It
+ * sits inside ProviderAddTriggerProvider, which is where the section reports
+ * the count, so the title and the list never disagree.
+ */
+function SettingsPageHeader({ showAccountCount, title, ...props }: PageHeaderProps & { showAccountCount: boolean }) {
+  const accountCount = useAccountCount();
+  return <PageHeader {...props} title={showAccountCount && accountCount !== null ? `${title} (${accountCount})` : title} />;
+}
 
 /** A stable assist id per page, derived from its tab key. */
 function settingsTabSlugFor(tab: SettingsTab): string {
@@ -387,7 +398,8 @@ export default function Settings({ tab: activeTab }: SettingsSurfaceProps) {
     <ProviderAddTriggerProvider>
     <PageShell
       pageHeader={(
-        <PageHeader
+        <SettingsPageHeader
+          showAccountCount={activeTab === "Providers"}
           icon={header.icon}
           title={header.title}
           description={header.description}

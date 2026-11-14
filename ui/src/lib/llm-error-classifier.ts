@@ -48,7 +48,7 @@ export type TerminalModelFailurePresentation = {
     // "/" is the chat itself: a malformed-conversation failure is fixed by
     // starting a new thread, not on an admin page (#529). Mirrors
     // runtime/src/agents/model-fallback-failure.ts.
-    path: "/admin/providers" | "/admin/models" | "/";
+    path: "/admin/accounts" | "/admin/models" | "/";
   };
   attempts: ModelFailureAttempt[];
   availableProviders: Array<{ provider: string; label: string }>;
@@ -75,7 +75,7 @@ export function parseTerminalModelFailure(value: unknown): TerminalModelFailureP
     return null;
   }
   const path = value.action.path;
-  if (path !== "/admin/providers" && path !== "/admin/models") {
+  if (path !== "/admin/accounts" && path !== "/admin/models") {
     return null;
   }
   if (

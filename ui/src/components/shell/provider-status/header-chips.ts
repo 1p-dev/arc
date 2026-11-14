@@ -309,7 +309,7 @@ export function headerChipProviderId(chip: HeaderChip): string | undefined {
  * Put the header's provider tabs in the operator's own order.
  *
  * The tabs were built in a hardcoded sequence (Claude, ChatGPT, Kimi, Ollama,
- * Grok) while the Providers page sorts by `providerOrder` from the routing
+ * Grok) while the Accounts page sorts by `providerOrder` from the routing
  * table -- the order the operator set by dragging the cards, and the order the
  * fallback engine actually tries. So the two lists disagreed, and the header
  * gave no clue which provider is first in line.
@@ -334,7 +334,7 @@ export function sortHeaderChipsByProviderOrder(
     const id = headerChipProviderId(chip);
     const found = id === undefined ? undefined : rank.get(id);
     // Anything the operator has not ranked sorts after everything they have,
-    // which is what the Providers page does with the same list.
+    // which is what the Accounts page does with the same list.
     return found ?? providerOrder.length;
   };
   const accountRankOf = (chip: HeaderChip): number => {

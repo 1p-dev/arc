@@ -16,7 +16,7 @@ import { isBillingErrorMessage } from "./failover-matches.js";
  *                 Add credits at https://grok.com/?_s=usage or upgrade at
  *                 https://grok.com/supergrok."
  *   error=Authentication failed for xai; its sign-in refreshes automatically.
- *         If this repeats, check Settings → Providers.
+ *         If this repeats, check Settings → Accounts.
  *
  * Two things were wrong and both are pinned here. The CLASSIFIER collapsed the
  * refusal into `auth`, whose reason-policy carries `oauthRefreshRescue: true` --
@@ -59,7 +59,7 @@ describe("a 4xx that states its own entitlement problem is billing, not auth", (
 
     // The defect, verbatim from the journal.
     expect(text).not.toContain("its sign-in refreshes automatically");
-    expect(text).not.toContain("Settings → Providers");
+    expect(text).not.toContain("Settings → Accounts");
     // The provider named, and the provider's own actionable sentence kept whole.
     expect(text).toContain("xai");
     expect(text).toContain("You have run out of credits or need a Grok subscription.");
@@ -96,7 +96,7 @@ describe("a 4xx that states its own entitlement problem is billing, not auth", (
     expect(classifyFailoverReasonFromHttpStatus(401, bare401)).toBe("auth");
     expect(classifyFailoverReason(bare401)).toBe("auth");
     expect(formatAssistantErrorText(assistantError(bare401), { provider: "xai" })).toBe(
-      "Authentication failed for xai; its sign-in refreshes automatically. If this repeats, check Settings → Providers.",
+      "Authentication failed for xai; its sign-in refreshes automatically. If this repeats, check Settings → Accounts.",
     );
   });
 

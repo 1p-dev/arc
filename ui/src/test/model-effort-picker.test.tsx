@@ -521,16 +521,16 @@ describe("the panel", () => {
     expect(call?.servingProvider).toBe(FLAGSHIP.provider);
   });
 
-  it("ends the provider column with Add provider, linking to Admin, Providers", async () => {
+  it("ends the provider column with Add an account, linking to Admin, Accounts", async () => {
     renderPicker();
     await openPicker();
-    const link = screen.getByRole("link", { name: /Add provider/ });
-    expect(link).toHaveAttribute("href", "/admin/providers");
+    const link = screen.getByRole("link", { name: /Add an account/ });
+    expect(link).toHaveAttribute("href", "/admin/accounts");
   });
 });
 
 describe("search across providers", () => {
-  it("matches names and ids in every provider, hides the providers without a match and Add provider", async () => {
+  it("matches names and ids in every provider, hides the providers without a match and Add an account", async () => {
     renderPicker();
     await openPicker();
     fireEvent.change(screen.getByRole("textbox", { name: "Search all models" }), { target: { value: "fixture plan" } });
@@ -539,7 +539,7 @@ describe("search across providers", () => {
     expect(screen.getByText("1 matching")).toBeInTheDocument();
     const providers = document.querySelector<HTMLElement>("[role=group][aria-label=Providers]")!;
     expect(providers.querySelectorAll("[data-provider]")).toHaveLength(1);
-    expect(screen.queryByRole("link", { name: /Add provider/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: /Add an account/ })).toBeNull();
 
     fireEvent.change(screen.getByRole("textbox", { name: "Search all models" }), { target: { value: "fixture api" } });
     expect(row(FLAGSHIP)).toBeTruthy();

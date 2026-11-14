@@ -155,7 +155,7 @@ describe("transcription on the provider's connection, with the real seam", () =>
     expect(result.outputs).toEqual([]);
     const attempt = result.decision.attachments[0]?.attempts[0];
     expect(attempt).toMatchObject({ provider: "openai", outcome: "skipped" });
-    expect(attempt?.reason).toMatch(/^no-connection: OpenAI is not connected\. Connect OpenAI on the Providers page/);
+    expect(attempt?.reason).toMatch(/^no-connection: OpenAI is not connected\. Connect OpenAI on the Accounts page/);
   });
 
   it("answers needs-api-key, and calls nothing, for an OpenAI connection made only by a sign-in", async () => {
@@ -169,7 +169,7 @@ describe("transcription on the provider's connection, with the real seam", () =>
   });
 
   it("never serves an entry's pinned account from a sibling when the pinned one is switched off", async () => {
-    // The pinned account is switched off on the Providers page; a sibling account can serve.
+    // The pinned account is switched off on the Accounts page; a sibling account can serve.
     fs.writeFileSync(
       path.join(agentDir, "auth-profiles.json"),
       JSON.stringify({
@@ -208,7 +208,7 @@ describe("transcription on the provider's connection, with the real seam", () =>
     const skipped = await transcribe(provider, elevenlabsConfig, "elevenlabs");
     expect(seen).toHaveLength(0);
     expect(skipped.decision.attachments[0]?.attempts[0]?.reason).toMatch(
-      /^no-connection: ElevenLabs is not connected\. Connect ElevenLabs on the Providers page/,
+      /^no-connection: ElevenLabs is not connected\. Connect ElevenLabs on the Accounts page/,
     );
 
     writeAuthStore({ "elevenlabs:default": { type: "api_key", provider: "elevenlabs", key: CONNECTION_KEY } });

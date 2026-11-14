@@ -103,7 +103,7 @@ const VOICE_MODELS_KEY: Readonly<Partial<Record<ModelDefaultSetting, string>>> =
 
 const UNUSABLE: Readonly<Record<PurposeUnusableReason, string>> = {
   "not-connected": "has no account on this instance",
-  "switched-off": "is switched off on the Providers page",
+  "switched-off": "is switched off on the Accounts page",
   unavailable: "has no account that can serve right now (each is cooling down or unavailable)",
   "needs-api-key": "is connected only by a sign-in, and this job needs an API key added to the same provider",
 };

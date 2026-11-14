@@ -14,6 +14,11 @@ export const LEGACY_ROUTE_MAP: ReadonlyArray<readonly [from: string, to: string]
   // what they hold: Maintenance became Runtime, Site became Branding.
   ["/admin/maintenance", "/admin/gateway"],
   ["/admin/site", "/admin/branding"],
+  // Providers became Accounts (operator, 2026-11-14): the page holds the
+  // accounts, each connected to a provider. The old address is in shipped
+  // skills, agent tool answers and links already written into chats. The
+  // query (`?account=`) and hash ride along.
+  ["/admin/providers", "/admin/accounts"],
   // Memory Models became Embedding Models (operator, 2026-09-25): the setting
   // is the installation's embedding model, and drives no memory search.
   ["/admin/memory-models", "/admin/embedding-models"],
@@ -33,7 +38,7 @@ export const LEGACY_ROUTE_MAP: ReadonlyArray<readonly [from: string, to: string]
   // Settings tabs.
   ["/settings/development-testing", "/admin/development-testing"],
   ["/settings/appearance", "/admin/branding"],
-  ["/settings/providers", "/admin/providers"],
+  ["/settings/providers", "/admin/accounts"],
   ["/settings/gateway", "/admin/gateway"],
   ["/settings/images", "/admin/images"],
   ["/settings/models", "/admin/models"],

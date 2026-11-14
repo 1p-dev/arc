@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  *
  * Everything here is agent-visible or operator-visible. The error codes are a
  * contract the tool's own description tells the agent to react to
- * (`provider_not_connected` -> the provider is connected on the Providers page,
+ * (`provider_not_connected` -> the provider is connected on the Accounts page,
  * then retry), and the `audioTag` field is what the web UI renders at the tool
  * call's position.
  *
@@ -112,7 +112,7 @@ beforeEach(() => {
           provider,
           connected: false,
           reason: "not-connected",
-          message: `${provider} is not connected. Connect ${provider} on the Providers page (Settings, Providers).`,
+          message: `${provider} is not connected. Connect ${provider} on the Accounts page (Settings, Accounts).`,
         },
   );
   config.getAgentVoiceConfig.mockReturnValue(null);
@@ -160,8 +160,8 @@ describe("what audio_say refuses before it spends anything", () => {
       supportedProviders: ["elevenlabs", "openai"],
       recommended: "elevenlabs",
     });
-    expect(String(result.message)).toContain("Providers page");
-    // No key page and no key prompt: a provider is connected once, on the Providers page.
+    expect(String(result.message)).toContain("Accounts page");
+    // No key page and no key prompt: a provider is connected once, on the Accounts page.
     expect(result).not.toHaveProperty("keyUrls");
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -223,7 +223,7 @@ describe("which provider, voice and model it picks", () => {
     credentials.connectedVoiceProviders.mockReturnValue(["openai"]);
     const result = await run({ text: "hi", provider: "elevenlabs" });
     expect(result).toMatchObject({ error: "provider_not_connected", provider: "elevenlabs", reason: "not-connected" });
-    expect(String(result.message)).toContain("Providers page");
+    expect(String(result.message)).toContain("Accounts page");
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

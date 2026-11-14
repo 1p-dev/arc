@@ -896,7 +896,7 @@ describe("requireApiKeyUnlessAwsSdk", () => {
 describe("a provider key in the environment or the config never calls a provider", () => {
   // Operator, 2026-11-12; plan one-provider-connection, phase 7. Chat's
   // dispatch reads the provider's connection (its accounts) and nothing else;
-  // the Providers page imports an environment key with one click.
+  // the Accounts page imports an environment key with one click.
   const ENV_KEY = "fixture-openai-env-key"; // secret-scan-ok: inert fixture
   const INLINE_KEY = "fixture-openai-inline-key"; // secret-scan-ok: inert fixture
   const emptyStore = (): AuthProfileStore => ({ version: 1, profiles: {} });
@@ -913,11 +913,11 @@ describe("a provider key in the environment or the config never calls a provider
     vi.unstubAllEnvs();
   });
 
-  it("refuses a provider whose only key is in the environment, naming the Providers page", async () => {
+  it("refuses a provider whose only key is in the environment, naming the Accounts page", async () => {
     vi.stubEnv("OPENAI_API_KEY", ENV_KEY);
     const refusal = resolveApiKeyForProvider({ provider: "openai", store: emptyStore() });
     await expect(refusal).rejects.toThrow(/No API key found for provider "openai"/);
-    await expect(refusal).rejects.toThrow(/Providers page/);
+    await expect(refusal).rejects.toThrow(/Accounts page/);
     await expect(refusal).rejects.not.toThrow(new RegExp(ENV_KEY));
   });
 

@@ -193,7 +193,7 @@ export function DeadProviderAlertMarkup() {
   return (
     <section role="alert" aria-label="Provider sign-in status">
       <Link
-        to="/admin/providers"
+        to="/admin/accounts"
         className={cn(
           noticeClassName({ tone: "danger", accent: true }, false),
           "flex items-start gap-3 px-[14px] py-3 transition-shadow hover:[--notice-shadow:var(--shadow-raised)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
@@ -795,7 +795,7 @@ export function ChainBlockedMarkup() {
         <span className="font-mono">anthropic/claude-sonnet-4-5</span>.
       </NoticeText>
       <NoticeText className="text-muted-foreground">
-        Each entry above says why it is off — unignore it in model information, turn its accounts back on under Settings → Providers, or replace it.
+        Each entry above says why it is off — unignore it in model information, turn its accounts back on under Settings → Accounts, or replace it.
       </NoticeText>
     </Notice>
   );
@@ -1545,7 +1545,7 @@ export function ProviderAlertNoticeMarkup({ kind }: { kind: "issue" | "cooldown"
       <Notice tone="danger" accent className="h-full content-start">
         <X aria-hidden="true" />
         <NoticeTitle>Signed out</NoticeTitle>
-        <NoticeText>This account&apos;s sign-in has expired. Reconnect it under Settings → Providers.</NoticeText>
+        <NoticeText>This account&apos;s sign-in has expired. Reconnect it under Settings → Accounts.</NoticeText>
         <NoticeText className="mt-0.5 break-words opacity-80">invalid_grant: refresh token revoked (HTTP 401)</NoticeText>
       </Notice>
     );

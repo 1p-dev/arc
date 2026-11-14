@@ -16,7 +16,7 @@ import { MediaUnderstandingSkipError } from "./errors.js";
  * through chat's own dispatch (image.ts).
  *
  * A provider whose connection cannot serve is a skip carrying the seam's
- * reason as a value and the plain sentence naming the Providers page, so the
+ * reason as a value and the plain sentence naming the Accounts page, so the
  * next entry in the chain runs and the decision says why.
  */
 
@@ -46,7 +46,7 @@ export async function resolveMediaConnection(params: {
     // A pinned account that cannot serve is the entry's failure, never a sibling account billed in its place.
     throw new MediaUnderstandingSkipError(
       "no-connection",
-      `The account ${pinned} this entry names cannot serve now. Check it on the Providers page (Settings, Providers).`,
+      `The account ${pinned} this entry names cannot serve now. Check it on the Accounts page (Settings, Accounts).`,
       "unavailable",
     );
   }

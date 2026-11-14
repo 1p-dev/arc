@@ -13,7 +13,7 @@ import { detectAwsCredentialSource } from "../aws-credentials.js";
  * chat takes its key from the same connection through its own dispatch
  * (`model-auth.ts`, which reads the connection's accounts and nothing else). A
  * provider key in the environment is never used to call a provider, and
- * neither is an inline key in the config; the Providers page imports an
+ * neither is an inline key in the config; the Accounts page imports an
  * environment key with one click, which makes it a connection.
  *
  * This reads every source file of the runtime and its extensions, so the next
@@ -83,7 +83,7 @@ const CHAT_DISPATCH = new Map<string, string>([
   ["src/agents/simple-completion.ts", "a one-shot completion on a chat model"],
   ["src/agents/pi-embedded-runner/run.ts", "the agent turn"],
   ["src/agents/pi-embedded-runner/compact.ts", "compaction on the session's chat model"],
-  ["src/agents/providers/account-probe.ts", "the Providers page's Test, on the account it names"],
+  ["src/agents/providers/account-probe.ts", "the Accounts page's Test, on the account it names"],
   ["src/agents/providers/discovery-cache.ts", "a custom connection's own /models list, on its own account"],
   ["src/agents/tools/media-tool-shared.ts", "image and PDF tools on a chat model"],
   ["src/agents/tools/tool-runtime.helpers.ts", "a tool's chat model call"],
@@ -107,7 +107,7 @@ const CHAT_DISPATCH = new Map<string, string>([
 
 /**
  * The import paths, which read an operator's key from the environment to make
- * it a connection (the Providers page's one-click import, onboarding, the
+ * it a connection (the Accounts page's one-click import, onboarding, the
  * Vault's migration), and the registry of the names they look under.
  */
 const IMPORT_PATHS = new Map<string, string>([

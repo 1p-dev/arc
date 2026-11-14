@@ -64,7 +64,7 @@ describe("DeadProviderAlert", () => {
     expect(screen.getByRole("alert")).toBeInTheDocument();
     expect(screen.getByText("A provider account is signed out")).toBeVisible();
     expect(screen.getByText(/Claude \(FRANK\)/)).toBeVisible();
-    expect(screen.getByRole("link")).toHaveAttribute("href", "/admin/providers");
+    expect(screen.getByRole("link")).toHaveAttribute("href", "/admin/accounts");
   });
 
   it("names the provider and the account, not the profile id half", () => {
@@ -104,7 +104,7 @@ describe("DeadProviderAlert", () => {
     expect(screen.queryByRole("button")).toBeNull();
     const links = screen.getAllByRole("link");
     expect(links).toHaveLength(1);
-    expect(links[0]).toHaveAttribute("href", "/admin/providers");
+    expect(links[0]).toHaveAttribute("href", "/admin/accounts");
     fetchSpy.mockRestore();
   });
 

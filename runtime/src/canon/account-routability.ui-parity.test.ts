@@ -2,7 +2,7 @@
 // between them: the canon's one list (routing-kinds.ts) and the UI's
 // (ui/src/lib/provider-kinds.ts), which names each kind on an account's Used
 // for panel and in the last step of adding it. A kind added here without the
-// UI's copy would leave its row unnamed on the Providers page. The UI module
+// UI's copy would leave its row unnamed on the Accounts page. The UI module
 // imports nothing and is loaded by a computed path so the runtime's type-check
 // never follows it out of the package (TS6059).
 

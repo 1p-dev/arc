@@ -27,8 +27,8 @@ describe("SystemNoticeCard provider failures", () => {
       reason: "auth",
       provider: "anthropic",
       title: "Anthropic connection expired",
-      message: "Reconnect Anthropic under Settings → Providers.",
-      action: { label: "Reconnect provider", path: "/admin/providers" },
+      message: "Reconnect Anthropic under Settings → Accounts.",
+      action: { label: "Reconnect provider", path: "/admin/accounts" },
       attempts: [
         {
           provider: "openai-codex",
@@ -53,7 +53,7 @@ describe("SystemNoticeCard provider failures", () => {
             severity: "error",
             data: { rawError, modelFailure },
           }}
-          text="⚠️ Anthropic connection expired. Reconnect Anthropic under Settings → Providers."
+          text="⚠️ Anthropic connection expired. Reconnect Anthropic under Settings → Accounts."
         />
       </MemoryRouter>,
     );
@@ -61,7 +61,7 @@ describe("SystemNoticeCard provider failures", () => {
     expect(screen.getByText("Player One is working")).toBeInTheDocument();
     expect(screen.getByText("Your model providers need attention. See below.")).toBeInTheDocument();
     expect(screen.getByText("Anthropic connection expired")).toBeInTheDocument();
-    expect(screen.getByText("Reconnect Anthropic under Settings → Providers.")).toBeInTheDocument();
+    expect(screen.getByText("Reconnect Anthropic under Settings → Accounts.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Details" })).toHaveAttribute(
       "aria-expanded",
       "false",
@@ -85,13 +85,13 @@ describe("SystemNoticeCard provider failures", () => {
       "Wait for ChatGPT to reset at 10:00 UTC, or switch to another connected provider. " +
       "OpenAI (G1) is connected and could answer now, but it bills per token and is kept out of automatic use. " +
       "To use it for this chat, pick it with /model openai/gpt-6-sol@openai:default. " +
-      "To let Player One use it whenever a subscription is at its limit, make it routable under Settings → Providers.";
+      "To let Player One use it whenever a subscription is at its limit, make it routable under Settings → Accounts.";
     const modelFailure = {
       reason: "rate_limit",
       provider: "openai-codex",
       title: "ChatGPT usage limit reached",
       message,
-      action: { label: "Review providers", path: "/admin/providers" },
+      action: { label: "Review providers", path: "/admin/accounts" },
       attempts: [
         {
           provider: "openai-codex",
@@ -119,7 +119,7 @@ describe("SystemNoticeCard provider failures", () => {
     expect(screen.getByText("ChatGPT usage limit reached")).toBeInTheDocument();
     expect(screen.getByText(/to reset at 10:00 UTC/)).toBeInTheDocument();
     expect(screen.getByText(/OpenAI \(G1\) is connected and could answer now/)).toBeInTheDocument();
-    expect(screen.getByText(/make it routable under Settings → Providers/)).toBeInTheDocument();
+    expect(screen.getByText(/make it routable under Settings → Accounts/)).toBeInTheDocument();
   });
 
   it("draws a turn with no model to run on as the No model is selected card", () => {
@@ -127,8 +127,8 @@ describe("SystemNoticeCard provider failures", () => {
       reason: "no_usable_account",
       title: "No model is selected",
       message:
-        "Every connected account, or every model it serves, is kept out of automatic use, so there is no model to run on by itself. Select a model for this chat, or make an account routable under Settings → Providers or a model routable under Settings → Agent Models.",
-      action: { label: "Review accounts", path: "/admin/providers" },
+        "Every connected account, or every model it serves, is kept out of automatic use, so there is no model to run on by itself. Select a model for this chat, or make an account routable under Settings → Accounts or a model routable under Settings → Agent Models.",
+      action: { label: "Review accounts", path: "/admin/accounts" },
       attempts: [],
       availableProviders: [],
     };

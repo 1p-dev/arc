@@ -21,7 +21,7 @@ type VoiceProviderFacts = {
 
 // The UI's own facts about each voice provider: its name and the voice filled
 // in when none is set. Voice keeps no key of its own: a provider is connected
-// once, on the Providers page (its card says where its key is made).
+// once, on the Accounts page (its card says where its key is made).
 const VOICE_PROVIDER_FACTS: Record<string, VoiceProviderFacts> = {
   elevenlabs: {
     label: "ElevenLabs",

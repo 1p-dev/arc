@@ -31,7 +31,7 @@
  *
  * With no voice provider connected the tool returns a structured error with the
  * seam's reason, which the agent turns into "connect OpenAI or ElevenLabs on
- * the Providers page".
+ * the Accounts page".
  */
 
 import * as path from "node:path";
@@ -379,7 +379,7 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
     name: AUDIO_SAY_TOOL_NAME,
     label: "Speak Inline",
     description:
-      "Render text to speech and save it as an MP3 in the workspace: a spoken reply, a pronunciation, or a narration or voiceover file. Call this before emitting reply text so the tool activity and successful inline player appear first in webchat. The web UI renders the result automatically at this tool call's position. Do not construct or paste an `<audio>` tag, and never announce a workspace path before this tool succeeds. After success the chat shows the spoken words in a voice quote under the player; reply text is only for anything you add. The default model is the agent's fast reply model; pass `model: \"narration\"` when delivery matters (narration, voiceover, emphasis, emotion). It speaks on the ElevenLabs or OpenAI connection made on the Providers page. On `error: provider_not_connected`, tell the operator what its message says (connect the provider on the Providers page, or add an API key to it), or connect it with the providers tool, then retry. Never use `oc_tts` for inline webchat audio; that tool attaches audio for messaging channels and produces nothing in webchat.",
+      "Render text to speech and save it as an MP3 in the workspace: a spoken reply, a pronunciation, or a narration or voiceover file. Call this before emitting reply text so the tool activity and successful inline player appear first in webchat. The web UI renders the result automatically at this tool call's position. Do not construct or paste an `<audio>` tag, and never announce a workspace path before this tool succeeds. After success the chat shows the spoken words in a voice quote under the player; reply text is only for anything you add. The default model is the agent's fast reply model; pass `model: \"narration\"` when delivery matters (narration, voiceover, emphasis, emotion). It speaks on the ElevenLabs or OpenAI connection made on the Accounts page. On `error: provider_not_connected`, tell the operator what its message says (connect the provider on the Accounts page, or add an API key to it), or connect it with the providers tool, then retry. Never use `oc_tts` for inline webchat audio; that tool attaches audio for messaging channels and produces nothing in webchat.",
     parameters: AudioSayInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const text = typeof params.text === "string" ? params.text.trim() : "";
@@ -439,7 +439,7 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
       if (availableProviders.length === 0) {
         return fail(
           "provider_not_connected",
-          "No voice provider is connected. Ask the operator to connect ElevenLabs or OpenAI on the Providers page (Settings, Providers), or connect one with the providers tool, then retry.",
+          "No voice provider is connected. Ask the operator to connect ElevenLabs or OpenAI on the Accounts page (Settings, Accounts), or connect one with the providers tool, then retry.",
           { supportedProviders: SUPPORTED, recommended: "elevenlabs" },
         );
       }

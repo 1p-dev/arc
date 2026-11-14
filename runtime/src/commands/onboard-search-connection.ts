@@ -6,7 +6,7 @@ import { webSearchProviderAccess } from "../web-search/runtime.js";
 /**
  * What the setup wizards (`1p onboard`, `1p configure --section web` and the
  * setup summary) say about a search provider. A search provider runs on its
- * provider's connection, made once on the Providers page, so the wizards
+ * provider's connection, made once on the Accounts page, so the wizards
  * choose a provider and never ask for a key, read one from the environment or
  * write one (plan one-provider-connection, phase 4). Whether it can search is
  * the seam's live answer, the one rule "auto" uses (`webSearchProviderAccess`).

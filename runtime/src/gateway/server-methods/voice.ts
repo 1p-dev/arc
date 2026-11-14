@@ -594,7 +594,7 @@ export const voiceHandlers: GatewayRequestHandlers = {
         ttsAutomatic && !requestSttProvider && !preexistingCall?.sttProvider && !requestedSttCredentialId;
       // Resolve before registering the live call. A provider whose connection
       // cannot serve must fail as an ordinary start error, with the seam's
-      // sentence naming the Providers page, not leave voice mode active and
+      // sentence naming the Accounts page, not leave voice mode active and
       // crash later after the browser WebSocket has opened.
       const { stt, tts } = await resolveVoiceCallConnections({
         sttProvider: resolvedSttProvider,
@@ -992,7 +992,7 @@ export const voiceHandlers: GatewayRequestHandlers = {
    * Each voice provider's connection, for the Voice pages and the orb: connected,
    * with whether it takes live calls (a connection with an endpoint of its own
    * takes none, and says why), or the provider access seam's reason and the
-   * sentence naming the Providers page. A provider is connected there, once, for
+   * sentence naming the Accounts page. A provider is connected there, once, for
    * every kind of model it offers.
    */
   "voice.connections": async ({ respond }) => {

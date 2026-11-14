@@ -739,7 +739,7 @@ describe("the footer", () => {
       "AEAda ExampleHead of AI",
       "AdminOverview",
       "Runtime",
-      "Providers",
+      "Accounts",
       "Agent Models",
       "Usage",
       "Resources",

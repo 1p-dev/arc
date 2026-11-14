@@ -12,7 +12,7 @@ import type { VaultAuthorizationContext } from "../../vault/types.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 /**
- * Settings -> Providers "Migrate", end to end: the `providers.migrateFromEnv`
+ * Settings -> Accounts "Migrate", end to end: the `providers.migrateFromEnv`
  * RPC, its loopback call into the REAL `providers.connect` handler, and a real
  * vault. Only the loopback socket and the auth-profile file writer are
  * replaced; the writer's input is what the real one persists.

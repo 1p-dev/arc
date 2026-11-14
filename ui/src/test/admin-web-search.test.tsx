@@ -88,18 +88,18 @@ describe("Agent Models: Web Search", () => {
   });
 
   // A search provider runs on its provider's one connection, so the reason it
-  // cannot serve is that connection's, fixed on the Providers page.
+  // cannot serve is that connection's, fixed on the Accounts page.
   it.each([
     ["switched-off", /^Switched off\./],
     ["unavailable", /^Its accounts can't be used right now\./],
-    ["needs-api-key", /^Connected by a sign-in\. Add an API key to it on the Providers page\./],
+    ["needs-api-key", /^Connected by a sign-in\. Add an API key to it on the Accounts page\./],
   ] as const)("greys out a provider whose connection cannot serve (%s), says why and links to Providers", async (reason, text) => {
     setLists(kindLists([listRow({ ...BRAVE, usable: false, reason }), GEMINI], []));
     renderTab();
     await waitFor(() => routable());
     const row = rowOf("brave");
     expect(within(row).getByText(text)).toBeTruthy();
-    expect(within(row).getByRole("link", { name: "Open Providers" }).getAttribute("href")).toBe("/admin/providers");
+    expect(within(row).getByRole("link", { name: "Open Providers" }).getAttribute("href")).toBe("/admin/accounts");
   });
 
   it("draws no row for a search provider that was never connected", async () => {
@@ -108,7 +108,7 @@ describe("Agent Models: Web Search", () => {
     await waitFor(() => routable());
     expect(hasRow("brave")).toBe(false);
     expect(keysIn(routable())).toEqual(["gemini"]);
-    expect(screen.getByRole("link", { name: "Add a provider" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Add an account" })).toBeTruthy();
   });
 
   it("never says web search needs a key of its own", async () => {

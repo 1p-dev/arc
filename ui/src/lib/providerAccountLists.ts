@@ -1,5 +1,5 @@
 /**
- * What a move in the Providers page's list of accounts writes. Pure, so a drag,
+ * What a move in the Accounts page's list of accounts writes. Pure, so a drag,
  * the keyboard and the row's menu all write the same thing.
  *
  * Providers have ONE order. The page keeps two levels of it, as the runtime

@@ -113,7 +113,7 @@ describe("set_voice", () => {
     expect(stored().remove).toEqual([]);
   });
 
-  it("refuses a provider whose connection cannot serve voice, with the seam's reason and the Providers page", async () => {
+  it("refuses a provider whose connection cannot serve voice, with the seam's reason and the Accounts page", async () => {
     voiceConnectionStatus.mockImplementation((provider: string) => ({
       provider,
       connected: false,
@@ -122,7 +122,7 @@ describe("set_voice", () => {
     }));
     const result = await setVoice({ provider: "openai", ttsVoiceId: openaiVoice() });
     expect(result).toMatchObject({ error: "provider_not_connected", provider: "openai", reason: "needs-api-key" });
-    expect(String(result.message)).toContain("Providers page");
+    expect(String(result.message)).toContain("Accounts page");
     expect(setAgentVoiceConfig).not.toHaveBeenCalled();
   });
 });

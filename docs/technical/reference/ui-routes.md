@@ -72,17 +72,17 @@ Generated from commit `28ac56937` by `scripts/docs/generate-ui-routes.py`, which
 | `/admin/usage` | Admin > Installation > Usage | none | Token and cost usage by provider, model and agent. |
 | `/admin/user` | Admin > Installation > User | none | A link to your contact card, where your name, line, picture, timezone and the notes your agents read live, and the theme for this browser. |
 
-### Models
+### AI Providers
 
 | Route | Menu | Gate | Page |
 |---|---|---|---|
-| `/admin/embedding-models` | Admin > Models > Embedding Models | none | The installation's default embedding model, the model that turns text into embeddings so text can be compared by meaning. |
-| `/admin/endpoints` | Admin > Models > LLM Endpoints | none | The OpenAI-compatible and Anthropic-compatible endpoints external apps call for raw model access. |
-| `/admin/images` | Admin > Models > Image Models | none | Generation: the model that creates new images, separate from the agent chain. |
-| `/admin/decision-models` | Admin > Models > Decision Models | none | The model the decide tool answers typed questions with when a call names none. |
-| `/admin/models` | Admin > Models > Agent Models | none | The model chain agents use when no routing rule matches. |
-| `/admin/providers` | Admin > Models > Providers | none | Connected AI services, signed-in accounts, and the order they are tried in. |
-| `/admin/voice` | Admin > Models > Voice Models | none | Speech: the voice providers spoken replies and narration are tried in, each with the model it speaks with. |
+| `/admin/accounts` | Admin > AI Providers > Accounts | none | Your accounts with AI providers, what each is used for, and the order they are tried in. |
+| `/admin/embedding-models` | Admin > AI Providers > Embedding Models | none | The installation's default embedding model, the model that turns text into embeddings so text can be compared by meaning. |
+| `/admin/endpoints` | Admin > AI Providers > LLM Endpoints | none | The OpenAI-compatible and Anthropic-compatible endpoints external apps call for raw model access. |
+| `/admin/images` | Admin > AI Providers > Image Models | none | Generation: the model that creates new images, separate from the agent chain. |
+| `/admin/decision-models` | Admin > AI Providers > Decision Models | none | The model the decide tool answers typed questions with when a call names none. |
+| `/admin/models` | Admin > AI Providers > Agent Models | none | The model chain agents use when no routing rule matches. |
+| `/admin/voice` | Admin > AI Providers > Voice Models | none | Speech: the voice providers spoken replies and narration are tried in, each with the model it speaks with. |
 
 ### Communications
 
@@ -138,19 +138,19 @@ The Admin menu, the Admin overview page and the Admin search box are all rendere
 | `/admin/backups/restore/chosen` | Import chosen items in the Backups "..." menu, and the button on a full restore refused on an instance in use. | Import chosen items: the merge review of a backup into an instance in use, inside the Restore tab. |
 | `/admin/engram/history` | A tab on Admin > Memory > Engram. | Past sleep runs and how each ended. |
 | `/admin/engram/settings` | A tab on Admin > Memory > Engram. | Sleep scheduling, health checks, each paused Memory Space with Resume now, and the operator-only recovery controls. |
-| `/admin/images/vision` | A tab on Admin > Models > Image Models. | Vision: the model that describes images agents are sent. |
-| `/admin/models/effort` | A tab on Admin > Models > Agent Models. | Thinking effort defaults, global and per model. |
-| `/admin/models/routing` | A tab on Admin > Models > Agent Models. | First-match rules sending particular work to particular models. |
-| `/admin/models/simulate` | A tab on Admin > Models > Agent Models. | Try a request without sending it and see which rule and model would take it. |
-| `/admin/models/web-search` | A tab on Admin > Models > Agent Models. | The model agents search the web with, one per search provider that runs a model. |
+| `/admin/images/vision` | A tab on Admin > AI Providers > Image Models. | Vision: the model that describes images agents are sent. |
+| `/admin/models/effort` | A tab on Admin > AI Providers > Agent Models. | Thinking effort defaults, global and per model. |
+| `/admin/models/routing` | A tab on Admin > AI Providers > Agent Models. | First-match rules sending particular work to particular models. |
+| `/admin/models/simulate` | A tab on Admin > AI Providers > Agent Models. | Try a request without sending it and see which rule and model would take it. |
+| `/admin/models/web-search` | A tab on Admin > AI Providers > Agent Models. | The model agents search the web with, one per search provider that runs a model. |
 | `/admin/observe/conversations` | A tab on Admin > Developer > Observe. | Conversation-level diagnostics inside Observe. Behind `diagnostics.promptCapture` with the rest of the page; the same raw-transcript viewer is at `/debug/sessions`. |
 | `/admin/search/index` | A tab on Admin > Memory > Chat Index. | What agents can search through, and the rebuild for it. |
 | `/admin/search/runs` | A tab on Admin > Memory > Chat Index. | The last fifty indexing runs with outcome, duration and counts. |
 | `/admin/usage/calls` | A tab on Admin > Installation > Usage. | One row per call external apps made through the LLM endpoints. |
 | `/admin/vault/*` | Tabs on Admin > Security > Vault, and an item card there. | The Vault tabs `items`, `requests` and `activity`, and one item at `/admin/vault/<itemId>` with `overview`, `requests` and `activity` under it. |
-| `/admin/voice/calls` | A tab on Admin > Models > Voice Models. | Live calls: the providers a call starts on, in order, with the models each listens and speaks with, and Fast voice. |
-| `/admin/voice/health` | A tab on Admin > Models > Voice Models. | Health and agents: the voice checks and each agent's voice, which is set on the agent's page. |
-| `/admin/voice/transcription` | A tab on Admin > Models > Voice Models. | Transcription: the models voice notes, recordings and audio attachments are transcribed with, in order. |
+| `/admin/voice/calls` | A tab on Admin > AI Providers > Voice Models. | Live calls: the providers a call starts on, in order, with the models each listens and speaks with, and Fast voice. |
+| `/admin/voice/health` | A tab on Admin > AI Providers > Voice Models. | Health and agents: the voice checks and each agent's voice, which is set on the agent's page. |
+| `/admin/voice/transcription` | A tab on Admin > AI Providers > Voice Models. | Transcription: the models voice notes, recordings and audio attachments are transcribed with, in order. |
 | `/agents/:name/*` | An agent card in the gallery. | One agent. Tabs are `info` (the bare route, labelled with the agent's name), `workspace`, `skills`, `settings`, `projects` and `advanced`; Info, Skills, Settings and Advanced take a second segment: Info `role` (the bare tab), `instructions` or `strengths`; Skills `select` (the bare tab) or `import`; Settings `permissions` (the bare tab, except for the reserved Engram agent, whose Settings tab is Models alone), `models`, `voice` or `memory`; Advanced `tools` (the bare tab), `prompt` or `dangerous`. A deep link opens the tab and section it names; older links (`/advanced/permissions`, `/advanced/models`, `/advanced/voice`, `/advanced/memory`, `/skills/strengths`, `/info/agents`) are rewritten to their new place. |
 | `/agents/all` | **All agents** in the agent gallery's **...** menu. | `ALL-AGENTS.md`, the instructions loaded for every agent on the site. |
 | `/agents/tag/:tag` | A tag tab on the agent gallery. | The agent gallery filtered to one tag. |
@@ -191,7 +191,7 @@ The Admin menu, the Admin overview page and the Admin search box are all rendere
 
 A redirect replaces the history entry rather than adding one, so the Back button does not bounce between the old path and the new. Sub-paths are preserved: `/manage/vault/requests` lands on `/admin/vault/requests`, not on the Vault default tab.
 
-### Permanent map (32 paths)
+### Permanent map (33 paths)
 
 Declared in `ui/src/lib/legacy-routes.ts` and registered twice each, for the path itself and for everything under it. These paths are in shipped skills, in links agents have already written into transcripts, and in bookmarks, so they are kept indefinitely.
 
@@ -201,6 +201,7 @@ Declared in `ui/src/lib/legacy-routes.ts` and registered twice each, for the pat
 | `/admin/backups/imports` | `/admin/backups/restore` |
 | `/admin/maintenance` | `/admin/gateway` |
 | `/admin/memory-models` | `/admin/embedding-models` |
+| `/admin/providers` | `/admin/accounts` |
 | `/admin/site` | `/admin/branding` |
 | `/backups` | `/admin/backups` |
 | `/debug/logs` | `/admin/logs` |
@@ -221,7 +222,7 @@ Declared in `ui/src/lib/legacy-routes.ts` and registered twice each, for the pat
 | `/settings/gateway` | `/admin/gateway` |
 | `/settings/images` | `/admin/images` |
 | `/settings/models` | `/admin/models` |
-| `/settings/providers` | `/admin/providers` |
+| `/settings/providers` | `/admin/accounts` |
 | `/settings/search` | `/admin/search` |
 | `/settings/site` | `/admin/branding` |
 | `/settings/vault` | `/admin/vault` |

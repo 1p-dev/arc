@@ -25,7 +25,7 @@ import { RightNow } from "./RightNow";
  * Models' list, with the line between what is used automatically and what is
  * used only when picked. The rows and their places are the runtime's answer
  * (`models.purposes`); a row whose provider was never connected is not drawn,
- * and "Add a provider" sits under the list instead.
+ * and "Add an account" sits under the list instead.
  *
  * A move writes the kind's ORDER or one model's SWITCH, never both lists whole
  * (`kind-moves.ts`). Anything that can add to a bill asks once first. A bound
@@ -142,7 +142,7 @@ export function KindLists(props: Props) {
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm text-muted-foreground" data-add-provider>
         <p>More models come with providers you have not connected.</p>
         <Button asChild variant="secondary" size="sm" className="[@media(pointer:coarse)]:min-h-11">
-          <Link to={PROVIDERS_PATH}>Add a provider</Link>
+          <Link to={PROVIDERS_PATH}>Add an account</Link>
         </Button>
       </div>
     ) : undefined;

@@ -5,7 +5,7 @@ import { ROUTING_KIND_LABELS, type RoutingKind } from "@/lib/provider-kinds";
 import { listSentence } from "./usedForWords";
 
 /**
- * The Providers page's top line (routing experience, section 05): what can add
+ * The Accounts page's top line (routing experience, section 05): what can add
  * to a bill, use by use with the account it is on, each a way to that
  * account's panel; and any kind nothing is used for automatically. It counts
  * the runtime's rows and names the runtime's kinds; it decides none of them.

@@ -9,7 +9,7 @@
  * once is all voice needs.
  *
  * A provider whose connection cannot serve is answered with the seam's reason
- * as a value and the one plain sentence that names the Providers page
+ * as a value and the one plain sentence that names the Accounts page
  * (provider-access-message.ts); a caller decides on the reason, never on the
  * sentence.
  */
@@ -194,7 +194,7 @@ export function liveCallEndpointRefusal(provider: string, baseUrl: string | unde
     return undefined;
   }
   const name = connectionProviderName(provider);
-  return `${name}'s connection names an endpoint of its own, and live calls reach ${name} only at its public address, so its key is not sent there. Live calls need ${name} connected without an endpoint of its own on the Providers page (Settings, Providers).`;
+  return `${name}'s connection names an endpoint of its own, and live calls reach ${name} only at its public address, so its key is not sent there. Live calls need ${name} connected without an endpoint of its own on the Accounts page (Settings, Accounts).`;
 }
 
 /** The connection, or a `VoiceConnectionError` (`unavailable`) when it serves no live call. */

@@ -78,7 +78,7 @@ describe("scanOpenRouterModels", () => {
           probe: true,
           apiKey: "", // secret-scan-ok: inert fixture
         }),
-      ).rejects.toThrow("OpenRouter is not connected. Connect it on the Providers page to run models scan.");
+      ).rejects.toThrow("OpenRouter is not connected. Connect it on the Accounts page to run models scan.");
     });
   });
 });

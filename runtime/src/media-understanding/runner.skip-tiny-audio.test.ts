@@ -61,7 +61,7 @@ async function withAudioFixture(params: {
   }
 }
 
-// No config key: a provider connected on the Providers page is all transcription needs.
+// No config key: a provider connected on the Accounts page is all transcription needs.
 const AUDIO_CAPABILITY_CFG = {} as unknown as PlayerOneConfig;
 
 async function runAudioCapabilityWithTranscriber(params: {

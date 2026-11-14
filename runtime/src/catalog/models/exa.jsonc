@@ -1,6 +1,6 @@
 // Exa: neural web search that returns pages with their contents. It serves no chat models, so `models` is empty;
 // its search lives in the search block. The exa web search provider calls POST /search on the Exa connection
-// (Providers page). Price from https://exa.ai/pricing (read 2026-11-12): "/search (auto, fast)" "$7 / 1k requests",
+// (Accounts page). Price from https://exa.ai/pricing (read 2026-11-12): "/search (auto, fast)" "$7 / 1k requests",
 // "/search (lite)" "$4 / 1k requests", and "Each result above 10" "$1 / 1k results". The provider sends type `auto`
 // unless the caller picks another, with 5 results by default (DEFAULT_SEARCH_COUNT) and highlights, which the Search
 // product includes ("Webpage text and highlights"), so a search is $7 per 1,000. Free tier: "$10 in credits", reset

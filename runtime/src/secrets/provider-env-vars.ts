@@ -62,7 +62,7 @@ const CONNECTION_ONLY_SCRUB_PROVIDERS = [
 /**
  * The names a provider's key may sit under in the environment, from each
  * plugin manifest's `providerAuthEnvVars` and the core list above: names to
- * IMPORT (the Providers page's one-click import, onboarding, the Vault's
+ * IMPORT (the Accounts page's one-click import, onboarding, the Vault's
  * migration) and to scrub from child processes, never a source of a key to
  * call a provider with (operator, 2026-11-12; plan one-provider-connection,
  * phase 7). ClawHub's token is here only to be scrubbed and read by its own

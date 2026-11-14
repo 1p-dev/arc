@@ -19,7 +19,7 @@
  * only ever imported, never used to call a provider, so it does not list
  * Bedrock, does not count as Bedrock auth, and no Bedrock request carries it
  * (pi-ai's Bedrock adapter is patched so that neither it nor the AWS SDK
- * takes the token from the environment). The Providers page imports it.
+ * takes the token from the environment). The Accounts page imports it.
  */
 import type { PlayerOneConfig } from "../config/config.js";
 

@@ -381,7 +381,7 @@ export async function scanOpenRouterModels(options: OpenRouterScanOptions = {}):
   // The caller passes the OpenRouter connection's key; an environment key is never used (plan one-provider-connection, phase 7).
   const apiKey = options.apiKey?.trim() || ""; // secret-scan-ok: variable, not a literal
   if (probe && !apiKey) {
-    throw new Error("OpenRouter is not connected. Connect it on the Providers page to run models scan.");
+    throw new Error("OpenRouter is not connected. Connect it on the Accounts page to run models scan.");
   }
 
   const timeoutMs = Math.max(1, Math.floor(options.timeoutMs ?? DEFAULT_TIMEOUT_MS));

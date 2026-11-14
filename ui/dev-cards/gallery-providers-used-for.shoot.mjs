@@ -1,5 +1,5 @@
 /**
- * Screenshots of the Providers page's Used for gallery (routing experience, lane 5), light and dark, at a desktop
+ * Screenshots of the Accounts page's Used for gallery (routing experience, lane 5), light and dark, at a desktop
  * width and at 360 px on a touch device: the page as frame 1 draws it, the dialog that asks once before a use that
  * can bill, a key just added with its step closed early, and the last step itself (frame 2), before and after a
  * switch. Each shot logs what a person would notice: sideways scroll, page errors, and touch targets under 44 px.

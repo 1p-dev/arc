@@ -798,7 +798,7 @@ export function createRoutingTool(registrationCtx?: {
           type: "array",
           items: { type: "string" },
           description:
-            "set_provider_order only: provider ids in priority order (e.g. ['anthropic', 'xai', 'cloud-ollama']). Drives the implicit default ('first provider, first model') and the Providers page order. Unlisted connected providers follow in their existing order; empty list clears the ordering.",
+            "set_provider_order only: provider ids in priority order (e.g. ['anthropic', 'xai', 'cloud-ollama']). Drives the implicit default ('first provider, first model') and the Accounts page order. Unlisted connected providers follow in their existing order; empty list clears the ordering.",
         },
         when: {
           type: "array",
@@ -1160,7 +1160,7 @@ export function createRoutingTool(registrationCtx?: {
             return ok({
               providerOrder: order,
               diagnostics,
-              note: "Provider priority saved. It leads the implicit default (first provider, first model) and the Providers page order; unlisted connected providers follow after the listed ones.",
+              note: "Provider priority saved. It leads the implicit default (first provider, first model) and the Accounts page order; unlisted connected providers follow after the listed ones.",
             });
           }
           case "set_auto_note": {

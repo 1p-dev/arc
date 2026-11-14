@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { configEntryRunsWithoutKey } from "./keyless-config-provider";
 
 // A config entry holds no key (plan one-provider-connection, phase 7): the
-// Providers page lists a config-only entry only when it runs with none, as the
+// Accounts page lists a config-only entry only when it runs with none, as the
 // runtime's onboard.status counts it.
 describe("configEntryRunsWithoutKey", () => {
   const local = { baseUrl: "http://127.0.0.1:8080/v1", api: "openai-completions", models: [{ id: "local-model" }] };

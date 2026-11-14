@@ -6,7 +6,7 @@ import { normalizeProviderIdForAuth } from "./provider-id.js";
 
 /**
  * A provider's key as the environment holds it, found by the names its
- * manifest declares (`providerAuthEnvVars`): what the Providers page offers to
+ * manifest declares (`providerAuthEnvVars`): what the Accounts page offers to
  * import with one click, and what onboarding and the Vault's migration import.
  * It is NEVER a key to call a provider with (operator, 2026-11-12: a provider
  * key in the environment is never used to call a provider, and stays

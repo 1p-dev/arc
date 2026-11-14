@@ -29,7 +29,7 @@
  */
 
 /** Where what a retired setting held lives now, for the boot's change log. */
-export const RETIRED_VOICE_KEYS_NOTE = "voice runs on its provider's connection (Providers page)";
+export const RETIRED_VOICE_KEYS_NOTE = "voice runs on its provider's connection (Accounts page)";
 
 /** The speech providers whose own block in a speech config held a key and an endpoint. */
 const SPEECH_KEY_PROVIDERS = ["elevenlabs", "openai"] as const;

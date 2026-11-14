@@ -4,7 +4,7 @@ import { ROUTING_KIND_LABELS, type RoutingKind } from "@/lib/provider-kinds";
 
 /**
  * The words of the Used for panel, the last step of adding a provider and the
- * Providers page's top line (routing experience, section 05). They say what a
+ * Accounts page's top line (routing experience, section 05). They say what a
  * switch does and count the runtime's rows; they say nothing the runtime did
  * not answer: why a kind is off (a plan that covers it) and where an account
  * comes in a kind's order are not on the rows it sends.

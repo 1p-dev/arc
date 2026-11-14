@@ -647,7 +647,7 @@ export function ModelPickerModal({
                             banner's bug in another shape. */}
                         {familyOperatorOff && (
                           <span
-                            title="You turned every account of this provider off. Turn them back on in Settings → Providers."
+                            title="You turned every account of this provider off. Turn them back on in Settings → Accounts."
                             className={`shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-md ${availabilityToneClasses("intent")}`}
                           >
                             Off

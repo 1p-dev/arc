@@ -9,7 +9,7 @@
  * is its connection's and never the config's, so a credential-named config
  * header is retired (config/retired-provider-keys.ts) and the call carries the
  * connection's key here instead, in the header the endpoint names, whichever
- * way the endpoint was set up (the CLI or the Providers page). The wire still
+ * way the endpoint was set up (the CLI or the Accounts page). The wire still
  * sends the key in its own header as well, as it did beside the config header.
  *
  * Applied where every provider stream passes (pi-api-registry.ts), so no

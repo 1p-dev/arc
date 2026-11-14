@@ -480,7 +480,7 @@ export async function finalizeSetupWizard(options: FinalizeOnboardingOptions): P
           ? `Web search is available via ${auto.label} (auto-detected). ${describeSearchProviderConnection(auto, nextConfig).join(" ")}`
           : [
               `Web search will use ${auto.label}, which needs no key, until a search provider is connected.`,
-              "Connect one on the Providers page (Settings, Providers), or choose one:",
+              "Connect one on the Accounts page (Settings, Accounts), or choose one:",
               `  ${formatCliCommand("1p configure --section web")}`,
             ].join("\n"),
         "Web search",

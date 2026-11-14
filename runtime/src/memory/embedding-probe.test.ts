@@ -90,7 +90,7 @@ describe("probeEmbeddingModel", () => {
     const embedQuery = vi.fn();
     for (const [reason, text] of [
       ["not-connected", "Google Gemini is not connected."],
-      ["switched-off", "Google Gemini is switched off on the Providers page."],
+      ["switched-off", "Google Gemini is switched off on the Accounts page."],
       ["unavailable", "Google Gemini has no account that can serve right now."],
       ["needs-api-key", "Google Gemini is connected by a sign-in, and embeddings need an API key."],
     ] as const) {

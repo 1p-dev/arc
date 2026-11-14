@@ -145,7 +145,7 @@ export function resolveProviderFamily(provider: string): ProviderFamily {
  */
 /**
  * How the operator ranks providers, for the pickers' group order. `providerOrder`
- * is the routing store's (the Providers page writes it); `isSubscriptionProvider`
+ * is the routing store's (the Accounts page writes it); `isSubscriptionProvider`
  * says whether a provider's models are plan-billed here.
  */
 export type OperatorProviderRanking = {

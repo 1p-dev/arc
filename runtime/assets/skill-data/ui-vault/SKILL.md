@@ -24,6 +24,6 @@ Open Vault from System → Vault in the sidebar. The list page has three tabs: *
 
 ## Related places
 
-- [Provider settings](/admin/providers) -- model provider keys and sign-in
+- [Accounts](/admin/accounts) -- model provider keys and sign-in
 - [Agents](/agents) -- the agents an item can be shared with
 - The `page.navigate` panel command can take the operator to these; the `web-ui-pages` skill is the authority for any route not listed here.

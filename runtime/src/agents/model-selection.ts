@@ -942,7 +942,7 @@ export function readOperatorIgnoredModelKeys(): ReadonlySet<string> {
  * operator meets one voice and the remedy by name. Callers pass already-
  * sanitised ids where the text reaches a log. */
 export function formatProviderSwitchedOffRefusal(provider: string, model: string): string {
-  return `Provider "${provider}" is switched off. Re-enable it under Settings → Providers to use "${provider}/${model}".`;
+  return `Provider "${provider}" is switched off. Re-enable it under Settings → Accounts to use "${provider}/${model}".`;
 }
 
 export type ProviderSwitchedOffRefusal = {

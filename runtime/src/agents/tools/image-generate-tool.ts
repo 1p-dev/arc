@@ -437,8 +437,8 @@ function buildImageGenerationUnconfiguredResult(cfg: PlayerOneConfig) {
   const text =
     "Image generation is not configured: no image-generation provider is connected yet. " +
     (ids
-      ? `Connect one of these (${ids}) on the Providers page (Settings, Providers), or with the \`providers\` tool -- the user enters the key in a secure prompt, then \`providers\` action=connect provider=<id>. It applies live. `
-      : "Connect an image-generation provider on the Providers page (Settings, Providers), or with the `providers` tool. ") +
+      ? `Connect one of these (${ids}) on the Accounts page (Settings, Accounts), or with the \`providers\` tool -- the user enters the key in a secure prompt, then \`providers\` action=connect provider=<id>. It applies live. `
+      : "Connect an image-generation provider on the Accounts page (Settings, Accounts), or with the `providers` tool. ") +
     "A key in the environment or the config is never used: do NOT write one there via site_admin, and do not restart the gateway to pick it up. " +
     'Run this tool with action="list" for provider + model details. ' +
     "Tell the user a provider needs connecting; do not retry image_generate until one is.";
@@ -491,7 +491,7 @@ export function createImageGenerateTool(options?: {
     label: "Image Generation",
     name: "image_generate",
     description:
-      'Generate new images or edit reference images with the first model in the Image Models routable list that can serve, and the next when it fails; the operator orders that list on the Image Models page. The provider must be connected on the Providers page (Settings, Providers); a key in the environment or the config is never used. Parameter support varies by provider (openai takes size; google/xai/fal/openrouter take aspectRatio and resolution); with no `model` pinned, a connected provider that supports the requested parameters is selected automatically. Use action="list" to inspect available providers, models, capabilities, and which are connected. Generated images are delivered automatically from the tool result as MEDIA paths.',
+      'Generate new images or edit reference images with the first model in the Image Models routable list that can serve, and the next when it fails; the operator orders that list on the Image Models page. The provider must be connected on the Accounts page (Settings, Accounts); a key in the environment or the config is never used. Parameter support varies by provider (openai takes size; google/xai/fal/openrouter take aspectRatio and resolution); with no `model` pinned, a connected provider that supports the requested parameters is selected automatically. Use action="list" to inspect available providers, models, capabilities, and which are connected. Generated images are delivered automatically from the tool result as MEDIA paths.',
     parameters: ImageGenerateToolSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;
@@ -529,13 +529,13 @@ export function createImageGenerateTool(options?: {
             ...(provider.connected
               ? []
               : [
-                  `  to connect: ${provider.id} on the Providers page (Settings, Providers), or with the \`providers\` tool`,
+                  `  to connect: ${provider.id} on the Accounts page (Settings, Accounts), or with the \`providers\` tool`,
                 ]),
             ...(caps.length > 0 ? [`  capabilities: ${caps.join("; ")}`] : []),
           ];
         });
         // Lead with which built-in providers can actually generate RIGHT NOW (their
-        // connection, made on Settings -> Providers, can serve) so the agent pins
+        // connection, made on Settings -> Accounts, can serve) so the agent pins
         // a usable one instead of a provider that is not connected.
         const configuredIds = providers.filter((provider) => provider.connected).map((p) => p.id);
         const unconfiguredIds = providers.filter((provider) => !provider.connected).map((p) => p.id);
@@ -545,7 +545,7 @@ export function createImageGenerateTool(options?: {
                 (unconfiguredIds.length > 0 ? ` These are "not connected": ${unconfiguredIds.join(", ")}.` : "") +
                 ` Pin a model only from a connected provider, or omit "model" to auto-pick one.`
             : `No built-in providers are "connected" yet (not connected: ${unconfiguredIds.join(", ")}). ` +
-                `Connect one on the Providers page, or with the \`providers\` tool (the user enters the key, then action=connect provider=<id>); do not keep retrying providers that are not connected.`,
+                `Connect one on the Accounts page, or with the \`providers\` tool (the user enters the key, then action=connect provider=<id>); do not keep retrying providers that are not connected.`,
         );
         // Custom OpenAI-compatible connections (a baseUrl we have no built-in
         // adapter for): discover their LIVE model list via GET {baseUrl}/models,

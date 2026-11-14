@@ -109,7 +109,7 @@ export const KIND_SETTING: Readonly<Record<OtherKind, string>> = {
 
 const UNUSABLE_TEXT: Readonly<Record<PurposeUnusableReason, string>> = {
   "not-connected": "no account for this provider on this instance",
-  "switched-off": "the operator switched this provider off on the Providers page",
+  "switched-off": "the operator switched this provider off on the Accounts page",
   unavailable: "the provider's accounts can't be used right now (each is cooling down or unavailable)",
   "needs-api-key": "the provider is connected only by a sign-in, and this use needs an API key on the same provider",
 };

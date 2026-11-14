@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 # Admin → Voice Models
 
-The page is **Voice Models**; the Admin menu lists it under Models. It has a tab for each kind of voice use, each its own route and its own list, so a link from the Providers page lands on its list: **Speech** (`/admin/voice`, the page's bare route, so an older link to the page opens it), **Transcription** (`/admin/voice/transcription`), **Live calls** (`/admin/voice/calls`), and **Health and agents** (`/admin/voice/health`). On a phone the tabs that do not fit go under More. Talk to the operator about "the voice your agents answer with" or "the model that transcribes voice notes", not config keys.
+The page is **Voice Models**; the Admin menu lists it under AI Providers. It has a tab for each kind of voice use, each its own route and its own list, so a link from the Accounts page lands on its list: **Speech** (`/admin/voice`, the page's bare route, so an older link to the page opens it), **Transcription** (`/admin/voice/transcription`), **Live calls** (`/admin/voice/calls`), and **Health and agents** (`/admin/voice/health`). On a phone the tabs that do not fit go under More. Talk to the operator about "the voice your agents answer with" or "the model that transcribes voice notes", not config keys.
 
 ## The lists
 
@@ -38,14 +38,14 @@ A model on a row, and narration's and Fast voice's under a list, is **one pick p
 
 ## Related places
 
-Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Providers](/admin/providers)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
+Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Accounts](/admin/accounts)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
 
 - An agent's voice -- `/agents/<name>/settings/voice`
 - Speech, the voices agents answer with -- `/admin/voice`
 - Transcription of voice notes and recordings -- `/admin/voice/transcription`
 - Live calls -- `/admin/voice/calls`
 - Voice checks and agents' voices -- `/admin/voice/health`
-- Connect a model provider -- `/admin/providers`
+- Connect a model provider -- `/admin/accounts`
 - Voice Harness (Advanced) -- `/admin/voice-harness`
 
 The `web-ui-pages` skill is the authority for any route not listed here -- never guess one.

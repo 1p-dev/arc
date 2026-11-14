@@ -14,7 +14,7 @@ import type { RetiredSetting } from "./provider-readd-check.js";
  * such a key until this phase; now a key in the environment is never used to
  * call a provider (operator, 2026-11-12), so a provider that ran only on one
  * stopped, and the re-add notice names it, as `env.<NAME>`, for the operator
- * to import it with one click on the Providers page. Names only, never a
+ * to import it with one click on the Accounts page. Names only, never a
  * value. It settles once the provider is connected, whatever the environment
  * still holds. Bedrock's API key (`AWS_BEARER_TOKEN_BEDROCK`) is named too,
  * since no Bedrock request reads it any more (operator, 2026-11-13), unless the

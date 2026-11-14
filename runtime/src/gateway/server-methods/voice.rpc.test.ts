@@ -548,7 +548,7 @@ describe("voice.* as core handlers", () => {
     expect(startVoiceSession).not.toHaveBeenCalled();
   });
 
-  it("rejects a provider whose connection cannot serve before registering a call, naming the Providers page", async () => {
+  it("rejects a provider whose connection cannot serve before registering a call, naming the Accounts page", async () => {
     getVoiceSession.mockReturnValue(undefined);
     const { VoiceConnectionError } = await import("../../voice/connection.js");
     resolveVoiceCallConnections.mockRejectedValue(new VoiceConnectionError("elevenlabs", "not-connected"));
@@ -558,7 +558,7 @@ describe("voice.* as core handlers", () => {
       ok: false,
       error: {
         code: "voice_session_start_error",
-        message: expect.stringContaining("Connect ElevenLabs on the Providers page"),
+        message: expect.stringContaining("Connect ElevenLabs on the Accounts page"),
       },
     });
     expect(startVoiceSession).not.toHaveBeenCalled();

@@ -293,7 +293,7 @@ describe("Embedding Models", () => {
     await waitFor(() => expect(screen.getByText(sentence, { exact: false })).toBeTruthy());
     expect(screen.queryByText(/can't embed right now/)).toBeNull();
     const links = screen.getAllByRole("link", { name: "Providers" }).map((link) => link.getAttribute("href"));
-    expect(links).toContain("/admin/providers");
+    expect(links).toContain("/admin/accounts");
   });
 
   it("greys out a row whose account cannot serve, with the reason, and keeps it in its list", async () => {
@@ -320,7 +320,7 @@ describe("Embedding Models", () => {
     renderPage();
     await waitFor(() => routable());
     expect(hasRow(key(other.id))).toBe(false);
-    expect(screen.getByRole("link", { name: "Add a provider" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Add an account" })).toBeTruthy();
   });
 
   it("names neither memory nor Fold, on the page or in its menu row", async () => {
@@ -378,7 +378,7 @@ describe("Embedding Models", () => {
             model: other.id,
             kind: "needs-api-key",
             message:
-              "Gemini is connected by a sign-in, and embeddings need an API key. Add an API key to Gemini on the Providers page.",
+              "Gemini is connected by a sign-in, and embeddings need an API key. Add an API key to Gemini on the Accounts page.",
             latencyMs: 3,
           },
         },

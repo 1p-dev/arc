@@ -4,7 +4,7 @@ import { MODEL_LIST_KINDS } from "../agents/tools/models-kinds.js";
 import { VOICE_CALL_PROVIDERS } from "../canon/voice-speech-models.js";
 import { curatedProviderOffers, kindsServedByAccount, PROVIDER_OFFER_KINDS } from "./provider-offers.js";
 
-// What the Providers page shows on each provider comes from its catalogue file
+// What the Accounts page shows on each provider comes from its catalogue file
 // alone (plan one-provider-connection, phase 2). The fixture's providers each
 // carry a known mix of kinds.
 describe("a provider offers the kinds its catalogue file lists", () => {

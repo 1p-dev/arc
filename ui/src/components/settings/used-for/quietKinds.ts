@@ -2,7 +2,7 @@ import type { ModelPurpose, ModelPurposes, PurposeLists } from "@/gateway/modelP
 import { ROUTING_KINDS, type RoutingKind } from "@/lib/provider-kinds";
 
 /**
- * The kinds nothing is used for automatically, for the Providers page's top
+ * The kinds nothing is used for automatically, for the Accounts page's top
  * line (routing experience, section 05, "With nothing set"). Each answer is the
  * runtime's: a kind's own list as `models.purposes` sends it, used
  * automatically when its upper list has a row, and chat's from the accounts'

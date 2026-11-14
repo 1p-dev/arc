@@ -111,7 +111,7 @@ export function createVoiceSetupTool() {
     name: "voice_setup",
     label: "Voice Setup",
     description:
-      "List a voice provider's voices, inspect a voice or the ElevenLabs account, and set per-agent voice defaults, including the narration model audio_say uses for expressive delivery. Voice runs on the provider's connection: connect OpenAI or ElevenLabs on the Providers page (or with the providers tool); this tool takes no key.",
+      "List a voice provider's voices, inspect a voice or the ElevenLabs account, and set per-agent voice defaults, including the narration model audio_say uses for expressive delivery. Voice runs on the provider's connection: connect OpenAI or ElevenLabs on the Accounts page (or with the providers tool); this tool takes no key.",
     parameters: VoiceSetupInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const action = params.action as string;

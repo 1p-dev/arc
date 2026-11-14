@@ -181,7 +181,7 @@ describe("web search runs on its provider's connection", () => {
     expect(provider).toBe("duckduckgo");
     expect(result).toMatchObject({ query: "nothing connected", provider: "duckduckgo" });
     expect(String(result.notice)).toContain("No search provider is connected");
-    expect(String(result.notice)).toContain("Providers page");
+    expect(String(result.notice)).toContain("Accounts page");
     expect(executed).toEqual([{ provider: "duckduckgo", connection: undefined }]);
   });
 

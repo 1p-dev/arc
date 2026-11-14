@@ -253,7 +253,7 @@ export const handleTtsCommands: CommandHandler = async (params, allowTextCommand
     const enabled = isTtsEnabled(config, prefsPath);
     const provider = getTtsProvider(params.cfg);
     const hasKey = isTtsProviderConfigured(config, provider, params.cfg);
-    // A provider that speaks on a connection that cannot serve says why, with the way to the Providers page.
+    // A provider that speaks on a connection that cannot serve says why, with the way to the Accounts page.
     const connection = speechProviderConnectionStatus(provider, params.cfg);
     const maxLength = getTtsMaxLength(prefsPath);
     const summarize = isSummarizationEnabled(prefsPath);

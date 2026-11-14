@@ -568,9 +568,9 @@ export function ModelPickerPanel({
 
   const addProvider = !q ? (
     <Link
-      to="/admin/providers"
+      to="/admin/accounts"
       onClick={onClose}
-      title="Admin, Providers: connect another model provider"
+      title="Admin, Accounts: connect another account with a model provider"
       className={cn(
         ROW_BASE,
         ROW_HOVER,
@@ -580,7 +580,7 @@ export function ModelPickerPanel({
     >
       {stacked && pillReach}
       <Plus className="h-4 w-4 shrink-0" aria-hidden />
-      <span className="truncate">Add provider</span>
+      <span className="truncate">Add an account</span>
     </Link>
   ) : null;
 

@@ -114,7 +114,7 @@ export function speechCandidates(order: KindOrder, providers: readonly SpeechPro
 
 /** A provider's name as the page and the notices call it. */
 export function speechProviderName(provider: Pick<SpeechProviderPlugin, "id" | "label" | "connection">): string {
-  // The name the Providers page gives the connection, else the speech provider's own label.
+  // The name the Accounts page gives the connection, else the speech provider's own label.
   return (provider.connection ? getKnownProvider(provider.connection)?.displayName : undefined) ?? provider.label;
 }
 

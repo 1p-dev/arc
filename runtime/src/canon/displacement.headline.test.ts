@@ -67,19 +67,19 @@ const ROWS: Row[] = [
     reason: "auth",
     outcome: "failed",
     phrase: "signed out on every usable account, needs reconnecting",
-    remedy: "reconnect the account under Settings → Providers",
+    remedy: "reconnect the account under Settings → Accounts",
   },
   {
     reason: "auth_permanent",
     outcome: "failed",
     phrase: "every usable account was rejected, needs reconnecting",
-    remedy: "reconnect the account under Settings → Providers",
+    remedy: "reconnect the account under Settings → Accounts",
   },
   {
     reason: "session_expired",
     outcome: "failed",
     phrase: "session expired on every usable account, needs signing in again",
-    remedy: "reconnect the account under Settings → Providers",
+    remedy: "reconnect the account under Settings → Accounts",
   },
   { reason: "timeout", outcome: "failed", phrase: "timed out", remedy: "wait for it to recover" },
   {
@@ -100,7 +100,7 @@ const ROWS: Row[] = [
     reason: "no_usable_account",
     outcome: "failed",
     phrase: "no usable account (switched off or cooling down)",
-    remedy: "re-enable or reconnect an account under Settings → Providers",
+    remedy: "re-enable or reconnect an account under Settings → Accounts",
   },
   { reason: "unknown", outcome: "failed", phrase: "failed", remedy: "pick another model" },
   // Compile-time and admission reasons (the model never dispatched).
@@ -108,13 +108,13 @@ const ROWS: Row[] = [
     reason: "provider_disabled",
     outcome: "skipped",
     phrase: "provider switched off by you",
-    remedy: "re-enable the provider under Settings → Providers",
+    remedy: "re-enable the provider under Settings → Accounts",
   },
   {
     reason: "provider_switched_off",
     outcome: "skipped",
     phrase: "provider switched off by you",
-    remedy: "re-enable the provider under Settings → Providers",
+    remedy: "re-enable the provider under Settings → Accounts",
   },
   {
     reason: "operator_ignored",
@@ -150,7 +150,7 @@ const ROWS: Row[] = [
     reason: "provider_not_connected",
     outcome: "skipped",
     phrase: "provider not connected",
-    remedy: "connect the provider under Settings → Providers",
+    remedy: "connect the provider under Settings → Accounts",
   },
   {
     reason: "not_allowed",
@@ -249,7 +249,7 @@ describe("every displacement reason: Fallen back to <served>, WHY names the fail
       `Why: ${CHOSEN}: provider overloaded; xai/grok-4.6: signed out on every usable account, needs reconnecting; kimi/k3: not in the model catalogue.`,
     );
     expect(explained.remedy).toBe(
-      "What you can do: wait for it to recover, or reconnect the account under Settings → Providers, or pick another model.",
+      "What you can do: wait for it to recover, or reconnect the account under Settings → Accounts, or pick another model.",
     );
   });
 
@@ -263,7 +263,7 @@ describe("every displacement reason: Fallen back to <served>, WHY names the fail
       ],
     });
     expect(kept.why).toBe(
-      "You pinned openai/gpt-4.1-mini. Why: openai/gpt-4.1-mini: provider switched off by you. To: openai/gpt-4.1-mini → anthropic/claude-opus-4-5 (serving). The chat stays pinned to openai/gpt-4.1-mini; it serves again as soon as that changes. What you can do: re-enable the provider under Settings → Providers, or pick another model.",
+      "You pinned openai/gpt-4.1-mini. Why: openai/gpt-4.1-mini: provider switched off by you. To: openai/gpt-4.1-mini → anthropic/claude-opus-4-5 (serving). The chat stays pinned to openai/gpt-4.1-mini; it serves again as soon as that changes. What you can do: re-enable the provider under Settings → Accounts, or pick another model.",
     );
     const cleared = explainDisplacement({
       selection: "pinned",
@@ -291,7 +291,7 @@ describe("every displacement reason: Fallen back to <served>, WHY names the fail
     expect(explained.headline).toBe("No model could serve this turn.");
     expect(explained.chain).toBe("openai-codex/gpt-5.6-terra → openai-codex/gpt-5.5 (none served)");
     expect(explained.why).toBe(
-      "No model could serve this turn. Why: openai-codex/gpt-5.6-terra: signed out on every usable account, needs reconnecting; openai-codex/gpt-5.5: signed out on every usable account, needs reconnecting. To: openai-codex/gpt-5.6-terra → openai-codex/gpt-5.5 (none served). No fallback is configured under Routes, so the chat stopped there. What you can do: add a fallback under Routes so the chat can continue on another model, or reconnect the account under Settings → Providers, or pick another model.",
+      "No model could serve this turn. Why: openai-codex/gpt-5.6-terra: signed out on every usable account, needs reconnecting; openai-codex/gpt-5.5: signed out on every usable account, needs reconnecting. To: openai-codex/gpt-5.6-terra → openai-codex/gpt-5.5 (none served). No fallback is configured under Routes, so the chat stopped there. What you can do: add a fallback under Routes so the chat can continue on another model, or reconnect the account under Settings → Accounts, or pick another model.",
     );
   });
 

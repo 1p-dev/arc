@@ -27,7 +27,7 @@ const WEB_SEARCH_ASSIST_DEF = defineAssist({
     "Admin → Agent Models → Web Search: the search providers the web_search tool uses. Right now names the " +
     "one that would search now. Used automatically is the order they are tried in: the first that can serve " +
     "searches, and when it fails the next does and the answer says so. Only when you pick it is never used by " +
-    "itself. Each search provider runs on its provider's connection from the Providers page; a provider that " +
+    "itself. Each search provider runs on its provider's connection from the Accounts page; a provider that " +
     "was never connected has no row, and one that cannot serve (switched off, connected only by a sign-in) " +
     "is greyed with the fix.",
   skills: ["ui-models"],
@@ -65,7 +65,7 @@ export function WebSearchSection() {
         what="the web search providers"
         use="Web search"
         label="Web search providers"
-        rightNowEmpty="Nothing searches right now. Connect a search provider on the Providers page, or move one up."
+        rightNowEmpty="Nothing searches right now. Connect a search provider on the Accounts page, or move one up."
       />
     </section>
   );

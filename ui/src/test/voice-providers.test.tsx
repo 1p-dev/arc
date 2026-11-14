@@ -232,8 +232,8 @@ describe("the stored voice settings follow the runtime's providers", () => {
 
 describe("the voice harness's connect notice", () => {
   // Voice keeps no key of its own (one-provider-connection, phase 6): the harness
-  // sends the operator to the Providers page, with no key field of its own.
-  it("names the voice providers and links the Providers page, with no key field", () => {
+  // sends the operator to the Accounts page, with no key field of its own.
+  it("names the voice providers and links the Accounts page, with no key field", () => {
     const { container } = render(
       <MemoryRouter>
         <VoiceConnectSetup
@@ -246,8 +246,8 @@ describe("the voice harness's connect notice", () => {
     );
     const notice = container.querySelector("[data-voice-connect-setup]") as HTMLElement;
     expect(notice).toHaveTextContent("Connect a voice provider");
-    expect(notice).toHaveTextContent("Connect ElevenLabs or OpenAI on the Providers page");
-    expect(within(notice).getByRole("link", { name: "Providers page" }).getAttribute("href")).toBe("/admin/providers");
+    expect(notice).toHaveTextContent("Connect ElevenLabs or OpenAI on the Accounts page");
+    expect(within(notice).getByRole("link", { name: "Accounts page" }).getAttribute("href")).toBe("/admin/accounts");
     expect(container.querySelector("input")).toBeNull();
     // A plain "not connected" is said once, by the notice itself.
     expect(notice).not.toHaveTextContent("ElevenLabs is not connected.");
@@ -324,7 +324,7 @@ describe("an agent's voice list", () => {
     await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
   });
 
-  it("says why the agent's provider cannot serve, with the way to the Providers page", async () => {
+  it("says why the agent's provider cannot serve, with the way to the Accounts page", async () => {
     setVoiceModelsForTest(catalogue);
     state.config = { ttsProvider: THIRD };
     state.connected = ["elevenlabs"];
@@ -342,6 +342,6 @@ describe("an agent's voice list", () => {
       </MemoryRouter>,
     );
     expect(await screen.findByText(/Player One Fixture Voice is connected by a sign-in/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Providers page" }).getAttribute("href")).toBe("/admin/providers");
+    expect(screen.getByRole("link", { name: "Accounts page" }).getAttribute("href")).toBe("/admin/accounts");
   });
 });

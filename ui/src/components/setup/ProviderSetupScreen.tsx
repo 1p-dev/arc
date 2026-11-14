@@ -1963,7 +1963,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
         {/* Title */}
         <div className="text-center">
           <h2 className="text-lg font-semibold text-foreground">
-            {selected ? `Add ${selected.name}` : "Add a provider"}
+            {selected ? `Add ${selected.name}` : "Add an account"}
           </h2>
           <p className="text-sm text-muted-foreground mt-1">
             Your runtime needs an LLM provider to power agents.

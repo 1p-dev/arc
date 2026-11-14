@@ -207,7 +207,7 @@ describe("DashboardStatusRow", () => {
     expect(attention).toHaveAttribute("href", "/jobs/job-2");
     const attentionCard = attention.parentElement;
     expect(attentionCard).toHaveTextContent("1WorkApprove campaign");
-    expect(attentionCard).toHaveTextContent("0Providers");
+    expect(attentionCard).toHaveTextContent("0Accounts");
 
     const systemTitle = screen.getByRole("link", { name: "Open system resources" });
     expect(systemTitle).toHaveAttribute("href", "/admin/resources");
@@ -289,10 +289,10 @@ describe("DashboardStatusRow", () => {
     renderStatusRow();
 
     expect(screen.getByRole("link", { name: "Open provider issue: Z.AI balance exhausted" }))
-      .toHaveAttribute("href", "/admin/providers");
-    expect(screen.getByRole("link", { name: "Open providers needing attention" }))
-      .toHaveTextContent("1Providers");
-    expect(screen.getByRole("link", { name: "Open providers needing attention" }))
+      .toHaveAttribute("href", "/admin/accounts");
+    expect(screen.getByRole("link", { name: "Open accounts needing attention" }))
+      .toHaveTextContent("1Accounts");
+    expect(screen.getByRole("link", { name: "Open accounts needing attention" }))
       .not.toHaveTextContent("Z.AI balance exhausted");
   });
 

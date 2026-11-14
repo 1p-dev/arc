@@ -20,7 +20,7 @@ const MANAGE = "manage";
 describe("legacy route redirects", () => {
   it("redirects every moved Settings tab", () => {
     expect(adminRouteForLegacyPath(legacy(SETTINGS))).toBe("/admin/branding");
-    expect(adminRouteForLegacyPath(legacy(SETTINGS, "providers"))).toBe("/admin/providers");
+    expect(adminRouteForLegacyPath(legacy(SETTINGS, "providers"))).toBe("/admin/accounts");
     expect(adminRouteForLegacyPath(legacy(SETTINGS, "gateway"))).toBe("/admin/gateway");
     expect(adminRouteForLegacyPath(legacy(SETTINGS, "images"))).toBe("/admin/images");
     expect(adminRouteForLegacyPath(legacy(SETTINGS, "voice"))).toBe("/admin/voice");
@@ -56,6 +56,18 @@ describe("legacy route redirects", () => {
     expect(app).toContain('<Route path="/admin/embedding-models" element={<AdminMemoryModels />} />');
     // The map registers the old path; a route of its own would shadow the redirect.
     expect(app).not.toContain(`<Route path="${legacy("admin", "memory-models")}"`);
+  });
+
+  it("sends the renamed Providers page to Accounts", () => {
+    // Operator, 2026-11-14: Providers became Accounts. The old address is in
+    // shipped skills, in agent tool answers and in links agents have written,
+    // so it redirects (the route component carries the query and the hash, and
+    // replaces the entry so Back does not bounce) rather than 404s.
+    expect(adminRouteForLegacyPath(legacy("admin", "providers"))).toBe("/admin/accounts");
+    const app = readFileSync("src/App.tsx", "utf8");
+    expect(app).toContain('<Route path="/admin/accounts" element={<AdminAccounts />} />');
+    expect(app).not.toContain(`<Route path="${legacy("admin", "providers")}"`);
+    expect(app).toContain("<Navigate to={`${target}${location.search}${location.hash}`} replace />");
   });
 
   it("sends the renamed Judgement Models page to Decision Models", () => {

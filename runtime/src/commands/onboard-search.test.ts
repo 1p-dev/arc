@@ -7,11 +7,11 @@ import { SEARCH_PROVIDER_OPTIONS, setupSearch } from "./onboard-search.js";
 
 /**
  * `1p onboard`'s web search step. A search provider runs on its provider's
- * connection, made once on the Providers page, so the step only chooses a
+ * connection, made once on the Accounts page, so the step only chooses a
  * provider: it never asks for a key, never reads one from the environment and
  * never writes one (plan one-provider-connection, phase 4). After the choice
  * it says what the provider runs on and, when that connection cannot serve,
- * what to do on the Providers page.
+ * what to do on the Accounts page.
  */
 
 // The provider access seam, as each test connects it. Unlisted means not connected.
@@ -114,13 +114,13 @@ describe("setupSearch", () => {
     expect(writtenKeys(result)).toEqual([]);
   });
 
-  it("says a provider that is not connected runs on its connection, and to connect it on the Providers page", async () => {
+  it("says a provider that is not connected runs on its connection, and to connect it on the Accounts page", async () => {
     const { prompter, notes } = createPrompter("brave");
     await setupSearch({}, runtime, prompter);
     const note = notes.at(-1)?.message ?? "";
     expect(note).toContain("Brave Search runs on your Brave Search connection.");
     expect(note).toContain(
-      "Brave Search is not connected. Connect Brave Search on the Providers page (Settings, Providers).",
+      "Brave Search is not connected. Connect Brave Search on the Accounts page (Settings, Accounts).",
     );
   });
 

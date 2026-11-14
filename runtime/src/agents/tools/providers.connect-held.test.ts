@@ -109,7 +109,7 @@ describe("providers tool: a connect by an agent leaves nothing that bills automa
       const note = String(result.note);
       expect(note).toContain("Held off until the operator confirms them");
       expect(note).toContain("Making images (Pay per use)");
-      expect(note).toContain("/admin/providers");
+      expect(note).toContain("/admin/accounts");
     });
   }
 });

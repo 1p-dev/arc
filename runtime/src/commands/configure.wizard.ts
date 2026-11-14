@@ -147,7 +147,7 @@ async function promptWebToolsConfig(nextConfig: PlayerOneConfig, runtime: Runtim
   note(
     [
       "Web search lets your agent look things up online using the `web_search` tool.",
-      "Choose a provider. Each runs on that provider's connection from the Providers page; some need none.",
+      "Choose a provider. Each runs on that provider's connection from the Accounts page; some need none.",
     ].join("\n"),
     "Web search",
   );

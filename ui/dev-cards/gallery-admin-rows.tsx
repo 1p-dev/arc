@@ -8,7 +8,7 @@
  * - `page=embedding` (the default): Admin > Embedding Models (`MemoryModelsSection`), OpenAI's three models and
  *   Gemini's two, each card with its Test button. `embedding.probe` answers a pass with the model's length, so a
  *   result line shows under the button pressed.
- * - `page=providers`: Admin > Providers (`ProvidersSection`), several Claude sign-ins in one group, each with its week
+ * - `page=providers`: Admin > Accounts (`ProvidersSection`), several Claude sign-ins in one group, each with its week
  *   bar. Three are cooling down, for 3 days, 2h 44m and 23h 59m (the longest label a cooldown can have), and one is
  *   not.
  *
@@ -158,7 +158,7 @@ createRoot(document.getElementById("root") as HTMLElement).render(
     <GatewayContext.Provider value={gateway}>
       <SiteAssistProvider>
         <TooltipProvider>
-          <MemoryRouter initialEntries={[page === "providers" ? "/admin/providers" : "/admin/embedding-models"]}>
+          <MemoryRouter initialEntries={[page === "providers" ? "/admin/accounts" : "/admin/embedding-models"]}>
             <Page />
           </MemoryRouter>
         </TooltipProvider>

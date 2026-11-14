@@ -4,7 +4,7 @@
  * Kubernetes tenants can carry GOOGLE_API_KEY in the gateway's environment. It is
  * the name the platform gives Fold's Gemini embedding key, and a copy was left in
  * the shared tenant secret the gateway imports (vault/platform-credential-env.ts).
- * It showed on the Providers page as a Google account beside the operator's own,
+ * It showed on the Accounts page as a Google account beside the operator's own,
  * and each reader pinned here could spend it: a chat or model turn, a rotation
  * after the operator's own key ran out of quota, a models.json marker written
  * before this change, and the provider list, which also counted it as a

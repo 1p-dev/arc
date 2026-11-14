@@ -29,7 +29,7 @@ describe("presentTerminalModelFailure", () => {
       reason: "auth",
       provider: "anthropic",
       title: "Claude credentials rejected",
-      action: { label: "Reconnect provider", path: "/admin/providers" },
+      action: { label: "Reconnect provider", path: "/admin/accounts" },
     });
     expect(result.message).toContain("Reconnect this Claude account");
     expect(result.message).not.toContain("401");
@@ -39,12 +39,12 @@ describe("presentTerminalModelFailure", () => {
     {
       reason: "billing" as const,
       title: "Claude credits exhausted",
-      actionPath: "/admin/providers",
+      actionPath: "/admin/accounts",
     },
     {
       reason: "rate_limit" as const,
       title: "Claude usage limit reached",
-      actionPath: "/admin/providers",
+      actionPath: "/admin/accounts",
     },
     {
       reason: "model_not_found" as const,
@@ -332,11 +332,11 @@ describe("the terminal card carries the explainer (operator, 2026-08-20)", () =>
       { ref: "openai-codex/gpt-5.5", outcome: "skipped", reason: "auth" },
     ]);
     expect(result.why).toBe(
-      "No model could serve this turn. Why: openai-codex/gpt-5.6-terra: signed out on every usable account, needs reconnecting; openai-codex/gpt-5.5: signed out on every usable account, needs reconnecting. To: openai-codex/gpt-5.6-terra → openai-codex/gpt-5.5 (none served). No fallback is configured under Routes, so the chat stopped there. What you can do: add a fallback under Routes so the chat can continue on another model, or reconnect the account under Settings → Providers, or pick another model.",
+      "No model could serve this turn. Why: openai-codex/gpt-5.6-terra: signed out on every usable account, needs reconnecting; openai-codex/gpt-5.5: signed out on every usable account, needs reconnecting. To: openai-codex/gpt-5.6-terra → openai-codex/gpt-5.5 (none served). No fallback is configured under Routes, so the chat stopped there. What you can do: add a fallback under Routes so the chat can continue on another model, or reconnect the account under Settings → Accounts, or pick another model.",
     );
     // The existing guidance is untouched beside it.
     expect(result.reason).toBe("auth");
-    expect(result.action.path).toBe("/admin/providers");
+    expect(result.action.path).toBe("/admin/accounts");
   });
 
   it("survives the error round-trip: the serialized presentation carries the same trace and why", () => {
@@ -563,10 +563,10 @@ describe("noConnectedProviderFailure", () => {
     expect(failure.presentation.reason).toBe("auth");
     expect(failure.presentation.provider).toBeUndefined();
     expect(failure.presentation.title).toBe("Provider connections need attention");
-    expect(failure.presentation.message).toBe("Reconnect your provider under Settings → Providers.");
-    expect(failure.presentation.action).toEqual({ label: "Reconnect provider", path: "/admin/providers" });
+    expect(failure.presentation.message).toBe("Reconnect your provider under Settings → Accounts.");
+    expect(failure.presentation.action).toEqual({ label: "Reconnect provider", path: "/admin/accounts" });
     expect(formatTerminalModelFailureForUser(failure)).toBe(
-      "⚠️ Provider connections need attention. Reconnect your provider under Settings → Providers.",
+      "⚠️ Provider connections need attention. Reconnect your provider under Settings → Accounts.",
     );
   });
 

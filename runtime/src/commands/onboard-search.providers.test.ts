@@ -106,7 +106,7 @@ describe("onboard-search provider resolution", () => {
     expect(result.plugins?.entries?.["custom-plugin"]?.config).toBeUndefined();
     expect(prompter.text).not.toHaveBeenCalled();
     expect(notes.at(-1)).toContain("Custom Search runs on your custom-provider connection.");
-    expect(notes.at(-1)).toContain("Connect custom-provider on the Providers page");
+    expect(notes.at(-1)).toContain("Connect custom-provider on the Accounts page");
   });
 
   it("does not select a bundled provider the plugin policy switches off", async () => {

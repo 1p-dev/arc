@@ -253,7 +253,7 @@ export function hasVaultCutoverForProvider(
 // key at all, a keyless local server's synthetic marker or the host's own cloud
 // identity (Vertex ADC, Bedrock's AWS chain). An environment key or an inline
 // config key is never read (operator, 2026-11-12; plan one-provider-connection,
-// phase 7): the Providers page imports an environment key with one click, which
+// phase 7): the Accounts page imports an environment key with one click, which
 // makes it a connection. The curated registration uses an inert key precisely
 // because real auth is layered here. A connection's credential lives in
 // auth-profiles, never in curated-models.ts.
@@ -415,7 +415,7 @@ export async function resolveApiKeyForProvider(params: {
   throw new Error(
     [
       `No API key found for provider "${provider}".`,
-      "Connect it on the Providers page; a key in the environment or the config is not used.",
+      "Connect it on the Accounts page; a key in the environment or the config is not used.",
       `Auth store: ${authStorePath} (agentDir: ${resolvedAgentDir}).`,
       `Configure auth for this agent (${formatCliCommand("1p agents add <id>")}) or copy auth-profiles.json from the main agentDir.`,
     ].join(" "),

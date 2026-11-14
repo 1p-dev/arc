@@ -185,7 +185,7 @@ export function resolveDefaultSearchProvider(
  * The web search step of `1p onboard`: choose a provider, or skip. A provider
  * runs on its provider's connection, so no key is asked for, read from the
  * environment or written; the wizard says what the choice runs on and, when
- * that connection cannot serve, to connect it on the Providers page.
+ * that connection cannot serve, to connect it on the Accounts page.
  */
 export async function setupSearch(
   config: PlayerOneConfig,
@@ -207,7 +207,7 @@ export async function setupSearch(
   await prompter.note(
     [
       "Web search lets your agent look things up online.",
-      "Choose a provider. Each runs on that provider's connection from the Providers page; some need none.",
+      "Choose a provider. Each runs on that provider's connection from the Accounts page; some need none.",
     ].join("\n"),
     "Web search",
   );

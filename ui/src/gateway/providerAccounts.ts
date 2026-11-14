@@ -139,7 +139,7 @@ export type ProviderAccountsMap = {
   switchedOffProviders?: string[];
   /** Per-provider account failover order from onboard.status, provider id ->
    *  ordered profile ids. The order the operator set by dragging account cards
-   *  on the Providers page, and the one the fallback engine tries. Kept so the
+   *  on the Accounts page, and the one the fallback engine tries. Kept so the
    *  header can list several accounts of a provider the same way that page
    *  does; absent on an older runtime. */
   accountOrder?: Record<string, string[]>;

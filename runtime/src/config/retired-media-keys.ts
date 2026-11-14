@@ -28,7 +28,7 @@
 
 /** Where what a retired setting held lives now, for the boot's change log. */
 export const RETIRED_MEDIA_KEYS_NOTE =
-  "media understanding and image generation run on their provider's connection (Providers page)";
+  "media understanding and image generation run on their provider's connection (Accounts page)";
 
 /** The retired keys of a media block and of a media model entry. */
 export const RETIRED_MEDIA_REQUEST_KEYS = ["baseUrl", "headers"] as const;

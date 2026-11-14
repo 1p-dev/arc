@@ -163,7 +163,7 @@ describe("device-bootstrap issue", () => {
 describe("the voice routes", () => {
   it("no longer serve the voice key store's route: voice runs on the provider's connection", async () => {
     // The voice key store was retired (one-provider-connection, phase 6); a
-    // provider is connected on the Providers page.
+    // provider is connected on the Accounts page.
     for (const action of ["upsert", "list", "remove"]) {
       const req = { method: "POST", url: `/__jobs__/voice-credential/${action}`, headers: bearer(RUNTIME_TOKEN) };
       expect(await jobsHttpHandler(req as never, {} as never)).toBe(false);

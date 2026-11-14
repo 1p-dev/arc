@@ -54,7 +54,7 @@ const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/admin/user": { title: "User", subtitle: "Your contact card and theme" },
   "/admin/gateway": { title: "Runtime", subtitle: "Connection, restart and session settings" },
   "/admin/background-tasks": { title: "Background Tasks", subtitle: "Scheduled maintenance, with Pause, Resume and Run now" },
-  "/admin/providers": { title: "Providers", subtitle: "Connected model providers and accounts" },
+  "/admin/accounts": { title: "Accounts", subtitle: "Your accounts with AI providers" },
   "/admin/models": { title: "Agent Models", subtitle: "Model chain, effort and routing rules" },
   "/admin/models/effort": { title: "Agent Models", subtitle: "Model chain, effort and routing rules" },
   "/admin/models/routing": { title: "Agent Models", subtitle: "Model chain, effort and routing rules" },

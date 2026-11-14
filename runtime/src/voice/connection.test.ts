@@ -1,10 +1,10 @@
 /**
  * Voice on the provider's connection (plan one-provider-connection, phase 6):
  * a live call, audio_say, spoken replies and voice_setup take a voice
- * provider's key and endpoint from the connection the Providers page made,
+ * provider's key and endpoint from the connection the Accounts page made,
  * through the real provider access seam over a credential store held here,
  * and from nothing else. A provider that cannot serve answers the seam's
- * reason as a value, with the sentence naming the Providers page.
+ * reason as a value, with the sentence naming the Accounts page.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
@@ -81,13 +81,13 @@ describe("voice on the provider's connection", () => {
     });
   });
 
-  it("answers each reason as a value, with the Providers page, and never reads a key from the environment", async () => {
+  it("answers each reason as a value, with the Accounts page, and never reads a key from the environment", async () => {
     const nothing = deps({});
     const notConnected = await resolveVoiceConnection("elevenlabs", {}, nothing).catch((error: unknown) => error);
     expect(notConnected).toBeInstanceOf(VoiceConnectionError);
     expect(notConnected).toMatchObject({ provider: "elevenlabs", reason: "not-connected" });
     expect((notConnected as Error).message).toBe(
-      "ElevenLabs is not connected. Connect ElevenLabs on the Providers page (Settings, Providers).",
+      "ElevenLabs is not connected. Connect ElevenLabs on the Accounts page (Settings, Accounts).",
     );
     expect(JSON.stringify(notConnected)).not.toContain(ENVIRONMENT_KEY);
 
@@ -95,10 +95,10 @@ describe("voice on the provider's connection", () => {
     const signIn = deps({ "openai:chatgpt": { type: "token", provider: "openai", token: SIGN_IN_TOKEN } }); // secret-scan-ok: inert fixture
     await expect(resolveVoiceConnection("openai", {}, signIn)).rejects.toMatchObject({
       reason: "needs-api-key",
-      message: expect.stringContaining("Add an API key to OpenAI on the Providers page"),
+      message: expect.stringContaining("Add an API key to OpenAI on the Accounts page"),
     });
 
-    // Switched off on the Providers page.
+    // Switched off on the Accounts page.
     rows.elevenlabs = { id: "elevenlabs", type: "openai_compat", enabled: false, discovery: false, position: 0 };
     await expect(
       resolveVoiceConnection("elevenlabs", {}, deps({ "elevenlabs:default": apiKey("elevenlabs", ELEVEN_KEY) })),

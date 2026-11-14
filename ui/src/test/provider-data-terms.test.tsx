@@ -242,7 +242,7 @@ describe("a generic catalogue card asks too", () => {
     }
   });
 
-  it("asks when the Providers page opens the card directly, as its add and re-authenticate modal does", async () => {
+  it("asks when the Accounts page opens the card directly, as its add and re-authenticate modal does", async () => {
     // ProvidersSection embeds this screen with the setup id as initialProviderId;
     // a generic card's id resolves once the connectable rows have loaded.
     render(<ProviderSetupScreen embedded initialProviderId={REGION_PROVIDER} recheck={() => {}} />);

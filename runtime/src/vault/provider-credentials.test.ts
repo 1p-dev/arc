@@ -317,7 +317,7 @@ describe("provider vault credentials", () => {
     await expect(link(typedNow.id, "custom-x", { baseUrl: evil, requestedBy: "main" })).resolves.toMatchObject({
       item: { id: typedNow.id },
     });
-    // The Providers page's fresh capture for a custom endpoint names it.
+    // The Accounts page's fresh capture for a custom endpoint names it.
     const typedOnPage = await create("my-endpoint credential", {
       sourceType: "provider-ui-capture",
       provider: "my-endpoint",

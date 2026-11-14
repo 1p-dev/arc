@@ -1,6 +1,6 @@
 /**
  * providers.setAccountPlace (routable model lists plan, phase 2b, and the
- * routing experience): the Providers page moves an account up and down for one
+ * routing experience): the Accounts page moves an account up and down for one
  * kind at a time, so the RPC takes both from the operator; an agent's request,
  * which arrives as the runtime's own backend client, may only move one down,
  * for any kind. Making a per-token key routable spends money whenever it is

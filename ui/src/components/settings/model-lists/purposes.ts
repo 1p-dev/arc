@@ -13,7 +13,7 @@ export function choiceKey(provider: string, id: string): string {
   return `${provider}/${id}`;
 }
 
-/** What each reason tells the operator. Every use runs on the provider's one connection, so the fix is on the Providers page. */
+/** What each reason tells the operator. Every use runs on the provider's one connection, so the fix is on the Accounts page. */
 export function unusableText(reason: PurposeUnusableReason | undefined): string {
   switch (reason) {
     case "switched-off":
@@ -21,7 +21,7 @@ export function unusableText(reason: PurposeUnusableReason | undefined): string 
     case "unavailable":
       return "Its accounts can't be used right now.";
     case "needs-api-key":
-      return "Connected by a sign-in. Add an API key to it on the Providers page.";
+      return "Connected by a sign-in. Add an API key to it on the Accounts page.";
     default:
       return "Not connected.";
   }

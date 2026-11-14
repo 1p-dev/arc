@@ -252,7 +252,7 @@ export async function runNonInteractiveLocalSetup(params: {
 
   if (!opts.json) {
     runtime.log(
-      `Tip: web_search runs on a connected search provider (Brave, Exa, Tavily, Firecrawl, or Google, Kimi, Perplexity or OpenRouter); connect one on the Providers page, or run \`${formatCliCommand("1p configure --section web")}\` to choose one.`,
+      `Tip: web_search runs on a connected search provider (Brave, Exa, Tavily, Firecrawl, or Google, Kimi, Perplexity or OpenRouter); connect one on the Accounts page, or run \`${formatCliCommand("1p configure --section web")}\` to choose one.`,
     );
   }
 }

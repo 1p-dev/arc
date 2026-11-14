@@ -26,7 +26,7 @@ function normalizeOllamaModel(model: string): string {
 
 /**
  * A local Ollama usually takes no key. One behind a key (Ollama connected on
- * the Providers page with one) is called with its connection's key, through
+ * the Accounts page with one) is called with its connection's key, through
  * the provider access seam, as chat calls it; an environment key or the
  * config's inline key is never read (plan one-provider-connection, phase 7).
  */

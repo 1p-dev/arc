@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 # Admin → Decision Models
 
-The page is **Decision Models**; its route is `/admin/decision-models`, and the Admin menu lists it under Models. It picks the model the `decide` tool answers with: typed questions about a piece of text (which option fits, where it sits on a scale, whether a statement is true), answered with probabilities in well under a second. Talk to the operator about "the model your decide calls use", not config keys.
+The page is **Decision Models**; its route is `/admin/decision-models`, and the Admin menu lists it under AI Providers. It picks the model the `decide` tool answers with: typed questions about a piece of text (which option fits, where it sits on a scale, whether a statement is true), answered with probabilities in well under a second. Talk to the operator about "the model your decide calls use", not config keys.
 
 It draws the decision models on the same list as Agent Models. **Right now** at the top names the model that would answer now and the one that takes over when it cannot. **Used automatically** is the order the judge picks in: the first model that can serve answers, and the next one when it cannot or fails. **Only when you pick it**, below the line, holds models the judge never picks by itself and still uses when a call names them. A row is a model on its account, with the account's kind (API, Subscription or Included) and how it bills (In your plan, Included, Free, Pay per use, or Plan, can cost extra). The operator drags a row by its grip (or moves it with Alt and the arrow keys, or its menu), or moves it across the line with its button; a drag changes only the order, and a move across the line is that one model's switch. A model that can add to a bill asks once before it is used automatically. **Reset the order** appears once anything is placed. A provider that was never connected has no row: **Add a provider** under the list offers it instead. A row whose account cannot serve (signed out, switched off, cooling down) stays in its list greyed out, saying why, with a link to Providers; a row below the line because its account is off for decisions says so, with the way to change it on Providers; an ignored model says it is ignored and is passed over whichever list it is in. There is no Automatic card: the order is the automatic choice. When nothing can answer, Right now says so.
 
@@ -28,9 +28,9 @@ For each `decide` call: the call's own `model` first, which has no fallback and 
 
 ## Related places
 
-Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Providers](/admin/providers)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
+Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Accounts](/admin/accounts)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
 
-- Connect a decision model provider -- `/admin/providers`
+- Connect a decision model provider -- `/admin/accounts`
 - Agent Models -- `/admin/models`
 
 The `web-ui-pages` skill is the authority for any route not listed here -- never guess one.

@@ -6,7 +6,7 @@
 
 /** What a recording that no provider can transcribe says, naming the page. */
 export const RECORDING_TRANSCRIBER_REFUSAL =
-  "No provider can transcribe voice recordings: connect one that transcribes under Admin > Providers, " +
+  "No provider can transcribe voice recordings: connect one that transcribes under Admin > Accounts, " +
   "or put one in the routable Transcription list on Admin > Voice Models.";
 
 /** What the sender is told when a recording could not be transcribed. */

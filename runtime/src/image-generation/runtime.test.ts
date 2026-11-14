@@ -212,7 +212,7 @@ describe("image-generation runtime helpers", () => {
     );
     // The way to a provider is its connection, never a key in the environment.
     await expect(generateImage({ cfg: {} as PlayerOneConfig, prompt: "draw a cat" })).rejects.toThrow(
-      "Connect one on the Providers page",
+      "Connect one on the Accounts page",
     );
 
     const failure = await generateImage({ cfg: {} as PlayerOneConfig, prompt: "draw a cat" }).catch(
@@ -533,7 +533,7 @@ describe("image-generation runtime helpers", () => {
         prompt: "draw a cat",
         modelOverride: "openai/gpt-image-1",
       }),
-    ).rejects.toThrow("OpenAI is not connected. Connect OpenAI on the Providers page");
+    ).rejects.toThrow("OpenAI is not connected. Connect OpenAI on the Accounts page");
     expect(openaiGenerate).not.toHaveBeenCalled();
     expect(googleGenerate).not.toHaveBeenCalled();
   });

@@ -6,7 +6,7 @@ import { withAudioFixture, withPlacedRows } from "./runner.test-utils.js";
 
 const runCapability = withPlacedRows(runCapabilityRaw);
 
-// Deepgram connected on the Providers page: its key and endpoint come from the
+// Deepgram connected on the Accounts page: its key and endpoint come from the
 // connection, through the provider access seam (one-provider-connection, phase 5).
 const access = vi.hoisted(() => ({
   state: new Map([["deepgram", "ok" as const]]),

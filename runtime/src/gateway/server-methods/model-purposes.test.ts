@@ -698,7 +698,7 @@ describe("models.purposes", () => {
   });
 
   describe("judgement", () => {
-    it("lists the judgement rows of providers the judge can call, and honours the Providers page switch", () => {
+    it("lists the judgement rows of providers the judge can call, and honours the Accounts page switch", () => {
       const payload = modelPurposesPayload(deps());
       expect(provider(payload, "judgement", JUDGE)).toMatchObject({
         rows: [expect.objectContaining({ id: fixtureModel("media-judge").id })],

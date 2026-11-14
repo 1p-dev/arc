@@ -247,7 +247,7 @@ describe("the explainer (ruling: give the cards an explainer)", () => {
     reason: "Its provider is switched off",
     cause: "operator_intent",
     detail: "You've switched off the provider of openai/gpt-4.1-mini",
-    why: "You pinned openai/gpt-4.1-mini. Tried openai/gpt-4.1-mini — provider switched off by you. Serving from anthropic/claude-opus-4-5. The chat stays pinned to openai/gpt-4.1-mini; it serves again as soon as that changes. What you can do: re-enable the provider under Settings → Providers, or pick another model.",
+    why: "You pinned openai/gpt-4.1-mini. Tried openai/gpt-4.1-mini — provider switched off by you. Serving from anthropic/claude-opus-4-5. The chat stays pinned to openai/gpt-4.1-mini; it serves again as soon as that changes. What you can do: re-enable the provider under Settings → Accounts, or pick another model.",
     trace: [
       { ref: "openai/gpt-4.1-mini", outcome: "skipped", reason: "provider_switched_off" },
       { ref: "anthropic/claude-opus-4-5", outcome: "served" },
@@ -426,13 +426,13 @@ describe("the terminal all-models-failed card explains itself too", () => {
     reason: "auth",
     title: "No model could serve this turn",
     message: "Every model in the chain failed.",
-    action: { label: "Open Providers", path: "/admin/providers" as const },
+    action: { label: "Open Providers", path: "/admin/accounts" as const },
     attempts: [
       { provider: "openai-codex", model: "gpt-5.6-terra", error: "signed out" },
       { provider: "openai-codex", model: "gpt-5.5", error: "signed out" },
     ],
     availableProviders: [],
-    why: "No model could serve this turn. Tried openai-codex/gpt-5.6-terra — signed out, needs reconnecting. Tried openai-codex/gpt-5.5 — signed out, needs reconnecting. No fallback is configured under Routes, so the chat stopped there. What you can do: add a fallback under Routes so the chat can continue on another model, or reconnect the account under Settings → Providers, or pick another model.",
+    why: "No model could serve this turn. Tried openai-codex/gpt-5.6-terra — signed out, needs reconnecting. Tried openai-codex/gpt-5.5 — signed out, needs reconnecting. No fallback is configured under Routes, so the chat stopped there. What you can do: add a fallback under Routes so the chat can continue on another model, or reconnect the account under Settings → Accounts, or pick another model.",
     trace: [
       { ref: "openai-codex/gpt-5.6-terra", outcome: "failed", reason: "auth" },
       { ref: "openai-codex/gpt-5.5", outcome: "skipped", reason: "auth" },
@@ -490,7 +490,7 @@ describe("the terminal all-models-failed card explains itself too", () => {
                   cause: true,
                 },
               ],
-              remedy: "Reconnect the account under Settings → Providers.",
+              remedy: "Reconnect the account under Settings → Accounts.",
             },
           },
         }}

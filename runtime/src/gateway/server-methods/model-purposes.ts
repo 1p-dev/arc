@@ -134,7 +134,7 @@ export type PurposeRow = {
 export type PurposeUnusableReason =
   /** No account for the provider at all. */
   | "not-connected"
-  /** The operator switched the provider, or every account it has, off on the Providers page, and this use honours that. */
+  /** The operator switched the provider, or every account it has, off on the Accounts page, and this use honours that. */
   | "switched-off"
   /** Connected, but none of its accounts can serve right now (cooling down or failed). */
   | "unavailable"

@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 /**
- * The Providers page as one list of accounts, each with a Used for panel
+ * The Accounts page as one list of accounts, each with a Used for panel
  * (routing experience, section 05, frame 1). The panel draws the runtime's
  * rows (`providers.usedFor`) and derives none of them; a switch that can bill
  * asks once, one that cannot writes at once, and switching off always writes

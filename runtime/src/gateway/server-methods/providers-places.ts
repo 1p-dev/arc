@@ -34,7 +34,7 @@ import type { GatewayRequestHandlers } from "./types.js";
  * `providers` tool's set_place). Moving one UP (a place of "routable", or null,
  * which takes it back to the default, and the default is routable) makes a
  * per-token key a failover, or an automatic use, whenever it can: the
- * operator's call, from Settings -> Providers, for ONE kind at a time. An
+ * operator's call, from Settings -> Accounts, for ONE kind at a time. An
  * agent makes a key routable for chat only through `providers.redeemPlaceGrant`,
  * with the one-time grant the notice's chat holds; no grant covers any other kind.
  */
@@ -42,10 +42,10 @@ import type { GatewayRequestHandlers } from "./types.js";
 const placeLog = createSubsystemLogger("gateway/providers");
 
 const OPERATOR_ONLY_UP =
-  "making an account routable is the operator's: they do it in Settings -> Providers, or hand an agent the notice's grant";
+  "making an account routable is the operator's: they do it in Settings -> Accounts, or hand an agent the notice's grant";
 
 const OPERATOR_ONLY_CONFIRM =
-  "confirming what an account is used for is the operator's: they do it in the last step of adding it, on the Providers page";
+  "confirming what an account is used for is the operator's: they do it in the last step of adding it, on the Accounts page";
 
 function store() {
   return ensureAuthProfileStore(resolvePlayerOneCodingAgentDir(), { allowKeychainPrompt: false });
@@ -251,7 +251,7 @@ export const providerPlacesHandlers: GatewayRequestHandlers = {
           undefined,
           errorShape(
             ErrorCodes.INVALID_REQUEST,
-            "that grant does not cover this account: the operator makes a key routable with the notice's button or on the Providers page",
+            "that grant does not cover this account: the operator makes a key routable with the notice's button or on the Accounts page",
           ),
         );
         return;

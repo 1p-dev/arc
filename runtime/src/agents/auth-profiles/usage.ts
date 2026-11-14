@@ -345,18 +345,18 @@ function formatReconnectNeededSentence(providerLabel: string, accounts: Reconnec
   const sentences: string[] = [];
   if (dead.length === 1) {
     sentences.push(
-      `Your ${providerLabel} account (${dead[0].accountLabel}) needs reconnecting: its sign-in on this instance was rejected. Reconnect it under Settings → Providers.`,
+      `Your ${providerLabel} account (${dead[0].accountLabel}) needs reconnecting: its sign-in on this instance was rejected. Reconnect it under Settings → Accounts.`,
     );
   } else if (dead.length > 1) {
     const labels = dead.map((a) => a.accountLabel).join(", ");
     sentences.push(
-      `${dead.length} ${providerLabel} accounts (${labels}) need reconnecting: their sign-ins on this instance were rejected. Reconnect them under Settings → Providers.`,
+      `${dead.length} ${providerLabel} accounts (${labels}) need reconnecting: their sign-ins on this instance were rejected. Reconnect them under Settings → Accounts.`,
     );
   }
   for (const a of expiring) {
     const clock = `${new Date(a.until as number).toISOString().slice(11, 16)} UTC`;
     sentences.push(
-      `Your ${providerLabel} account (${a.accountLabel}) still works until ${clock}, but its sign-in on this instance can no longer be refreshed. Reconnect it under Settings → Providers before then.`,
+      `Your ${providerLabel} account (${a.accountLabel}) still works until ${clock}, but its sign-in on this instance can no longer be refreshed. Reconnect it under Settings → Accounts before then.`,
     );
   }
   return sentences.join(" ");

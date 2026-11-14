@@ -93,9 +93,9 @@ Informational, with one read-only tool. The operator presses every button on thi
 
 ## Related places
 
-Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Providers](/admin/providers)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
+Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Accounts](/admin/accounts)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
 
-- Providers -- `/admin/providers`
+- Accounts -- `/admin/accounts`
 - Messaging -- `/admin/channels`
 - Vault -- `/admin/vault`
 - Storage on Resources -- `/admin/resources#disk`

@@ -77,7 +77,7 @@ const TESTS: Array<[string, TestState | undefined]> = [
   ["idle", undefined],
   ["testing", { status: "testing" }],
   ["ok", { status: "ok", model: "gpt-image-2", latencyMs: 1840 }],
-  ["fail", { status: "fail", title: "Key rejected", message: "The provider answered 401. Check the key on the Providers page." }],
+  ["fail", { status: "fail", title: "Key rejected", message: "The provider answered 401. Check the key on the Accounts page." }],
 ];
 
 function Section({ name, title, children }: { name: string; title: string; children: ReactNode }) {
@@ -104,7 +104,7 @@ function Kind() {
       footer={
         <p className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
           More models come with providers you have not connected.
-          <span className="rounded-full bg-muted px-3 py-1.5 font-medium text-foreground">Add a provider</span>
+          <span className="rounded-full bg-muted px-3 py-1.5 font-medium text-foreground">Add an account</span>
         </p>
       }
     />

@@ -67,7 +67,7 @@ export type MediaUnderstandingModelConfig = MediaProviderRequestConfig & {
   language?: string;
   /**
    * The account of this provider's connection to use: one of its API-key
-   * accounts on the Providers page. For transcription and video, an entry
+   * accounts on the Accounts page. For transcription and video, an entry
    * whose account cannot serve now (switched off, cooling down, a sign-in) is
    * skipped rather than served by another account.
    */
@@ -371,7 +371,7 @@ export type MemorySearchConfig = {
    * The embedding provider: one of memory search's adapters (`openai`,
    * `gemini`, `voyage`, `mistral`, `perplexity`; memory/embedding-catalogue.ts),
    * `local`, `ollama`, or a custom provider connection's id. Unset is "auto".
-   * A remote provider embeds on its provider's connection (Providers page):
+   * A remote provider embeds on its provider's connection (Accounts page):
    * memory keeps no key, endpoint or header of its own.
    */
   provider?: string;
@@ -546,7 +546,7 @@ export type ToolsConfig = {
       firecrawl?: {
         /**
          * Enable the Firecrawl step (default: true). It runs on the Firecrawl
-         * provider's connection (Providers page), with no key or endpoint of its own.
+         * provider's connection (Accounts page), with no key or endpoint of its own.
          */
         enabled?: boolean;
         /** Whether to keep only main content (default: true). */

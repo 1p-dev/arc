@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 # Admin → Embedding Models
 
-The page is **Embedding Models**; its route is `/admin/embedding-models`, and the old `/admin/memory-models` redirects there. The Admin menu lists it under Models. It orders the **embedding models**: the models that turn text into embeddings, lists of numbers that let text be compared by meaning. Talk to the operator about "the model that turns text into embeddings" and "the search index", not config keys.
+The page is **Embedding Models**; its route is `/admin/embedding-models`, and the old `/admin/memory-models` redirects there. The Admin menu lists it under AI Providers. It orders the **embedding models**: the models that turn text into embeddings, lists of numbers that let text be compared by meaning. Talk to the operator about "the model that turns text into embeddings" and "the search index", not config keys.
 
 The page is the same list as Agent Models and the other model pages. **Right now** at its top names the model a new search index would be built on. **Used automatically** is the order, and **the first row that can serve is the model a new search index is built on**; the row an index is built on says **Built on this**. **Only when you pick it**, below the line, is never the model of a new index by itself. A row is one embedding model on its account (OpenAI, Google, Voyage AI, Mistral, Perplexity, and any local model, Ollama model or custom provider connection the operator placed), with the account's kind and how it bills. A provider that was never connected has no row: **Add a provider** under the list offers it instead. A row whose account cannot serve (signed out, switched off) stays in its list, greyed with the reason and a link to Providers. A provider's other models start below the line until the operator moves one up. The operator drags a row by its grip (or moves it with Alt and the arrow keys, or its menu), or moves it across the line with its button: a drag changes only the order, and a move across the line is that one model's switch. **Reset the order** returns the catalogue's order, with a local model that is on disk first.
 
@@ -19,7 +19,7 @@ The page is the same list as Agent Models and the other model pages. **Right now
 
 Moving another row to the top **asks first**, because it rebuilds the index on that model: every file is embedded again, the provider is billed for all of it, and search is blind until the rebuild finishes. The operator confirms in a dialog that says so, or keeps the current model and nothing is written. An index that differs from the first row (after the order was seeded, or after an agent's own setting) shows a notice with **Rebuild on ...**, which asks the same question. While a rebuild runs the page says so; a rebuild that fails leaves the index as it was and says why. Agents with their own embedding setting keep theirs, and their index differs from the list without being asked about.
 
-Embeddings use the provider's own connection on the Providers page, the same key chat uses: there is no separate embedding key, endpoint or setting to fill in. When no provider that embeds is connected, search still works by matching text, and the page says so with a link to Providers. A provider connected only by a sign-in is greyed: embeddings need an API key, added to that provider on the Providers page. Voyage AI embeds only, and is connected from its own card on the Providers page.
+Embeddings use the provider's own connection on the Accounts page, the same key chat uses: there is no separate embedding key, endpoint or setting to fill in. When no provider that embeds is connected, search still works by matching text, and the page says so with a link to Providers. A provider connected only by a sign-in is greyed: embeddings need an API key, added to that provider on the Accounts page. Voyage AI embeds only, and is connected from its own card on the Accounts page.
 
 This page does not change what agents find when they search: that search embeds with its own models, set elsewhere. Do not suggest changing this model to improve search results.
 
@@ -31,9 +31,9 @@ This page does not change what agents find when they search: that search embeds 
 
 ## Related places
 
-Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Providers](/admin/providers)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
+Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Accounts](/admin/accounts)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
 
-- Connect an embedding provider -- `/admin/providers`
+- Connect an embedding provider -- `/admin/accounts`
 - Agent Models (chat, jobs, flows) -- `/admin/models`
 
 The `web-ui-pages` skill is the authority for any route not listed here -- never guess one.

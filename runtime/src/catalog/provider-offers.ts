@@ -12,7 +12,7 @@ import {
 
 /**
  * What a provider offers, by kind of model, read from its catalogue file: the
- * Providers page shows it on each provider's card, so an operator sees that one
+ * Accounts page shows it on each provider's card, so an operator sees that one
  * connection brings every kind it lists (plan one-provider-connection: "if you
  * add a provider it should add whatever models it supports").
  *
@@ -143,7 +143,7 @@ const CUSTOM_ENDPOINT_KEY_KINDS: readonly RoutingKind[] = ["chat", "image-genera
  * sign-in (an OAuth or token credential) serves chat and what runs as chat
  * does, describing images and reading PDFs, and making images where an adapter
  * signs in with it (ChatGPT's). The one answer the placement at add time, the
- * Used for panel and the tools read; the Providers page restated it and was
+ * Used for panel and the tools read; the Accounts page restated it and was
  * wrong for making and describing images.
  */
 export function kindsServedByAccount(params: { provider: string; signIn: boolean }): RoutingKind[] {

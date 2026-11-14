@@ -172,7 +172,7 @@ describe("Admin > Decision Models", () => {
     await waitFor(() => routable());
     const row = rowOf(kept.key);
     expect(within(row).getByText(/Its account is off for this use\./)).toBeTruthy();
-    expect(within(row).getByRole("link", { name: "Change it on Providers" }).getAttribute("href")).toBe("/admin/providers");
+    expect(within(row).getByRole("link", { name: "Change it on Providers" }).getAttribute("href")).toBe("/admin/accounts");
     // Free: nothing can bill, so nothing asks.
     moveUp(kept.key, "Judge C");
     await waitFor(() =>
@@ -213,7 +213,7 @@ describe("Admin > Decision Models", () => {
     await waitFor(() => routable());
     expect(hasRow(never.key)).toBe(false);
     expect(screen.queryByText("Judge X")).toBeNull();
-    expect(screen.getByRole("link", { name: "Add a provider" }).getAttribute("href")).toBe("/admin/providers");
+    expect(screen.getByRole("link", { name: "Add an account" }).getAttribute("href")).toBe("/admin/accounts");
   });
 
   it("keeps a signed-out account's row, greyed with its fix and the way to Providers; the row still moves", async () => {
@@ -222,19 +222,19 @@ describe("Admin > Decision Models", () => {
     await waitFor(() => routable());
     const row = rowOf(LEAD.key);
     expect(within(row).getByText(/Its accounts can't be used right now\./)).toBeTruthy();
-    expect(within(row).getByRole("link", { name: "Open Providers" }).getAttribute("href")).toBe("/admin/providers");
+    expect(within(row).getByRole("link", { name: "Open Providers" }).getAttribute("href")).toBe("/admin/accounts");
     expect(row.className).toContain("text-muted-foreground");
     expect((within(row).getByRole("button", { name: "Only when I pick it: Judge A" }) as HTMLButtonElement).disabled).toBe(false);
     expect(within(rowOf(SECOND.key)).queryByText(/can't be used/)).toBeNull();
     // Nothing was left out, so nothing offers to add a provider.
-    expect(screen.queryByRole("link", { name: "Add a provider" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Add an account" })).toBeNull();
   });
 
   it.each([
     ["switched-off", /Switched off\./],
     ["unavailable", /Its accounts can't be used right now\./],
-    ["needs-api-key", /Connected by a sign-in\. Add an API key to it on the Providers page\./],
-  ] as const)("says %s in the Providers page's words", async (reason, text) => {
+    ["needs-api-key", /Connected by a sign-in\. Add an API key to it on the Accounts page\./],
+  ] as const)("says %s in the Accounts page's words", async (reason, text) => {
     setLists(kindLists([listRow({ ...LEAD, usable: false, reason })], []));
     renderPage();
     await waitFor(() => routable());

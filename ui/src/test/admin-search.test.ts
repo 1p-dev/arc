@@ -34,6 +34,12 @@ describe("admin search", () => {
     expect(searchAdminPages("branding", ALL).map((r) => r.to)).toContain("/admin/branding");
   });
 
+  it("finds the Accounts page by name, under the AI Providers group", () => {
+    const [first] = searchAdminPages("accounts", ALL);
+    expect(first).toMatchObject({ label: "Accounts", group: "AI Providers", to: "/admin/accounts" });
+    expect(searchAdminPages("ai providers", ALL).map((r) => r.to)).toContain("/admin/accounts");
+  });
+
   it("ranks a name match above a description mention", () => {
     // "voice" names two pages (Voice Models and Voice Harness), which tie and
     // sort by label; any page that only mentions it in its description follows.

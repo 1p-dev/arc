@@ -26,7 +26,7 @@ export type TerminalModelFailureAction = {
   /** "/" is the chat itself: some failures are fixed by starting a new thread,
    * not by visiting an admin page (#529). Mirrored in
    * ui/src/lib/llm-error-classifier.ts -- keep the two in step. */
-  path: "/admin/providers" | "/admin/models" | "/";
+  path: "/admin/accounts" | "/admin/models" | "/";
 };
 
 export type TerminalModelFailurePresentation = {
@@ -378,10 +378,10 @@ function presentTerminalModelFailureBase(params: {
       provider,
       title: providerIssue?.title ?? "Provider connections need attention",
       message: appendHint(
-        providerIssue?.message ?? `Reconnect ${formatProviderList(providers)} under Settings → Providers.`,
+        providerIssue?.message ?? `Reconnect ${formatProviderList(providers)} under Settings → Accounts.`,
         hint,
       ),
-      action: { label: "Reconnect provider", path: "/admin/providers" },
+      action: { label: "Reconnect provider", path: "/admin/accounts" },
       attempts,
       availableProviders,
       trace,
@@ -401,7 +401,7 @@ function presentTerminalModelFailureBase(params: {
           `Add credits for ${formatProviderList(providers)}, or switch to another connected provider.`,
         hint,
       ),
-      action: { label: "Review provider", path: "/admin/providers" },
+      action: { label: "Review provider", path: "/admin/accounts" },
       attempts,
       availableProviders,
       trace,
@@ -424,7 +424,7 @@ function presentTerminalModelFailureBase(params: {
         }, or switch to another connected provider.`,
         hint,
       ),
-      action: { label: "Review providers", path: "/admin/providers" },
+      action: { label: "Review providers", path: "/admin/accounts" },
       attempts,
       availableProviders,
       trace,
@@ -492,10 +492,10 @@ function presentTerminalModelFailureBase(params: {
       provider,
       title: providerIssue?.title ?? "No account can serve this model",
       message: appendHint(
-        "Every account for this provider is switched off, cooling down, or needs reconnecting. Re-enable or reconnect one under Settings → Providers.",
+        "Every account for this provider is switched off, cooling down, or needs reconnecting. Re-enable or reconnect one under Settings → Accounts.",
         hint,
       ),
-      action: { label: "Review accounts", path: "/admin/providers" },
+      action: { label: "Review accounts", path: "/admin/accounts" },
       attempts,
       availableProviders,
       trace,
@@ -773,7 +773,7 @@ export function noRoutableModelFailure(): ModelFallbackFailureError {
       ...base,
       title: NO_ROUTABLE_MODEL_TITLE,
       message: NO_ROUTABLE_MODEL_MESSAGE,
-      action: { label: "Review accounts", path: "/admin/providers" },
+      action: { label: "Review accounts", path: "/admin/accounts" },
       why: NO_ROUTABLE_MODEL_MESSAGE,
       remedy: `What you can do: select ${NO_ROUTABLE_MODEL_FIX}`,
     },

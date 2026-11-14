@@ -9,7 +9,7 @@ type UnavailableConnection = Extract<VoiceConnectionStatus, { connected: false }
 /**
  * The Voice Harness's notice when no voice provider can serve a call: voice
  * keeps no key of its own, so the way forward is connecting OpenAI or
- * ElevenLabs on the Providers page, once, for chat and voice alike. A provider
+ * ElevenLabs on the Accounts page, once, for chat and voice alike. A provider
  * connected in a way voice cannot use (a sign-in, switched off) says why.
  */
 export function VoiceConnectSetup({ connections }: { connections: VoiceConnectionStatus[] }) {
@@ -25,8 +25,8 @@ export function VoiceConnectSetup({ connections }: { connections: VoiceConnectio
       <NoticeTitle>Connect a voice provider</NoticeTitle>
       <NoticeText>
         Voice calls speak and listen on a provider&apos;s connection. Connect {names || "a voice provider"} on the{" "}
-        <Link to="/admin/providers" className="font-medium text-primary hover:underline">
-          Providers page
+        <Link to="/admin/accounts" className="font-medium text-primary hover:underline">
+          Accounts page
         </Link>
         : one connection serves its chat models and its voices.
       </NoticeText>

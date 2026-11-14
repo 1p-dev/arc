@@ -8,7 +8,7 @@
  * - `models.providers.<id>.apiKey`, chat's inline key (operator, 2026-11-12: a
  *   provider key in the environment is never used to call a provider, and
  *   neither is an inline key in the config). A custom endpoint's key is its
- *   connection's, made on the Providers page.
+ *   connection's, made on the Accounts page.
  * - `plugins.entries.memory-lancedb.config.embedding.apiKey` and `.baseUrl`:
  *   the LanceDB memory embeds on the OpenAI connection.
  * - `plugins.entries.llm-task.config.defaultProvider`, `.defaultModel` and
@@ -41,7 +41,7 @@ import { isCredentialKey } from "../agents/providers/schema.js";
 
 /** Where what a retired setting held lives now, for the boot's change log. */
 export const RETIRED_PROVIDER_KEYS_NOTE =
-  "every part runs on its provider's connection (Providers page); a key in the config is not used";
+  "every part runs on its provider's connection (Accounts page); a key in the config is not used";
 
 /** The feature a retired setting served, as the re-add notice names it. */
 export type RetiredProviderFeature = "chat" | "embedding" | "speech" | "transcription";

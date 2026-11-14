@@ -453,7 +453,7 @@ export function createImageTool(options?: {
       const imageModelConfig = modelOverride ? {} : resolveImageModelConfigForTool({ cfg: options?.config, agentDir });
       if (!imageModelConfig) {
         throw new Error(
-          "No model can describe an image now: no row of the Images list (Image Models, Vision) can serve. Connect a provider on the Providers page, or name a model.",
+          "No model can describe an image now: no row of the Images list (Image Models, Vision) can serve. Connect a provider on the Accounts page, or name a model.",
         );
       }
       const result = await runImagePrompt({

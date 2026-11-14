@@ -1,7 +1,7 @@
 /**
  * What a provider offers, by kind of model: the kinds its catalogue file
  * lists, sent by the runtime on each `providers.available` row (`kinds`) and
- * each `onboard.status` row (`catalogueKinds`). The Providers page shows them
+ * each `onboard.status` row (`catalogueKinds`). The Accounts page shows them
  * on each card, so an operator sees that connecting the provider once brings
  * every kind it lists.
  *
@@ -65,7 +65,7 @@ export const ROUTING_KIND_LABELS: Readonly<Record<RoutingKind, string>> = {
 
 /**
  * Where each kind's order is set: its page (the site map of section 05). The
- * Providers page links a kind's row there; it edits neither the order nor a
+ * Accounts page links a kind's row there; it edits neither the order nor a
  * single model itself.
  */
 export const ROUTING_KIND_PAGES: Readonly<Record<RoutingKind, string>> = {

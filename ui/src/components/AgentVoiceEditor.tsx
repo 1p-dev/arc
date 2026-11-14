@@ -409,8 +409,8 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
               ? connection.message
               : `${providerLabel ?? "No voice provider"} is not connected.`}{" "}
             Connect it on the{" "}
-            <Link to="/admin/providers" className="font-medium text-primary hover:underline">
-              Providers page
+            <Link to="/admin/accounts" className="font-medium text-primary hover:underline">
+              Accounts page
             </Link>{" "}
             to pick a voice.
           </NoticeText>

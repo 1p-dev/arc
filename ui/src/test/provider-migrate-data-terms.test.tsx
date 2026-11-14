@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 /**
- * Migrate on the Providers page puts a provider into use through the UI, so it
+ * Migrate on the Accounts page puts a provider into use through the UI, so it
  * asks the data terms question as every connect does (operator, 2026-09-24:
  * "the data privacy notice we have - that should be standard"). The key moves
  * from the environment into the store, where it is used and managed, and the
@@ -9,7 +9,7 @@
  * provider's API-key card, so one answer covers the card and Migrate alike.
  *
  * The connect paths are guarded in provider-data-terms.test.tsx; this file is
- * the same guard for the Providers page's own path.
+ * the same guard for the Accounts page's own path.
  */
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -150,7 +150,7 @@ describe("Migrate asks the data terms question before a key goes into use", () =
   });
 });
 
-describe("no Migrate on the Providers page skips the data terms box", () => {
+describe("no Migrate on the Accounts page skips the data terms box", () => {
   it("holds for every environment key the runtime migrates, and for a provider with no hand-written card", async () => {
     for (const row of [...ENV_ROWS, GENERIC_ROW]) {
       window.localStorage.clear();

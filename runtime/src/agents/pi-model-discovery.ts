@@ -175,7 +175,7 @@ function resolvePiCredentials(agentDir: string): PiCredentialMap {
 // a catalogue file (isCuratedProvider), a KNOWN_PROVIDERS entry marked
 // curated (which gives its connection), and a connection: an auth profile for
 // its id. A key in the environment is never one (operator, 2026-11-12; plan
-// one-provider-connection, phase 7): the Providers page imports it with one
+// one-provider-connection, phase 7): the Accounts page imports it with one
 // click, which makes it a connection. A provider joins by getting those three
 // things; nothing here names it.
 function resolveGenericCuratedProviders(stored: PiCredentialMap): CuratedRegistryProvider[] {

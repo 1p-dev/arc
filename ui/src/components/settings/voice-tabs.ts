@@ -1,7 +1,7 @@
 /**
  * Admin > Voice Models' tabs, each its own route, so a deep link opens it and Back
  * walks between them (the Agent Models pattern, model-tabs.ts). Each kind of voice
- * use has a tab of its own, so the Providers page's link for a kind lands on its
+ * use has a tab of its own, so the Accounts page's link for a kind lands on its
  * list (the routing experience, section 05, frame 5). Speech is at the bare path,
  * so an older link to the page (the Models tab it replaces) lands on it.
  */

@@ -99,7 +99,7 @@ export { ConfigWriteConflictError, isConfigWriteConflictError, withConfigWriteLe
 export type { ConfigSourceIdentity, ConfigWriteLease } from "./write-transaction.js";
 
 // The provider keys here are imported from the login shell only so the
-// Providers page can offer them for one-click import: a provider key in the
+// Accounts page can offer them for one-click import: a provider key in the
 // environment is never used to call a provider (plan one-provider-connection,
 // phase 7). ELEVENLABS_API_KEY left with the voice key store (phase 6).
 const SHELL_ENV_EXPECTED_KEYS = [
