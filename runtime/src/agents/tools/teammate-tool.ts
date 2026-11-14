@@ -6,7 +6,11 @@ import type { AgentChatRuntimeOptions } from "../team-chat/target.js";
 import { jsonResult, textResult } from "./common.js";
 import type { AnyAgentTool } from "./common.js";
 import { compactionSettingsParameter, normalizeCompactionArgument } from "./compaction-settings-param.js";
+import { readOldParameterNames } from "./old-parameter-names.js";
 import { startOutsideRouting } from "./teammate-outside-routing.js";
+
+/** The start's division option was `arcTeam` until an arc's parts became divisions (2026-11-13). */
+const OLD_NAMES = { arcTeam: "arcDivision" } as const;
 
 const TeammateToolSchema = Type.Object({
   action: Type.Union([Type.Literal("start"), Type.Literal("send"), Type.Literal("wait")]),
@@ -129,12 +133,12 @@ const TeammateToolSchema = Type.Object({
     ),
   ),
   compaction: compactionSettingsParameter("start only."),
-  arcTeam: Type.Optional(
+  arcDivision: Type.Optional(
     Type.String({
       minLength: 1,
       maxLength: 64,
       description:
-        "start only, in an arc. The team it joins; left out, the team you lead, else your own. The first start naming a new id founds the team you lead (a manager or the main chat only); name it on every start while founding, since starts in one turn run together.",
+        "start only, in an arc. The division it joins; left out, the one you lead, else your own. The first start naming a new id founds the division you lead (a manager or the main chat only); name it on every start while founding, since starts in one turn run together.",
     }),
   ),
   role: Type.Optional(
@@ -150,7 +154,7 @@ const TeammateToolSchema = Type.Object({
       minLength: 1,
       maxLength: 128,
       description:
-        "start only. A team in this chat's project, by id or name: the new chat works in it, as its member's role, and with no agentId its members are considered. Left out: the team it is placed from, else this chat's. Not arcTeam.",
+        "start only. A team in this chat's project, by id or name: the new chat works in it, as its member's role, and with no agentId its members are considered. Left out: the team it is placed from, else this chat's. Not arcDivision.",
     }),
   ),
   among: Type.Optional(
@@ -169,8 +173,9 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
     description:
       "Message another agent session: action=start creates a chat with agentId, or places the work when it is left off; action=send targets an exact sessionKey or unique label. Delivery is durable: an active target is interrupted or steered and an idle target starts a turn. Accepted sends report hopsRemaining for the causal chain. How sends show is the operator's team_chat_display setting; never narrate, repeat or announce one. ACP harness targets relay their final answer here. An agent on a connected instance answers in this chat, up to 24 hours after each send; action=wait with agentId and hours changes that. wait returns at once and never blocks; the answer wakes you.",
     parameters: TeammateToolSchema,
-    // A `compaction` argument in the nested shape or as JSON text, read onto its flat fields (compaction-settings-param.ts).
-    prepareArguments: normalizeCompactionArgument,
+    // A `compaction` argument in the nested shape or as JSON text, read onto its flat fields
+    // (compaction-settings-param.ts); `arcTeam`, the old name of `arcDivision`, read as it.
+    prepareArguments: (args: unknown) => normalizeCompactionArgument(readOldParameterNames(args, OLD_NAMES)),
     execute: async (toolCallId, args, _signal, onUpdate) => {
       const input = args as Record<string, unknown>;
       const action = input.action;
@@ -254,8 +259,8 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
         replyId: details.replyId,
         sessionKey: details.sessionKey,
         hopsRemaining: details.hopsRemaining,
-        // action=start: the new session's arc team and its role.
-        ...(details.arcTeam !== undefined ? { arcTeam: details.arcTeam } : {}),
+        // action=start: the new session's arc division and its role.
+        ...(details.arcDivision !== undefined ? { arcDivision: details.arcDivision } : {}),
         ...(details.role !== undefined ? { role: details.role } : {}),
         // action=start: the core team the new session works in, and, with no
         // agentId, what placement did (status not_placed when it started no one).

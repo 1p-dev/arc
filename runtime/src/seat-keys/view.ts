@@ -14,7 +14,8 @@ export type SeatKeyView = {
   claimId: string;
   sessionKey: string;
   agentId: string;
-  team?: string;
+  /** The arc division the holder was in (the claim's stored `arcTeam`). */
+  division?: string;
   task?: string;
   endedAt?: number;
   endReason?: SeatKeyEndReason;
@@ -27,7 +28,7 @@ export function seatKeyView(seat: SeatKeyRow): SeatKeyView {
     claimId: seat.claimId,
     sessionKey: seat.sessionKey,
     agentId: seat.agentId,
-    ...(seat.arcTeam ? { team: seat.arcTeam } : {}),
+    ...(seat.arcTeam ? { division: seat.arcTeam } : {}),
     ...(seat.task ? { task: seat.task } : {}),
     ...(seat.endedAt === undefined ? {} : { endedAt: seat.endedAt, endReason: seat.endReason }),
   };

@@ -12,7 +12,8 @@ export type SeatKeyView = {
   claimId: string;
   sessionKey: string;
   agentId: string;
-  team?: string;
+  /** The arc division the holder was in. */
+  division?: string;
   task?: string;
   endedAt?: number;
   endReason?: string;

@@ -7,7 +7,7 @@ import { ToolInputError } from "./common.js";
 import { createJournalTool, JOURNAL_TOOL_MAX_BYTES, JOURNAL_TOOL_NAME } from "./journal-tool.js";
 import { TOOLS_ANY_ACTIVE } from "./policy/agent-tool-groups.js";
 import { getToolset } from "./registry/toolsets.js";
-import { assertToolArguments } from "./tool-arguments.js";
+import { assertToolArguments, prepareCheckedToolArguments } from "./tool-arguments.js";
 
 /**
  * The `journal` tool through its public surface: the argument check every
@@ -55,7 +55,7 @@ describe("the journal tool", () => {
           who: "worker-one",
           session: ARC.worker1.sessionKey,
           role: "worker",
-          teams: ["team-build"],
+          divisions: ["team-build"],
           manager: ARC.manager.sessionKey,
           arc: ARC.worker1.arc,
           kind: "status",
@@ -66,6 +66,28 @@ describe("the journal tool", () => {
         },
       ],
     });
+  });
+
+  it("reads a division by its id, and by team, its old name, through the argument check", async () => {
+    const { run, tool } = setup();
+    await run(ARC.worker1.sessionKey, {
+      action: "write",
+      kind: "status",
+      scale: "task",
+      urgency: "routine",
+      status: "active",
+      note: "Building the store",
+    });
+    const byDivision = await run(ARC.main.sessionKey, { action: "read", division: "team-build" });
+    expect(byDivision).toMatchObject({ scope: "tree", entries: [{ who: "worker-one", divisions: ["team-build"] }] });
+
+    const journal = tool(ARC.main.sessionKey);
+    const prepared = prepareCheckedToolArguments(journal, { action: "read", team: "team-build" });
+    expect(prepared).toEqual({ action: "read", division: "team-build" });
+    const result = (await journal.execute("call-old", prepared as Record<string, unknown>)) as {
+      content: Array<{ text: string }>;
+    };
+    expect(JSON.parse(result.content[0].text)).toEqual(byDivision);
   });
 
   it.each(["sessionKey", "managerKey", "rootKey", "session", "manager"])(
@@ -103,7 +125,7 @@ describe("the journal tool", () => {
     ).rejects.toThrow(/^read does not take note, files/);
   });
 
-  it("a write that names its team or role is refused: the journal stamps them from the session rows", async () => {
+  it("a write that names its division or role is refused: the journal stamps them from the session rows", async () => {
     const { tool } = setup();
     await expect(
       tool(ARC.worker1.sessionKey).execute("call-1", {
@@ -113,10 +135,10 @@ describe("the journal tool", () => {
         urgency: "routine",
         status: "active",
         note: "x",
-        team: "team-other",
+        division: "team-other",
         role: "manager",
       }),
-    ).rejects.toThrow(/^write does not take team, role/);
+    ).rejects.toThrow(/^write does not take division, role/);
   });
 
   it("a forged identity that got past the check still writes as the run's session", async () => {

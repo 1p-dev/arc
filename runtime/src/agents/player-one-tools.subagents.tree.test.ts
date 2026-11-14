@@ -239,12 +239,12 @@ describe("subagents list beside", () => {
       beside: {
         managerKey: MAIN,
         truncated: false,
-        sessions: [{ key: SIBLING, label: "docs-lead", team: "team-arc", teamsLed: ["team-docs"] }],
+        sessions: [{ key: SIBLING, label: "docs-lead", division: "team-arc", divisionsLed: ["team-docs"] }],
       },
     });
   });
 
-  it("each row and the caller's own line show role and team", async () => {
+  it("each row and the caller's own line show role and division", async () => {
     entries.set(WORKER, {
       sessionId: "sid-worker",
       updatedAt: 1,
@@ -259,7 +259,7 @@ describe("subagents list beside", () => {
     });
 
     expect(textOf(result)).toContain(`- worker [subagent, done, worker in team-auth] ${WORKER}`);
-    expect(result.details).toMatchObject({ self: { sessionKey: MANAGER, teamsLed: [] } });
+    expect(result.details).toMatchObject({ self: { sessionKey: MANAGER, divisionsLed: [] } });
   });
 });
 

@@ -14,6 +14,7 @@ import type { JournalEntryView } from "../../journal/store.js";
 import { ARC_ROLES } from "../../sessions/session-role.js";
 import { optionalStringEnum, stringEnum } from "../schema/typebox.js";
 import { jsonResult, ToolInputError } from "./common.js";
+import { readOldParameterNames } from "./old-parameter-names.js";
 import { toolErrorResult } from "./registry/tool-result.js";
 
 /**
@@ -41,9 +42,9 @@ const DESCRIPTION =
   "scale says what it is about: step (a micro-task inside a task), task (one agent's task), milestone (a team's or division's deliverable) or goal (the arc's or project's direction). " +
   "urgency is routine, notable, major or emergency. " +
   "Put the detail of your work here rather than in messages up the tree. " +
-  "action=read returns entries newest first, from your own branch (you and every session below you) unless scope says tree or all; filter by since, until or withinMinutes, status, kind, minScale (that scale and everything above it: goal is the board view, step shows all), minUrgency (that urgency and above), file (a file name or the tail of a path), taskId, who (a label or session key), team, arc, role and text. " +
+  "action=read returns entries newest first, from your own branch (you and every session below you) unless scope says tree or all; filter by since, until or withinMinutes, status, kind, minScale (that scale and everything above it: goal is the board view, step shows all), minUrgency (that urgency and above), file (a file name or the tail of a path), taskId, who (a label or session key), division, arc, role and text. " +
   "Read at the resolution you need: minScale milestone for a summary, minUrgency major for what needs attention. " +
-  "Every entry is stamped with its writer's role and the team ids it belongs to (its own team, the team it leads, and every team above it); team reads a team and every team below it, across your whole tree unless scope says otherwise. " +
+  "Every entry is stamped with its writer's role and the division ids it belongs to (its own division, the one it leads, and every division above it); division reads a division and every division below it, across your whole tree unless scope says otherwise. " +
   "A result with next has more: pass it back as cursor.";
 
 const JournalInput = Type.Object(
@@ -114,10 +115,10 @@ const JournalInput = Type.Object(
     who: Type.Optional(
       Type.String({ maxLength: JOURNAL_LIMITS.whoChars, description: "read: entries by this label or session key." }),
     ),
-    team: Type.Optional(
+    division: Type.Optional(
       Type.String({
         maxLength: JOURNAL_LIMITS.teamChars,
-        description: "read: entries of this team and every team below it, by team id (scope defaults to tree).",
+        description: "read: entries of this division and every division below it, by its id (scope defaults to tree).",
       }),
     ),
     role: optionalStringEnum(ARC_ROLES, { description: "read: entries by managers, or by workers." }),
@@ -147,7 +148,7 @@ const READ_ONLY: readonly string[] = [
   "withinMinutes",
   "file",
   "who",
-  "team",
+  "division",
   "role",
   "text",
   "limit",
@@ -177,7 +178,7 @@ function entryForModel(entry: JournalEntryView, withRoot: boolean): Record<strin
     who: entry.who,
     session: entry.sessionKey,
     ...(entry.role ? { role: entry.role } : {}),
-    ...(entry.teams.length > 0 ? { teams: entry.teams } : {}),
+    ...(entry.teams.length > 0 ? { divisions: entry.teams } : {}),
     ...(entry.managerKey ? { manager: entry.managerKey } : {}),
     ...(withRoot ? { root: entry.rootKey } : {}),
     kind: entry.kind,
@@ -197,6 +198,8 @@ export function createJournalTool(ctx: { sessionKey?: string; runId?: string }, 
     label: "Journal",
     description: DESCRIPTION,
     parameters: JournalInput,
+    // `team`, the name of `division` before an arc's parts were divisions, read as it.
+    prepareArguments: (args: unknown) => readOldParameterNames(args, { team: "division" }),
     async execute(toolCallId: string, params: Record<string, unknown>) {
       const sessionKey = ctx.sessionKey?.trim();
       if (!sessionKey) {

@@ -30,6 +30,7 @@ import { PASSTHROUGH_AGENT_ID } from "../policy/system-agents.js";
 import { optionalStringEnum, stringEnum } from "../schema/typebox.js";
 import { jsonResult, ToolInputError } from "./common.js";
 import { defaultSeatKeyActionDeps, seatKeyAction, type SeatKeyActionDeps } from "./machines-seat-key.js";
+import { readOldParameterNames } from "./old-parameter-names.js";
 import { toolRefusalResult } from "./registry/tool-result.js";
 
 /**
@@ -58,7 +59,7 @@ const log = createSubsystemLogger("agents/machines");
 
 const DESCRIPTION =
   "The machines work can run on: this installation's own machine (always there) and servers reached over SSH. " +
-  "list shows each machine with who holds a seat on it, narrowed by team, agent, task or harness; get shows one machine and the exact command to run something there, with its key taken from the vault so you never see it; " +
+  "list shows each machine with who holds a seat on it, narrowed by division, agent, task or harness; get shows one machine and the exact command to run something there, with its key taken from the vault so you never see it; " +
   "update is where you write what you found on a machine (setup: harnesses and tools installed or signed in, room: memory, disk and cores, notes). " +
   "add puts a server in the list, remove takes one out, and update also changes a server's host, port, user or key_ref. list gives each machine in short form and get the whole record. " +
   "Take a seat with lock (kind shared, resource machine:<name>) before you work on a machine and give it back after. " +
@@ -136,10 +137,10 @@ const MachinesInput = Type.Object(
         description: `add, update: what helps the next agent decide, one paragraph of at most ${MACHINE_LIMITS.notesChars} characters. Replaces the notes; an empty string clears them.`,
       }),
     ),
-    team: Type.Optional(
+    division: Type.Optional(
       Type.String({
         maxLength: MACHINE_LIMITS.filterChars,
-        description: "list: only machines where this team holds a seat.",
+        description: "list: only machines where this arc division holds a seat.",
       }),
     ),
     agent: Type.Optional(
@@ -243,6 +244,8 @@ export function createMachinesTool(ctx: MachinesToolContext) {
     label: "Machines",
     description: DESCRIPTION,
     parameters: MachinesInput,
+    // `team`, the name of the `division` filter before an arc's parts were divisions, read as it.
+    prepareArguments: (args: unknown) => readOldParameterNames(args, { team: "division" }),
     async execute(_toolCallId: string, params: Record<string, unknown>) {
       const sessionKey = ctx.sessionKey?.trim();
       if (!sessionKey) {

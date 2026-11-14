@@ -51,7 +51,7 @@ afterEach(() => {
 });
 
 describe("lock tool", () => {
-  it("claims for the run's own session, with its agent and arc team, and shows it on the board", async () => {
+  it("claims for the run's own session, with its agent and arc division, and shows it on the board", async () => {
     const tool = createLockTool({ sessionKey: "agent:coder:worker-1" });
     const claimed = details(
       await tool.execute("t1", { action: "claim", resource: "Test-Runner", reason: "lint #12", ttl_minutes: 15 }),
@@ -62,7 +62,7 @@ describe("lock tool", () => {
       expect.objectContaining({
         session: "agent:coder:worker-1",
         agent: "coder",
-        team: "build",
+        division: "build",
         reason: "lint #12",
         expiresInMinutes: expect.any(Number),
       }),

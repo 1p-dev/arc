@@ -281,7 +281,7 @@ describe("who is who on the map, when every face is the same agent", () => {
       text: card.textContent ?? "",
       pill: card.querySelector("[data-session-role]")?.textContent ?? null,
       label: card.querySelector("[data-session-label]")?.textContent ?? null,
-      /** The team rows, each its quiet label and its value, top to bottom. */
+      /** The division rows, each its quiet label and its value, top to bottom. */
       teams: [...card.querySelectorAll("[data-session-teams] dt")].map((term) => [
         term.textContent,
         term.nextElementSibling?.textContent,
@@ -311,22 +311,22 @@ describe("who is who on the map, when every face is the same agent", () => {
     expect(card.text.startsWith(`Mia${DEEP}`)).toBe(true);
   });
 
-  it("a manager's hover card names its position's label, its team and the team it leads", async () => {
+  it("a manager's hover card names its position's label, its division and the division it leads", async () => {
     await mountArc();
     const card = await hoverCard(screen.getAllByRole("button", { name: "Running the guide team, Manager" })[0]!);
     expect(card.pill).toBe("Manager");
     expect(card.label).toBe("arc1-guide-lead");
     expect(card.teams).toEqual([
-      ["Team", "team-7c41"],
+      ["Division", "team-7c41"],
       ["Leads", "team-a1b2"],
     ]);
   });
 
-  it("a worker's hover card names its label and the team it is in", async () => {
+  it("a worker's hover card names its label and the division it is in", async () => {
     await mountArc();
     const card = await hoverCard(screen.getAllByRole("button", { name: "Checking the outreach pack, Worker" })[0]!);
     expect(card.label).toBe("arc1-checker");
-    expect(card.teams).toEqual([["Team", "team-7c41"]]);
+    expect(card.teams).toEqual([["Division", "team-7c41"]]);
   });
 
   it("a hover card reads top to bottom: name and role, label, title, the teams, then the rest", async () => {
@@ -334,7 +334,7 @@ describe("who is who on the map, when every face is the same agent", () => {
     // formatted"); each fact now has a line of its own, in this order.
     await mountArc();
     const card = await hoverCard(screen.getAllByRole("button", { name: "Running the guide team, Manager" })[0]!);
-    expect(card.text).toMatch(/^MiaManagerarc1-guide-leadRunning the guide teamTeamteam-7c41Leadsteam-a1b2/);
+    expect(card.text).toMatch(/^MiaManagerarc1-guide-leadRunning the guide teamDivisionteam-7c41Leadsteam-a1b2/);
   });
 
   it("a session with a label and no title says the label once", async () => {

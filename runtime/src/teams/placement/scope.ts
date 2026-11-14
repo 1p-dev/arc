@@ -41,7 +41,7 @@ export function findTeam(teams: readonly Team[], ref: string): Team | undefined 
 
 /** The refusal for a `team` that names no team here. */
 export function teamNotFoundMessage(ref: string): string {
-  return `There is no team "${ref.trim()}" in this chat's project: team takes a team's id or name from team_list. An arc's own team is arcTeam, not team. No session was created.`;
+  return `There is no team "${ref.trim()}" in this chat's project: team takes a team's id or name from team_list. An arc's own division is arcDivision, not team. No session was created.`;
 }
 
 /** The refusal when who is to be considered cannot be read: the teams, the project or the agents. */

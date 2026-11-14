@@ -111,6 +111,25 @@ describe("teammate tool", () => {
     expect(compaction?.properties?.idleEnabled?.description).toContain("long-lived worker");
   });
 
+  it("reads arcTeam, the old name of arcDivision, as it before the schema check, which knows only arcDivision", () => {
+    const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
+    const prepare = tool.prepareArguments as (args: unknown) => Record<string, unknown>;
+    const props = (tool.parameters as { properties: Record<string, unknown> }).properties;
+    expect(Object.keys(props)).toContain("arcDivision");
+    expect(Object.keys(props)).not.toContain("arcTeam");
+    expect(prepare({ action: "start", arcTeam: "team-ui" })).toEqual({ action: "start", arcDivision: "team-ui" });
+    expect(prepare({ action: "start", arcTeam: "team-ui", arcDivision: "team-ui" })).toEqual({
+      action: "start",
+      arcDivision: "team-ui",
+    });
+    // Two different ids are left as sent, for the check to refuse the old name.
+    expect(prepare({ action: "start", arcTeam: "team-ui", arcDivision: "div-ui" })).toEqual({
+      action: "start",
+      arcTeam: "team-ui",
+      arcDivision: "div-ui",
+    });
+  });
+
   it("reads a compaction argument in the nested shape onto the flat fields before the schema check", () => {
     const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
     const prepare = tool.prepareArguments as (args: unknown) => Record<string, unknown>;
@@ -132,7 +151,7 @@ describe("teammate tool", () => {
     expect(props.among?.description).toContain("else General");
     expect(props.among?.description).toContain("it never widens itself");
     expect(props.team?.description).toMatch(/^start only\. /);
-    expect(props.team?.description).toContain("Not arcTeam");
+    expect(props.team?.description).toContain("Not arcDivision");
     // Left out under among my_teams the chat works in the chosen member's team, not this chat's.
     expect(props.team?.description).toContain("Left out: the team it is placed from, else this chat's.");
   });

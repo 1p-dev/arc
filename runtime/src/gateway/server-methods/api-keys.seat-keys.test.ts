@@ -1,6 +1,6 @@
 /**
  * Seat keys on the API keys page's methods: the list shows each one with its
- * machine, holder, team, task and expiry and says whether the switch is on;
+ * machine, holder, division, task and expiry and says whether the switch is on;
  * the operator revokes one like any key, and that ends it and removes its
  * vault item; a seat key is never reissued; and `apikeys.setSeatKeys` is the
  * operator's switch, written through the config transaction, refused to an
@@ -139,7 +139,7 @@ describe("apikeys.list", () => {
           claimId: made.claimId,
           sessionKey: sessionOf("lead"),
           agentId: "main",
-          team: "team-a",
+          division: "team-a",
           task: "task-7",
         },
       });

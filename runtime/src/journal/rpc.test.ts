@@ -63,7 +63,7 @@ describe("journal.append and journal.query", () => {
     });
   });
 
-  it("a team read with no session is refused unless it says it means every arc on the installation", async () => {
+  it("a division read with no session is refused unless it says it means every arc on the installation", async () => {
     // Review of arc teams, S3: team ids are kept apart within an arc only, so
     // two arcs that each found team-build would be read as one.
     const call = harness();
@@ -75,15 +75,21 @@ describe("journal.append and journal.query", () => {
       status: "active",
       note: "x",
     });
-    const refused = await call(M.query, { team: "team-build" });
+    const refused = await call(M.query, { division: "team-build" });
     expect(refused).toMatchObject({ ok: false, error: { message: expect.stringContaining("scope all") } });
-    expect((await call(M.query, { team: "team-build", scope: "all" })).result).toMatchObject({
+    expect((await call(M.query, { division: "team-build", scope: "all" })).result).toMatchObject({
       ok: true,
-      entries: [{ who: "worker-one", role: "worker", teams: ["team-build"] }],
+      entries: [{ who: "worker-one", role: "worker", divisions: ["team-build"] }],
     });
-    expect((await call(M.query, { sessionKey: ARC.main.sessionKey, team: "team-build" })).result).toMatchObject({
+    expect((await call(M.query, { sessionKey: ARC.main.sessionKey, division: "team-build" })).result).toMatchObject({
       ok: true,
       scope: "tree",
+    });
+    // team, the old name of division, still reads, and still needs its arc.
+    expect(await call(M.query, { team: "team-build" })).toMatchObject({ ok: false });
+    expect((await call(M.query, { sessionKey: ARC.main.sessionKey, team: "team-build" })).result).toMatchObject({
+      ok: true,
+      entries: [{ who: "worker-one", divisions: ["team-build"] }],
     });
   });
 

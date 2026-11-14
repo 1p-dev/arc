@@ -122,11 +122,11 @@ describe("placement never considers", () => {
 });
 
 describe("placement is refused, with a sentence, when", () => {
-  it("team names no team in the project, pointing to arcTeam for an arc's own team", () => {
+  it("team names no team in the project, pointing to arcDivision for an arc's own division", () => {
     expect(placementScope({ team: "team-ui" }, facts())).toEqual({
       ok: false,
       message:
-        "There is no team \"team-ui\" in this chat's project: team takes a team's id or name from team_list. An arc's own team is arcTeam, not team. No session was created.",
+        "There is no team \"team-ui\" in this chat's project: team takes a team's id or name from team_list. An arc's own division is arcDivision, not team. No session was created.",
     });
   });
 

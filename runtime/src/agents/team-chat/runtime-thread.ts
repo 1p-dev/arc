@@ -430,7 +430,7 @@ async function createTeamChatSession(params: {
     founds && placed.team ? params.deps.arcTeams.findLead({ sessionKey: parentKey, team: placed.team }) : null;
   if (lead && lead !== parentKey) {
     throw new Error(
-      `${placed.team} is already the id of a team in this tree, led by ${lead}. Mint another id for your team. No session was created.`,
+      `${placed.team} is already the id of a division in this tree, led by ${lead}. Mint another id for your division. No session was created.`,
     );
   }
   let created = false;
@@ -455,7 +455,7 @@ async function createTeamChatSession(params: {
       !(await params.deps.arcTeams.write({ sessionKey: params.oriented.recipientSessionKey, ...placed }))
     ) {
       throw new Error(
-        "The new session's team could not be recorded: the session store has no row for it. No session was created.",
+        "The new session's division could not be recorded: the session store has no row for it. No session was created.",
       );
     }
     // The core team it works in, on its row and inside the same rollback.

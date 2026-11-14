@@ -53,6 +53,7 @@ const QUERY_PARAMS = new Set([
   "file",
   "taskId",
   "who",
+  "division",
   "team",
   "role",
   "text",
@@ -125,7 +126,7 @@ export function createJournalHandlers(deps?: () => JournalServiceDeps): GatewayR
         managerKey: identity.managerKey,
         rootKey: identity.rootKey,
         role: identity.role,
-        teams: identity.teams,
+        divisions: identity.teams,
         arc: identity.arc,
       });
     }),
@@ -141,13 +142,15 @@ export function createJournalHandlers(deps?: () => JournalServiceDeps): GatewayR
       if (!sessionKey.ok) {
         return invalidRequest(respond, sessionKey.message);
       }
-      // Team ids are kept apart within one arc, not across the installation:
-      // a team read with no session to place it would mix every arc's teams
-      // of that name, so it must say that is what it means.
-      if (params.value.team !== undefined && sessionKey.value === null && params.value.scope !== "all") {
+      // Division ids are kept apart within one arc, not across the
+      // installation: a division read with no session to place it would mix
+      // every arc's divisions of that id, so it must say that is what it means.
+      // `team` is the old name of `division`, still read.
+      const divisionField = params.value.division !== undefined ? "division" : "team";
+      if (params.value[divisionField] !== undefined && sessionKey.value === null && params.value.scope !== "all") {
         return invalidRequest(
           respond,
-          "team needs the session whose arc to read, as sessionKey; or say scope all to read that team id in every arc on the installation.",
+          `${divisionField} needs the session whose arc to read, as sessionKey; or say scope all to read that division id in every arc on the installation.`,
         );
       }
       const maxBytes = params.value.maxBytes ?? JOURNAL_RPC_DEFAULT_BYTES;
@@ -166,7 +169,8 @@ export function createJournalHandlers(deps?: () => JournalServiceDeps): GatewayR
       respond(true, {
         ok: true,
         scope: result.scope,
-        entries: result.page.entries,
+        // An entry's division ids, stored as `teams`, are `divisions` on the wire.
+        entries: result.page.entries.map(({ teams, ...entry }) => ({ ...entry, divisions: teams })),
         next: result.page.next ? encodeJournalCursor(result.page.next) : null,
         scanned: result.page.scanned,
         ...(result.branchTruncated ? { branchTruncated: true } : {}),

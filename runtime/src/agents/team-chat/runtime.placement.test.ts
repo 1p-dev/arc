@@ -293,7 +293,7 @@ describe("a start that names no agent", () => {
     const result = await execute(start(extra));
     expect(result.details).toMatchObject({
       status: "error",
-      error: expect.stringContaining("An arc's own team is arcTeam, not team."),
+      error: expect.stringContaining("An arc's own division is arcDivision, not team."),
     });
     expect(created()).toEqual([]);
   });
@@ -434,7 +434,7 @@ describe("a start that names its agent", () => {
 
     expect(result.details).toMatchObject({
       status: "accepted",
-      arcTeam: "team-ui",
+      arcDivision: "team-ui",
       role: "worker",
       team: { id: LEGAL.id, name: "Legal" },
     });

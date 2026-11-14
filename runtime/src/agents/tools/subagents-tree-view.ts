@@ -16,14 +16,19 @@ import {
  * agent that does not ask pays nothing.
  *
  * One line per session for the model, the structured rows in the details, and
- * the caller's own place among the teams first (`sessions/arc-team.ts`).
+ * the caller's own place among the divisions first (`sessions/arc-team.ts`,
+ * which still calls a division a team).
  */
 
 /** The most sessions one tree view carries. */
 export const TREE_VIEW_MAX_SESSIONS = 100;
 
-/** The caller itself: its label, role, team, parent team and the teams it leads. */
-export type SubagentTreeSelf = Omit<ArcTeamPlace, "teamsAbove">;
+/** The caller itself: its label, role, division, parent division and the divisions it leads. */
+export type SubagentTreeSelf = Pick<ArcTeamPlace, "sessionKey" | "label" | "role"> & {
+  division?: string;
+  divisionsLed: string[];
+  parentDivision?: string;
+};
 
 export type SubagentTreeView = {
   status: "ok";
@@ -43,10 +48,16 @@ function clampLevels(levels: number): number {
 function selfOf(sessionKey: string): SubagentTreeSelf {
   const place = readArcTeamPlaceFromStore(sessionKey);
   if (!place) {
-    return { sessionKey, teamsLed: [] };
+    return { sessionKey, divisionsLed: [] };
   }
-  const { teamsAbove: _above, ...self } = place;
-  return self;
+  return {
+    sessionKey,
+    ...(place.label ? { label: place.label } : {}),
+    ...(place.role ? { role: place.role } : {}),
+    ...(place.team ? { division: place.team } : {}),
+    divisionsLed: place.teamsLed,
+    ...(place.parentTeam ? { parentDivision: place.parentTeam } : {}),
+  };
 }
 
 /** Under the caller's manager, as the stored links prove both: the same proof as `below`. */
@@ -95,27 +106,29 @@ export function buildSubagentTreeView(params: {
   return view;
 }
 
+type DivisionPlace = { role?: string; division?: string; divisionsLed?: readonly string[] };
+
 /**
- * Where a session sits among the teams: `worker in team-ui`, `manager in
- * team-ui, leads team-forms`, or for the main chat `leads team-arc`. A manager
- * is a member of its starter's team and leads its own, so both are named.
+ * Where a session sits among the divisions: `worker in div-ui`, `manager in
+ * div-ui, leads div-forms`, or for the main chat `leads div-arc`. A manager
+ * is a member of its starter's division and leads its own, so both are named.
  */
-function teamPhrase(node: { role?: string; team?: string; teamsLed?: readonly string[] }): string | undefined {
-  const member =
-    node.role && node.team ? `${node.role} in ${node.team}` : (node.role ?? (node.team && `in ${node.team}`));
-  const leads = node.teamsLed && node.teamsLed.length > 0 ? `leads ${node.teamsLed.join(", ")}` : undefined;
+function divisionPhrase(node: DivisionPlace): string | undefined {
+  const { role, division, divisionsLed } = node;
+  const member = role && division ? `${role} in ${division}` : (role ?? (division && `in ${division}`));
+  const leads = divisionsLed && divisionsLed.length > 0 ? `leads ${divisionsLed.join(", ")}` : undefined;
   return [member, leads].filter(Boolean).join(", ") || undefined;
 }
 
-/** The caller's own line, when it has a role, a team or a team it leads: a chat nobody started has none. */
+/** The caller's own line, when it has a role, a division or one it leads: a chat nobody started has none. */
 function selfLine(self: SubagentTreeSelf): string | undefined {
-  const place = teamPhrase(self);
+  const place = divisionPhrase(self);
   if (!place) {
     return undefined;
   }
   return [
     `you: ${self.label ?? self.sessionKey}, ${place}`,
-    ...(self.parentTeam ? [`parent team ${self.parentTeam}`] : []),
+    ...(self.parentDivision ? [`parent division ${self.parentDivision}`] : []),
   ].join("; ");
 }
 
@@ -126,7 +139,7 @@ function sessionLine(node: SessionTreeNode): string {
   // A stopped session reads as stopped, the word the dashboard uses, whoever
   // stopped it: the operator, or a manager's halt beside it (arc run 5).
   const state = node.state === "killed" ? "stopped" : node.state;
-  const place = teamPhrase(node);
+  const place = divisionPhrase(node);
   const head = `${name ? `${name} ` : ""}[${node.kind}, ${state}${halted}${place ? `, ${place}` : ""}] ${node.key}`;
   const description = node.description ? ` - ${node.description}` : "";
   const statusLine = node.statusLine ? ` (now: ${node.statusLine})` : "";

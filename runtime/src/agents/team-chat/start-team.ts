@@ -96,7 +96,7 @@ function refuse(error: string): Refused {
 function readTeamArgs(args: Record<string, unknown>): { ok: true; team?: string; among?: PlacementAmong } | Refused {
   const team = args.team == null ? undefined : typeof args.team === "string" ? args.team.trim() : "";
   if (team !== undefined && (!team || team.length > TEAM_REF_MAX_LENGTH)) {
-    return refuse("team must be a team's id or name, from team_list. An arc's own team is arcTeam, not team.");
+    return refuse("team must be a team's id or name, from team_list. An arc's own division is arcDivision, not team.");
   }
   const among = args.among == null ? undefined : args.among;
   if (among !== undefined && !(PLACEMENT_AMONG as readonly unknown[]).includes(among)) {

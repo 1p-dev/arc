@@ -72,7 +72,7 @@ describe("the team and role a new session takes", () => {
     expect(decideArcStartTeam({ manager: ROWS[UI], team: "team-ui-apl" })).toEqual({
       ok: false,
       message: expect.stringMatching(
-        /^The session this one goes under leads team-ui-api, .*Leave arcTeam out to join team-ui-api, or name team-ui-api, or its own team team-ui\. No session was created\.$/,
+        /^The session this one goes under leads team-ui-api, and a session leads one division, .*Leave arcDivision out to join team-ui-api, or name team-ui-api, or its own division team-ui\. No session was created\.$/,
       ),
     });
     // Its own team, or the one it leads, is still a start like any other.
@@ -101,7 +101,7 @@ describe("the team and role a new session takes", () => {
     expect(refused).toEqual({
       ok: false,
       message: expect.stringMatching(
-        /^Only a manager or the main chat founds a team, and the session this one goes under is a worker in team-api, so team-new1 cannot be founded under it\. Leave arcTeam out to start into team-api, .*No session was created\.$/,
+        /^Only a manager or the main chat founds a division, and the session this one goes under is a worker in team-api, so team-new1 cannot be founded under it\. Leave arcDivision out to start into team-api, .*No session was created\.$/,
       ),
     });
     // Any role but manager is a worker here, whatever its words.
@@ -146,7 +146,7 @@ describe("the team and role a new session takes", () => {
   it("a chat another session started is not the main chat, even with no team and no role", () => {
     expect(decideArcStartTeam({ manager: { spawnedBy: MAIN }, team: "team-new1" })).toMatchObject({
       ok: false,
-      message: expect.stringMatching(/^Only a manager or the main chat founds a team/),
+      message: expect.stringMatching(/^Only a manager or the main chat founds a division/),
     });
     expect(decideArcStartTeam({ manager: { parentSessionKey: MAIN }, team: "team-new1" })).toMatchObject({ ok: false });
   });
@@ -179,21 +179,37 @@ describe("the team and role a new session takes", () => {
   });
 });
 
-describe("teammate's arcTeam and role parameters", () => {
+describe("teammate's arcDivision and role parameters", () => {
   it("take any short slug, and a role as free text", () => {
-    expect(parseArcStart({ arcTeam: " team-a1b2 ", role: "manager" })).toEqual({
+    expect(parseArcStart({ arcDivision: " div-a1b2 ", role: "manager" })).toEqual({
       ok: true,
-      value: { team: "team-a1b2", role: "manager" },
+      value: { team: "div-a1b2", role: "manager" },
     });
     expect(parseArcStart({ role: " specialist " })).toEqual({ ok: true, value: { role: "specialist" } });
     expect(parseArcStart({})).toEqual({ ok: true, value: {} });
   });
 
-  it("read no team from the old name: team is free for core Teams", () => {
+  it("read no division from team, which is core Teams'", () => {
     expect(parseArcStart({ team: "team-a1b2" })).toEqual({ ok: true, value: {} });
   });
 
+  it("still read arcTeam, the old name, so an arc built before divisions keeps starting into its team- ids", () => {
+    expect(parseArcStart({ arcTeam: " team-a1b2 " })).toEqual({ ok: true, value: { team: "team-a1b2" } });
+    expect(parseArcStart({ arcDivision: "team-a1b2", arcTeam: "team-a1b2" })).toEqual({
+      ok: true,
+      value: { team: "team-a1b2" },
+    });
+  });
+
+  it("refuse arcDivision and arcTeam naming different divisions", () => {
+    expect(parseArcStart({ arcDivision: "div-a1b2", arcTeam: "team-a1b2" })).toMatchObject({
+      ok: false,
+      message: expect.stringContaining("arcTeam is the old name of arcDivision"),
+    });
+  });
+
   it.each([
+    ["an empty arcDivision", { arcDivision: "" }],
     ["an empty arcTeam", { arcTeam: "" }],
     ["an arcTeam with a space", { arcTeam: "team a" }],
     ["a path for an arcTeam", { arcTeam: "../team" }],
@@ -205,10 +221,13 @@ describe("teammate's arcTeam and role parameters", () => {
     expect(parseArcStart(args)).toMatchObject({ ok: false });
   });
 
-  it("refuse a malformed arcTeam with an example in the contract's form: team- and four hex characters", () => {
-    const refused = parseArcStart({ arcTeam: "team a" });
-    const example = refused.ok ? undefined : /"([^"]+)"/.exec(refused.message)?.[1];
-    expect(example).toMatch(/^team-[0-9a-f]{4}$/);
+  it("refuse a malformed id naming the field given, with an example in the form div- and four hex characters", () => {
+    for (const field of ["arcDivision", "arcTeam"]) {
+      const refused = parseArcStart({ [field]: "div a" });
+      const message = refused.ok ? "" : refused.message;
+      expect(message.startsWith(`${field} must be`)).toBe(true);
+      expect(/"([^"]+)"/.exec(message)?.[1]).toMatch(/^div-[0-9a-f]{4}$/);
+    }
   });
 });
 

@@ -21,6 +21,14 @@ import { isManagerRole, parseSessionRole } from "./session-role.js";
  *
  * Pure: the rules, and the walk up the stored parent chain with the row reader
  * handed in. The store reads and writes are `arc-team-store.ts`.
+ *
+ * What this file calls a team is a division to Arc and to everything the
+ * runtime shows (private-repo `plans/arc/decisions/2026-nov/general.md`, "An
+ * arc's parts are divisions"): `teammate` start takes `arcDivision`, and still
+ * reads `arcTeam`, its old name, so an agent on an older skill keeps working.
+ * The stored fields keep their names (`arcTeam`, `arcTeamsLed` on the row,
+ * the journal's `teams` column), so an arc built before the rename loads,
+ * stamps and filters as it did, and an older build reads a newer row.
  */
 
 /** A team id: a short slug, as a label is. Letters, digits, `.`, `_` and `-`. */
@@ -34,16 +42,39 @@ export type ArcTeamEntryReader = (sessionKey: string) => ArcTeamFields | null | 
 
 type Refusal = { ok: false; message: string };
 
-/** `arcTeam` and `role` as `teammate` start takes them (the runtime refuses both on any other action). */
+/**
+ * The division a `teammate` start names: `arcDivision`, else `arcTeam`, its
+ * name before divisions (still read). Undefined when it names none, "" when
+ * what it names is not a string; a conflict when the two name different ids.
+ */
+export function namedArcDivision(args: Record<string, unknown>): { field: string; value?: string } | Refusal {
+  const read = (raw: unknown) => (raw == null ? undefined : typeof raw === "string" ? raw.trim() : "");
+  const division = read(args.arcDivision);
+  const old = read(args.arcTeam);
+  if (division !== undefined && old !== undefined && division !== old) {
+    return {
+      ok: false,
+      message: "arcDivision and arcTeam name different divisions. arcTeam is the old name of arcDivision: give one.",
+    };
+  }
+  return division !== undefined || old === undefined
+    ? { field: "arcDivision", value: division }
+    : { field: "arcTeam", value: old };
+}
+
+/** `arcDivision` (or `arcTeam`) and `role` as `teammate` start takes them (refused on any other action). */
 export function parseArcStart(
   args: Record<string, unknown>,
 ): { ok: true; value: { team?: string; role?: string } } | Refusal {
-  const team = args.arcTeam == null ? undefined : typeof args.arcTeam === "string" ? args.arcTeam.trim() : "";
+  const named = namedArcDivision(args);
+  if ("ok" in named) {
+    return named;
+  }
+  const team = named.value;
   if (team !== undefined && !TEAM_ID.test(team)) {
     return {
       ok: false,
-      message:
-        'arcTeam must be a short id such as "team-a1b2": 1 to 64 letters, digits, ".", "_" or "-", starting with a letter or a digit.',
+      message: `${named.field} must be a short id such as "div-a1b2": 1 to 64 letters, digits, ".", "_" or "-", starting with a letter or a digit.`,
     };
   }
   const role = parseSessionRole(args.role);
@@ -79,7 +110,7 @@ export type ArcStartPlacement = { team?: string; role?: string; teamsLed?: strin
  * Inside an arc every start names its agent: the staffing note says which
  * agent fills each position, and a start left to placement would put a
  * session in the tree that nobody chose (Frank, 2026-11-11, "yes"). An arc is
- * reached by a start naming `arcTeam`, or by a starter that is in a team.
+ * reached by a start naming a division, or by a starter that is in one.
  */
 export function refuseArcStartWithoutAgent(params: {
   agentId?: unknown;
@@ -127,10 +158,10 @@ export function decideArcStartTeam(params: {
   const team = params.team ?? position?.arcTeam ?? led ?? manager?.arcTeam;
   const founds = team !== undefined && team !== manager?.arcTeam && team !== led;
   if (founds && led) {
-    const own = manager?.arcTeam ? `, or its own team ${manager.arcTeam}` : "";
+    const own = manager?.arcTeam ? `, or its own division ${manager.arcTeam}` : "";
     return {
       ok: false,
-      message: `The session this one goes under leads ${led}, and a session leads one team, so ${team} cannot be founded under it. Leave arcTeam out to join ${led}, or name ${led}${own}. No session was created.`,
+      message: `The session this one goes under leads ${led}, and a session leads one division, so ${team} cannot be founded under it. Leave arcDivision out to join ${led}, or name ${led}${own}. No session was created.`,
     };
   }
   const role = params.role ?? position?.role ?? (team ? "worker" : undefined);
@@ -142,12 +173,12 @@ export function decideArcStartTeam(params: {
     const place = manager?.arcTeam ? ` in ${manager.arcTeam}` : "";
     const instead = founds
       ? manager?.arcTeam
-        ? `Leave arcTeam out to start into ${manager.arcTeam}, or ask your manager to add a manager for the new team.`
-        : "Leave arcTeam out, or ask your manager to add a manager for the new team."
+        ? `Leave arcDivision out to start into ${manager.arcTeam}, or ask your manager to add a manager for the new division.`
+        : "Leave arcDivision out, or ask your manager to add a manager for the new division."
       : "Leave role out, or ask your manager to add the manager.";
     return {
       ok: false,
-      message: `Only a manager or the main chat ${founds ? "founds a team" : "adds a manager"}, and the session this one goes under is ${manager?.role ? `a ${manager.role}` : "not a manager"}${place}, so ${what}. ${instead} No session was created.`,
+      message: `Only a manager or the main chat ${founds ? "founds a division" : "adds a manager"}, and the session this one goes under is ${manager?.role ? `a ${manager.role}` : "not a manager"}${place}, so ${what}. ${instead} No session was created.`,
     };
   }
   const teamsLed = position?.arcTeamsLed?.length ? position.arcTeamsLed : undefined;

@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 # Teams
 
-A team is a named group of agents in a project, each with a role, a title and a note of what it is for there. It is advice to the system for choosing who does a piece of work, and it binds no one. An agent can be in several teams, with a different role in each. Team chat (the agents' messages to each other) and an arc's divisions (`arcTeam`) are other things.
+A team is a named group of agents in a project, each with a role, a title and a note of what it is for there. It is advice to the system for choosing who does a piece of work, and it binds no one. An agent can be in several teams, with a different role in each. Team chat (the agents' messages to each other) and an arc's divisions (`arcDivision`) are other things.
 
 | You want to | Go to |
 |---|---|

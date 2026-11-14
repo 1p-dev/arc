@@ -91,7 +91,11 @@ export type JournalReadFilters = {
   file: string | null;
   taskId: string | null;
   who: string | null;
-  /** Only entries whose set of team ids holds this one: the team and every team below it. */
+  /**
+   * Only entries whose set of division ids holds this one: the division and
+   * every division below it. Read from `division`, or `team`, its old name;
+   * kept as `team` here, as the journal's `teams` column and table are.
+   */
   team: string | null;
   role: ArcRole | null;
   text: string | null;

@@ -31,7 +31,7 @@ vi.mock("../plugins/runtime/index.js", async (importOriginal) => {
 const { createPlayerOneTools } = await import("./player-one-tools.js");
 const { createJournalTool } = await import("./tools/journal-tool.js");
 const { readSessionTeam, readSessionTeamTree } = await import("../chat-catalog/session-team.js");
-const { assertToolArguments } = await import("./tools/tool-arguments.js");
+const { prepareCheckedToolArguments } = await import("./tools/tool-arguments.js");
 const { __testing: teamChatTesting } = await import("./team-chat/runtime.js");
 const { closeTeamChatThreadStore, setTeamChatDbPathForTests } = await import("./team-chat/thread-store.js");
 
@@ -111,7 +111,9 @@ afterEach(() => {
   fs.rmSync(directory, { recursive: true, force: true });
 });
 
-/** `teammate` start as the session `as`, through the registered tool and its argument check. */
+type StartAnswer = { status: string; sessionKey?: string; arcDivision?: string; role?: string; error?: string };
+
+/** `teammate` start as the session `as`, through the registered tool, its own preparation and its argument check. */
 async function start(as: string, extra: Record<string, unknown>) {
   const tool = createPlayerOneTools({ agentSessionKey: as, sandboxed: false, runId: `run-${randomUUID()}` }).find(
     (candidate) => candidate.name === "teammate",
@@ -119,30 +121,37 @@ async function start(as: string, extra: Record<string, unknown>) {
   if (!tool) {
     throw new Error("teammate is not in the tool set");
   }
-  const args = { action: "start", agentId: "worker", title: "Work", message: "Do the work.", ...extra };
-  assertToolArguments(tool, args);
+  const sent = { action: "start", agentId: "worker", title: "Work", message: "Do the work.", ...extra };
+  const args = prepareCheckedToolArguments(tool, sent) as Record<string, unknown>;
   const result = await tool.execute("call", args);
-  return result.details as { status: string; sessionKey?: string; arcTeam?: string; role?: string; error?: string };
+  return result.details as StartAnswer;
 }
 
 const row = (key: string) => SessionStore.get(storePath, key);
 
 describe("arc teams through the registered tools and the session store", () => {
   it("a manager founds its team, its members join it, a second team is refused, and the journal stamps both teams", async () => {
-    const lead = await start(MAIN, { arcTeam: TOP, role: "manager", label: "arc1-ui-lead" });
-    expect(lead).toMatchObject({ status: "accepted", arcTeam: TOP, role: "manager" });
+    const lead = await start(MAIN, { arcDivision: TOP, role: "manager", label: "arc1-ui-lead" });
+    expect(lead).toMatchObject({ status: "accepted", arcDivision: TOP, role: "manager" });
     const leadKey = String(lead.sessionKey);
     expect(row(MAIN)?.arcTeamsLed).toEqual([TOP]);
+    // The row keeps the stored name, arcTeam, so an older build reads it.
     expect(row(leadKey)).toMatchObject({ arcTeam: TOP, role: "manager" });
 
     // The lead founds its own team, then adds a member without naming it.
-    expect(await start(leadKey, { arcTeam: UI })).toMatchObject({ status: "accepted", arcTeam: UI, role: "worker" });
+    expect(await start(leadKey, { arcDivision: UI })).toMatchObject({
+      status: "accepted",
+      arcDivision: UI,
+      role: "worker",
+    });
     expect(row(leadKey)?.arcTeamsLed).toEqual([UI]);
     const worker = await start(leadKey, {});
-    expect(worker).toMatchObject({ status: "accepted", arcTeam: UI, role: "worker" });
+    expect(worker).toMatchObject({ status: "accepted", arcDivision: UI, role: "worker" });
+    // arcTeam, the old name, still starts into the division: an arc built before divisions keeps working.
+    expect(await start(leadKey, { arcTeam: UI })).toMatchObject({ status: "accepted", arcDivision: UI });
 
     // A mis-copied id is refused with the one it leads; nothing is founded.
-    expect(await start(leadKey, { arcTeam: "team-ui-7c41d0e9" })).toMatchObject({
+    expect(await start(leadKey, { arcDivision: "team-ui-7c41d0e9" })).toMatchObject({
       status: "error",
       error: expect.stringContaining(`leads ${UI}`),
     });
@@ -150,10 +159,10 @@ describe("arc teams through the registered tools and the session store", () => {
 
     // A second manager in the top team cannot found a team under the id the first leads.
     const other = await start(MAIN, { role: "manager" });
-    expect(other).toMatchObject({ status: "accepted", arcTeam: TOP, role: "manager" });
-    expect(await start(String(other.sessionKey), { arcTeam: UI })).toMatchObject({
+    expect(other).toMatchObject({ status: "accepted", arcDivision: TOP, role: "manager" });
+    expect(await start(String(other.sessionKey), { arcDivision: UI })).toMatchObject({
       status: "error",
-      error: expect.stringContaining(`${UI} is already the id of a team in this tree, led by ${leadKey}`),
+      error: expect.stringContaining(`${UI} is already the id of a division in this tree, led by ${leadKey}`),
     });
 
     // The journal stamps the worker's entry with its team and the team above, from the rows.
@@ -166,10 +175,10 @@ describe("arc teams through the registered tools and the session store", () => {
       status: "active",
       note: "Building the form",
     });
-    const read = await createJournalTool({ sessionKey: MAIN }).execute("call-r", { action: "read", team: UI });
+    const read = await createJournalTool({ sessionKey: MAIN }).execute("call-r", { action: "read", division: UI });
     expect(read.details).toMatchObject({
       scope: "tree",
-      entries: [{ session: workerKey, role: "worker", teams: [UI, TOP] }],
+      entries: [{ session: workerKey, role: "worker", divisions: [UI, TOP] }],
     });
   });
 

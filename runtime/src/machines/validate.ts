@@ -486,7 +486,7 @@ export function readMachineUpdate(params: Record<string, unknown>): MachineUpdat
   return { name, address, ...findings };
 }
 
-export type MachineFilters = { team?: string; agent?: string; task?: string; harness?: string };
+export type MachineFilters = { division?: string; agent?: string; task?: string; harness?: string };
 
 function filterText(value: unknown, field: string, max: number): string | undefined | MachineRefusal {
   if (absent(value) || (typeof value === "string" && !value.trim())) {
@@ -498,9 +498,11 @@ function filterText(value: unknown, field: string, max: number): string | undefi
 
 /** The list's filters, trimmed and lower-cased: they are compared, never stored. */
 export function readMachineFilters(params: Record<string, unknown>): MachineFilters | MachineRefusal {
-  const team = filterText(params.team, "team", MACHINE_LIMITS.filterChars);
-  if (isMachineRefusal(team)) {
-    return team;
+  // `team` is the name of `division` before an arc's parts were divisions.
+  const divisionField = params.division === undefined ? "team" : "division";
+  const division = filterText(params[divisionField], divisionField, MACHINE_LIMITS.filterChars);
+  if (isMachineRefusal(division)) {
+    return division;
   }
   const task = filterText(params.task, "task", MACHINE_LIMITS.taskFilterChars);
   if (isMachineRefusal(task)) {
@@ -522,7 +524,7 @@ export function readMachineFilters(params: Record<string, unknown>): MachineFilt
     harness = name;
   }
   return {
-    ...(team ? { team } : {}),
+    ...(division ? { division } : {}),
     ...(agent ? { agent } : {}),
     ...(task ? { task } : {}),
     ...(harness ? { harness } : {}),

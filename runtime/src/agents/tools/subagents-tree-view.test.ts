@@ -21,7 +21,7 @@ describe("the tree as a manager reads it", () => {
       status: "ok",
       action: "list",
       sessionKey: "agent:main:main",
-      self: { sessionKey: "agent:main:main", teamsLed: [] },
+      self: { sessionKey: "agent:main:main", divisionsLed: [] },
       below: {
         levels: 1,
         truncated: false,
@@ -39,8 +39,8 @@ describe("the tree as a manager reads it", () => {
   });
 });
 
-describe("the tree with teams", () => {
-  it("shows each session's role and team in its line, and the label to message it beside its title", () => {
+describe("the tree with divisions", () => {
+  it("shows each session's role and division in its line, and the label to message it beside its title", () => {
     const text = renderSubagentTreeView({
       status: "ok",
       action: "list",
@@ -49,21 +49,21 @@ describe("the tree with teams", () => {
         sessionKey: "agent:main:subagent:lead",
         label: "arc1-ui-lead",
         role: "manager",
-        team: "team-arc",
-        teamsLed: ["team-ui"],
+        division: "team-arc",
+        divisionsLed: ["team-ui"],
       },
       below: {
         levels: 1,
         truncated: false,
         sessions: [
-          { ...node("agent:main:subagent:w1", "running"), label: "arc1-ui-w1", role: "worker", team: "team-ui" },
+          { ...node("agent:main:subagent:w1", "running"), label: "arc1-ui-w1", role: "worker", division: "team-ui" },
           {
             ...node("agent:main:subagent:forms", "idle"),
             label: "arc1-forms-lead",
             title: "Forms",
             role: "manager",
-            team: "team-ui",
-            teamsLed: ["team-forms"],
+            division: "team-ui",
+            divisionsLed: ["team-forms"],
           },
         ],
       },
@@ -78,7 +78,7 @@ describe("the tree with teams", () => {
     ]);
   });
 
-  it("names the team a worker's team sits in, and the main chat by the team it leads alone", () => {
+  it("names the division a worker's division sits in, and the main chat by the division it leads alone", () => {
     const view = (self: Parameters<typeof renderSubagentTreeView>[0]["self"]) =>
       renderSubagentTreeView({ status: "ok", action: "list", sessionKey: self.sessionKey, self });
     expect(
@@ -86,22 +86,22 @@ describe("the tree with teams", () => {
         sessionKey: "w",
         label: "arc1-ui-w1",
         role: "worker",
-        team: "team-ui",
-        parentTeam: "team-arc",
-        teamsLed: [],
+        division: "team-ui",
+        parentDivision: "team-arc",
+        divisionsLed: [],
       }),
-    ).toBe("you: arc1-ui-w1, worker in team-ui; parent team team-arc");
-    expect(view({ sessionKey: "agent:main:main", teamsLed: ["team-arc"] })).toBe(
+    ).toBe("you: arc1-ui-w1, worker in team-ui; parent division team-arc");
+    expect(view({ sessionKey: "agent:main:main", divisionsLed: ["team-arc"] })).toBe(
       "you: agent:main:main, leads team-arc",
     );
   });
 
-  it("says nothing about the caller when it is in no team, so a session outside arc reads what it did before", () => {
+  it("says nothing about a caller in no division, so a session outside an arc reads what it did before", () => {
     const text = renderSubagentTreeView({
       status: "ok",
       action: "list",
       sessionKey: "agent:main:main",
-      self: { sessionKey: "agent:main:main", teamsLed: [] },
+      self: { sessionKey: "agent:main:main", divisionsLed: [] },
       beside: { managerKey: null, sessions: [], truncated: false },
     });
     expect(text).toBe("beside: (none: nothing created this session, so it has no manager)");

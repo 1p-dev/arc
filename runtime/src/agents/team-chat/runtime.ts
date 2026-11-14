@@ -10,7 +10,12 @@ import {
   recordArcTeamLed,
   writeArcTeam,
 } from "../../sessions/arc-team-store.js";
-import { parseArcStart, readArcTeamPlace, refuseArcStartWithoutAgent } from "../../sessions/arc-team.js";
+import {
+  namedArcDivision,
+  parseArcStart,
+  readArcTeamPlace,
+  refuseArcStartWithoutAgent,
+} from "../../sessions/arc-team.js";
 import { narrowStatedOrigin, originStamp, type TurnOrigin } from "../../sessions/message-origin.js";
 import { isEmptyHandOver, readSessionHandOver, type SessionHandOver } from "../../sessions/session-hand-over.js";
 import { noticeOriginForSession } from "../../sessions/session-origin.js";
@@ -68,6 +73,7 @@ const NON_START_FIELD_REFUSALS: Record<
   | "pinnedText"
   | "skills"
   | "tools"
+  | "arcDivision"
   | "arcTeam"
   | "role"
   | "team"
@@ -94,8 +100,10 @@ const NON_START_FIELD_REFUSALS: Record<
     `${action} does not accept title. A title names the chat action=start creates; rename an existing chat from the dashboard.`,
   description: (action) =>
     `${action} does not accept description. A description says what the chat action=start creates is for.`,
+  arcDivision: (action) =>
+    `${action} does not accept arcDivision. An arc's division is named by action=start, for the session it creates.`,
   arcTeam: (action) =>
-    `${action} does not accept arcTeam. An arc's team is named by action=start, for the session it creates.`,
+    `${action} does not accept arcTeam, the old name of arcDivision. An arc's division is named by action=start, for the session it creates.`,
   role: (action) => `${action} does not accept role. A role is named by action=start, for the session it creates.`,
   team: (action) =>
     `${action} does not accept team. A team is named by action=start, for the session it creates; an existing chat stays in its team.`,
@@ -285,9 +293,10 @@ export function createAgentChatRuntime(
     if (action === "start") {
       // Inside an arc every start names its agent (`sessions/arc-team.ts`),
       // refused before the thread or the session is looked for.
+      const division = namedArcDivision(args);
       const refused = refuseArcStartWithoutAgent({
         agentId: args.agentId,
-        namedTeam: typeof args.arcTeam === "string" ? args.arcTeam.trim() : undefined,
+        namedTeam: "ok" in division ? undefined : division.value || undefined,
         starterInATeam: () => Boolean(readArcTeamPlace(context.requesterSessionKey, deps.arcTeams.read)?.team),
       });
       if (refused) {
@@ -514,6 +523,7 @@ export function createAgentChatRuntime(
         "pinnedText",
         "skills",
         "tools",
+        "arcDivision",
         "arcTeam",
         "role",
         "team",
@@ -598,7 +608,7 @@ export function createAgentChatRuntime(
         ...(exchange.replaced ? { replaced: exchange.replaced } : {}),
         // The start's pins: the 64 KB warning, and a toolset's tools left out.
         ...(exchange.pins ? { pins: exchange.pins } : {}),
-        ...(exchange.team ? { arcTeam: exchange.team } : {}),
+        ...(exchange.team ? { arcDivision: exchange.team } : {}),
         ...(exchange.role ? { role: exchange.role } : {}),
         // The core team it works in, and what placement did when it chose the agent.
         ...(exchange.coreTeam ? { team: exchange.coreTeam } : {}),

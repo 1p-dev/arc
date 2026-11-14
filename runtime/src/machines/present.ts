@@ -58,7 +58,7 @@ export function seatForModel(seat: Seat, now: number) {
     session: seat.session,
     ...(seat.sessionLabel ? { sessionLabel: seat.sessionLabel } : {}),
     agent: seat.agent,
-    ...(seat.team ? { team: seat.team } : {}),
+    ...(seat.division ? { division: seat.division } : {}),
     ...(seat.task ? { task: seat.task } : {}),
     reason: seat.reason,
     kind: seat.kind,

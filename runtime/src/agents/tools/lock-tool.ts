@@ -108,7 +108,7 @@ function entryForModel(entry: LockBoardEntry): Record<string, unknown> {
     ...(entry.seats === undefined ? {} : { seats: entry.seats }),
     session: entry.sessionKey,
     agent: entry.agentId,
-    ...(entry.arcTeam ? { team: entry.arcTeam } : {}),
+    ...(entry.arcTeam ? { division: entry.arcTeam } : {}),
     reason: entry.reason,
     ...(entry.task ? { task: entry.task } : {}),
     ...(entry.state === "held"
@@ -124,7 +124,7 @@ function boardForModel(board: readonly LockBoardEntry[]) {
   };
 }
 
-/** The holder this run is: its canonical session, its agent and its arc team, read from the store. */
+/** The holder this run is: its canonical session, its agent and its arc division, read from the store. */
 function holderOf(sessionKey: string): LockHolder {
   const { canonicalKey } = loadSessionEntry(sessionKey);
   const key = canonicalKey || sessionKey;

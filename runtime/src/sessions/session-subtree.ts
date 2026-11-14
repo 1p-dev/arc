@@ -64,12 +64,13 @@ export type SessionTreeNode = {
   halted?: true;
   /**
    * Its role as Arc reads it (a manager, any other role a worker:
-   * `sessions/session-role.ts`), the team it is a member of and the teams it
-   * leads (`sessions/arc-team.ts`); absent outside an arc.
+   * `sessions/session-role.ts`), the division it is a member of and the
+   * divisions it leads (`sessions/arc-team.ts`, stored as `arcTeam` and
+   * `arcTeamsLed`); absent outside an arc.
    */
   role?: ArcRole;
-  team?: string;
-  teamsLed?: string[];
+  division?: string;
+  divisionsLed?: string[];
 };
 
 export type SessionSubtree = {
@@ -139,8 +140,8 @@ function toNode(row: SessionTeamRow, parentKey: string | null, depth: number): S
     ...(statusLine ? { statusLine } : {}),
     ...(typeof row.haltedAt === "number" ? { halted: true as const } : {}),
     ...(role ? { role } : {}),
-    ...(row.arcTeam ? { team: row.arcTeam } : {}),
-    ...(row.arcTeamsLed?.length ? { teamsLed: row.arcTeamsLed } : {}),
+    ...(row.arcTeam ? { division: row.arcTeam } : {}),
+    ...(row.arcTeamsLed?.length ? { divisionsLed: row.arcTeamsLed } : {}),
   };
 }
 

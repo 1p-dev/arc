@@ -59,7 +59,7 @@ export function findArcTeamLeadInTree(params: { sessionKey: string; team: string
     return rootKey;
   }
   for (const page of listEverySessionBelow({ sessionKey: rootKey, maxDepth: MAX_SUBTREE_DEPTH })) {
-    const lead = page.find((node) => node.teamsLed?.includes(params.team));
+    const lead = page.find((node) => node.divisionsLed?.includes(params.team));
     if (lead) {
       return lead.key;
     }

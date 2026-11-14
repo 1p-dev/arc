@@ -236,7 +236,7 @@ describe("seats", () => {
   const main = { sessionKey: "agent:main:a", agentId: "main", arcTeam: "platform" } satisfies LockHolder;
   const coder = { sessionKey: "agent:coder:w1", agentId: "coder", arcTeam: "build" } satisfies LockHolder;
 
-  it("are read from the lock pool for machine:<name>, with the session label, agent, team, task, reason and expiry", async () => {
+  it("are read from the lock pool for machine:<name>, with the session label, agent, division, task, reason and expiry", async () => {
     await addMachine(add(), "main", deps);
     await seat(coder, "box", { task: "#412 login", reason: "run the suite", ttl_minutes: 30 });
     const view = getMachineView("box", deps);
@@ -246,7 +246,7 @@ describe("seats", () => {
         session: "agent:coder:w1",
         sessionLabel: "fix login",
         agent: "coder",
-        team: "build",
+        division: "build",
         task: "#412 login",
         reason: "run the suite",
         kind: "shared",
@@ -267,7 +267,7 @@ describe("seats", () => {
     expect(getMachineView("box", deps)?.seats).toEqual([]);
   });
 
-  it("narrow the list by team, agent and task, all on one seat, and by harness installed", async () => {
+  it("narrow the list by division, agent and task, all on one seat, and by harness installed", async () => {
     await addMachine(
       add({ name: "alpha", setup: [{ name: "claude", kind: "harness", installed: true }] }),
       "main",
@@ -291,18 +291,19 @@ describe("seats", () => {
       listMachineViews(filters, deps).map((v) => v.machine.name);
 
     expect(names({})).toEqual(["local", "alpha", "beta"]);
-    expect(names({ team: "build" })).toEqual(["local", "beta"]);
-    expect(names({ team: "platform" })).toEqual(["alpha"]);
+    expect(names({ division: "build" })).toEqual(["local", "beta"]);
+    expect(names({ division: "platform" })).toEqual(["alpha"]);
     expect(names({ agent: "coder" })).toEqual(["local", "beta"]);
     expect(names({ task: "412" })).toEqual(["beta"]);
-    expect(names({ team: "build", task: "docs" })).toEqual(["local"]);
-    expect(names({ team: "platform", agent: "coder" })).toEqual([]);
+    expect(names({ division: "build", task: "docs" })).toEqual(["local"]);
+    expect(names({ division: "platform", agent: "coder" })).toEqual([]);
     expect(names({ harness: "claude" })).toEqual(["alpha"]);
     expect(names({ harness: "git" })).toEqual([]);
     expect(names({ harness: "claude", agent: "main" })).toEqual(["alpha"]);
     // The machine keeps all its seats in the answer, not only the matching one.
     await seat(main, "beta");
-    expect(listMachineViews({ team: "build" }, deps).find((v) => v.machine.name === "beta")?.seats).toHaveLength(2);
+    const beta = listMachineViews({ division: "build" }, deps).find((v) => v.machine.name === "beta");
+    expect(beta?.seats).toHaveLength(2);
   });
 
   it("show a session label clipped to 64 characters on one line, and none when it holds a control character", async () => {

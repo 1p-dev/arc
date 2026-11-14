@@ -25,7 +25,7 @@ import { createMachinesTool, MACHINES_TOOL_NAME } from "./machines-tool.js";
 import { TOOLS_ANY_ACTIVE } from "./policy/agent-tool-groups.js";
 import { TOOL_SUMMARIES } from "./registry/tool-summaries.js";
 import { getToolset } from "./registry/toolsets.js";
-import { assertToolArguments } from "./tool-arguments.js";
+import { assertToolArguments, prepareCheckedToolArguments } from "./tool-arguments.js";
 import { toolErrorResultFromThrown } from "./tool-error-result.js";
 
 vi.mock("../../gateway/session-utils.lookup.js", () => ({
@@ -318,7 +318,7 @@ describe("the actions", () => {
     }
     await claimLock({ sessionKey: "agent:coder:w1", agentId: "coder", arcTeam: "build" }, claim, { queue: false });
 
-    const { machines } = await call({ action: "list", team: "Build" });
+    const { machines } = await call({ action: "list", division: "Build" });
     expect(machines.map((m: { name: string }) => m.name)).toEqual(["runner-host"]);
     expect(machines[0].seats).toEqual([
       {
@@ -326,7 +326,7 @@ describe("the actions", () => {
         session: "agent:coder:w1",
         sessionLabel: "fix login",
         agent: "coder",
-        team: "build",
+        division: "build",
         task: "#412",
         reason: "run the suite",
         kind: "shared",
@@ -518,6 +518,14 @@ describe("a hostile request stores nothing", () => {
       ).rejects.toThrow();
     }
     expect(await call({ action: "get", name: "runner-host" })).toEqual(before);
+  });
+
+  it("reads team, the old name of the division filter, as division", () => {
+    const tool = createMachinesTool({ sessionKey: "agent:main:main" });
+    expect(prepareCheckedToolArguments(tool, { action: "list", team: "Build" })).toEqual({
+      action: "list",
+      division: "Build",
+    });
   });
 
   it("the schema refuses a key it does not declare, so a prototype key is stopped before the tool runs", () => {

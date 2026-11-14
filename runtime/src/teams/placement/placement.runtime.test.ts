@@ -355,8 +355,11 @@ describe("placement never chooses", () => {
 });
 
 describe("a request that names no team", () => {
-  it("is refused with the sentence that points to arcTeam", async () => {
+  it("is refused with the sentence that points to arcDivision", async () => {
     const answer = await placeWork(request({ team: "team-ui" }), deps());
-    expect(answer).toEqual({ ok: false, message: expect.stringContaining("An arc's own team is arcTeam, not team.") });
+    expect(answer).toEqual({
+      ok: false,
+      message: expect.stringContaining("An arc's own division is arcDivision, not team."),
+    });
   });
 });

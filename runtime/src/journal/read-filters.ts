@@ -142,9 +142,18 @@ export function parseJournalRead(
   if (!who.ok) {
     return who;
   }
-  const team = text(raw.team, "team", JOURNAL_LIMITS.teamChars);
+  // `division` names an arc's division; `team` is its name before divisions,
+  // still read so a session on an older skill keeps its filter.
+  const divisionField = raw.division === undefined ? "team" : "division";
+  const team = text(raw[divisionField], divisionField, JOURNAL_LIMITS.teamChars);
   if (!team.ok) {
     return team;
+  }
+  if (raw.division !== undefined && raw.team !== undefined) {
+    const old = text(raw.team, "team", JOURNAL_LIMITS.teamChars);
+    if (!old.ok || old.value !== team.value) {
+      return refuse("team", "division and team name different divisions. team is the old name of division: give one.");
+    }
   }
   const role = oneOf(raw.role, "role", ARC_ROLES);
   if (!role.ok) {
@@ -173,8 +182,8 @@ export function parseJournalRead(
   return {
     ok: true,
     value: {
-      // A team's read is the whole team wherever the reader sits: past its
-      // own branch, still inside its tree.
+      // A division's read is the whole division wherever the reader sits:
+      // past its own branch, still inside its tree.
       scope: scope.value ?? (team.value !== null && opts.defaultScope === "branch" ? "tree" : opts.defaultScope),
       sinceMs: span.value.sinceMs,
       untilMs: span.value.untilMs,

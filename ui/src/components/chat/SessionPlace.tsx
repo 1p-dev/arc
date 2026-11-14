@@ -5,10 +5,12 @@ import { cn } from "@/lib/utils";
 
 /**
  * Which session this is, where every agent on screen may be the same one: its
- * role in arc's teams, its position's label, the team it is in and the team
+ * role in an arc, its position's label, the division it is in and the division
  * it leads, and its short line. One module, so the strip's popup, the team map
  * and a team-chat card say the same thing about the same session. A session
- * outside an arc has no role and no team, and draws nothing here but its line.
+ * outside an arc has no role and no division, and draws nothing here but its
+ * line. The runtime's rows still carry a division as `arcTeam` and
+ * `arcTeamsLed`, the stored names (`runtime/src/sessions/arc-team.ts`).
  */
 
 /** The small outlined pill the popups mark a chat with: "Parent chat", a role. */
@@ -56,9 +58,9 @@ export function SessionRoleBadge({ session, className }: { session: KnownSession
 }
 
 /**
- * A session's place in arc's teams: its position's label, the team it is a
- * member of and the team it leads. Undefined outside an arc, where a label is
- * only a spawn handle.
+ * A session's place in an arc: its position's label, the division it is a
+ * member of and the division it leads. Undefined outside an arc, where a label
+ * is only a spawn handle.
  */
 export function sessionPlace(
   session: KnownSession | undefined,
@@ -69,9 +71,9 @@ export function sessionPlace(
 }
 
 /**
- * The team rows of the hover card the strip, its "+N" list and the team map
- * share: the team the session is in and the team it leads, a row each under a
- * quiet label, and only the rows that apply. Nothing outside an arc.
+ * The division rows of the hover card the strip, its "+N" list and the team
+ * map share: the division the session is in and the one it leads, a row each
+ * under a quiet label, and only the rows that apply. Nothing outside an arc.
  */
 export function SessionTeamRows({ session }: { session: KnownSession | undefined }) {
   const place = sessionPlace(session);
@@ -80,7 +82,7 @@ export function SessionTeamRows({ session }: { session: KnownSession | undefined
     <dl data-session-teams className="mt-1.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-0.5 text-xs leading-4">
       {place.team && (
         <>
-          <dt className="text-muted-foreground">Team</dt>
+          <dt className="text-muted-foreground">Division</dt>
           <dd className="break-words text-popover-foreground">{place.team}</dd>
         </>
       )}

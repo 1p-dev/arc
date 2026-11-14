@@ -72,7 +72,7 @@ function seatKey(overrides: Record<string, unknown> = {}, seat: Record<string, u
       claimId: "claim-1",
       sessionKey: "agent:main:subagent:lead",
       agentId: "main",
-      team: "team-a",
+      division: "team-a",
       task: "task-7",
       ...seat,
     },
@@ -95,7 +95,7 @@ beforeEach(() => {
 });
 
 describe("seat keys on the API keys page", () => {
-  it("lists a seat key with its machine, holder, team and task in its own section, not among the model keys", async () => {
+  it("lists a seat key with its machine, holder, division and task in its own section, not among the model keys", async () => {
     state.keys = [key(), seatKey()];
     state.enabled = true;
     const { container } = renderPage();
@@ -106,7 +106,7 @@ describe("seat keys on the API keys page", () => {
     });
     expect(within(row).getByText("runner-host")).toBeTruthy();
     expect(row.textContent).toContain("main · subagent:lead");
-    expect(row.textContent).toContain("team team-a");
+    expect(row.textContent).toContain("division team-a");
     expect(row.textContent).toContain("task task-7");
     expect(row.textContent).toContain("expires");
     expect(container.querySelector('[data-key-id="ak_seat"]')).toBeNull();

@@ -28,7 +28,8 @@ export type Seat = {
   session: string;
   sessionLabel?: string;
   agent: string;
-  team?: string;
+  /** The arc division the holder is in (stored as the claim's `arcTeam`). */
+  division?: string;
   task?: string;
   reason: string;
   kind: "exclusive" | "shared";
@@ -68,7 +69,7 @@ function seatOf(row: LockRow, deps: MachineDeps): Seat {
     session: row.sessionKey,
     ...(sessionLabel ? { sessionLabel } : {}),
     agent: row.agentId,
-    ...(row.arcTeam ? { team: row.arcTeam } : {}),
+    ...(row.arcTeam ? { division: row.arcTeam } : {}),
     ...(row.task ? { task: row.task } : {}),
     reason: row.reason,
     kind: row.kind,
@@ -110,7 +111,7 @@ function hasHarness(machine: MachineRecord, harness: string): boolean {
 /** A seat matches when every seat filter given holds for that one seat. */
 function seatMatches(seat: Seat, filters: MachineFilters): boolean {
   return (
-    (filters.team === undefined || seat.team?.toLowerCase() === filters.team) &&
+    (filters.division === undefined || seat.division?.toLowerCase() === filters.division) &&
     (filters.agent === undefined || seat.agent.toLowerCase() === filters.agent) &&
     (filters.task === undefined || (seat.task?.toLowerCase().includes(filters.task) ?? false))
   );
@@ -119,7 +120,7 @@ function seatMatches(seat: Seat, filters: MachineFilters): boolean {
 /** Every machine with its seats, narrowed by the filters; a filter on a seat keeps the machines that have one. */
 export function listMachineViews(filters: MachineFilters, deps: MachineDeps): MachineView[] {
   const seated = seatsByMachine(deps);
-  const bySeat = filters.team !== undefined || filters.agent !== undefined || filters.task !== undefined;
+  const bySeat = filters.division !== undefined || filters.agent !== undefined || filters.task !== undefined;
   return listMachines()
     .map((machine) => viewOf(machine, seated))
     .filter((view) => filters.harness === undefined || hasHarness(view.machine, filters.harness))
