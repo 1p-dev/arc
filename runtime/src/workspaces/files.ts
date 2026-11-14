@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "crypto";
 import * as fsSync from "fs";
 import * as fs from "fs/promises";
 import * as path from "path";
-import { resolvePlayerOneWorkspaceBase } from "../canon/paths.js";
+import { isSamePath, resolvePlayerOneWorkspaceBase } from "../canon/paths.js";
 import type { Workspace, WorkspaceRef } from "../orchestration/types.js";
 import {
   hashDescriptor,
@@ -1372,10 +1372,25 @@ function lstatIfPresentSync(abs: string): fsSync.Stats | null {
  * name goes through the held folder, so a swap of any name above it for a link,
  * after the checks, cannot redirect it. The caller closes `pin`.
  */
-function pinWorkspaceEntry(ref: WorkspaceRef, relativePath: string): { pin: PinnedDirectory; entry: string } {
+function pinWorkspaceEntry(
+  ref: WorkspaceRef,
+  relativePath: string,
+  expectedFolder: string,
+): { pin: PinnedDirectory; entry: string } {
   const { root, abs } = resolveWorkspacePath(ref, relativePath);
-  const pin = pinContainedDirectorySync(fsSync.realpathSync(root), path.dirname(abs));
+  const pin = pinContainedDirectorySync(fsSync.realpathSync(root), path.dirname(abs), undefined, expectedFolder);
   return { pin, entry: pin.entry(path.basename(abs)) };
+}
+
+/**
+ * Where the folder that holds `relativePath` really is, read now. A caller that
+ * has checked or decided something about the entry reads this at that moment
+ * and hands it to `pinWorkspaceEntry`, which refuses if the folder it opens is
+ * a different one by then (a name above it swapped for a link to somewhere
+ * else, outside the root or inside it).
+ */
+function expectedFolderOf(ref: WorkspaceRef, relativePath: string): string {
+  return physicalFolderOf(resolveWorkspacePath(ref, relativePath).abs);
 }
 
 /**
@@ -1387,6 +1402,7 @@ function pinWorkspaceEntry(ref: WorkspaceRef, relativePath: string): { pin: Pinn
 function pinFolderForCreate(
   root: string,
   dirAbs: string,
+  expectedRealDir: string,
 ): { pin: PinnedDirectory; through: (...names: string[]) => string; realDir: string } {
   let existing = dirAbs;
   while (!lstatIfPresentSync(existing) && path.dirname(existing) !== existing) {
@@ -1394,11 +1410,31 @@ function pinFolderForCreate(
   }
   const pin = pinContainedDirectorySync(fsSync.realpathSync(root), existing);
   const tail = path.relative(existing, dirAbs).split(path.sep).filter(Boolean);
+  const realDir = path.join(pin.real, ...tail);
+  if (!isSamePath(expectedRealDir, realDir, { realpath: false })) {
+    pin.close();
+    throw new Error("invalid_workspace_path");
+  }
   const through = (...names: string[]): string => {
     const [head, ...rest] = [...tail, ...names];
-    return path.join(pin.entry(head), ...rest);
+    return head === undefined ? pin.self : path.join(pin.entry(head), ...rest);
   };
-  return { pin, through, realDir: path.join(pin.real, ...tail) };
+  return { pin, through, realDir };
+}
+
+/** Where the folder `dirAbs` really is, read now, for `pinFolderForCreate`. */
+function expectedRealDirOf(dirAbs: string): string {
+  return physicalFolderOf(path.join(dirAbs, "-"));
+}
+
+/** Make `dirAbs` and any missing folders above it, through the nearest existing folder held open. */
+function mkdirContained(root: string, dirAbs: string): void {
+  const target = pinFolderForCreate(root, dirAbs, expectedRealDirOf(dirAbs));
+  try {
+    fsSync.mkdirSync(target.through(), { recursive: true });
+  } finally {
+    target.pin.close();
+  }
 }
 
 /** A guarded write lands only on a regular file that no other name shares. */
@@ -1552,7 +1588,7 @@ async function writeWorkspaceFileFromRaw(
       rejectSymlinks: true,
       expectedRoot,
     });
-    fsSync.mkdirSync(parentDir, { recursive: true });
+    mkdirContained(root, parentDir);
     assertWorkspacePathPhysicallyContainedSync(ref, relativePath, {
       allowMissing: true,
       rejectSymlinks: true,
@@ -1879,7 +1915,7 @@ export async function writeWorkspaceFileFromLocalPath(
     rejectSymlinks: true,
     expectedRoot,
   });
-  fsSync.mkdirSync(parentDir, { recursive: true });
+  mkdirContained(root, parentDir);
   assertWorkspacePathPhysicallyContainedSync(ref, relativePath, {
     allowMissing: true,
     rejectSymlinks: true,
@@ -1979,8 +2015,11 @@ export async function deleteWorkspacePath(ref: WorkspaceRef, relativePath: strin
   if (!relative) {
     throw new Error("workspace_directory_root_forbidden");
   }
+  // Read before the first await: the caller matched its protection list against
+  // this folder in the same tick, and the pin refuses a different one.
+  const expectedFolder = expectedFolderOf(ref, relativePath);
   await assertWorkspaceParentPhysicallyContained(ref, relativePath);
-  const { pin, entry } = pinWorkspaceEntry(ref, relativePath);
+  const { pin, entry } = pinWorkspaceEntry(ref, relativePath, expectedFolder);
   try {
     await fs.rm(entry, { recursive: true, force: false });
   } finally {
@@ -2171,7 +2210,7 @@ export async function createWorkspaceDirectory(
     throw new Error("workspace_directory_parent_changed");
   }
   assertWorkspacePathMissingSync(target.abs);
-  const { pin, entry } = pinWorkspaceEntry(ref, relativePath);
+  const { pin, entry } = pinWorkspaceEntry(ref, relativePath, expectedFolderOf(ref, relativePath));
   try {
     fsSync.mkdirSync(entry);
   } catch (error) {
@@ -2210,7 +2249,7 @@ export async function deleteWorkspaceDirectory(
   if (fsSync.readdirSync(commitSource.abs).length > 0) {
     throw new Error("workspace_directory_not_empty");
   }
-  const { pin, entry } = pinWorkspaceEntry(ref, relativePath);
+  const { pin, entry } = pinWorkspaceEntry(ref, relativePath, expectedFolderOf(ref, relativePath));
   try {
     fsSync.rmdirSync(entry);
   } finally {
@@ -2254,7 +2293,7 @@ export async function deleteWorkspaceTree(
   if (!sameDirectoryIdentity(expectedDirectory, commitSource.identity)) {
     throw new Error("workspace_directory_changed");
   }
-  const { pin, entry } = pinWorkspaceEntry(ref, relativePath);
+  const { pin, entry } = pinWorkspaceEntry(ref, relativePath, expectedFolderOf(ref, relativePath));
   try {
     await fs.rm(entry, { recursive: true, force: false });
   } finally {
@@ -2276,7 +2315,7 @@ export async function deleteWorkspaceFile(
     const expectedRoot = workspacePhysicalRootIdentity(source.root);
     await beforeCommit();
     const commitSource = resolveSafeExistingWorkspaceFileSync(ref, relativePath, expectedRoot);
-    const { pin, entry } = pinWorkspaceEntry(ref, relativePath);
+    const { pin, entry } = pinWorkspaceEntry(ref, relativePath, expectedFolderOf(ref, relativePath));
     try {
       fsSync.unlinkSync(entry);
     } finally {
@@ -2284,7 +2323,12 @@ export async function deleteWorkspaceFile(
     }
     return { path: commitSource.relative };
   }
-  await fs.unlink(source.abs);
+  const { pin, entry } = pinWorkspaceEntry(ref, relativePath, expectedFolderOf(ref, relativePath));
+  try {
+    await fs.unlink(entry);
+  } finally {
+    pin.close();
+  }
   return { path: source.relative };
 }
 
@@ -2319,15 +2363,15 @@ export async function moveWorkspaceFile(
     expectedRoot,
   });
   assertWorkspacePathMissingSync(destination.abs, "workspace_file_exists");
-  fsSync.mkdirSync(path.dirname(destination.abs), { recursive: true });
+  mkdirContained(source.root, path.dirname(destination.abs));
   assertWorkspacePathPhysicallyContainedSync(ref, destinationPath, {
     allowMissing: true,
     rejectSymlinks: true,
     expectedRoot,
   });
-  const from = pinWorkspaceEntry(ref, relativePath);
+  const from = pinWorkspaceEntry(ref, relativePath, expectedFolderOf(ref, relativePath));
   try {
-    const to = pinWorkspaceEntry(ref, destinationPath);
+    const to = pinWorkspaceEntry(ref, destinationPath, expectedFolderOf(ref, destinationPath));
     try {
       assertWorkspacePathMissingSync(to.entry, "workspace_file_exists");
       fsSync.renameSync(from.entry, to.entry);
@@ -2349,6 +2393,8 @@ export async function renameWorkspacePath(
     throw new Error("invalid_name");
   }
   const { abs, root } = resolveWorkspacePath(ref, relativePath);
+  // Read before the first await, in the tick the caller's protection check ran in.
+  const expectedFolder = expectedFolderOf(ref, relativePath);
   const parentDir = path.dirname(abs);
   const destAbs = path.join(parentDir, newName);
   // Safety: the destination must stay PHYSICALLY inside the workspace root.
@@ -2375,7 +2421,7 @@ export async function renameWorkspacePath(
       throw err;
     }
   }
-  const { pin, entry } = pinWorkspaceEntry(ref, relativePath);
+  const { pin, entry } = pinWorkspaceEntry(ref, relativePath, expectedFolder);
   try {
     await fs.rename(entry, pin.entry(newName));
   } finally {
@@ -2392,6 +2438,9 @@ export async function moveWorkspacePath(
 ): Promise<{ path: string }> {
   const { abs: srcAbs, root } = resolveWorkspacePath(ref, relativePath);
   const { abs: destAbs } = resolveWorkspacePath(ref, destRelativePath);
+  // Read before the first await, in the tick the caller's protection check ran in.
+  const expectedFolder = expectedFolderOf(ref, relativePath);
+  const expectedInto = expectedRealDirOf(destAbs);
   // Both ends are resolved: the entry's folder, and the folder it moves into.
   await assertWorkspaceParentPhysicallyContained(ref, relativePath);
   await assertWorkspacePathPhysicallyContained(ref, destRelativePath, { allowMissing: true });
@@ -2412,9 +2461,9 @@ export async function moveWorkspacePath(
       throw err;
     }
   }
-  const from = pinWorkspaceEntry(ref, relativePath);
+  const from = pinWorkspaceEntry(ref, relativePath, expectedFolder);
   try {
-    const into = pinContainedDirectorySync(fsSync.realpathSync(root), destAbs);
+    const into = pinContainedDirectorySync(fsSync.realpathSync(root), destAbs, undefined, expectedInto);
     try {
       await fs.rename(from.entry, into.entry(path.basename(srcAbs)));
     } finally {
@@ -2437,6 +2486,7 @@ export async function copyWorkspacePath(
   destRef: WorkspaceRef,
   destRelativePath: string,
 ): Promise<{ path: string }> {
+  const expectedFrom = expectedFolderOf(srcRef, srcRelativePath);
   // A copy reads its source, so a source that links out of its root would bring
   // outside bytes into this Workspace, where they can be downloaded.
   await assertWorkspacePathPhysicallyContained(srcRef, srcRelativePath);
@@ -2448,6 +2498,7 @@ export async function copyWorkspacePath(
   }
   await assertWorkspacePathPhysicallyContained(destRef, destRelativePath, { allowMissing: true });
   const { abs: destDir, root: destRoot } = resolveWorkspacePath(destRef, destRelativePath);
+  const expectedInto = expectedRealDirOf(destDir);
   const destFile = path.join(destDir, path.basename(srcAbs));
   if (!destFile.startsWith(destRoot)) {
     throw new Error("invalid_destination");
@@ -2464,13 +2515,14 @@ export async function copyWorkspacePath(
   // which then walks real paths: a recursive copy cannot run through a pinned
   // descriptor, because the copier's own check against copying a folder into
   // itself reads real paths. The window is that gap.
-  const from = pinWorkspaceEntry(srcRef, srcRelativePath);
+  const from = pinWorkspaceEntry(srcRef, srcRelativePath, expectedFrom);
   try {
-    const into = pinFolderForCreate(destRoot, destDir);
+    const into = pinFolderForCreate(destRoot, destDir, expectedInto);
     try {
       await copyRefusingSharedFiles(
         path.join(from.pin.real, path.basename(srcAbs)),
         path.join(into.realDir, path.basename(srcAbs)),
+        into.through(path.basename(srcAbs)),
       );
     } finally {
       into.pin.close();
@@ -2485,10 +2537,11 @@ export async function copyWorkspacePath(
 /**
  * Copy a file or folder, refusing a regular file another name shares. A copy
  * reads the bytes, and a hard link reads a file outside the workspace through a
- * name inside it. A refusal removes what the copy had already written; the
+ * name inside it. A refusal removes what the copy had already written, through
+ * `cleanup` (the same destination reached through the held folder); the
  * destination did not exist when the copy began.
  */
-async function copyRefusingSharedFiles(from: string, to: string): Promise<void> {
+async function copyRefusingSharedFiles(from: string, to: string, cleanup: string): Promise<void> {
   try {
     await fs.cp(from, to, {
       recursive: true,
@@ -2502,7 +2555,7 @@ async function copyRefusingSharedFiles(from: string, to: string): Promise<void> 
     });
   } catch (error) {
     if (error instanceof Error && error.message === "invalid_workspace_path") {
-      await fs.rm(to, { recursive: true, force: true });
+      await fs.rm(cleanup, { recursive: true, force: true });
     }
     throw error;
   }
@@ -2523,11 +2576,13 @@ export async function crossMoveWorkspacePath(
   if (!srcRelative) {
     throw new Error("workspace_directory_root_forbidden");
   }
+  const expectedFrom = expectedFolderOf(srcRef, srcRelativePath);
   // Both ends are resolved: the source's folder (the source itself may be a link,
   // and then the link is what moves), and the folder it lands in.
   await assertWorkspaceParentPhysicallyContained(srcRef, srcRelativePath);
   await assertWorkspacePathPhysicallyContained(destRef, destRelativePath, { allowMissing: true });
   const { abs: destDir, root: destRoot } = resolveWorkspacePath(destRef, destRelativePath);
+  const expectedInto = expectedRealDirOf(destDir);
   const destFile = path.join(destDir, path.basename(srcAbs));
   if (!destFile.startsWith(destRoot)) {
     throw new Error("invalid_destination");
@@ -2546,9 +2601,9 @@ export async function crossMoveWorkspacePath(
       throw err;
     }
   }
-  const from = pinWorkspaceEntry(srcRef, srcRelativePath);
+  const from = pinWorkspaceEntry(srcRef, srcRelativePath, expectedFrom);
   try {
-    const into = pinFolderForCreate(destRoot, destDir);
+    const into = pinFolderForCreate(destRoot, destDir, expectedInto);
     try {
       try {
         await fs.rename(from.entry, into.through(path.basename(srcAbs)));
@@ -2558,6 +2613,7 @@ export async function crossMoveWorkspacePath(
         await copyRefusingSharedFiles(
           path.join(from.pin.real, path.basename(srcAbs)),
           path.join(into.realDir, path.basename(srcAbs)),
+          into.through(path.basename(srcAbs)),
         );
         await fs.rm(from.entry, { recursive: true, force: true });
       }
@@ -2574,6 +2630,7 @@ export async function crossMoveWorkspacePath(
 export async function mkdirWorkspace(ref: WorkspaceRef, relativePath: string): Promise<{ root: string; path: string }> {
   await assertWorkspacePathPhysicallyContained(ref, relativePath, { allowMissing: true });
   const { root, abs, relative } = resolveWorkspacePath(ref, relativePath);
+  const expectedDir = expectedRealDirOf(abs);
   try {
     await fs.stat(abs);
     throw new Error("workspace_dir_exists");
@@ -2584,7 +2641,7 @@ export async function mkdirWorkspace(ref: WorkspaceRef, relativePath: string): P
   }
   // The nearest folder that exists is held open, and the missing part is made
   // beneath it, so a swap of a name above it after the check cannot lead outside.
-  const target = pinFolderForCreate(root, abs);
+  const target = pinFolderForCreate(root, abs, expectedDir);
   try {
     await fs.mkdir(target.through(), { recursive: true });
   } finally {

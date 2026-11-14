@@ -10,7 +10,7 @@ import {
   searchWorkspace,
   workspaceRelativeTarget,
 } from "./files.js";
-import { openContainedFileSync, pinContainedDirectorySync } from "./pinned-fs.js";
+import { openContainedFileSync, pinContainedDirectorySync, readUnsharedFile } from "./pinned-fs.js";
 import { buildZipFromDir, summarizeDirForZip } from "./zip-builder.js";
 
 /**
@@ -67,6 +67,25 @@ describe("a name swapped for a link after it was checked", () => {
     fs.symlinkSync(outside, path.join(workspaceRoot, "out"));
     expect(() => pinContainedDirectorySync(fs.realpathSync(workspaceRoot), path.join(workspaceRoot, "out"))).toThrow(
       "invalid_workspace_path",
+    );
+  });
+
+  it("a folder swapped for a link to another folder inside the root is not the folder that was checked", () => {
+    fs.mkdirSync(path.join(workspaceRoot, "engram"));
+    const rootReal = fs.realpathSync(workspaceRoot);
+    const docs = path.join(rootReal, "docs");
+    const checked = fs.realpathSync(docs);
+    swapFolderForLink(docs, path.join(rootReal, "engram"));
+    expect(() => pinContainedDirectorySync(rootReal, docs, undefined, checked)).toThrow("invalid_workspace_path");
+    expect(() => pinContainedDirectorySync(rootReal, docs).close()).not.toThrow();
+  });
+
+  it("an archive read leaves out a file reached through a folder that is really outside the root", async () => {
+    fs.symlinkSync(outside, path.join(workspaceRoot, "out"));
+    const rootReal = fs.realpathSync(workspaceRoot);
+    await expect(readUnsharedFile(rootReal, path.join(workspaceRoot, "out", "secret.md"))).resolves.toBeNull();
+    await expect(readUnsharedFile(rootReal, path.join(workspaceRoot, "docs", "a.md"))).resolves.toEqual(
+      Buffer.from("inside a"),
     );
   });
 

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import * as fsSync from "node:fs";
 import * as path from "node:path";
 import { promisify } from "node:util";
+import { isSamePath, isWithin } from "../canon/paths.js";
 
 /**
  * Descriptor-pinned file access for the workspace layer.
@@ -24,10 +25,13 @@ const O_NOFOLLOW = fsSync.constants.O_NOFOLLOW ?? 0;
 const O_NONBLOCK = fsSync.constants.O_NONBLOCK ?? 0;
 const O_DIRECTORY = fsSync.constants.O_DIRECTORY ?? 0;
 
-/** Whether `target` is `root` or under it. Both must already be real paths. */
+/**
+ * Whether `target` is `root` or under it. Both are already real paths (a
+ * realpath or the kernel's answer for a descriptor), so the comparison stays
+ * lexical: a second route through the filesystem is exactly what is refused.
+ */
 export function physicalPathIsWithin(root: string, target: string): boolean {
-  const relative = path.relative(root, target);
-  return relative === "" || (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
+  return isWithin(root, target, { realpath: false });
 }
 
 /** The real path of an open descriptor, or undefined where the platform cannot say. */
@@ -145,10 +149,10 @@ export function openContainedFileSync(
 }
 
 /** Read a file no other name is shared with, or null for a link, a shared inode or a non-file. */
-export async function readUnsharedFile(abs: string): Promise<Buffer | null> {
+export async function readUnsharedFile(rootReal: string, abs: string): Promise<Buffer | null> {
   let held: ContainedFile;
   try {
-    held = openContainedFileSync(path.parse(abs).root, abs, { noFollow: true, rejectHardlinks: true });
+    held = openContainedFileSync(rootReal, abs, { noFollow: true, rejectHardlinks: true });
   } catch {
     return null;
   }
@@ -162,6 +166,8 @@ export async function readUnsharedFile(abs: string): Promise<Buffer | null> {
 export type PinnedDirectory = {
   /** Where the folder really is. */
   real: string;
+  /** A path to the pinned folder itself, through the descriptor where there is one. */
+  self: string;
   /** A path to `name` inside the pinned folder that a swap of any name above it cannot redirect. */
   entry(name: string): string;
   close(): void;
@@ -170,25 +176,33 @@ export type PinnedDirectory = {
 /**
  * Hold a folder open and prove it lives under `rootReal`. Follows links to the
  * folder, as the operations that use it always did; what it refuses is a folder
- * whose real location is outside the root. `expected` also pins its identity.
+ * whose real location is outside the root. `expected` also pins its identity,
+ * and `expectedReal` the real path the caller checked.
  */
 export function pinContainedDirectorySync(
   rootReal: string,
   dirAbs: string,
   expected?: { dev: number; ino: number },
+  expectedReal?: string,
 ): PinnedDirectory {
   const refuseIfChanged = (stat: fsSync.Stats): void => {
     if (expected && (stat.dev !== expected.dev || stat.ino !== expected.ino)) {
       throw new Error("workspace_directory_changed");
     }
   };
-  const byName = (): PinnedDirectory => {
-    const real = fsSync.realpathSync(dirAbs);
-    if (!physicalPathIsWithin(rootReal, real)) {
+  // Inside the root is not enough when the caller already decided something
+  // about WHICH folder this is (a protection list was matched against it): a
+  // folder swapped for a link to another folder inside the root must refuse too.
+  const refuseIfMoved = (real: string): void => {
+    if (!physicalPathIsWithin(rootReal, real) || (expectedReal !== undefined && !isSamePath(expectedReal, real, { realpath: false }))) {
       throw new Error("invalid_workspace_path");
     }
+  };
+  const byName = (): PinnedDirectory => {
+    const real = fsSync.realpathSync(dirAbs);
+    refuseIfMoved(real);
     refuseIfChanged(fsSync.statSync(real));
-    return { real, entry: (name) => path.join(real, assertEntryName(name)), close: () => undefined };
+    return { real, self: real, entry: (name) => path.join(real, assertEntryName(name)), close: () => undefined };
   };
   if (process.platform !== "linux") {
     return byName();
@@ -200,9 +214,7 @@ export function pinContainedDirectorySync(
     return byName();
   }
   try {
-    if (!physicalPathIsWithin(rootReal, real)) {
-      throw new Error("invalid_workspace_path");
-    }
+    refuseIfMoved(real);
     refuseIfChanged(fsSync.fstatSync(fd));
   } catch (error) {
     fsSync.closeSync(fd);
@@ -210,6 +222,7 @@ export function pinContainedDirectorySync(
   }
   return {
     real,
+    self: `/proc/self/fd/${fd}`,
     entry: (name) => `/proc/self/fd/${fd}/${assertEntryName(name)}`,
     close: () => fsSync.closeSync(fd),
   };

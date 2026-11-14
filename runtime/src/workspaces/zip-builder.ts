@@ -148,7 +148,8 @@ export async function summarizeDirForZip(dirPath: string): Promise<DirZipSummary
   };
 }
 
-export async function buildZipFromDir(dirPath: string, _root: string): Promise<Buffer> {
+export async function buildZipFromDir(dirPath: string, root: string): Promise<Buffer> {
+  const rootReal = await fs.realpath(root);
   const fileList: Array<{ absPath: string; relPath: string; mtime: Date }> = [];
   await collectFiles(dirPath, "", fileList);
 
@@ -160,7 +161,7 @@ export async function buildZipFromDir(dirPath: string, _root: string): Promise<B
   for (const { absPath, relPath, mtime } of fileList) {
     // Opened without following a link and re-checked for a shared inode, so a
     // name swapped after the walk is left out rather than read.
-    const raw = await readUnsharedFile(absPath);
+    const raw = await readUnsharedFile(rootReal, absPath);
     if (!raw) {
       continue;
     }
