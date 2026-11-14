@@ -62,7 +62,7 @@ export function usedForNote(
   }
   if (row.why === "plan_covers") {
     const names = [...new Set((row.coveredBy ?? []).map(nameOf).filter((name): name is string => Boolean(name)))];
-    const kind = ROUTING_KIND_LABELS[row.kind].toLowerCase();
+    const kind = ROUTING_KIND_LABELS[row.kind];
     if (names.length > 0) return `Off: ${listSentence(names)} ${names.length === 1 ? "covers" : "cover"} ${kind}.`;
     return `Off: a plan you have covers ${kind}.`;
   }

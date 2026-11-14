@@ -325,6 +325,12 @@ describe("what a group is used for, said once", () => {
     await waitFor(() => expect(document.querySelectorAll("[data-group-used-for]")).toHaveLength(1));
     fireEvent.click(document.querySelector("[data-group-used-for] button")!);
     await waitFor(() => expect(usedPanels()).toEqual(["anthropic:a", "anthropic:b", "anthropic:c"]));
+    // The line stays the shared summary when opened (its chevron turns up); no second sentence replaces it.
+    expect(document.querySelector("[data-group-used-for]")?.textContent).toContain(
+      "Used for Chat, Describing images and Reading PDFs. All in your plan.",
+    );
+    expect(document.querySelector("[data-group-used-for]")?.textContent).not.toContain("switches are under it");
+    expect(document.querySelector("[data-group-used-for] button")?.getAttribute("aria-expanded")).toBe("true");
     const switches = rowOf("anthropic:b").querySelectorAll("[role=switch]");
     expect(switches.length).toBeGreaterThan(0);
     expect(switches[0].getAttribute("aria-label")).toContain("Claude");

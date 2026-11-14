@@ -934,7 +934,7 @@ export function ProvidersSection({
         if (clearedAllowed.length > 0) {
           const count = clearedAllowed.length === 1 ? "1 model" : `${clearedAllowed.length} models`;
           toast.success(
-            `${count} allowed one by one for ${ROUTING_KIND_LABELS[kind].toLowerCase()} on ${providerDisplayName(p.provider)} switched off with it.`,
+            `${count} allowed one by one for ${ROUTING_KIND_LABELS[kind]} on ${providerDisplayName(p.provider)} switched off with it.`,
           );
         }
       } catch (err) {
@@ -1658,7 +1658,7 @@ export function ProvidersSection({
               className="-mx-2 block w-[calc(100%+1rem)] rounded-lg px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11"
             >
               <SummaryWithChevron
-                text={groupPanelOpen[group.id] === true ? "Used for: each account's own switches are under it." : usedForSummary(groupSharedLine)}
+                text={usedForSummary(groupSharedLine)}
                 open={groupPanelOpen[group.id] === true}
               />
             </button>
