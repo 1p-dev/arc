@@ -40,12 +40,15 @@ beforeEach(() => {
 });
 
 describe("surface.presence marks a chat read when a reader opens it", () => {
-  it.each(["webchat", "sidekick-desktop", "sidekick-browser"])("%s attach marks read and announces it", async (surface) => {
-    const sessionKey = nextKey();
-    await presence({ sessionKey, surface, event: "attach" });
-    expect(mocks.sessionIndexMarkRead).toHaveBeenCalledWith(sessionKey);
-    expect(mocks.emitSessionIndexRead).toHaveBeenCalledWith(sessionKey);
-  });
+  it.each(["webchat", "sidekick-desktop", "sidekick-browser"])(
+    "%s attach marks read and announces it",
+    async (surface) => {
+      const sessionKey = nextKey();
+      await presence({ sessionKey, surface, event: "attach" });
+      expect(mocks.sessionIndexMarkRead).toHaveBeenCalledWith(sessionKey);
+      expect(mocks.emitSessionIndexRead).toHaveBeenCalledWith(sessionKey);
+    },
+  );
 
   it("an installed Sidekick on its pre-rename surface name still marks read", async () => {
     const sessionKey = nextKey();
