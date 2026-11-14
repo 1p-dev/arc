@@ -209,7 +209,18 @@ export function stepTokens(step: InputStep): string[] {
 }
 
 /** The key an Enter is, in the spellings a companion takes: `enter`, `return`, `numpad enter`, `kp_enter`. */
-const ENTER_KEYS = new Set(["enter", "return", "numpadenter", "kpenter", "keypadenter", "numenter"]);
+const ENTER_KEYS = new Set([
+  "enter",
+  "return",
+  "numpadenter",
+  "numpadreturn",
+  "kpenter",
+  "kpreturn",
+  "keypadenter",
+  "keypadreturn",
+  "numenter",
+  "numreturn",
+]);
 
 /**
  * Whether a step may send what the window holds: an Enter key (alone or with modifiers, so `ctrl+enter` and
@@ -220,9 +231,10 @@ export function stepMaySubmit(step: InputStep): boolean {
   if (step.kind === "key") {
     const last = String(step.verbParams.keys ?? "")
       .toLowerCase()
-      .split("+")
+      .split(/[+,\s-]+/)
+      .filter(Boolean)
       .at(-1);
-    return ENTER_KEYS.has((last ?? "").replace(/[\s_-]/g, ""));
+    return ENTER_KEYS.has((last ?? "").replace(/_/g, ""));
   }
   return step.kind === "type" && /[\r\n]/.test(String(step.verbParams.text ?? ""));
 }

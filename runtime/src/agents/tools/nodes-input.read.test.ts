@@ -31,11 +31,31 @@ describe("input_steps validation", () => {
 
   it("holds an Enter key, or typed text with a line break, to the last step like a committing click", () => {
     const text = "input_steps steps[0]:";
-    for (const keys of ["enter", "Return", "ctrl+enter", "cmd+Enter", "numpad enter", "NumpadEnter", "kp_enter"]) {
-      expect(read([{ kind: "key", keys }, { kind: "key", keys: "tab" }])).toThrow(
-        `${text} this Enter key can submit the window, so it may only be the last step`,
-      );
-      expect(read([{ kind: "key", keys: "tab" }, { kind: "key", keys }])()).toHaveLength(2);
+    for (const keys of [
+      "enter",
+      "Return",
+      "ctrl+enter",
+      "cmd+Enter",
+      "ctrl + enter",
+      "ctrl-enter",
+      "numpad enter",
+      "NumpadEnter",
+      "numpad_enter",
+      "kp_enter",
+      "KP_Return",
+    ]) {
+      expect(
+        read([
+          { kind: "key", keys },
+          { kind: "key", keys: "tab" },
+        ]),
+      ).toThrow(`${text} this Enter key can submit the window, so it may only be the last step`);
+      expect(
+        read([
+          { kind: "key", keys: "tab" },
+          { kind: "key", keys },
+        ])(),
+      ).toHaveLength(2);
       expect(read([{ kind: "key", keys }])()).toHaveLength(1);
     }
     expect(

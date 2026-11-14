@@ -18,7 +18,7 @@
  * is its own turn here.
  */
 
-import { type AnyAgentTool } from "./common.js";
+import type { AnyAgentTool } from "./common.js";
 import { INPUT_ACTION_COMMANDS } from "./nodes-input.read.js";
 
 export const NOT_EXECUTED_TEXT = "Not executed: an earlier action in this turn failed.";
@@ -116,7 +116,10 @@ export function orderDesktopCalls(tool: AnyAgentTool, runSignal?: AbortSignal): 
     execute: async (toolCallId, args, signal, onUpdate) => {
       const named = (args as Record<string, unknown>).action;
       const asked = typeof named === "string" ? named.trim() : "";
-      if (!ORDERED_ACTIONS.has(asked)) {
+      const stop = signal && runSignal ? AbortSignal.any([signal, runSignal]) : (signal ?? runSignal);
+      // A run already stopped when the call arrives gets the abort wrapper's own error from beneath, which the
+      // failure classifier reads, and not this module's plain one.
+      if (!ORDERED_ACTIONS.has(asked) || stop?.aborted) {
         return await run(toolCallId, args, signal, onUpdate);
       }
       return await inOrder(
@@ -128,7 +131,7 @@ export function orderDesktopCalls(tool: AnyAgentTool, runSignal?: AbortSignal): 
           const details = result.details as { ok?: unknown; status?: unknown } | undefined;
           return details?.ok === false || details?.status === "unsupported";
         },
-        signal && runSignal ? AbortSignal.any([signal, runSignal]) : (signal ?? runSignal),
+        stop,
       );
     },
   };

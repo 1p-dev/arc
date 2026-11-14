@@ -91,4 +91,20 @@ describe("wrapToolsForRun", () => {
     expect(settled.map((outcome) => outcome.status)).toEqual(["fulfilled", "fulfilled", "fulfilled"]);
     expect(reached).toEqual(["s4:1", "s4:2", "s4:3"]);
   });
+
+  it("lets a run that is already stopped answer with the abort wrapper's own error and send nothing", async () => {
+    const stop = new AbortController();
+    stop.abort();
+    const [tool] = wrapToolsForRun([createNodesTool()], {
+      agentId: "main",
+      sessionKey: "main",
+      abortSignal: stop.signal,
+    });
+    const failure = await tool.execute("a", { action: "input_click", window: "331942", element: "s4:1" }).then(
+      () => undefined,
+      (err: unknown) => err,
+    );
+    expect((failure as Error).name).toBe("AbortError");
+    expect(reached).toEqual([]);
+  });
 });
