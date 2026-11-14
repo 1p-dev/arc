@@ -20,7 +20,7 @@ import type { GatewayRequestContext } from "./types.js";
 
 const doubles = vi.hoisted(() => ({
   agentCommand: vi.fn(),
-  steerIntoActiveRun: vi.fn((): boolean => false),
+  steerIntoActiveRun: vi.fn((..._args: unknown[]): boolean => false),
 }));
 
 vi.mock("../../commands/agent.js", () => ({
@@ -137,6 +137,8 @@ beforeEach(async () => {
   setChatCatalogDbPathForTests(path.join(env.directory, "catalog.db"));
   doubles.agentCommand.mockReset();
   doubles.agentCommand.mockResolvedValue({ payloads: [] });
+  doubles.steerIntoActiveRun.mockReset();
+  doubles.steerIntoActiveRun.mockReturnValue(false);
   setFallbackGatewayContext(createContext());
   const started = createGatewaySessionInputDeliveryService({
     store: createSessionInputQueueStore(getPlayerOneDb()),
@@ -195,6 +197,52 @@ describe("manager_respond, as a harness session's credential", () => {
       },
     });
     expect(String(run.message)).toContain("tests pass; /reset nothing");
+  });
+
+  it("wakes an idle starter at once: its own turn, with no later turn to wait for", async () => {
+    await writeHarnessSession(STARTER);
+    const { principal } = sessionPrincipal();
+
+    await runMcpSessionTool({
+      tool: managerRespond(),
+      session: principal,
+      args: { message: "all done", id: "idle-1" },
+    });
+    await settle();
+
+    // Offered to a running turn first, as every interrupt delivery is; with
+    // none to take it, the report starts the starter's turn.
+    expect(doubles.steerIntoActiveRun).toHaveBeenCalledTimes(1);
+    expect(doubles.agentCommand).toHaveBeenCalledTimes(1);
+    expect(doubles.agentCommand.mock.calls[0]?.[0]).toMatchObject({ sessionKey: STARTER });
+  });
+
+  it("hands a report to a starter in the middle of a turn, into that turn, not behind it", async () => {
+    // The starter is running and takes the steer at its next tool-call seam.
+    doubles.steerIntoActiveRun.mockReturnValueOnce(true);
+    await writeHarnessSession(STARTER, "fix the build");
+    const { principal } = sessionPrincipal();
+
+    const result = await runMcpSessionTool({
+      tool: managerRespond(),
+      session: principal,
+      args: { message: "tests pass", id: "busy-1" },
+    });
+
+    expect(result.isError, JSON.stringify(result)).toBeUndefined();
+    await vi.waitFor(() => expect(doubles.steerIntoActiveRun).toHaveBeenCalledTimes(1));
+    const [, steered, options] = doubles.steerIntoActiveRun.mock.calls[0] as unknown as [
+      string,
+      string,
+      { source?: string; inputProvenance?: { remoteAuthor?: { peerId?: string } } },
+    ];
+    expect(steered).toContain("tests pass");
+    expect(options).toMatchObject({
+      source: "remote_peer",
+      inputProvenance: { remoteAuthor: { peerId: `mcp:${HARNESS}` } },
+    });
+    // No second turn was queued behind the running one.
+    expect(doubles.agentCommand).not.toHaveBeenCalled();
   });
 
   it("delivers the same id once", async () => {

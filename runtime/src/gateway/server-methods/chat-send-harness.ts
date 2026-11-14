@@ -152,7 +152,11 @@ type HarnessSpeaker = {
   remoteAuthor: TeamChatRemoteAuthor;
   /** Scopes the queue's idempotency key to this speaker (`harnessIdempotencyKey`). */
   idempotencyScope: string;
-  /** `interrupt` only for a key the operator let act for them (`mcp.owner`); everything else waits its turn. */
+  /**
+   * `interrupt` joins the chat's running turn, or starts one; `defer` waits for
+   * the running turn to end. A key gets `interrupt` only with the operator's
+   * owner switch (`mcp.owner`); a harness session reporting to its starter always does.
+   */
   steerMode: "interrupt" | "defer";
   /** The chat participant to keep before delivering, for a speaker with a contact. */
   participant?: () => SessionParticipant;
@@ -189,9 +193,16 @@ export async function sendHarnessChatMessage(
  * reaches its own starter and nothing else. The message lands as `remote_peer`
  * from `mcp:<harness session key>`, named as that session, so the starter
  * reads it as the harness's words and never the operator's, and a turn it
- * starts is never an owner turn. It waits for a running turn to end
- * (`defer`), as a key without the owner switch does. A harness session has no
- * contact, so no participant is kept; the tag names it from the stored name.
+ * starts is never an owner turn. It reaches the starter at once
+ * (`interrupt`): an idle starter starts a turn on it, and a starter in the
+ * middle of one takes it into that turn, as a teammate's message to a running
+ * session does (operator, 2026-11-14: "the mcp should allow interrupt or
+ * turn"). `defer` made it wait behind the starter's own turn, and a starter
+ * often is in a turn waiting for exactly this report. That is safe here where
+ * it is not for a key: this session was started by that starter, and the
+ * delivery claims nothing of the starter's authority (`remote_peer` is never
+ * the owner's). A harness session has no contact, so no participant is kept;
+ * the tag names it from the stored name.
  */
 export async function sendHarnessSessionReport(
   params: { principal: HarnessSessionPrincipal; displayName: string; message: string; idempotencyKey: string },
@@ -205,7 +216,7 @@ export async function sendHarnessSessionReport(
           displayName: params.displayName,
         }),
         idempotencyScope: params.principal.sessionKey,
-        steerMode: "defer",
+        steerMode: "interrupt",
       },
       sessionKey: params.principal.starterSessionKey,
       message: params.message,
