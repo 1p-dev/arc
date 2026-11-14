@@ -1,4 +1,5 @@
 import { type RoutingKind, ROUTING_KINDS, SIGN_IN_KINDS, signInServesImageGeneration } from "../canon/routing-kinds.js";
+import { VOICE_CALL_PROVIDERS } from "../canon/voice-speech-models.js";
 import {
   curatedDefaultFor,
   curatedProviderFileId,
@@ -105,7 +106,11 @@ export function curatedProviderRoutingKinds(provider: string): RoutingKind[] {
   if (offered.has("speech")) {
     served.add("spoken-replies");
   }
-  if (offered.has("realtime-voice")) {
+  // A live call is a pipeline: the voice-bot listens, thinks and speaks on providers' connections, so a provider the call
+  // can be built on serves live calls when it serves ANY part of one, whether or not its catalogue file has a
+  // `realtime` block (ElevenLabs speaks and listens in a call, and has none). Otherwise a key it holds has no place for
+  // live calls, can never be kept out of them, and a call the list starts on it bills it by itself.
+  if (offered.has("realtime-voice") || VOICE_CALL_PROVIDERS.includes(id)) {
     served.add("live-voice");
   }
   if (offered.has("embedding")) {

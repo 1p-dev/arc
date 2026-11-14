@@ -16,10 +16,9 @@ import {
 import type { ModelPurposesPayload, PurposeAnswer, PurposeProvider } from "./server-methods/model-purposes.js";
 
 // The re-add check decides, from what it finds and what it last announced,
-// whether the bell says anything (plan one-provider-connection, phase 2): ONCE
-// per record, never again (not after a reboot, a re-add, or while items stay
-// open), a new record for a later upgrade's retired settings, and gone from the
-// bell once nothing is missing.
+// whether the bell says anything (plan one-provider-connection, phase 2): once
+// for what was lost, again only for something new, and gone once nothing is
+// missing.
 
 const VOYAGE: ReaddFinding = { kind: "choice", purpose: "embedding", provider: "voyage", reason: "not-connected" };
 const JUDGE: ReaddFinding = { kind: "choice", purpose: "judgement", provider: "openai", reason: "needs-api-key" };
@@ -71,45 +70,10 @@ describe("the re-add decision", () => {
     expect(third.decision.action).toBe("keep");
   });
 
-  it("does not announce a later loss on a record already raised, whatever is open", () => {
+  it("announces a new loss after an old one, with both, replacing the notice still in the bell", () => {
     const first = boot({ choices: [VOYAGE] });
-    expect(first.record.raisedAt).toBeUndefined();
-    const raised = { ...first.record, raisedAt: "2026-11-14T10:00:00.000Z" };
-    for (const noticePending of [true, false]) {
-      const second = decideProviderReadd(inputs({ record: raised, noticePending, choices: [VOYAGE, JUDGE] }));
-      expect(second.action).toBe("keep");
-      expect(second.record.raisedAt).toBe(raised.raisedAt);
-    }
-  });
-
-  it("does not announce again after a re-add that leaves items open", () => {
-    const raised = { ...boot({ choices: [VOYAGE, JUDGE] }).record, raisedAt: "2026-11-14T10:00:00.000Z" };
-    // The operator re-added voyage; judgement is still open, and the bell copy was dismissed.
-    expect(decideProviderReadd(inputs({ record: raised, choices: [JUDGE] })).action).toBe("keep");
-  });
-
-  it("announces a retired setting no record has named, once, for a later upgrade's new record", () => {
-    const raised = { ...boot({ choices: [VOYAGE] }).record, raisedAt: "2026-11-14T10:00:00.000Z" };
-    const decision = decideProviderReadd(
-      inputs({ record: raised, noticePending: true, choices: [VOYAGE], retiredNow: [KEY] }),
-    );
-    expect(decision).toMatchObject({ action: "announce", findings: [VOYAGE, { kind: "retired", ...KEY }] });
-    // Once it is raised the new record is shown too.
-    const again = decideProviderReadd(
-      inputs({
-        record: { ...decision.record, raisedAt: "2026-11-15T10:00:00.000Z" },
-        choices: [VOYAGE],
-        retiredNow: [KEY],
-      }),
-    );
-    expect(again.action).toBe("keep");
-  });
-
-  it("treats a record an older build wrote, with what it announced and no marker, as raised", () => {
-    const older = { ...EMPTY_READD_RECORD, requestId: "req-old", announced: [findingKey(VOYAGE)] };
-    expect(decideProviderReadd(inputs({ record: older, noticePending: true, choices: [VOYAGE, JUDGE] })).action).toBe(
-      "keep",
-    );
+    const second = decideProviderReadd(inputs({ record: first.record, noticePending: true, choices: [VOYAGE, JUDGE] }));
+    expect(second).toMatchObject({ action: "announce", findings: [VOYAGE, JUDGE] });
   });
 
   it("keeps a retired setting in the record while its notice is in the bell, after the migration that found it", () => {
@@ -120,8 +84,7 @@ describe("the re-add decision", () => {
     expect(second.record.retired).toEqual([KEY]);
     // Opened or dismissed: settled, and with nothing else missing the record empties.
     const third = boot({ record: second.record, noticePending: false });
-    expect(third.decision).toMatchObject({ action: "clear", cancelPending: false });
-    expect(third.record.retired).toEqual([]);
+    expect(third.decision).toEqual({ action: "clear", cancelPending: false, record: EMPTY_READD_RECORD });
   });
 
   it("does not announce again an agent file's retired setting it finds on every boot", () => {
@@ -151,19 +114,18 @@ describe("the re-add decision", () => {
 
   it("takes the notice out of the bell once nothing is missing", () => {
     const first = boot({ choices: [VOYAGE] });
-    expect(decideProviderReadd(inputs({ record: first.record, noticePending: true }))).toMatchObject({
+    expect(decideProviderReadd(inputs({ record: first.record, noticePending: true }))).toEqual({
       action: "clear",
       cancelPending: true,
+      record: EMPTY_READD_RECORD,
     });
   });
 
-  it("does not announce a loss again when it comes back after it was resolved", () => {
+  it("announces a loss again when it comes back after it was resolved", () => {
     const first = boot({ choices: [VOYAGE] });
-    const resolved = boot({ record: { ...first.record, raisedAt: "2026-11-14T10:00:00.000Z" }, noticePending: true });
+    const resolved = boot({ record: first.record, noticePending: true });
     expect(resolved.decision.action).toBe("clear");
-    // The marker and what was announced survive the clear.
-    expect(resolved.record).toMatchObject({ raisedAt: "2026-11-14T10:00:00.000Z", announced: [findingKey(VOYAGE)] });
-    expect(boot({ record: resolved.record, choices: [VOYAGE] }).decision.action).toBe("keep");
+    expect(boot({ record: resolved.record, choices: [VOYAGE] }).decision.action).toBe("announce");
   });
 
   it("names a finding by its values: the purpose, the provider and the seam's reason, or the setting", () => {
@@ -218,13 +180,13 @@ describe("the saved defaults models.purposes does not list", () => {
     ).toEqual([]);
   });
 
-  it("is not announced after an earlier notice that did not list it: the record was shown once", () => {
+  it("is announced after an earlier notice that did not list it, with everything still missing", () => {
     const first = boot({ choices: [VOYAGE] });
     const image = savedDefaultFindings([{ purpose: "image-generation", provider: "xai", reason: "needs-api-key" }]);
     expect(image.map(findingKey)).toEqual(["choice:image-generation:xai:needs-api-key"]);
     expect(
       decideProviderReadd(inputs({ record: first.record, noticePending: true, choices: [VOYAGE, ...image] })),
-    ).toMatchObject({ action: "keep" });
+    ).toMatchObject({ action: "announce", findings: [VOYAGE, ...image] });
   });
 });
 

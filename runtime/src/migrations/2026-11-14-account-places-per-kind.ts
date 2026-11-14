@@ -125,8 +125,8 @@ type LegacyData = {
 /**
  * The order and the switches the kinds' old lists become: placed rows are the
  * order, rows in the not routable list are "never", a chat model kept out is
- * chat's "never", and a placed row of a provider none of whose accounts is
- * routable for the kind is "always" (it stays automatic).
+ * chat's "never", and a placed row of a provider none of whose accounts that
+ * serve the kind is routable for it is "always" (it stays automatic).
  */
 export function listsAtUpgrade(params: {
   legacy: LegacyData;
@@ -154,7 +154,12 @@ export function listsAtUpgrade(params: {
     }
     for (const key of lists.routable) {
       const provider = key.includes("/") ? key.slice(0, key.indexOf("/")) : key;
-      const own = params.accounts.filter((account) => sameProvider(account.provider, provider));
+      // Only the accounts that SERVE the kind have a say, as in the rule (`providerRoutability`): a sign-in that cannot
+      // make images (xAI's SuperGrok beside a key the operator placed first) has no place for the kind and is no
+      // answer for it.
+      const own = params.accounts.filter(
+        (account) => sameProvider(account.provider, provider) && account.servedKinds.includes(kind as RoutingKind),
+      );
       const noneRoutable =
         own.length > 0 &&
         own.every((account) => params.places.get(account.profileId)?.[kind as OtherKind] === "not_routable");

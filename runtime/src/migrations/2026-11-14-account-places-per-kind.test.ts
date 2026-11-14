@@ -5,7 +5,12 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { accountKindForCredential } from "../agents/account-plan-predicate.js";
 import { evaluateStoredCredentialEligibility } from "../agents/auth-profiles/credential-state.js";
-import { profileIdsOfProvider, providerRoutability, readAccountPlace } from "../agents/auth-profiles/routability.js";
+import {
+  profileIdsOfProvider,
+  providerRoutability,
+  readAccountPlace,
+  servedKindsOfStoredProfile,
+} from "../agents/auth-profiles/routability.js";
 import { clearRuntimeAuthProfileStoreSnapshots, ensureAuthProfileStore } from "../agents/auth-profiles/store.js";
 import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import { resolveKindOrder, type KindRow } from "../agents/routing/kind-resolver.js";
@@ -382,6 +387,70 @@ describe("the derivation, apart from the stores", () => {
     const beside = account({ chatPlace: "routable" });
     const facts = { ...maiFacts, holdsOnlyApiKeys: () => false };
     expect(placesAtUpgrade([beside], facts).get("p:one")?.["image-description"]).toBe("routable");
+  });
+
+  it("counts only the accounts that serve the kind: a sign-in that cannot make images beside a placed key keeps the row in use", () => {
+    // xAI on mai: the SuperGrok sign-in does not make images, so it has no place for the kind; the key is kept out.
+    const accounts = [
+      account({
+        profileId: "xai:default",
+        provider: "xai",
+        accountKind: "subscription",
+        isKey: false,
+        servedKinds: ["chat"],
+      }),
+      account({ profileId: "xai:api-key", provider: "xai", servedKinds: ["chat", "image-generation"] }),
+    ];
+    const places = placesAtUpgrade(accounts, maiFacts);
+    expect(places.get("xai:default")).toEqual({});
+    expect(places.get("xai:api-key")?.["image-generation"]).toBe("not_routable");
+    const legacy = {
+      kinds: { "image-generation": { routable: ["xai/grok-imagine-image-2.0"], notRoutable: [] } },
+      chatBlocked: [],
+    };
+    const lists = listsAtUpgrade({ legacy, accounts, places });
+    expect(lists.order["image-generation"]).toEqual(["xai/grok-imagine-image-2.0"]);
+    expect(lists.switches).toEqual([
+      { kind: "image-generation", rowKey: "xai/grok-imagine-image-2.0", modelSwitch: "always" },
+    ]);
+    // The same row for describing images, where the sign-in does serve the kind and is not kept out: no switch is needed.
+    const described = listsAtUpgrade({
+      legacy: { kinds: { "image-description": { routable: ["xai/grok-5"], notRoutable: [] } }, chatBlocked: [] },
+      accounts: [
+        account({
+          profileId: "xai:default",
+          provider: "xai",
+          accountKind: "subscription",
+          isKey: false,
+          servedKinds: ["chat", "image-description"],
+        }),
+        account({ profileId: "xai:api-key", provider: "xai", servedKinds: ["chat", "image-description"] }),
+      ],
+      places: new Map([
+        ["xai:default", {}],
+        ["xai:api-key", { "image-description": "not_routable" as const }],
+      ]),
+    });
+    expect(described.switches).toEqual([]);
+  });
+
+  it("keeps an ElevenLabs key where it is: it serves live calls, so it gets a Live calls place, on", () => {
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: { "elevenlabs:default": { type: "api_key", provider: "elevenlabs", key: "e" } }, // secret-scan-ok
+    };
+    const places = placesAtUpgrade(
+      [
+        account({
+          profileId: "elevenlabs:default",
+          provider: "elevenlabs",
+          servedKinds: servedKindsOfStoredProfile(store, "elevenlabs:default"),
+        }),
+      ],
+      maiFacts,
+    );
+    expect(places.get("elevenlabs:default")?.["live-voice"]).toBe("routable");
+    expect(places.get("elevenlabs:default")?.["spoken-replies"]).toBe("routable");
   });
 
   it("makes a placed row an allowed model only where no account of its provider is routable for the kind", () => {

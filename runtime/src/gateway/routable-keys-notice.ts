@@ -74,8 +74,6 @@ export type RoutableKeysRecord = {
   /** The upgrade's placement has run: it runs once per instance, never again. */
   placed?: true;
   requestId?: string;
-  /** When the notice was raised: once per instance, never again (operator, 2026-11-14). Set before ringing. */
-  raisedAt?: string;
   /** Grants minted with the notice, redeemed by the chat its button opens. */
   grants?: RoutableGrant[];
 };
@@ -126,8 +124,6 @@ export type RoutableKeysDeps = {
   /** A fresh one-time grant token. */
   newToken: () => string;
   now: () => number;
-  /** The wall clock as a stamp, for the marker that the notice was raised. */
-  stamp?: () => string;
   readRecord: () => Promise<RoutableKeysRecord>;
   writeRecord: (record: RoutableKeysRecord) => Promise<void>;
   place: (profileId: string, place: AccountPlace) => Promise<void>;
@@ -156,8 +152,6 @@ export function parseRoutableKeysRecord(value: unknown): RoutableKeysRecord {
         .slice(0, 64)
     : [];
   const requestId = typeof raw.requestId === "string" && raw.requestId ? raw.requestId : undefined;
-  const raisedAt =
-    typeof raw.raisedAt === "string" && raw.raisedAt && raw.raisedAt.length <= 64 ? raw.raisedAt : undefined;
   const grants = Array.isArray(raw.grants)
     ? raw.grants
         .flatMap((entry): RoutableGrant[] => {
@@ -181,7 +175,6 @@ export function parseRoutableKeysRecord(value: unknown): RoutableKeysRecord {
     pending,
     ...(raw.placed === true ? { placed: true as const } : {}),
     ...(requestId ? { requestId } : {}),
-    ...(raisedAt ? { raisedAt } : {}),
     ...(grants.length > 0 ? { grants } : {}),
   };
 }
@@ -192,7 +185,6 @@ function productionDeps(): RoutableKeysDeps {
     keysToPlace: () => findKeysToPlace(),
     newToken: () => randomUUID(),
     now: () => Date.now(),
-    stamp: () => new Date().toISOString(),
     readRecord: async () => parseRoutableKeysRecord(await readJsonFile<unknown>(file)),
     writeRecord: (record) => writeJsonAtomic(file, record, { trailingNewline: true }),
     place: async (profileId, place) => {
@@ -297,46 +289,32 @@ export async function placeExistingKeys(deps: RoutableKeysDeps = productionDeps(
   }
 }
 
-/**
- * Step two, after the settle: ONE bell notice naming the keys placed out, with
- * the grant that makes them routable. Raised once, and never again: the record
- * is marked raised (and the pending keys taken out of it) BEFORE ringing, so a
- * restart cannot ring a second time, whether the operator pressed it, dismissed
- * it or left it. A bell that fails restores the record, so nothing was shown
- * and the next boot may raise it.
- */
+/** Step two, after the settle: one bell notice naming the keys placed out, with the grant that makes them routable. */
 export async function announceKeptOutKeys(deps: RoutableKeysDeps = productionDeps()): Promise<void> {
   try {
     const record = await deps.readRecord();
-    if (record.pending.length === 0 || record.raisedAt !== undefined) {
+    if (record.pending.length === 0) {
       return;
     }
+    // One notice in the bell: whatever copy is there gives way to the new one, which names every key.
+    await deps.cancel(ROUTABLE_KEYS_DEDUPE_KEY, "superseded");
     const token = deps.newToken(); // secret-scan-ok -- a one-time grant, not a credential
     const grants = [
       ...(record.grants ?? []).filter((grant) => deps.now() - grant.at <= ROUTABLE_GRANT_TTL_MS),
       { token, profileIds: record.pending.map((key) => key.profileId), at: deps.now() },
     ].slice(-4);
-    // Hold the grant, and mark the notice raised, before ringing: a press can only find a grant that exists.
-    const raisedAt = deps.stamp?.() ?? new Date(deps.now()).toISOString();
-    await deps.writeRecord({ ...record, pending: [], grants, raisedAt });
-    // One notice in the bell: whatever copy is there gives way to the new one.
-    await deps.cancel(ROUTABLE_KEYS_DEDUPE_KEY, "superseded");
-    let requestId: string;
-    try {
-      ({ requestId } = await deps.notify({
-        message: routableKeysMessage(record.pending),
-        buttonLabel: "Make them routable",
-        prompt: routableKeysPrompt(record.pending, token),
-        hidden: true,
-        urgency: "normal",
-        dedupeKey: ROUTABLE_KEYS_DEDUPE_KEY,
-        source: { kind: "agent", agentId: "system" },
-      }));
-    } catch (err) {
-      await deps.writeRecord({ ...record, grants: record.grants ?? [] });
-      throw err;
-    }
-    await deps.writeRecord({ ...record, pending: [], grants, raisedAt, requestId });
+    // Hold the grant before ringing: a press can only find a grant that exists.
+    await deps.writeRecord({ ...record, grants });
+    const { requestId } = await deps.notify({
+      message: routableKeysMessage(record.pending),
+      buttonLabel: "Make them routable",
+      prompt: routableKeysPrompt(record.pending, token),
+      hidden: true,
+      urgency: "normal",
+      dedupeKey: ROUTABLE_KEYS_DEDUPE_KEY,
+      source: { kind: "agent", agentId: "system" },
+    });
+    await deps.writeRecord({ ...record, pending: [], grants, requestId });
     log.info(`evt=routable_keys_announced keys=${record.pending.length}`);
   } catch (err) {
     log.warn(`evt=routable_keys_failed error=${formatErrorMessage(err)}`);

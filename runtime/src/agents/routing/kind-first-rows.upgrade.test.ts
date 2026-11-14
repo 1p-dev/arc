@@ -13,7 +13,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { imageGenerationKindOrder } from "../../image-generation/image-kind.js";
 import { type MediaListKind, mediaKindOrder } from "../../media-understanding/media-kind.js";
 import { buildMediaUnderstandingRegistry } from "../../media-understanding/provider-registry.js";
-import { placesAtUpgrade, type UpgradeAccount } from "../../migrations/2026-11-14-account-places-per-kind.js";
+import {
+  listsAtUpgrade,
+  placesAtUpgrade,
+  type UpgradeAccount,
+} from "../../migrations/2026-11-14-account-places-per-kind.js";
 import { createEmptyPluginRegistry } from "../../plugins/registry.js";
 import { setActivePluginRegistry } from "../../plugins/runtime.js";
 import type { SpeechProviderPlugin } from "../../plugins/types.js";
@@ -188,6 +192,70 @@ describe("each kind's first row, for every mix of accounts, on the places the up
   it("is the row the build before chose", () => {
     const table = Object.fromEntries(mixes().map((mix) => [mix.name, firstRows(mix, upgraded(mix))]));
     expect(table).toEqual(FIRST_ROWS);
+  });
+});
+
+describe("a placed first row, on mai's xAI: a sign-in that cannot make images beside the key the operator placed first", () => {
+  beforeEach(() => {
+    setActivePluginRegistry(createEmptyPluginRegistry());
+  });
+  afterEach(() => {
+    setActivePluginRegistry(createEmptyPluginRegistry());
+  });
+
+  it("stays first and in use after the upgrade, on the sign-in's own place and the key's", () => {
+    const PLACED = "xai/grok-imagine-image-2.0";
+    const store = {
+      version: 1,
+      profiles: {
+        "openai-codex:default": {
+          type: "oauth",
+          provider: "openai-codex",
+          access: "a",
+          refresh: "r",
+          expires: Date.now() + HOUR,
+        }, // secret-scan-ok: inert fixture
+        "xai:default": { type: "oauth", provider: "xai", access: "a", refresh: "r", expires: Date.now() + HOUR }, // secret-scan-ok: inert fixture
+        "xai:api-key": { type: "api_key", provider: "xai", key: "xai-fixture" }, // secret-scan-ok: inert fixture
+      },
+      accountPlace: { "xai:api-key": "routable" },
+    } as AuthProfileStore;
+    const accounts: UpgradeAccount[] = Object.entries(store.profiles).map(([profileId, credential]) => ({
+      profileId,
+      provider: credential.provider,
+      accountKind: accountKindForCredential(credential.provider, credential),
+      isKey: credential.type === "api_key",
+      servedKinds: servedKindsOfStoredProfile(store, profileId),
+      chatPlace: store.accountPlace?.[profileId],
+    }));
+    const places = placesAtUpgrade(accounts, {
+      holdsOnlyApiKeys: () => false,
+      imageGenerationPlanServes: true,
+      imageDescriptionPlanServes: true,
+    });
+    store.accountKindPlaces = Object.fromEntries(
+      [...places].map(([profileId, kindPlaces]) => [profileId, { places: kindPlaces }]),
+    );
+    const lists = listsAtUpgrade({
+      legacy: { kinds: { "image-generation": { routable: [PLACED], notRoutable: [] } }, chatBlocked: [] },
+      accounts,
+      places,
+    });
+    const stored: KindStoredLists = {
+      routable: lists.order["image-generation"] ?? [],
+      notRoutable: [],
+      allowed: lists.switches.filter((entry) => entry.modelSwitch === "always").map((entry) => entry.rowKey),
+    };
+    const order = imageGenerationKindOrder({
+      cfg: {},
+      agentDir: "/tmp/agent",
+      authStore: store,
+      sources: { ...sources, stored: () => stored },
+      accessOf: () => ({ ok: true }),
+    });
+    expect(order.candidates[0]?.key).toBe(PLACED);
+    expect(order.routable[0]?.decidedBy).toBe("allowed");
+    expect(order.notRoutable.map((state) => state.row.key)).not.toContain(PLACED);
   });
 });
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { useFixtureCatalogue } from "../../test/helpers/models.js";
 import { MODEL_LIST_KINDS } from "../agents/tools/models-kinds.js";
+import { VOICE_CALL_PROVIDERS } from "../canon/voice-speech-models.js";
 import { curatedProviderOffers, kindsServedByAccount, PROVIDER_OFFER_KINDS } from "./provider-offers.js";
 
 // What the Providers page shows on each provider comes from its catalogue file
@@ -64,5 +65,21 @@ describe("the kinds one account serves, on the real catalogue", () => {
   it("gives a sign-in on a custom endpoint chat alone, and makes images only by ChatGPT's sign-in", () => {
     expect(kindsServedByAccount({ provider: "my-endpoint", signIn: true })).toEqual(["chat"]);
     expect(kindsServedByAccount({ provider: "openai-codex", signIn: true })).toContain("image-generation");
+  });
+});
+
+// Live calls are a pipeline: a key serves them when it serves any part of one, with or without a `realtime` block.
+describe("the accounts that serve live calls, on the real catalogue", () => {
+  it("counts every provider a call can be built on, ElevenLabs included, which speaks and listens in a call and has no realtime block", () => {
+    for (const provider of VOICE_CALL_PROVIDERS) {
+      expect(kindsServedByAccount({ provider, signIn: false }), provider).toContain("live-voice");
+    }
+    expect(curatedProviderOffers("elevenlabs")).not.toContain("realtime-voice");
+  });
+
+  it("counts no sign-in, and no provider a call cannot be built on", () => {
+    expect(kindsServedByAccount({ provider: "openai-codex", signIn: true })).not.toContain("live-voice");
+    expect(kindsServedByAccount({ provider: "openai", signIn: true })).not.toContain("live-voice");
+    expect(kindsServedByAccount({ provider: "anthropic", signIn: false })).not.toContain("live-voice");
   });
 });

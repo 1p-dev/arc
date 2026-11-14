@@ -21,14 +21,9 @@ import type { ModelPurpose, ModelPurposesPayload, PurposeUnusableReason } from "
  *   announced it has left the bell, so the operator hears of it even when they
  *   first look a few restarts later.
  *
- * The notice is raised ONCE per record, and never again (operator, 2026-11-14:
- * "just make it a one-time notification - it shouldnt show 2x"). Not at the
- * next boot, not after a re-add, not because items are still open, and not
- * whether the operator dismissed it, read it or ignored it. The record keeps a
- * marker (`raisedAt`) and everything it announced, so a restart cannot lose
- * them. A later upgrade that retires a setting never announced before starts a
- * NEW record, which raises it once the same way. The notice still leaves the
- * bell once nothing is missing: that is not raising it.
+ * The notice is raised once for what it lists. A later boot raises it again
+ * only when it finds something not yet announced (a new loss, or a later phase
+ * retiring more), and takes it out of the bell once nothing is missing.
  */
 
 /**
@@ -88,27 +83,13 @@ export type ReaddRecord = {
   version: 1;
   /** The notice last raised, while it may still be in the bell. */
   requestId?: string;
-  /** The findings that notice, or an earlier one, announced, by key. Kept for good: it is what a new record is told apart by. */
+  /** The findings that notice, or an earlier one, announced, by key. */
   announced: string[];
-  /** When the notice for this record was raised. Set before ringing, and never cleared: the record has been shown. */
-  raisedAt?: string;
   /** Retired settings found and not yet settled. */
   retired: RetiredSetting[];
 };
 
 export const EMPTY_READD_RECORD: ReaddRecord = { version: 1, announced: [], retired: [] };
-
-/** The notice has been raised for this record. A record an older build wrote has no marker but holds what it announced. */
-export function readdWasRaised(record: ReaddRecord): boolean {
-  return record.raisedAt !== undefined || record.announced.length > 0;
-}
-
-/** The most keys kept: a config carries far fewer, and a longer list was not written by the check. */
-export const MAX_ANNOUNCED = 64;
-
-function mergeKeys(held: readonly string[], keys: readonly string[]): string[] {
-  return [...new Set([...held, ...keys])].slice(-MAX_ANNOUNCED);
-}
 
 export function findingKey(finding: ReaddFinding): string {
   return finding.kind === "choice"
@@ -205,11 +186,11 @@ export type ReaddInputs = {
 };
 
 export type ReaddDecision =
-  /** A record not yet raised, or a retired setting never announced (a new upgrade's record): raise once, for every finding. */
+  /** Something not yet announced: raise the notice for every finding, replacing one still in the bell. */
   | { action: "announce"; findings: ReaddFinding[]; record: Omit<ReaddRecord, "requestId"> }
-  /** Nothing to raise: leave the bell as it is, however much is still open. */
+  /** Everything found is already announced: leave the bell as it is. */
   | { action: "keep"; record: ReaddRecord }
-  /** Nothing is missing: take the notice out of the bell. What was announced, and the marker, stay. */
+  /** Nothing is missing: take the notice out of the bell and forget what was announced. */
   | { action: "clear"; cancelPending: boolean; record: ReaddRecord };
 
 export function decideProviderReadd(inputs: ReaddInputs): ReaddDecision {
@@ -229,28 +210,11 @@ export function decideProviderReadd(inputs: ReaddInputs): ReaddDecision {
     ...retired.map((setting): ReaddFinding => ({ kind: "retired", ...setting })),
   ];
   if (findings.length === 0) {
-    return {
-      action: "clear",
-      cancelPending: noticePending,
-      record: {
-        version: 1,
-        ...(record.raisedAt ? { raisedAt: record.raisedAt } : {}),
-        announced: record.announced,
-        retired: [],
-      },
-    };
+    return { action: "clear", cancelPending: noticePending, record: EMPTY_READD_RECORD };
   }
   const keys = findings.map(findingKey);
-  const unannounced = findings.filter((finding) => !announced.has(findingKey(finding)));
-  // A retired setting no record has named is a new upgrade's: it may raise the notice once for its own record.
-  // Anything else (a loss that came later, a re-add that left items open) never raises a record already raised.
-  const newRecord = unannounced.some((finding) => finding.kind === "retired");
-  if (unannounced.length > 0 && (!readdWasRaised(record) || newRecord)) {
-    return {
-      action: "announce",
-      findings,
-      record: { version: 1, announced: mergeKeys(record.announced, keys), retired },
-    };
+  if (keys.some((key) => !announced.has(key))) {
+    return { action: "announce", findings, record: { version: 1, announced: keys, retired } };
   }
-  return { action: "keep", record: { ...record, announced: mergeKeys(record.announced, keys), retired } };
+  return { action: "keep", record: { ...record, announced: keys, retired } };
 }

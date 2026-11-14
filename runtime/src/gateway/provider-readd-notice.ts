@@ -11,6 +11,7 @@ import { KIND_PICK_SETTINGS } from "./kind-lists-seed.js";
 import {
   choiceFindings,
   decideProviderReadd,
+  EMPTY_READD_RECORD,
   findingKey,
   type ReaddFinding,
   type ReaddRecord,
@@ -50,8 +51,6 @@ export type ProviderReaddDeps = ReaddRecordStore & {
   savedDefaults?: () => SavedDefault[];
   /** The settings the seed carries into the kinds' lists, which are no loss. Absent: none. */
   carriedPickSettings?: () => ReadonlySet<string>;
-  /** The clock, for the marker that the notice was shown. Absent: the wall clock. */
-  now?: () => Date;
   isPending: (requestId: string) => boolean;
   notify: (params: NotifyOpenChatParams) => Promise<{ requestId: string }>;
   cancel: (dedupeKey: string, reason: string) => Promise<void>;
@@ -107,10 +106,7 @@ function withoutCarriedPicks(record: ReaddRecord, carried: ReadonlySet<string>):
       .filter((setting) => carried.has(setting.setting))
       .map((setting) => findingKey({ kind: "retired", ...setting })),
   );
-  const announced = record.announced.filter((key) => !dropped.has(key));
-  // A record whose notice named only carried picks was never raised for anything lost: it has not been shown.
-  const { raisedAt: _shown, ...rest } = record;
-  return { ...(announced.length > 0 ? record : rest), retired, announced };
+  return { ...record, retired, announced: record.announced.filter((key) => !dropped.has(key)) };
 }
 
 /**
@@ -140,9 +136,8 @@ export async function runProviderReaddCheck(
         await deps.cancel(PROVIDER_READD_DEDUPE_KEY, "resolved");
         log.info("evt=provider_readd_cleared");
       }
-      if (JSON.stringify(decision.record) !== JSON.stringify(record)) {
-        // What was announced, and the marker that it was shown, stay: a loss that comes back is not a new record.
-        await deps.writeRecord(decision.record);
+      if (record.requestId || record.announced.length > 0 || record.retired.length > 0) {
+        await deps.writeRecord(EMPTY_READD_RECORD);
       }
       return;
     }
@@ -152,35 +147,22 @@ export async function runProviderReaddCheck(
       }
       return;
     }
-    // The notice is raised once per record: mark the record shown, with what it names,
-    // BEFORE ringing, so a restart cannot lose the marker and ring a second time.
-    const raisedAt = (deps.now?.() ?? new Date()).toISOString();
-    await deps.writeRecord({ ...decision.record, raisedAt });
-    // One notice in the bell: whatever copy is there (this record's, or an earlier record's)
-    // gives way to the new one, which lists everything.
+    // Hold what was found before ringing, and forget what was announced: a
+    // notice that fails is raised again at the next boot, with everything.
+    await deps.writeRecord({ version: 1, announced: [], retired: decision.record.retired });
+    // One notice in the bell: whatever copy is there (this record's, or one a
+    // lost record forgot) gives way to the new one, which lists everything.
     await deps.cancel(PROVIDER_READD_DEDUPE_KEY, "superseded");
-    let requestId: string;
-    try {
-      ({ requestId } = await deps.notify({
-        message: "Providers are now set up in one place, and some features need their provider added again.",
-        buttonLabel: "Re-add providers",
-        prompt: readdPrompt(decision.findings),
-        hidden: true,
-        urgency: "normal",
-        dedupeKey: PROVIDER_READD_DEDUPE_KEY,
-        source: { kind: "agent", agentId: "system" },
-      }));
-    } catch (err) {
-      // Nothing was shown, so the record is not marked shown: the next boot may raise it.
-      await deps.writeRecord({
-        version: 1,
-        announced: record.announced,
-        retired: decision.record.retired,
-        ...(record.raisedAt ? { raisedAt: record.raisedAt } : {}),
-      });
-      throw err;
-    }
-    await deps.writeRecord({ ...decision.record, raisedAt, requestId });
+    const { requestId } = await deps.notify({
+      message: "Providers are now set up in one place, and some features need their provider added again.",
+      buttonLabel: "Re-add providers",
+      prompt: readdPrompt(decision.findings),
+      hidden: true,
+      urgency: "normal",
+      dedupeKey: PROVIDER_READD_DEDUPE_KEY,
+      source: { kind: "agent", agentId: "system" },
+    });
+    await deps.writeRecord({ ...decision.record, requestId });
     log.info(`evt=provider_readd_announced findings=${decision.findings.length}`);
   } catch (err) {
     log.warn(`evt=provider_readd_failed error=${formatErrorMessage(err)}`);

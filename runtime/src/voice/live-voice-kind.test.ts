@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { servedKindsOfStoredProfile } from "../agents/auth-profiles/routability.js";
 import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import type { KindStoredLists } from "../agents/routing/kind-resolver.js";
 import type { KindSources } from "../agents/routing/kind-sources.js";
@@ -77,5 +78,48 @@ describe("a key kept out of live calls", () => {
     expect(chooseLiveVoiceProvider(order)).toBe("openai");
     expect(liveVoiceRowAllowed(order, "openai")).toBe(true);
     expect(liveVoiceRowAllowed(order, "elevenlabs")).toBe(false);
+  });
+});
+
+// ElevenLabs has no realtime block, so it was never counted as serving live calls: a key it holds had no Live calls
+// switch and could not be kept out, and a call the list started on it billed that key by itself.
+describe("an ElevenLabs key switched off for live calls", () => {
+  const store = {
+    version: 1,
+    profiles: {
+      "elevenlabs:default": { type: "api_key", provider: "elevenlabs", key: "fixture-key" }, // secret-scan-ok: inert fixture
+      "openai:default": { type: "api_key", provider: "openai", key: "fixture-key" }, // secret-scan-ok: inert fixture
+    },
+    accountKindPlaces: { "elevenlabs:default": { places: { "live-voice": "not_routable" } } },
+  } as unknown as AuthProfileStore;
+  const both = ["elevenlabs", "openai"];
+
+  it("serves live calls as an account, so it has the switch the operator turned off", () => {
+    expect(servedKindsOfStoredProfile(store, "elevenlabs:default")).toContain("live-voice");
+  });
+
+  it("is never chosen automatically for a call, even first in the operator's order", () => {
+    const order = liveVoiceKindOrder({
+      sources: sources({ routable: ["elevenlabs", "openai"], notRoutable: [] }, ["elevenlabs"]),
+      connected: both,
+      authStore: store,
+    });
+    expect(order.candidates.map((row) => row.key)).toEqual(["openai"]);
+    expect(chooseLiveVoiceProvider(order)).toBe("openai");
+    expect(order.notRoutable.find((state) => state.row.key === "elevenlabs")).toMatchObject({
+      kept: { drop: "account_not_routable" },
+      decidedBy: "account",
+    });
+  });
+
+  it("still serves a call that names it: the operator's choice on purpose", () => {
+    // A call that names its provider (an agent with a voice of its own) does not ask the list; allowing the row is the other way in.
+    const order = liveVoiceKindOrder({
+      sources: sources({ routable: ["elevenlabs"], notRoutable: [], allowed: ["elevenlabs"] }, ["elevenlabs"]),
+      connected: both,
+      authStore: store,
+    });
+    expect(chooseLiveVoiceProvider(order)).toBe("elevenlabs");
+    expect(liveVoiceRowAllowed(order, "elevenlabs")).toBe(true);
   });
 });

@@ -9,7 +9,6 @@ import { formatErrorMessage } from "../infra/errors.js";
 import { readJsonFile, writeJsonAtomic } from "../infra/json-files.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import {
-  MAX_ANNOUNCED,
   READD_EXTRA_FEATURES,
   type ReaddFeature,
   type ReaddRecord,
@@ -67,7 +66,7 @@ const PURPOSES: ReadonlySet<string> = new Set<string>([...MODEL_PURPOSES, ...REA
 const SETTING_PATH = /^[A-Za-z0-9_.[\]-]{1,160}$/;
 
 /** More than any config carries: a file that holds more was not written by the check. */
-const MAX_ENTRIES = MAX_ANNOUNCED;
+const MAX_ENTRIES = 64;
 
 /** The record on disk, read as unknown: a hand-edited or half-written file degrades to an empty one. */
 export function parseReaddRecord(value: unknown): ReaddRecord {
@@ -89,9 +88,7 @@ export function parseReaddRecord(value: unknown): ReaddRecord {
         .slice(0, MAX_ENTRIES)
     : [];
   const requestId = typeof raw.requestId === "string" && raw.requestId ? raw.requestId : undefined;
-  const raisedAt =
-    typeof raw.raisedAt === "string" && raw.raisedAt && raw.raisedAt.length <= 64 ? raw.raisedAt : undefined;
-  return { version: 1, ...(requestId ? { requestId } : {}), ...(raisedAt ? { raisedAt } : {}), announced, retired };
+  return { version: 1, ...(requestId ? { requestId } : {}), announced, retired };
 }
 
 /** The record's reader and writer on one file, replaced whole on each write. */
