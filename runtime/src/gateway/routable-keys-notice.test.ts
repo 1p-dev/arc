@@ -62,10 +62,22 @@ describe("the upgrade places the API keys already connected, once", () => {
     expect(record().pending.map((key) => key.profileId)).toEqual(["anthropic:work", "openai:key"]);
   });
 
-  it("finds nothing the second time, since a placed key is not found again", async () => {
-    const { deps, calls } = harness([]);
+  it("runs once per instance: a later boot places nothing, whatever reached the store since", async () => {
+    const { deps, calls, record } = harness([WORK]);
+    await placeExistingKeys(deps);
+    expect(record().placed).toBe(true);
+    calls.place.mockClear();
     expect(await placeExistingKeys(deps)).toEqual([]);
     expect(calls.place).not.toHaveBeenCalled();
+  });
+
+  it("holds what the notice must name before it places anything", async () => {
+    const { deps, calls, record } = harness([WORK]);
+    calls.place.mockImplementationOnce(async () => {
+      expect(record().pending.map((key) => key.profileId)).toEqual(["anthropic:work"]);
+    });
+    await placeExistingKeys(deps);
+    expect(calls.place).toHaveBeenCalledTimes(1);
   });
 
   it("raises one bell notice with a button that makes them routable, then forgets them", async () => {

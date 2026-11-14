@@ -977,12 +977,13 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
   // (the trigger reads "Select a model"). Set from the picker's own state below.
   const needsModelSelectionRef = useRef(false);
   const acceptComposerTurn = useCallback((send: () => void) => {
-    if (needsModelSelectionRef.current) {
+    const text = aui.composer().getState().text;
+    // A slash command (`/model provider/model` itself pins one) is not a turn.
+    if (needsModelSelectionRef.current && !text.trimStart().startsWith("/")) {
       // The draft stays; the picker opens straight to the choice, and a pick pins it for this chat.
       requestModelSelection();
       return;
     }
-    const text = aui.composer().getState().text;
     requestApiKeyCheckedSend(text, () => finishComposerTurn(send));
   }, [requestApiKeyCheckedSend, aui, finishComposerTurn]);
   const handleSend = useCallback(() => {

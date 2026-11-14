@@ -34,13 +34,14 @@ describe("providers tool: set_place", () => {
     grantAccepted = true;
   });
 
-  it("moves an account down, and back to the default, without a grant", async () => {
+  it("moves an account down without a grant, and has no way back to the default (a stored place dropped is routable)", async () => {
     expect((await setPlace({ profileId: "anthropic:work", place: "not_routable" })).status).toBe("ok");
-    expect((await setPlace({ profileId: "anthropic:work", place: "default" })).status).toBe("ok");
     expect(requests).toEqual([
       { method: "providers.setAccountPlace", params: { profileId: "anthropic:work", place: "not_routable" } },
-      { method: "providers.setAccountPlace", params: { profileId: "anthropic:work", place: null } },
     ]);
+    requests.length = 0;
+    expect((await setPlace({ profileId: "anthropic:work", place: "default" })).status).not.toBe("ok");
+    expect(requests).toEqual([]);
   });
 
   it("refuses to make an account routable without a grant, and asks the gateway nothing", async () => {

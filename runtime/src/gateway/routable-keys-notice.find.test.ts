@@ -48,6 +48,20 @@ describe("the keys the upgrade finds", () => {
     });
   });
 
+  it("never places a local endpoint's stand-in key", async () => {
+    await withStateDirEnv("routable-find-local-", async () => {
+      freshRouting();
+      saveAuthProfileStore({
+        version: 1,
+        profiles: {
+          ...profiles(),
+          "ollama:default": { type: "api_key", provider: "ollama", key: "ollama-local" }, // secret-scan-ok
+        },
+      });
+      expect(findKeysToPlace().map((key) => key.profileId)).not.toContain("ollama:default");
+    });
+  });
+
   it("places every key routable on an instance with only keys, and finds a placed key no more", async () => {
     await withStateDirEnv("routable-find-keys-", async () => {
       freshRouting();

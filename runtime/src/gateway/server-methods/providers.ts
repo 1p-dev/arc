@@ -882,7 +882,9 @@ export const providersHandlers: GatewayRequestHandlers = {
     }
     const { profileId, grant } = params as { profileId: string; grant: string };
     try {
-      if (!(await redeemRoutableGrant({ token: grant, profileId }))) {
+      // Check first, use it up only once the account is placed: an unknown account
+      // must not burn the grant.
+      if (!(await redeemRoutableGrant({ token: grant, profileId, dryRun: true }))) {
         respond(
           false,
           undefined,
@@ -897,6 +899,7 @@ export const providersHandlers: GatewayRequestHandlers = {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `unknown provider account: ${profileId}`));
         return;
       }
+      await redeemRoutableGrant({ token: grant, profileId });
       emitCatalogChanged("providers.redeemPlaceGrant");
       placeLog.info(
         `evt=account_place provider=${providerFromProfileId(profileId) ?? "unknown"} place=routable via=grant`,

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { accountKindForCredential } from "../agents/account-plan-predicate.js";
 import { resolvePlayerOneCodingAgentDir } from "../agents/agent-paths.js";
+import { isNonSecretApiKeyMarker } from "../agents/model-auth-markers.js";
 import { setAccountPlace } from "../agents/auth-profiles/account-place.js";
 import { otherPlanAccountServesChat, providerServesChat } from "../agents/auth-profiles/routability.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles/store.js";
@@ -70,6 +71,8 @@ export type RoutableKeysRecord = {
   version: 1;
   /** Keys the boot placed not routable and the notice has not named yet. */
   pending: KeptOutKey[];
+  /** The upgrade's placement has run: it runs once per instance, never again. */
+  placed?: true;
   requestId?: string;
   /** Grants minted with the notice, redeemed by the chat its button opens. */
   grants?: RoutableGrant[];
@@ -89,6 +92,8 @@ export function findKeysToPlace(params?: { agentDir?: string; now?: number }): K
   for (const [profileId, credential] of Object.entries(store.profiles ?? {})) {
     if (
       accountKindForCredential(credential.provider, credential) !== "api" ||
+      // A local endpoint's stand-in key (Ollama) bills nothing and is never placed.
+      (credential.type === "api_key" && typeof credential.key === "string" && isNonSecretApiKeyMarker(credential.key)) ||
       store.accountPlace?.[profileId] !== undefined ||
       isOperatorDisableActive(store.operatorDisabled?.[profileId], now) ||
       !providerServesChat(credential.provider)
@@ -163,7 +168,13 @@ export function parseRoutableKeysRecord(value: unknown): RoutableKeysRecord {
         })
         .slice(-4)
     : [];
-  return { version: 1, pending, ...(requestId ? { requestId } : {}), ...(grants.length > 0 ? { grants } : {}) };
+  return {
+    version: 1,
+    pending,
+    ...(raw.placed === true ? { placed: true as const } : {}),
+    ...(requestId ? { requestId } : {}),
+    ...(grants.length > 0 ? { grants } : {}),
+  };
 }
 
 function productionDeps(): RoutableKeysDeps {
@@ -220,7 +231,7 @@ function accountLabelForPrompt(subject: string): string {
  * `providers` tool's set_place asks it before it makes an account routable.
  */
 export async function redeemRoutableGrant(
-  params: { token: string; profileId: string },
+  params: { token: string; profileId: string; /** Check only: the grant is not used up. */ dryRun?: boolean },
   deps: Pick<RoutableKeysDeps, "readRecord" | "writeRecord" | "now"> = productionDeps(),
 ): Promise<boolean> {
   const record = await deps.readRecord();
@@ -228,6 +239,9 @@ export async function redeemRoutableGrant(
   const grant = (record.grants ?? []).find((entry) => entry.token === params.token);
   if (!grant || now - grant.at > ROUTABLE_GRANT_TTL_MS || !grant.profileIds.includes(params.profileId)) {
     return false;
+  }
+  if (params.dryRun === true) {
+    return true;
   }
   const remaining = grant.profileIds.filter((id) => id !== params.profileId);
   const grants = (record.grants ?? [])
@@ -244,20 +258,27 @@ export async function redeemRoutableGrant(
  */
 export async function placeExistingKeys(deps: RoutableKeysDeps = productionDeps()): Promise<KeptOutKey[]> {
   try {
-    const keys = deps.keysToPlace();
-    if (keys.length === 0) {
+    const record = await deps.readRecord();
+    // Once per instance: a key that reaches the store later by a path that skips
+    // the add (a local endpoint's, an import) is not placed by a later boot.
+    if (record.placed === true) {
       return [];
     }
-    for (const key of keys) {
-      await deps.place(key.profileId, key.place);
-    }
+    const keys = deps.keysToPlace();
     const keptOut = keys
       .filter((key) => key.place === "not_routable")
       .map(({ profileId, provider, subject }) => ({ profileId, provider, subject }));
-    if (keptOut.length > 0) {
-      const record = await deps.readRecord();
-      await deps.writeRecord({ ...record, pending: [...record.pending, ...keptOut].slice(-64) });
+    // Hold what the notice must name before placing anything: a crash between
+    // the two must not leave a key placed out with nobody told.
+    const pending = [
+      ...record.pending,
+      ...keptOut.filter((key) => !record.pending.some((held) => held.profileId === key.profileId)),
+    ].slice(-64);
+    await deps.writeRecord({ ...record, pending });
+    for (const key of keys) {
+      await deps.place(key.profileId, key.place);
     }
+    await deps.writeRecord({ ...record, pending, placed: true });
     log.info(`evt=routable_keys_placed keys=${keys.length} kept_out=${keptOut.length}`);
     return keptOut;
   } catch (err) {
