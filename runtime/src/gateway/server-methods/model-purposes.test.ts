@@ -179,6 +179,16 @@ describe("models.purposes", () => {
     expect(Object.keys(payload.purposes).toSorted()).toEqual([...MODEL_PURPOSES].toSorted());
   });
 
+  it("says whether Auto has a chat model used automatically, the answer the picker and the Auto pick switch read", () => {
+    expect(modelPurposesPayload(deps({ autoHasRoutableChoice: () => true })).auto).toEqual({ routable: true });
+    expect(modelPurposesPayload(deps({ autoHasRoutableChoice: () => false })).auto).toEqual({ routable: false });
+    // Stores it cannot read leave the field out rather than fail the whole answer; the run path asks again.
+    const unreadable = () => {
+      throw new Error("routing store unreadable");
+    };
+    expect(modelPurposesPayload(deps({ autoHasRoutableChoice: unreadable }))).not.toHaveProperty("auto");
+  });
+
   describe("image description", () => {
     it("lists every dispatchable row that takes images, and marks the provider's default", () => {
       const entry = provider(modelPurposesPayload(deps()), "image-description", IMAGE);

@@ -11,6 +11,7 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import { judge } from "../../judge/service.js";
 import { accountKindServed } from "../model-billing.js";
 import { modelKey } from "../model-key.js";
+import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 import { autoProvidersInRoutingOrder, type ResolvedRoute } from "../routing/router.js";
 import { readOperatorIgnoredModelKeys, readRoutingTable } from "../routing/store.js";
 import { accountsText, modelNamer, routingText } from "./blocks.js";
@@ -58,8 +59,20 @@ export function autoModelInputs(params: {
 }
 
 /**
+ * A route's chain entry (`provider/model`, as the router answers it, an account on it left off: Auto pins a model)
+ * as a row, or undefined for one it cannot read.
+ */
+function parseRouteRef(ref: string): { provider: string; model: string } | undefined {
+  const bare = splitTrailingAuthProfile(ref).model;
+  const slash = bare.indexOf("/");
+  return slash > 0 && slash < bare.length - 1
+    ? { provider: bare.slice(0, slash), model: bare.slice(slash + 1) }
+    : undefined;
+}
+
+/**
  * What each kind of work the operator routes would serve this chat: the
- * route's first model at its entry's level, or, for a route that is an Auto
+ * route's first model the rule lets run by itself, at its entry's level, or, for a route that is an Auto
  * pick, the models it chooses among (work-routes.ts).
  */
 export function autoWorkChoices(params: {
@@ -97,7 +110,16 @@ export function autoWorkChoices(params: {
         ? [{ scope, ruleId, serve: { among, ...(route.thinking ? { thinking: route.thinking } : {}) } }]
         : [];
     }
-    const { provider, model } = route.primary;
+    // Auto pins only what the rule lets run by itself: a route's first model the operator wrote on purpose, but
+    // blocked or on a kept-out account, is passed over for the route's next model the rule lets run, and a route
+    // with none is not offered.
+    const pinned = [modelKey(route.primary.provider, route.primary.model), ...route.fallbacks]
+      .map((ref) => parseRouteRef(ref))
+      .find((ref) => ref !== undefined && !ignored.has(modelKey(ref.provider, ref.model)) && routable(ref));
+    if (!pinned) {
+      return [];
+    }
+    const { provider, model } = pinned;
     const thinking = route.thinking?.[modelKey(provider, model)];
     const effort = every.find((choice) =>
       choice.rows.some((row) => row.provider === provider && row.id === model),

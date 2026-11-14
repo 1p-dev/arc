@@ -1,5 +1,6 @@
 import { accountKindForCredential } from "../../agents/account-plan-predicate.js";
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
+import { autoHasRoutableChoice } from "../../agents/auto-model/available.js";
 import { hasStaticProviderAuth } from "../../agents/model-auth.js";
 import { accountKindServed } from "../../agents/model-billing.js";
 import { getKnownProvider } from "../../agents/providers/known-providers.js";
@@ -201,6 +202,12 @@ export type ModelPurposesPayload = {
    * for the PDFs list on the Vision tab. Not a purpose of its own: the rows are chat models, on chat's own dispatch.
    */
   pdfReading?: { lists: PurposeLists };
+  /**
+   * Auto (agents/auto-model/available.ts): `routable` is whether the rule lets Auto choose any chat model by itself.
+   * While it is false Auto does not start, and the chat picker and the Auto pick switch do not offer it. Left out when
+   * the stores could not be read, and by a gateway from before 4.0.29.
+   */
+  auto?: { routable: boolean };
 };
 
 /** What the answer reads besides the catalogue; tests replace these. */
@@ -247,6 +254,8 @@ export type ModelPurposesDeps = {
   /** The Voice Models Live voice list's order (kind resolver). Absent: read from the stores. */
   liveVoiceOrder?: (cfg: PlayerOneConfig) => KindOrder;
   pdfReadingOrder?: (cfg: PlayerOneConfig) => KindOrder;
+  /** Whether Auto has a chat model the rule lets it choose by itself. Absent: `auto` is left out of the answer. */
+  autoHasRoutableChoice?: (cfg: PlayerOneConfig) => boolean;
   /** The Voice Models Transcription list's order (kind resolver). Absent: read from the stores. */
   transcriptionOrder?: (cfg: PlayerOneConfig, registry: Map<string, MediaUnderstandingProvider>) => KindOrder;
 };
@@ -256,6 +265,7 @@ function productionDeps(): ModelPurposesDeps {
   const agentDir = resolvePlayerOneCodingAgentDir();
   return {
     cfg,
+    autoHasRoutableChoice,
     hasProviderAuth: (provider) => {
       try {
         return hasStaticProviderAuth({ provider, cfg, agentDir });
@@ -916,7 +926,20 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
     },
     liveVoice: { lists: purposeLists("live-voice", liveVoiceOrder, liveVoiceProviders) },
     pdfReading: { lists: purposeLists("pdf-reading", pdfOrder, pdfProviders) },
+    ...autoAnswer(deps),
   };
+}
+
+/** Whether Auto has anything to choose, or nothing when the stores cannot say: the run path asks again anyway. */
+function autoAnswer(deps: ModelPurposesDeps): Pick<ModelPurposesPayload, "auto"> {
+  if (!deps.autoHasRoutableChoice) {
+    return {};
+  }
+  try {
+    return { auto: { routable: deps.autoHasRoutableChoice(deps.cfg) } };
+  } catch {
+    return {};
+  }
 }
 
 export const modelPurposesHandlers: GatewayRequestHandlers = {

@@ -44,6 +44,7 @@ import {
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
 import { resolveProviderScopedAuthProfile } from "../agents/auth-profiles/provider-scope.js";
 import { shouldAskAuto } from "../agents/auto-model/due.js";
+import { autoHasRoutableChoice } from "../agents/auto-model/available.js";
 import { autoWorkChoices, runAutoModel } from "../agents/auto-model/run.js";
 import { resolveBootstrapWarningSignaturesSeen } from "../agents/bootstrap-budget.js";
 import { runCliAgent } from "../agents/cli-runner.js";
@@ -1861,7 +1862,15 @@ async function agentCommandInternalAdmitted(
         callerNamedModel: typeof opts.model === "string" || typeof opts.provider === "string",
         liveVoiceRoute: voiceRouteOverridesSessionModel,
       });
-    if (sessionEntry && (startedOnAuto || askAuto) && sessionStore && sessionKey) {
+    // Auto works only with what the rule lets run by itself: with no chat model
+    // used automatically it does not start, asks no decision model and spends
+    // neither flag, and the turn takes routing's answer, which with nothing
+    // routable is the "Select a model" refusal below (agents/no-model-failure.ts).
+    const autoCanStart = (startedOnAuto || askAuto) && autoHasRoutableChoice(cfg);
+    if ((startedOnAuto || askAuto) && !autoCanStart) {
+      log.info(`auto-model: not started for session ${sessionKey ?? "(none)"}: no chat model is used automatically`);
+    }
+    if (sessionEntry && autoCanStart && sessionStore && sessionKey) {
       const entry = sessionEntry;
       // The start flag is spent on the first turn, whether or not Auto could ask.
       delete entry.autoModelPending;

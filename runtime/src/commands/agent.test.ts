@@ -7,6 +7,7 @@ import "../cron/isolated-agent.mocks.js";
 import { __testing as acpManagerTesting } from "../acp/control-plane/manager.js";
 import { resolveAgentDir, resolveSessionAgentId } from "../agents/agent-scope.js";
 import * as authProfilesModule from "../agents/auth-profiles.js";
+import * as autoModelAvailableModule from "../agents/auto-model/available.js";
 import * as autoModelRunModule from "../agents/auto-model/run.js";
 import * as cliRunnerModule from "../agents/cli-runner.js";
 import { updateSessionStoreAfterAgentRun } from "../agents/command/session-store.js";
@@ -2006,9 +2007,41 @@ describe("agentCommand", () => {
 
   describe("a chat started on Auto", () => {
     let auto: MockInstance<typeof autoModelRunModule.runAutoModel> | undefined;
+    // Auto starts only while the rule lets it choose a chat model by itself (available.ts); these cases have one.
+    let routableChoice: MockInstance<typeof autoModelAvailableModule.autoHasRoutableChoice> | undefined;
+    beforeEach(() => {
+      routableChoice = vi.spyOn(autoModelAvailableModule, "autoHasRoutableChoice").mockReturnValue(true);
+    });
     afterEach(() => {
       auto?.mockRestore();
       auto = undefined;
+      routableChoice?.mockRestore();
+      routableChoice = undefined;
+    });
+
+    it("does not start, asks no decision model and keeps the chat on Auto, while no chat model is used automatically", async () => {
+      await withTempHome(async (home) => {
+        const store = path.join(home, "sessions.json");
+        writeSessionStoreSeed(store, {
+          "agent:main:main": { sessionId: "session-auto-nothing", updatedAt: Date.now(), autoModelPending: true },
+        });
+        seedRoutingDefaultChain(["openai/gpt-4.1-mini"]);
+        mockConfig(home, store, { models: { "openai/gpt-4.1-mini": {} } });
+        routableChoice?.mockReturnValue(false);
+        const spy = vi.spyOn(autoModelRunModule, "runAutoModel");
+        auto = spy;
+
+        await agentCommand({ message: "hi", sessionKey: "agent:main:main" }, runtime);
+
+        // The turn takes routing's own answer (a route written on purpose here; with nothing at all, the
+        // "Select a model" refusal), and Auto is still the chat's choice once something is used automatically.
+        expect(spy).not.toHaveBeenCalled();
+        expectLastRunProviderModel("openai", "gpt-4.1-mini");
+        const saved = readSessionStore<Record<string, unknown>>(store)["agent:main:main"];
+        expect(saved).toMatchObject({ autoModelPending: true });
+        expect(saved).not.toHaveProperty("modelOverride");
+        expect(saved).not.toHaveProperty("autoModelAsked");
+      });
     });
 
     it("hands Auto routing's level for each model, so its effort starts there", async () => {
