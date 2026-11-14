@@ -25,18 +25,67 @@
 
 import { reconcileThinkLevel } from "../../auto-reply/thinking.js";
 import { formatChainEntry, splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
+import type { DecidingLevel } from "../../canon/model-routability.js";
 import { isModelNeed, type RankedModelNeed } from "../../catalog/curated-models.js";
 import { loadConfig } from "../../config/config.js";
 import { AUTO_NOTE_MAX_CHARS } from "../../config/types.model-routing.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 import { isSubscriptionServed } from "../model-billing.js";
+import { modelKey } from "../model-key.js";
 import { resolveAgentNotRoutableRefRefusal, spendAgentNotRoutableRefGrant } from "../model-pin-approval.js";
+import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 import { parseModelRef } from "../model-selection.js";
 import { listRefModels } from "../routing/list-ref.js";
 import type { DefaultRule } from "../routing/needs.js";
+import { billingWords, DECIDING_LEVEL_WORDS, KEEPS_OUT } from "./routing-row-words.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
+}
+
+/** What `routing.test` answers, as far as Simulate reads it. */
+type SimulatedRoute = { primary?: { provider: string; model: string }; fallbacks?: string[] };
+type SimulateAnswer = {
+  route?: SimulatedRoute;
+  effort?: unknown;
+  passedOver?: Array<{ ref: string; reason?: string; why?: string }>;
+};
+
+/** A `models.list` row, as far as Simulate reads it: the runtime's own level and phrase for the row. */
+type ListedChatRow = { provider: string; id: string; billing?: string; decidedBy?: DecidingLevel };
+type RowDecision = { decidedBy?: DecidingLevel; decided?: string; billing?: string };
+
+function decisionKey(ref: string): string {
+  const bare = splitTrailingAuthProfile(splitTrailingThinkingLevel(ref).ref).model;
+  return bare.trim().toLowerCase();
+}
+
+/** The runtime's answer for every chat row, by its `provider/model` key. */
+function indexRowDecisions(rows: ListedChatRow[] | undefined): Map<string, RowDecision> {
+  const index = new Map<string, RowDecision>();
+  for (const row of Array.isArray(rows) ? rows : []) {
+    if (typeof row?.provider !== "string" || typeof row.id !== "string") {
+      continue;
+    }
+    const words = billingWords(row.billing);
+    index.set(modelKey(row.provider, row.id).toLowerCase(), {
+      ...(row.decidedBy ? { decidedBy: row.decidedBy, decided: DECIDING_LEVEL_WORDS[row.decidedBy] } : {}),
+      ...(words ? { billing: words } : {}),
+    });
+  }
+  return index;
+}
+
+function rowDecision(index: Map<string, RowDecision>, ref: string): RowDecision {
+  return index.get(decisionKey(ref)) ?? {};
+}
+
+/** The chain's models in order, primary first. */
+function chainRows(route: SimulatedRoute | undefined): string[] {
+  return [
+    ...(route?.primary ? [modelKey(route.primary.provider, route.primary.model)] : []),
+    ...(Array.isArray(route?.fallbacks) ? route.fallbacks : []),
+  ];
 }
 function err(code: string, message: string, data: Record<string, unknown> = {}) {
   return { status: "error", error: code, message, ...data };
@@ -342,7 +391,7 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
     name: "routing",
     label: "Model routing (rules / chains / simulate)",
     description:
-      "The Model Router: which models serve which work on this instance (rules match on agent, surface, voice, task, job, flow, channel, and scope; first match wins; each route is a complete ordered chain of primary + fallbacks; the default chain is not inherited, so one model means no automatic failover). action=get (default): the full routing table plus semantic diagnostics. action=simulate: which models a context would get -- pass any of agentId, surface (ui/fold/cli/voice/extension/messaging/api), taskKind (job/flow/run), jobId, flowId, channel, or scope (reasoning/coding/etc). action=set_default: replace the catch-all chain with models (instance-wide). action=set_agent: give agentId its own chain (models; empty list clears the agent rule; instance-wide). action=set_rule: upsert a full rule by ruleId -- conditions in `when` (AND-chained {provider, op?, value}), chain in models, optional role and position (instance-wide). action=remove_rule: delete rules by ruleId or ruleIds (use ruleIds to remove several in one call -- never issue parallel single removes). action=set_provider_order: set the operator provider priority (providers; leads the implicit 'first provider, first model' default; empty list clears to unordered). action=set_chat: route THIS chat through models (empty list clears it). action=set_auto_note: the operator's own guidance for Auto, in their words (note, e.g. 'Prefer Claude'; empty clears it), which the decision model reads above everything else with every Auto choice and models(action=recommend); set it only when the operator asks. To REORDER models in a chain, re-set it with the new order (chains are ordered arrays); to reorder a rule, set_rule with position. Changes apply from the next message; chains are 'provider/model-id' strings in priority order, each optionally carrying its own thinking level in brackets ('<provider>/<model-id>[high]'): the level belongs to that entry and follows it when the fallback answers; no brackets means the instance defaults; 'off' is a level. A chat that sets its own level wins over every entry. Read a model's levels with the models tool (action=levels) before writing one. Instead of models, set_default, set_agent, set_rule and set_chat take need ('fast' or 'cheap'): the route then gets the catalogue's pick for that need on the job's own account (the operator's modelPicks first, which may name another), each at the effort a pick runs it at; a pick never moves a job to another account on its own. simulate takes need too, to see what a job asking for it gets; models(action=pick) explains the same answer.",
+      "The Model Router: which models serve which work on this instance (rules match on agent, surface, voice, task, job, flow, channel, and scope; first match wins; each route is a complete ordered chain of primary + fallbacks; the default chain is not inherited, so one model means no automatic failover). action=get (default): the full routing table plus semantic diagnostics. action=simulate: which models a context would get -- pass any of agentId, surface (ui/fold/cli/voice/extension/messaging/api), taskKind (job/flow/run), jobId, flowId, channel, or scope (reasoning/coding/etc). It answers each model of the chain with how it bills and the level that decided its place, and what the router passed over and why, naming the level that kept a row out (off, its account kept out of chat, or the operator blocked it). action=set_default: replace the catch-all chain with models (instance-wide). action=set_agent: give agentId its own chain (models; empty list clears the agent rule; instance-wide). action=set_rule: upsert a full rule by ruleId -- conditions in `when` (AND-chained {provider, op?, value}), chain in models, optional role and position (instance-wide). action=remove_rule: delete rules by ruleId or ruleIds (use ruleIds to remove several in one call -- never issue parallel single removes). action=set_provider_order: set the operator provider priority (providers; leads the implicit 'first provider, first model' default; empty list clears to unordered). action=set_chat: route THIS chat through models (empty list clears it). action=set_auto_note: the operator's own guidance for Auto, in their words (note, e.g. 'Prefer Claude'; empty clears it), which the decision model reads above everything else with every Auto choice and models(action=recommend); set it only when the operator asks. To REORDER models in a chain, re-set it with the new order (chains are ordered arrays); to reorder a rule, set_rule with position. Changes apply from the next message; chains are 'provider/model-id' strings in priority order, each optionally carrying its own thinking level in brackets ('<provider>/<model-id>[high]'): the level belongs to that entry and follows it when the fallback answers; no brackets means the instance defaults; 'off' is a level. A chat that sets its own level wins over every entry. Read a model's levels with the models tool (action=levels) before writing one. Instead of models, set_default, set_agent, set_rule and set_chat take need ('fast' or 'cheap'): the route then gets the catalogue's pick for that need on the job's own account (the operator's modelPicks first, which may name another), each at the effort a pick runs it at; a pick never moves a job to another account on its own. simulate takes need too, to see what a job asking for it gets; models(action=pick) explains the same answer.",
     parameters: {
       type: "object",
       properties: {
@@ -502,21 +551,30 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
               }
               context.need = need;
             }
-            const result = await withLoopbackGateway(async (client) =>
-              client.request<{ route?: unknown; effort?: unknown; passedOver?: unknown }>("routing.test", { context }),
-            );
+            const { result, decisions } = await withLoopbackGateway(async (client) => {
+              const simulated = await client.request<SimulateAnswer>("routing.test", { context });
+              // Each chat row's level and phrase, as models.list answers them for the pages: asked, never derived.
+              const listed = await client
+                .request<{ models?: ListedChatRow[] }>("models.list", {})
+                .catch(() => undefined);
+              return { result: simulated, decisions: indexRowDecisions(listed?.models) };
+            });
+            const route = (result?.route ?? result) as SimulatedRoute | undefined;
             return ok({
-              route: result?.route ?? result,
+              route,
               // Each entry's effective thinking level, primary first, from the
               // same ladder every attempt runs with no chat-level input.
               effort: result?.effort,
+              // Each entry of the chain with how it bills and the level that decided its place.
+              rows: chainRows(route).map((model) => ({ model, ...rowDecision(decisions, model) })),
               // Rows the router left out of the chain, each with its reason in
               // words: ignored by you, switched off, not connected, or kept out
-              // of automatic use (an account placed in the not-routable list: an
-              // API key placed there when it was added beside a subscription, or
-              // one the operator moved).
-              passedOver: result?.passedOver ?? [],
-              note: "`passedOver` names what the router left out of this chain and why; an account kept out of automatic use still serves when chosen on purpose. `effort` is the level each entry would run at: its own `[level]` where it carries one, else the defaults. A chat that sets its own level wins over every row.",
+              // of automatic use, with the level that kept it out.
+              passedOver: (Array.isArray(result?.passedOver) ? result.passedOver : []).map((row) => {
+                const decision = rowDecision(decisions, row.ref);
+                return decision.decidedBy && KEEPS_OUT.has(decision.decidedBy) ? { ...row, ...decision } : row;
+              }),
+              note: "`rows` are the chain's models in order, each with how it bills (`billing`) and the level that decided its place (`decidedBy`, with `decided` in words). `passedOver` names what the router left out of this chain and why; one left out by the rule names the level that kept it out in `decidedBy`: off (switched off or ignored), account (its account is kept out of chat) or blocked (the operator blocked the model). A row kept out still serves when chosen on purpose. `effort` is the level each entry would run at: its own `[level]` where it carries one, else the defaults. A chat that sets its own level wins over every row.",
             });
           }
           case "set_default": {
