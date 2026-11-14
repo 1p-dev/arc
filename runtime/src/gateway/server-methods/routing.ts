@@ -126,7 +126,8 @@ export function jobSimulationContext(params: {
   // A pin without a provider takes the agent's default one, as the turn reads it.
   const pin = row?.modelOverride?.trim()
     ? modelRefFor(
-        row.providerOverride?.trim() || resolveDefaultModelForAgent({ cfg: params.cfg, agentId: job.agentId })?.provider,
+        row.providerOverride?.trim() ||
+          resolveDefaultModelForAgent({ cfg: params.cfg, agentId: job.agentId })?.provider,
         row.modelOverride,
         params.cfg,
       )
