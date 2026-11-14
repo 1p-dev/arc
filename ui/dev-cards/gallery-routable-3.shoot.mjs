@@ -51,7 +51,7 @@ for (const theme of ["light", "dark"]) {
     await page.screenshot({ path: path.join(out, `${tag}-1-default-tab.png`), fullPage: true });
 
     // Every group open: each model is drawn once on the tab, and nothing scrolls sideways.
-    const closed = page.locator("[data-chat-group] button[aria-expanded=false]");
+    const closed = page.locator("[data-group-toggle][aria-expanded=false]");
     while ((await closed.count()) > 0) await closed.first().click();
     await page.waitForTimeout(150);
     const facts = await page.evaluate(() => {
@@ -67,7 +67,7 @@ for (const theme of ["light", "dark"]) {
         if (box.height > 0 && box.height < 44) small.push(`${what} ${Math.round(box.height)}px`);
       };
       for (const el of document.querySelectorAll("[data-chat-model]")) check(el, `model row ${el.getAttribute("data-chat-model")}`);
-      for (const el of document.querySelectorAll("[data-chat-group] button[aria-expanded]")) check(el, "group header");
+      for (const el of document.querySelectorAll("[data-group-toggle]")) check(el, "group header");
       for (const el of document.querySelectorAll("[data-account-switch]")) check(el, "account switch");
       for (const el of document.querySelectorAll("[data-order-grip]")) check(el, `grip ${el.getAttribute("data-order-grip")}`);
       for (const el of document.querySelectorAll("[data-routing-row] [role=button][aria-label^=Reorder], [data-effort-button], [data-routing-row] button[aria-label^=Remove]")) check(el, el.getAttribute("aria-label") ?? "control");
@@ -82,7 +82,7 @@ for (const theme of ["light", "dark"]) {
 
     // The key kept out for chat with a model allowed from it opens to that model alone; the other key is one row.
     await open(page, theme, "default-tab");
-    await page.locator('[data-chat-group="openai"] button[aria-expanded]').click();
+    await page.locator('[data-chat-group="openai"] [data-group-toggle]').click();
     await page.locator('[data-chat-group="openrouter"]').scrollIntoViewIfNeeded();
     await page.waitForTimeout(200);
     await page.screenshot({ path: path.join(out, `${tag}-4-kept-out-key.png`), fullPage: true });

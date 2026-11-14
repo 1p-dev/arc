@@ -269,6 +269,7 @@ function GroupView({
         {expandable ? (
           <button
             type="button"
+            data-group-toggle
             aria-expanded={expanded}
             aria-controls={panelId}
             onClick={onToggle}
