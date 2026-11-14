@@ -2,7 +2,7 @@
  * Screenshots of the header's provider status panel (`gallery-provider-status.html`), light and dark, at a desktop
  * width and at 390 px on a touch device, for three sets of accounts: one paused Claude account, that account and a
  * ChatGPT sign-in, and the full set (several Claude accounts, ChatGPT and xAI). The one-account set is also shot at
- * 320 px, the narrowest phone. Each shot logs what a person would notice: the panel's width (which must not follow
+ * 320 px, the narrowest phone, and the full set again with the ChatGPT and the xAI tiles chosen. Each shot logs what a person would notice: the panel's width (which must not follow
  * the number of tiles), how many lines the pause takes (one, or two at most), every tile's words, sideways overflow,
  * page errors and, on a phone, touch targets under 44 px. Run vite from `ui/` on a free port, then:
  *
@@ -91,7 +91,7 @@ async function shoot(page, file, touch) {
   await page.screenshot({ path: path.join(out, file), ...(clip ? { clip } : {}) });
 }
 
-async function run(set, label, theme, name, width, height, touch) {
+async function run(set, label, theme, name, width, height, touch, pick = null) {
   const context = await (touch ? phoneBrowser : browser).newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch, colorScheme: theme, deviceScaleFactor: 2 });
   const page = await context.newPage();
   const errors = [];
@@ -100,7 +100,12 @@ async function run(set, label, theme, name, width, height, touch) {
   await page.goto(url(set, theme), { waitUntil: "networkidle" });
   await page.waitForSelector("body[data-gallery-ready]");
   await openPanel(page);
-  const file = `${label}-${name}-${theme}.png`;
+  if (pick) {
+    // Choose another account by its tile, as a person would; the strip scrolls it into view.
+    await page.getByRole("tab", { name: pick[1] }).click();
+    await page.waitForTimeout(400);
+  }
+  const file = `${label}${pick ? `-${pick[0]}` : ""}-${name}-${theme}.png`;
   await shoot(page, file, touch);
   console.log(JSON.stringify({ shot: file, ...(await measure(page, touch)), errors }));
   await context.close();
@@ -113,6 +118,9 @@ for (const theme of ["light", "dark"]) {
 }
 // The narrowest phone, where the pause has the least room.
 await run("one", "one-paused", "light", "phone-320", 320, 640, true);
+// The full set with an account in use, and the xAI sign-in counted by tokens, chosen by their tiles.
+await run("full", "full-set", "light", "desktop", 1280, 820, false, ["chatgpt", /31% of 5h used/]);
+await run("full", "full-set", "dark", "phone", 390, 844, true, ["xai", /tokens in the last 24 hours/]);
 
 await browser.close();
 await phoneBrowser.close();
