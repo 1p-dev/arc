@@ -82,6 +82,7 @@ function computer(respond: Respond) {
       return { payload, timing: { leg, gatewayMs: 4 } };
     },
     undeclared: () => null,
+    olderThanReplace: vi.fn(async (): Promise<string | null> => null),
     refusal: (err) => {
       const code = (err as { code?: string }).code;
       return { text: err instanceof Error ? err.message : String(err), ...(code ? { code } : {}) };
@@ -195,6 +196,23 @@ describe("input_steps", () => {
       { window: 100, path, durationMs: 900, background: false, takeover: true },
     ]);
     expect(result.details.ok).toBe(true);
+  });
+
+  it("asks before step 1 whether the computer takes replace, and sends nothing to one that is older", async () => {
+    const { deps, calls } = computer(quietForm);
+    deps.olderThanReplace = vi.fn(async () => "update Sidekick: the Sidekick on this computer is older than replace");
+    const result = await runInputSteps(deps, {
+      window: "100",
+      steps: steps([
+        { kind: "click", element: "s1:4" },
+        { kind: "type", element: "s1:2", text: "Ada", replace: true },
+      ]),
+    });
+
+    expect(deps.olderThanReplace).toHaveBeenCalledWith(100);
+    expect(calls.map((call) => call.command)).toEqual(["windows.list"]);
+    expect(result.text).toBe("update Sidekick: the Sidekick on this computer is older than replace");
+    expect(result.details).toMatchObject({ status: "unsupported", param: "replace" });
   });
 
   it("names a replace as one in its line", async () => {
@@ -459,6 +477,12 @@ describe("input_steps", () => {
 
       it("stops for a target that takes no input even when its dialog is not listed", () => {
         expect(windowInFront([{ id: "100", pid: 7, enabled: false }], "100")).toEqual({ kind: "disabled" });
+        // A modal shown with no owner is named as the companion names it: an enabled window of the app in front.
+        const unowned = { id: "200", pid: 7, enabled: true };
+        expect(windowInFront([unowned, { id: "100", pid: 7, enabled: false }], "100")).toEqual({
+          kind: "dialog",
+          window: unowned,
+        });
       });
 
       it("is not stopped by another window of the same app that the target does not own", () => {

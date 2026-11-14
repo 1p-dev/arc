@@ -153,9 +153,10 @@ describe("input_steps through the nodes tool", () => {
     expect((result.details as { ok?: boolean }).ok).toBe(true);
   });
 
-  // A replace step asks the computer once whether it takes replace (`nodes-sidekick-older.ts`); an older one would
-  // type the text after the field's old value instead, so the step answers "update Sidekick" and nothing more runs.
-  it("runs a replace step once the computer says it takes one, and stops at it on an older Sidekick", async () => {
+  // A list with a replace step asks the computer once whether it takes replace (`nodes-sidekick-older.ts`); an
+  // older one would type the text after the field's old value instead, so the list answers "update Sidekick" and
+  // sends no step.
+  it("runs a replace step once the computer says it takes one, and sends nothing to an older Sidekick", async () => {
     const refusal = (message: string) => ({ ok: false, error: { code: "SIDEKICK_INVALID_PARAMS", message } });
     const run = async (connectedAtMs: number, probe: unknown) => {
       nodeUtilsMocks.listNodes.mockResolvedValue([{ ...PC, connectedAtMs }]);
@@ -183,10 +184,10 @@ describe("input_steps through the nodes tool", () => {
 
     const older = await run(2, refusal("input.type params: text is required. every input verb accepts: window"));
     expect(invoked.map((call) => call.command)).toEqual(["windows.list", "input.type"]);
-    expect(text(older)).toContain(
-      "1. replace s4:2: failed, update Sidekick: the Sidekick on this computer is older than replace (replacing a field's value)",
+    expect(text(older)).toBe(
+      "update Sidekick: the Sidekick on this computer is older than replace (replacing a field's value), so nothing was sent for it. Ask the user to update Sidekick on this computer; until then, select the old text with a foreground ctrl+a (cmd+a on a Mac) and type over it.",
     );
-    expect(text(older)).toContain("2. key tab: not run.");
+    expect(older.details).toMatchObject({ status: "unsupported", param: "replace" });
   });
 
   it("sends nothing for a list with one malformed step", async () => {

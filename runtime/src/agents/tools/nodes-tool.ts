@@ -389,13 +389,16 @@ async function invokeSidekickCommand(params: {
   command: string;
   commandParams?: Record<string, unknown>;
 }): Promise<unknown> {
-  if (params.command === INPUT_TYPE_COMMAND && params.commandParams?.replace === true) {
+  const replaces = params.command === INPUT_TYPE_COMMAND && params.commandParams?.replace === true;
+  if (replaces) {
     await ensureSidekickTakesReplace({
       gatewayOpts: params.gatewayOpts,
       computer: params.computer,
-      window: params.commandParams.window,
+      window: params.commandParams?.window,
     });
   }
+  // A computer that has said it takes replace refuses one for a reason of its own, which keeps its own words.
+  const newerAnswered = replaces && SIDEKICK_REPLACE_ANSWERS.get(params.computer.node) === true;
   let payload: unknown;
   try {
     payload = await invokeNodeCommandPayload({
@@ -408,9 +411,10 @@ async function invokeSidekickCommand(params: {
     // An older Sidekick refusing a newer param reads "update Sidekick", whichever way the refusal came.
     const message = refusalText(err);
     const code = sidekickCodeInMessage(message);
-    const older = code
-      ? olderSidekickRefusal(code[0], sidekickDetailInMessage(message, code), params.commandParams)
-      : null;
+    const older =
+      code && !newerAnswered
+        ? olderSidekickRefusal(code[0], sidekickDetailInMessage(message, code), params.commandParams)
+        : null;
     if (older) {
       throw new SidekickPayloadRefusal(older, SIDEKICK_INVALID_PARAMS);
     }
@@ -418,7 +422,7 @@ async function invokeSidekickCommand(params: {
   }
   const refused = asRecord(asRecord(payload).error);
   const older =
-    asRecord(payload).ok === true
+    asRecord(payload).ok === true || newerAnswered
       ? null
       : olderSidekickRefusal(asString(refused.code), asString(refused.message), params.commandParams);
   if (older) {
@@ -1835,6 +1839,14 @@ export function createNodesTool(options?: {
                     call: sidekickLegCall(gatewayOpts, computer),
                     undeclared: (verb) => sidekickUndeclaredMessage(computer.node, verb),
                     refusal: (err, foreground) => sidekickStepRefusal(err, computer, foreground),
+                    olderThanReplace: async (window) => {
+                      try {
+                        await ensureSidekickTakesReplace({ gatewayOpts, computer, window });
+                        return null;
+                      } catch (err) {
+                        return refusalText(err);
+                      }
+                    },
                     locate: async (wanted, candidates, page) => {
                       const { locateAmong } = await import("../../browser/locate/locate.runtime.js");
                       return await locateAmong(locate, { steps: wanted, candidates, page }, DESKTOP_LOCATE_JOB);

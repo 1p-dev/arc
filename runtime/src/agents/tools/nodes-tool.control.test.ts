@@ -647,6 +647,24 @@ describe("createNodesTool Sidekick control actions", () => {
       expect(everyInvokeOf("input.type")).toHaveLength(2);
     });
 
+    it("keeps a parameter refusal of its own from a computer that has said it takes replace", async () => {
+      answerWith({
+        "input.type": [
+          NEWER_ANSWER,
+          { ok: false, error: { code: "SIDEKICK_INVALID_PARAMS", message: "window 0 is not one" } },
+        ],
+      });
+      const refused = createNodesTool().execute("call-1", {
+        action: "input_type",
+        window: "331942",
+        element: "e1",
+        text: "150",
+        replace: true,
+      });
+      await expect(refused).rejects.toThrow("window 0 is not one");
+      await expect(refused).rejects.not.toThrow("update Sidekick");
+    });
+
     it("refuses a replace with no element, in the foreground or on another verb before anything is sent", async () => {
       const tool = createNodesTool();
       await expect(

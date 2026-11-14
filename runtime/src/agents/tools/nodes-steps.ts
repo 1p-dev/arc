@@ -49,6 +49,8 @@ export type InputStepsDeps = StepFinderDeps & {
   /** The sentence for a verb this computer never advertised, or null. */
   undeclared: (command: string) => string | null;
   refusal: (err: unknown, foreground: boolean) => StepRefusal;
+  /** The "update Sidekick" answer when this computer is older than `replace`, or null (`nodes-sidekick-older.ts`). */
+  olderThanReplace: (window: string | number) => Promise<string | null>;
 };
 
 export type InputStepsInput = SidekickFollowUpAsk & {
@@ -108,6 +110,14 @@ export async function runInputSteps(deps: InputStepsDeps, input: InputStepsInput
   const targetId = isWindowId(input.window) ? input.window.trim() : resolveWindowId(rows, input.window);
   const window = windowParam(targetId);
   const target = rows.find((row) => row.id === targetId);
+  // A computer older than replace would type a replace step's text after the field's old value, so the list asks
+  // before step 1 and sends nothing at all to one.
+  if (steps.some((step) => step.verbParams.replace === true)) {
+    const older = await deps.olderThanReplace(window);
+    if (older) {
+      return { text: older, details: { status: "unsupported", nodeId: deps.nodeId, param: "replace" } };
+    }
+  }
   const openAtStart = new Set(rows.map((row) => row.id));
   const outcomes: InputStepOutcome[] = steps.map(() => ({ kind: "not-run" }));
   let dialog: SidekickWindowRow | undefined;

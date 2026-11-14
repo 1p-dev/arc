@@ -69,9 +69,11 @@ function sameApp(a: SidekickWindowRow, b: SidekickWindowRow): boolean {
 /**
  * Why a list may not act on its window now:
  *
- * - `dialog`: the target takes no input and a window it owns is in front, which is a modal over it;
+ * - `dialog`: the target takes no input and a window it owns, or else an enabled window of its app, is in front:
+ *   a modal over it;
  * - `owned`: the target takes input and a window it owns is in front, a tool window or a modeless dialog;
- * - `disabled`: the target takes no input and the list names no window of its in front (an untitled dialog);
+ * - `disabled`: the target takes no input and no window of its own or its app is listed in front (an untitled
+ *   dialog);
  * - `same-app`: without `enabled` and `owner`, any window of the target's app in front of it.
  */
 export type WindowStop =
@@ -118,7 +120,10 @@ export function windowInFront(windows: readonly SidekickWindowRow[], targetId: s
   if (target.enabled !== undefined) {
     const owned = inFront.find((window) => owns(windows, target, window));
     if (target.enabled === false) {
-      return owned ? { kind: "dialog", window: owned } : { kind: "disabled" };
+      // A modal the target does not own (a dialog shown with no owner) is named the way the companion names it:
+      // an enabled window of the same app in front.
+      const shown = owned ?? inFront.find((window) => window.enabled !== false && sameApp(window, target));
+      return shown ? { kind: "dialog", window: shown } : { kind: "disabled" };
     }
     return owned ? { kind: "owned", window: owned } : null;
   }
