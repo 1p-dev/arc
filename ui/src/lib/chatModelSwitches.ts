@@ -26,7 +26,7 @@ export type ChatModelSwitch = "always" | "never" | null;
  * this build does not know draws no chip rather than a wrong one, and a pay-per-use model always asks before it is
  * switched on.
  */
-export type ChatModelRow = ModelChoice & { billing?: unknown; decidedBy?: DecidingLevel };
+export type ChatModelRow = ModelChoice & { billing?: unknown; decidedBy?: DecidingLevel; chatCapable?: boolean };
 
 /** An `onboard.status` row with the account's verdict for chat. */
 type AccountRow = ProviderMeta & { routable?: boolean };
@@ -168,7 +168,8 @@ export function chatModelGroups(
 ): ChatModelGroup[] {
   const byProvider = new Map<string, ChatModelRow[]>();
   for (const model of models) {
-    if (context.exclude?.has(chatModelKey(model))) continue;
+    // The runtime says which rows are chat models; a specialist (image, decision) is not listed as one.
+    if (model.chatCapable === false || context.exclude?.has(chatModelKey(model))) continue;
     const list = byProvider.get(model.provider) ?? [];
     list.push(model);
     byProvider.set(model.provider, list);

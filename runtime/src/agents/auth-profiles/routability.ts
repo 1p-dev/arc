@@ -25,6 +25,7 @@ import {
 } from "../../canon/account-routability.js";
 import { isOperatorDisableActive } from "../../canon/availability.js";
 import { type BillingPhrase, billingPhraseOfRow, phraseCanBill } from "../../canon/billing-phrase.js";
+import { isFixtureProvider } from "../../canon/fixture-providers.js";
 import { type DecidingLevel, resolveRowRoutability } from "../../canon/model-routability.js";
 import { isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
 import { curatedAutoModelRows, curatedProviderBillingFacts } from "../../catalog/curated-models.js";
@@ -242,6 +243,10 @@ export function providerRoutability(params: {
   kind: RoutableKind;
   now?: number;
 }): ProviderRoutability {
+  // A fixture provider has no account to judge and is never used by itself (canon/fixture-providers.ts).
+  if (isFixtureProvider(params.provider)) {
+    return { routable: false, reason: "placed_not_routable", keptOut: [] };
+  }
   const verdicts = resolveProviderAccountRoutability(params);
   for (const profileId of verdicts.keys()) {
     if (!servedKindsOfStoredProfile(params.store, profileId).includes(params.kind)) {

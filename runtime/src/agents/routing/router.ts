@@ -1,5 +1,6 @@
 import { isProviderSwitchedOff, resolveOperatorDisabledProviderIds } from "../../canon/availability.js";
 import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
+import { isFixtureProvider } from "../../canon/fixture-providers.js";
 import { orderSubscriptionsFirst } from "../../canon/provider-preference.js";
 import { curatedModelsForRole } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -1115,7 +1116,13 @@ function notRoutableDrop(params: {
     return undefined;
   }
   const writtenFirst = params.index === 0 && params.key === params.chain.firstEntryKey;
-  if (verdict.level === "model" && writtenFirst && params.firstRowOnPurpose) {
+  // The first model of a rule the operator wrote is a choice on purpose, and so is the one a fixture's own rule pins (a
+  // fake agent's), though a fixture provider is never used by itself (canon/fixture-providers.ts).
+  if (
+    writtenFirst &&
+    params.firstRowOnPurpose &&
+    (verdict.level === "model" || isFixtureProvider(params.ref.provider))
+  ) {
     return undefined;
   }
   return {

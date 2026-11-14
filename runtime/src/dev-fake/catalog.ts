@@ -18,9 +18,10 @@
 // that returns our 400 goes through overflow -> compaction (the desired path);
 // only a BLOCKED model triggers fallback.
 
+import { DEV_FAKE_PROVIDER_ID } from "../canon/fixture-providers.js";
 import { FAULT_INJECTION_MODEL_FLAG } from "../canon/test-model.js";
 
-export const DEV_FAKE_PROVIDER_ID = "player-one-dev-fake";
+export { DEV_FAKE_PROVIDER_ID };
 // NOT 18790: that is Player One's own internal bridge port (runtime uses
 // 18789 main + 18790 bridge, see dev-skills/setup/SKILL.md), so defaulting there collides with
 // the runtime. Override with PLAYER_ONE_DEV_FAKE_PROVIDER_PORT if 19790 is taken.

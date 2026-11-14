@@ -10,6 +10,7 @@
  */
 
 import type { NotRoutableReason, RoutableKind } from "../../canon/account-routability.js";
+import { isFixtureProvider } from "../../canon/fixture-providers.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { providerRoutability } from "../auth-profiles/routability.js";
@@ -55,13 +56,19 @@ export function resolveKeptOutProviders(params: {
 function readKeptOutProviders(connectedIds: readonly string[], kind: RoutableKind, now: number): KeptOutProviders {
   try {
     const store = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+    const keptOut = new Map<string, NotRoutableReason>();
+    // A fixture provider is kept out whatever the store holds.
+    for (const provider of connectedIds) {
+      if (isFixtureProvider(provider)) {
+        keptOut.set(provider, "placed_not_routable");
+      }
+    }
     if (
       (!store.accountPlace || Object.keys(store.accountPlace).length === 0) &&
       (!store.accountKindPlaces || Object.keys(store.accountKindPlaces).length === 0)
     ) {
-      return NOTHING_KEPT_OUT;
+      return keptOut.size > 0 ? keptOut : NOTHING_KEPT_OUT;
     }
-    const keptOut = new Map<string, NotRoutableReason>();
     for (const provider of connectedIds) {
       const answer = providerRoutability({ store, provider, kind, now });
       if (!answer.routable) {

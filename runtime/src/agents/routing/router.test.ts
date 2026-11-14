@@ -30,6 +30,7 @@ import {
   readRoutingTable,
   readUnavailableModels,
   setModelIgnored,
+  setModelSwitch,
   setRoutingDbPathForTests,
   setSessionRoute,
   sweepSessionRoutingRows,
@@ -1820,6 +1821,9 @@ describe("connected-provider filter on resolved chains (#345)", () => {
     expect(CODERS.some((ref) => ref.startsWith(`${outsider}/`))).toBe(false);
     connectProvider(outsider);
     writeRoutingTable({ default: { models: [`${outsider}/tool-model`] } });
+    // A fixture provider is never used by itself (canon/fixture-providers.ts): the operator allows its model.
+    setModelSwitch("chat", `${outsider}/tool-model`, "always");
+    flushRouterCaches();
 
     const route = resolveRoute({ cfg: {}, context: { scope: "coding" } });
     expect(route.source).toBe("default");

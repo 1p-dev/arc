@@ -141,6 +141,8 @@ export const ModelChoiceSchema = Type.Object(
     billing: Type.Optional(BillingPhraseSchema),
     /** The level that decided whether Player One may use the row by itself: off, allowed, the account, blocked, or nothing above. */
     decidedBy: Type.Optional(DecidingLevelSchema),
+    /** Whether the row is a chat model; the catalogue grades image generators, decision models and other specialists out of chat. */
+    chatCapable: Type.Optional(Type.Boolean()),
   },
   { additionalProperties: false },
 );

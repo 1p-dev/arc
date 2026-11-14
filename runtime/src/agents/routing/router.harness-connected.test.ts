@@ -3,7 +3,8 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import { resetLogger, setLoggerOverride } from "../../logging/logger.js";
 import { TEST_HARNESS_PROVIDER_ID } from "../test-harness/catalog.js";
 import { seedRoutingDefaultChain } from "../test-helpers/model-fallback-config-fixture.js";
-import { _routerInternals, resolveRoute } from "./router.js";
+import { _routerInternals, flushRouterCaches, resolveRoute } from "./router.js";
+import { setModelSwitch } from "./store.js";
 
 /**
  * The harness serves from loopback with a runtime-supplied inert credential, so
@@ -53,6 +54,10 @@ describe("connected-provider filter and the test harness", () => {
 
   it("keeps a harness chain intact when the harness is enabled", () => {
     process.env.PLAYER_ONE_TEST_HARNESS_PROVIDER = "1";
+    // The harness is never used by itself (canon/fixture-providers.ts); the operator turns its models on one by one.
+    setModelSwitch("chat", HARNESS_PRIMARY, "always");
+    setModelSwitch("chat", HARNESS_FALLBACK, "always");
+    flushRouterCaches();
 
     const route = resolveRoute({ cfg: CFG, context: { agentId: "harness-probe" } });
 

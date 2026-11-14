@@ -2,7 +2,7 @@ import { accountKindForCredential } from "../../agents/account-plan-predicate.js
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { autoHasRoutableChoice } from "../../agents/auto-model/available.js";
 import { hasStaticProviderAuth } from "../../agents/model-auth.js";
-import { accountKindServed } from "../../agents/model-billing.js";
+import { accountKindServingKind } from "../../agents/model-billing.js";
 import { getKnownProvider } from "../../agents/providers/known-providers.js";
 import { connectionReasonOf, providerAccessStatus } from "../../agents/providers/provider-access.js";
 import { getProvider } from "../../agents/providers/store.js";
@@ -12,6 +12,7 @@ import { pdfReadingKindOrder } from "../../agents/tools/pdf-kind.js";
 import { resolveProviderWebSearchPluginConfig } from "../../agents/tools/web-search-provider-config.js";
 import { accountKindOf, type AccountKind } from "../../canon/account-kind.js";
 import { PLAYER_ONE_VOICE_DISPLAY_NAME, isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
+import type { RoutingKind } from "../../canon/routing-kinds.js";
 import { speaksOnLiveCalls, VOICE_CALL_PROVIDERS } from "../../canon/voice-speech-models.js";
 import { type ModelKind, type SpeechRow, type VoiceDetail, kindOfPurpose } from "../../catalog/catalogue-format.js";
 import {
@@ -229,7 +230,8 @@ export type ModelPurposesDeps = {
   connectionAccess: (provider: string) => { usable: true } | { usable: false; reason: PurposeUnusableReason };
   judgementProviders: () => string[];
   /** The provider's account kind from its stored accounts (agents/model-billing.ts). Absent: none is known. */
-  accountKind?: (provider: string) => AccountKind | undefined;
+  /** The kind of the accounts of `provider` that serve `kind` (the use a row is listed for), not its best account. */
+  accountKind?: (provider: string, kind: RoutingKind) => AccountKind | undefined;
   webSearchProviders: (cfg: PlayerOneConfig) => ReturnType<typeof listWebSearchProviders>;
   /** The Web Search lists' order (kind resolver). Absent: read from the stores. */
   webSearchOrder?: (cfg: PlayerOneConfig, providers: ReturnType<typeof listWebSearchProviders>) => KindOrder;
@@ -290,9 +292,9 @@ function productionDeps(): ModelPurposesDeps {
       return status.ok ? { usable: true } : { usable: false, reason: connectionReasonOf(status.reason) };
     },
     judgementProviders: judgementAdapterProviders,
-    accountKind: (provider) => {
+    accountKind: (provider, kind) => {
       try {
-        return accountKindServed(provider);
+        return accountKindServingKind(provider, kind);
       } catch {
         return undefined;
       }
@@ -487,7 +489,7 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
   const { cfg } = deps;
   // The kind each list shows beside a provider: its own accounts' for a use
   // that runs on them, an API key's for one that reads a key of its own.
-  const accountsKind = (provider: string) => kindField(deps.accountKind?.(provider));
+  const accountsKind = (provider: string, kind: RoutingKind) => kindField(deps.accountKind?.(provider, kind));
   const apiKeyKind = (provider: string) => kindField(accountKindForCredential(provider, API_KEY_ACCOUNT));
   const accountFor = (provider: string) =>
     deps.hasProviderAuth(provider) ? { usable: true } : { usable: false, reason: "not-connected" as const };
@@ -529,7 +531,7 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
           provider,
           // Chat's own dispatch serves it (a sign-in does), and the provider's switch holds.
           deps.isSwitchedOff(provider) ? { usable: false, reason: "switched-off" as const } : accountFor(provider),
-          accountsKind(provider),
+          accountsKind(provider, "image-description"),
         ),
       )
       .filter((provider) => provider.rows.length > 0)
@@ -561,7 +563,14 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
   const videoModel = splitRef(videoOrder.placedFirst?.key);
   const videoDescription: PurposeAnswer = {
     providers: mediaWith((provider) => typeof provider.describeVideo === "function")
-      .map((provider) => entry("video-description", provider, deps.connectionAccess(provider), accountsKind(provider)))
+      .map((provider) =>
+        entry(
+          "video-description",
+          provider,
+          deps.connectionAccess(provider),
+          accountsKind(provider, "video-description"),
+        ),
+      )
       .filter((provider) => provider.rows.length > 0)
       .map((provider) =>
         withCurrent(
@@ -617,7 +626,7 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
         isPlatform(provider)
           ? entry(purpose, provider, { usable: true }, { label: PLAYER_ONE_VOICE_DISPLAY_NAME, ...platformKind })
           : // A transcription call takes its key from the connection (media-understanding/provider-connection.ts).
-            entry(purpose, provider, deps.connectionAccess(provider), accountsKind(provider)),
+            entry(purpose, provider, deps.connectionAccess(provider), accountsKind(provider, "transcription")),
       )
       .filter((provider) => provider.rows.length > 0)
       .map((provider) => {
@@ -679,7 +688,7 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
         ...(fallback ? { default: fallback } : {}),
         usable: access.ok,
         ...(access.ok ? {} : { reason: access.reason }),
-        ...accountsKind(provider),
+        ...accountsKind(provider, "image-generation"),
       };
       return withCurrent(
         "image-generation",
@@ -773,7 +782,7 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
     const provider = embeddingCatalogueProvider(memoryId);
     const base = entry("embedding", provider, deps.connectionAccess(provider), {
       ...(memoryId === provider ? {} : { settingId: memoryId }),
-      ...accountsKind(provider),
+      ...accountsKind(provider, "embedding"),
     });
     return base.rows.length > 0
       ? [withCurrent("embedding", base, embeddingChoice?.provider === memoryId ? embeddingChoice.id : undefined)]
@@ -830,7 +839,7 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
       provider,
       rows: curatedRowsForProvider(provider).map(chatRow),
       ...usable,
-      ...accountsKind(provider),
+      ...accountsKind(provider, "pdf-reading"),
     };
   });
 
@@ -849,7 +858,7 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
     providers: searchPlugins.map((plugin) => {
       const connection = plugin.connection;
       const usable = connection ? deps.connectionAccess(connection) : { usable: true };
-      const kind = connection ? accountsKind(connection) : {};
+      const kind = connection ? accountsKind(connection, "web-search") : {};
       if (!connection || curatedDefaultFor(connection, "web-search") === undefined) {
         // Named by the provider whose connection it runs on (`moonshot` for Kimi, whose
         // search id is also the Kimi Code provider's), with its search id as the setting.
@@ -894,7 +903,7 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
           provider,
           // The judge takes its key through the provider access seam, so the page answers as the seam does.
           deps.connectionAccess(provider),
-          accountsKind(provider),
+          accountsKind(provider, "judgement"),
         ),
       )
       .filter((provider) => provider.rows.length > 0)

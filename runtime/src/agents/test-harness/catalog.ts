@@ -1,6 +1,7 @@
+import { TEST_HARNESS_PROVIDER_ID } from "../../canon/fixture-providers.js";
 import type { ModelCatalogEntry } from "../model-catalog.js";
 
-export const TEST_HARNESS_PROVIDER_ID = "player-one-test-harness";
+export { TEST_HARNESS_PROVIDER_ID };
 export const TEST_HARNESS_API_KEY = "player-one-test-harness-local"; // secret-scan-ok: inert loopback fixture
 export const TEST_HARNESS_DEFAULT_PORT = 19791;
 

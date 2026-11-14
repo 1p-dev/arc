@@ -32,7 +32,9 @@
 import * as fs from "node:fs";
 import { type AccountKind, accountKindOf, impliedBilling, providerAccountKind } from "../canon/account-kind.js";
 import { credentialPlanFacts } from "../canon/account-plan.js";
+import type { RoutingKind } from "../canon/routing-kinds.js";
 import { curatedProviderBillingFacts } from "../catalog/curated-models.js";
+import { kindsServedByAccount } from "../catalog/provider-offers.js";
 import { resolveAuthStorePathForDisplay } from "./auth-profiles/paths.js";
 
 type StoredCredentialShape = { type?: unknown; provider?: unknown; metadata?: Record<string, unknown> };
@@ -112,6 +114,33 @@ export function accountKindServed(provider: string): AccountKind | undefined {
     facts,
     storedCredentialsOf(provider).map((credential) => credentialPlanFacts(credential)),
   );
+}
+
+/**
+ * The account kind a use of `kind` bills as: the kind of the stored accounts that SERVE that kind
+ * (`kindsServedByAccount`, the answer the rule uses), never the provider's best account. xAI's SuperGrok sign-in serves
+ * chat, describing images and reading PDFs and makes no image and no transcription, so those run on the xAI key and
+ * bill per use, though `accountKindServed("xai")` says "subscription". With no stored account for the provider it is
+ * the provider's own answer; with stored accounts and none serving the kind, the use runs on an API key.
+ */
+export function accountKindServingKind(provider: string, kind: RoutingKind): AccountKind | undefined {
+  const stored = storedProfilesOf(provider).map(([, credential]) => credential);
+  if (stored.length === 0) {
+    return accountKindServed(provider);
+  }
+  const facts = curatedProviderBillingFacts(normalizeProviderKey(provider));
+  const serving = stored.filter((credential) =>
+    kindsServedByAccount({
+      provider: typeof credential.provider === "string" && credential.provider ? credential.provider : provider,
+      signIn: credential.type === "oauth" || credential.type === "token",
+    }).includes(kind),
+  );
+  return serving.length > 0
+    ? providerAccountKind(
+        facts,
+        serving.map((credential) => credentialPlanFacts(credential)),
+      )
+    : accountKindOf(facts, credentialPlanFacts({ type: "api_key" } as StoredCredentialShape));
 }
 
 /**

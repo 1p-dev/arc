@@ -19,7 +19,7 @@ import { type BillingPhrase, billingPhraseOfRow } from "../canon/billing-phrase.
 import { type DecidingLevel, type ModelNotRoutableReason, resolveRowRoutability } from "../canon/model-routability.js";
 import { providerRoutability } from "./auth-profiles/routability.js";
 import { ensureAuthProfileStore } from "./auth-profiles/store.js";
-import { accountKindServed } from "./model-billing.js";
+import { accountKindServingKind } from "./model-billing.js";
 import { modelKey } from "./model-key.js";
 import { normalizeProviderIdForAuth } from "./provider-id.js";
 import { readAllowedModelKeys, readNotRoutableModelKeys } from "./routing/store.js";
@@ -108,7 +108,7 @@ export function collectChatRowDecisions(params?: {
     const key = normalizeProviderIdForAuth(provider);
     let phrase = billing.get(key);
     if (!phrase) {
-      phrase = billingPhraseOfRow({ accountKind: accountKindServed(provider), keyless: false });
+      phrase = billingPhraseOfRow({ accountKind: accountKindServingKind(provider, "chat"), keyless: false });
       billing.set(key, phrase);
     }
     return phrase;

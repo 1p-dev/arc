@@ -802,6 +802,34 @@ describe("models.purposes: the kind of account each list shows beside a provider
     expect(provider(unknown, "image-description", IMAGE)).not.toHaveProperty("accountKind");
   });
 
+  it("asks the account kind for the kind each list is of, so one provider can answer differently for two uses", () => {
+    // mai's xAI: a sign-in serves describing images, a key serves transcription.
+    const asked: Array<[string, string]> = [];
+    const payload = modelPurposesPayload(
+      deps({
+        accountKind: (id, kind) => {
+          asked.push([id, kind]);
+          return kind === "transcription" ? "api" : "subscription";
+        },
+      }),
+    );
+    expect(provider(payload, "image-description", IMAGE).accountKind).toBe("subscription");
+    expect(provider(payload, "transcription", KINDS).accountKind).toBe("api");
+    expect(asked).toContainEqual([IMAGE, "image-description"]);
+    expect(asked).toContainEqual([KINDS, "transcription"]);
+    expect(provider(payload, "transcription", KINDS).rows.length).toBeGreaterThan(0);
+    // The list's row says how it bills from that account: pay per use, not the plan the provider's sign-in is on.
+    const lists = payload.purposes.transcription.lists;
+    const row = [...(lists?.routable ?? []), ...(lists?.notRoutable ?? [])].find((entry) => entry.provider === KINDS);
+    expect(row?.billing).toBe("pay_per_use");
+    const planned = [...(payload.purposes["image-description"].lists?.routable ?? [])].find(
+      (entry) => entry.provider === IMAGE,
+    );
+    if (planned) {
+      expect(planned.billing).toBe("in_your_plan");
+    }
+  });
+
   it("gives a use that reads a key of its own the key's kind, an API key, whatever the chat accounts are", () => {
     const payload = modelPurposesPayload(deps({ accountKind: () => "subscription" }));
     expect(provider(payload, "speech", KINDS).accountKind).toBe("api");

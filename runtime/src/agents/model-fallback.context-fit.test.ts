@@ -12,6 +12,7 @@ import {
   type ModelFallbackRunOptions,
 } from "./model-fallback.js";
 import { _routerInternals, getPrimedContextWindow } from "./routing/router.js";
+import { setModelSwitch } from "./routing/store.js";
 import { makeModelFallbackCfg } from "./test-helpers/model-fallback-config-fixture.js";
 
 // Fixture chain: primary openai/gpt-4.1-mini -> fallback anthropic/claude-haiku-3-5.
@@ -483,6 +484,8 @@ describe("runWithModelFallback context-window fit gate", () => {
     };
     expect(getPrimedContextWindow("player-one-test-harness", "chat-32k")).toBe(32_000);
     const run = vi.fn(async (provider: string, model: string) => `${provider}/${model}`);
+    // A fixture provider is never a fallback by itself (canon/fixture-providers.ts): the operator allows the model.
+    setModelSwitch("chat", "player-one-dev-fake/echo-64k", "always");
 
     const result = await runWithModelFallback({
       cfg,
@@ -500,6 +503,7 @@ describe("runWithModelFallback context-window fit gate", () => {
       run,
     });
 
+    setModelSwitch("chat", "player-one-dev-fake/echo-64k", null);
     expect(result.result).toBe("player-one-dev-fake/echo-64k");
     expect(run.mock.calls.map((call) => `${call[0]}/${call[1]}`)).toEqual(["player-one-dev-fake/echo-64k"]);
   });
