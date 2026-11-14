@@ -114,4 +114,43 @@ describe("a model-default request", () => {
       "Nobody answered the request to make Fixture Voice Speech Fast the default speech model in time",
     );
   });
+
+  it("asks for a chat route that puts a row that bills per use ahead of the plan, carrying the chain it writes", () => {
+    const route: PermissionRequestChange = {
+      kind: "model-default",
+      setting: "chat-route",
+      provider: "player-one-fixture-key",
+      model: "fixture-pro",
+      label: "Fixture Pro",
+      accountKind: "api",
+      route: { target: "agent:helper", models: ["player-one-fixture-key/fixture-pro[high]", "fixture-plan/fixture-a"] },
+    };
+    expect(normalizePermissionRequestChange(route)).toEqual({ ok: true, change: route });
+    expect(describePermissionRequest(nova, route)).toBe(
+      "Nova asks to put Fixture Pro, which bills per use, ahead of the models in your plan in agent helper's chat route",
+    );
+    expect(describePermissionRequestOutcome(nova, route, "approved")).toBe(
+      "The operator approved your request: agent helper's chat route now tries Fixture Pro before the models in your plan. Continue the task.",
+    );
+    expect(describePermissionRequestOutcome(nova, route, "denied")).toContain("Nothing changed");
+  });
+
+  it("refuses a chat route with no route, a target it does not know, or a chain it cannot write", () => {
+    const base = {
+      kind: "model-default",
+      setting: "chat-route",
+      provider: "player-one-fixture-key",
+      model: "fixture-pro",
+      label: "Fixture Pro",
+    };
+    for (const route of [
+      undefined,
+      { target: "everywhere", models: ["a/b"] },
+      { target: "default", models: [] },
+      { target: "default", models: ["a/b c"] },
+      { target: "default", models: Array.from({ length: 21 }, (_, index) => `a/m${index}`) },
+    ]) {
+      expect(normalizePermissionRequestChange({ ...base, route }).ok, JSON.stringify(route)).toBe(false);
+    }
+  });
 });

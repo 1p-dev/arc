@@ -500,7 +500,9 @@ export function installCoreAgentTools(): void {
   api.registerTool((ctx: any) =>
     createModelsTool({ sessionKey: ctx?.sessionKey, operatorDeviceTurn: ctx?.operatorDeviceTurn }),
   );
-  api.registerTool((ctx: any) => createRoutingTool({ sessionKey: ctx?.sessionKey }));
+  api.registerTool((ctx: any) =>
+    createRoutingTool({ sessionKey: ctx?.sessionKey, operatorDeviceTurn: ctx?.operatorDeviceTurn }),
+  );
   api.registerTool((ctx: any) => createProvidersTool(ctx));
 
   // --- Sandbox workspace sharing (owner-only; caller agent id gates the share) ---

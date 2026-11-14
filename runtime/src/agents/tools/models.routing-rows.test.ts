@@ -289,6 +289,34 @@ describe("models tool: block, and no way up", () => {
     expect(state.requests.filter((request) => request.method === "config.patch")).toHaveLength(1);
   });
 
+  it("asks the operator before a row that bills per use becomes a kind's first, ahead of a plan row, even for main", async () => {
+    const lists = {
+      routable: [
+        { key: "plan-img/draw", provider: "plan-img", name: "Draw", billing: "in_your_plan", decidedBy: "nothing", usable: true, placed: false },
+        { key: "key-img/paint", provider: "key-img", name: "Paint", billing: "pay_per_use", decidedBy: "nothing", usable: true, placed: false },
+      ],
+      notRoutable: [],
+      customised: false,
+    };
+    state.purposes["image-generation"] = {
+      providers: [
+        { provider: "plan-img", rows: [{ id: "draw", name: "Draw" }], usable: true, accountKind: "subscription" },
+        { provider: "key-img", rows: [{ id: "paint", name: "Paint" }], usable: true, accountKind: "api" },
+      ],
+      lists,
+    };
+    const asked = await run(MAIN, { action: "set", setting: "image-generation", model: "key-img/paint" });
+    expect(asked).toMatchObject({ status: "error", error: "reason_required" });
+    expect(String(asked.message)).toContain("changes what bills first");
+    expect(state.requests.filter((request) => request.method === "routing.kind.set")).toEqual([]);
+    state.requests = [];
+    expect(await run(MAIN, { action: "set", setting: "image-generation", model: "plan-img/draw" })).toMatchObject({
+      status: "ok",
+      applied: true,
+    });
+    expect(state.requests.filter((request) => request.method === "routing.kind.set")).toHaveLength(1);
+  });
+
   it("never asks the runtime to allow a model or lift a block, whatever it is asked", async () => {
     for (const action of ["allow", "unblock", "block", "list", "set"]) {
       await run(MAIN, { action, model: "delta", kind: "chat", setting: "image-generation" });

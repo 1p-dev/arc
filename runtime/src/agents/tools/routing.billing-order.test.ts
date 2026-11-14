@@ -1,0 +1,161 @@
+/**
+ * An agent's chat route that puts a model that bills per use ahead of the
+ * models in the operator's plan changes what bills first, so the routing tool
+ * does not write it: it asks the operator on the `model-default` card, the
+ * main agent included, and the approval writes the chain (the routing
+ * experience, lane 8a). A plan model first stays free, and so does a route on
+ * an instance with no plan. The loopback gateway is faked; the
+ * permission-request registry is real, with a host whose apply is the real
+ * model-defaults helper, so a write of a chain that bills first can only come
+ * from the approval.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useFixtureCatalogue } from "../../../test/helpers/models.js";
+
+const state = vi.hoisted(() => ({
+  table: {} as Record<string, unknown>,
+  models: [] as Record<string, unknown>[],
+  writes: [] as Record<string, unknown>[],
+}));
+
+vi.mock("../../gateway/loopback/client.js", () => ({
+  withLoopbackGateway: async (fn: (client: unknown) => Promise<unknown>) =>
+    fn({
+      request: async (method: string, params: Record<string, unknown> = {}) => {
+        if (method === "routing.get") {
+          return { table: structuredClone(state.table) };
+        }
+        if (method === "routing.set") {
+          state.table = structuredClone(params.table as Record<string, unknown>);
+          state.writes.push(state.table);
+          return { diagnostics: [] };
+        }
+        if (method === "models.list") {
+          return { models: state.models };
+        }
+        return {};
+      },
+    }),
+  connectGatewayClient: vi.fn(),
+  LoopbackGatewayClient: class {},
+}));
+
+vi.mock("../../config/config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../config/config.js")>()),
+  loadConfig: () => ({ agents: { list: [{ id: "main", default: true }, { id: "helper" }] } }),
+}));
+
+useFixtureCatalogue();
+
+const { createRoutingTool } = await import("./routing.js");
+const { applyModelDefaultChange } = await import("./model-defaults.js");
+const {
+  configurePermissionRequests,
+  listPermissionRequests,
+  resetPermissionRequestsForTests,
+  resolvePermissionRequest,
+} = await import("../../permission-requests/registry.js");
+
+const MAIN = "agent:main:main";
+const PLAN = "fx-plan/plan-a";
+const KEY = "fx-key/key-pro";
+
+/** A plan row and a key row, as models.list answers them. */
+const PLAN_AND_KEY = [
+  { provider: "fx-plan", id: "plan-a", name: "Plan A", billing: "in_your_plan", connected: true, decidedBy: "nothing" },
+  { provider: "fx-key", id: "key-pro", name: "Key Pro", billing: "pay_per_use", connected: true, decidedBy: "nothing" },
+];
+
+type ToolResult = Record<string, unknown>;
+
+function run(params: Record<string, unknown>): Promise<ToolResult> {
+  return (
+    createRoutingTool({
+      sessionKey: MAIN,
+      operatorDeviceTurn: { sessionKey: MAIN, agentId: "main", origin: { origin: "operator", passedOn: false } },
+    }).execute as (id: string, params: Record<string, unknown>) => Promise<ToolResult>
+  )("call", params);
+}
+
+async function approveTheCard(): Promise<void> {
+  const [request] = listPermissionRequests();
+  await resolvePermissionRequest({ id: request?.id ?? "", decision: "approve", resolvedBy: "operator" });
+}
+
+beforeEach(() => {
+  state.table = { default: { models: [PLAN] } };
+  state.models = PLAN_AND_KEY;
+  state.writes = [];
+  resetPermissionRequestsForTests();
+  configurePermissionRequests({
+    describeAgent: async (id) => ({ id, name: id === "main" ? "Nova" : "Helper", sandboxed: false }),
+    apply: async (record) => {
+      if (record.change.kind === "model-default") {
+        await applyModelDefaultChange(record.change);
+      }
+    },
+    appendPassive: async () => undefined,
+    deliverTurn: async () => undefined,
+  });
+});
+
+afterEach(() => resetPermissionRequestsForTests());
+
+describe("routing: a model that bills per use ahead of the plan asks the operator", () => {
+  it("asks for the main agent's default chain, writes nothing, and the approval writes it", async () => {
+    expect(await run({ action: "set_default", models: [KEY, PLAN] })).toMatchObject({
+      status: "error",
+      error: "reason_required",
+    });
+    expect(listPermissionRequests()).toEqual([]);
+    const asked = await run({ action: "set_default", models: [KEY, PLAN], reason: "the operator wants Key Pro first" });
+    expect(asked).toMatchObject({ status: "ok", applied: false, pending: true, aheadOfPlan: [KEY] });
+    expect(String(asked.question)).toContain(
+      "put Key Pro, which bills per use, ahead of the models in your plan in the default chat route",
+    );
+    expect(listPermissionRequests()[0]).toMatchObject({
+      change: { kind: "model-default", setting: "chat-route", route: { target: "default", models: [KEY, PLAN] } },
+    });
+    expect(state.writes).toEqual([]);
+    await approveTheCard();
+    expect(state.table).toEqual({ default: { models: [KEY, PLAN] } });
+  });
+
+  it("asks for an agent's chain that leaves the plan out, and writes the agent's rule on approval", async () => {
+    expect(
+      await run({ action: "set_agent", agentId: "helper", models: [KEY], reason: "helper drafts on Key Pro" }),
+    ).toMatchObject({ pending: true });
+    expect(state.writes).toEqual([]);
+    await approveTheCard();
+    expect(state.table.rules).toEqual([
+      { id: "agent-helper", when: [{ provider: "agent", value: "helper" }], use: { models: [KEY] } },
+    ]);
+  });
+
+  it("asks for an existing rule's chain and writes its chain alone, and refuses a new rule that leads with one", async () => {
+    state.table = {
+      default: { models: [PLAN] },
+      rules: [{ id: "voice", when: [{ provider: "surface", value: "voice" }], use: { models: [PLAN] } }],
+    };
+    const when = [{ provider: "surface", value: "voice" }];
+    expect(
+      await run({ action: "set_rule", ruleId: "voice", when, models: [KEY, PLAN], reason: "faster voice" }),
+    ).toMatchObject({ pending: true });
+    await approveTheCard();
+    expect(state.table.rules).toEqual([{ id: "voice", when, use: { models: [KEY, PLAN] } }]);
+
+    const fresh = await run({ action: "set_rule", ruleId: "night", when, models: [KEY], reason: "x" });
+    expect(fresh).toMatchObject({ status: "error", error: "operator_only" });
+    expect(String(fresh.message)).toContain("plan model leading");
+    expect(state.writes).toHaveLength(1);
+  });
+
+  it("writes at once a chain that puts the plan first, and any chain on an instance with no plan", async () => {
+    expect(await run({ action: "set_default", models: [PLAN, KEY] })).toMatchObject({ status: "ok" });
+    expect(state.table).toEqual({ default: { models: [PLAN, KEY] } });
+    state.table = { default: { models: [KEY] } };
+    state.models = PLAN_AND_KEY.filter((row) => row.billing === "pay_per_use");
+    expect(await run({ action: "set_agent", agentId: "helper", models: [KEY] })).toMatchObject({ status: "ok" });
+    expect(listPermissionRequests()).toEqual([]);
+  });
+});

@@ -14,7 +14,9 @@
 
 import { formatChainEntry, splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import type { DecidingLevel } from "../../canon/model-routability.js";
+import { billingPhraseOfRow, isBillingPhrase, phraseCanBill } from "../../canon/billing-phrase.js";
 import {
+  CHAT_ROUTE_SETTING,
   MODEL_DEFAULT_SETTINGS,
   MODEL_DEFAULT_SETTING_PHRASES,
   isModelDefaultSetting,
@@ -39,8 +41,13 @@ import type {
 } from "../../gateway/server-methods/model-purposes.js";
 import { accountKindServed } from "../model-billing.js";
 import { isListedKind, type ListedKind } from "../routing/kind-resolver.js";
+import { billingRowsPutAhead, chainAt, type RoutingTable, withRouteAt } from "./routing-chain-order.js";
 
-export type ModelDefaultChange = Extract<PermissionRequestChange, { kind: "model-default" }>;
+/** What a `model-default` card carries: one of the instance's defaults, or a chat route (the routing tool's). */
+export type ModelDefaultRequest = Extract<PermissionRequestChange, { kind: "model-default" }>;
+/** One of the instance's model defaults, as `models set` asks it. */
+export type ModelDefaultChange = Extract<ModelDefaultRequest, { setting: ModelDefaultSetting }>;
+type ChatRouteChange = Extract<ModelDefaultRequest, { setting: typeof CHAT_ROUTE_SETTING }>;
 
 /** A change resolved against the live lists, with what writing it needs. */
 export type ResolvedModelDefault = {
@@ -60,6 +67,11 @@ export type ResolvedModelDefault = {
    * one does. A background pick is an automatic choice, so making such a row one is the operator's.
    */
   keptOutBy?: Extract<DecidingLevel, "account" | "blocked">;
+  /**
+   * A kind's first row that bills per use, put ahead of the kind's rows in the operator's plan: what this write
+   * changes about what bills first. Making it so is the operator's, even for the main agent.
+   */
+  putsAhead?: string[];
 };
 
 export type ResolveResult = { ok: true; resolved: ResolvedModelDefault } | { ok: false; reason: string };
@@ -176,6 +188,38 @@ function notRoutableRefusal(
   };
 }
 
+/**
+ * The rows that bill per use which making `key` the first row of the kind puts ahead of its rows in the operator's
+ * plan, from the kind's own lists (each row's billing phrase, through the canon's `phraseCanBill`). The row itself,
+ * when the lists do not carry it yet, bills as its provider's accounts do.
+ */
+function putsAheadOfPlan(
+  answer: PurposeAnswer | undefined,
+  key: string,
+  accountKind: PurposeProvider["accountKind"],
+): string[] | undefined {
+  const routable = answer?.lists?.routable;
+  if (!routable) {
+    return undefined;
+  }
+  const bills = new Map<string, boolean>();
+  for (const row of [...routable, ...(answer?.lists?.notRoutable ?? [])]) {
+    if (isBillingPhrase(row.billing)) {
+      bills.set(row.key.toLowerCase(), phraseCanBill(row.billing));
+    }
+  }
+  if (!bills.has(key.toLowerCase())) {
+    bills.set(key.toLowerCase(), phraseCanBill(billingPhraseOfRow({ accountKind, keyless: accountKind === undefined })));
+  }
+  const before = routable.map((row) => row.key);
+  const ahead = billingRowsPutAhead({
+    before,
+    after: [key, ...before.filter((other) => other !== key)],
+    canBill: (rowKey) => bills.get(rowKey),
+  });
+  return ahead.length > 0 ? ahead : undefined;
+}
+
 /** A purpose setting: its provider on this installation, usable, and the row. */
 async function resolvePurposeSetting(
   setting: PurposeSetting,
@@ -205,6 +249,7 @@ async function resolvePurposeSetting(
     if (refusal) {
       return refusal;
     }
+    const putsAhead = putsAheadOfPlan(answer, settingId, entry.accountKind);
     return {
       ok: true,
       resolved: {
@@ -217,6 +262,7 @@ async function resolvePurposeSetting(
           ...(entry.accountKind ? { accountKind: entry.accountKind } : {}),
         },
         settingId,
+        ...(putsAhead ? { putsAhead } : {}),
       },
     };
   }
@@ -233,15 +279,12 @@ async function resolvePurposeSetting(
   if (!row) {
     return { ok: false, reason: `${asked} is not one of ${providerName}'s models for ${job}; ${listHint(setting)}` };
   }
-  const refusal = notRoutableRefusal(
-    setting,
-    answer,
-    listKey(setting, { provider: entry.provider, model: row.id }, settingId),
-    job,
-  );
+  const key = listKey(setting, { provider: entry.provider, model: row.id }, settingId);
+  const refusal = notRoutableRefusal(setting, answer, key, job);
   if (refusal) {
     return refusal;
   }
+  const putsAhead = putsAheadOfPlan(answer, key, entry.accountKind);
   return {
     ok: true,
     resolved: {
@@ -256,6 +299,7 @@ async function resolvePurposeSetting(
       settingId,
       ...(row.id !== asked ? { replaced: asked } : {}),
       ...(setting === "embedding" ? { dimensionOptions: row.dimensionOptions ?? [], warning: EMBEDDING_WARNING } : {}),
+      ...(putsAhead ? { putsAhead } : {}),
     },
   };
 }
@@ -373,8 +417,49 @@ export async function resolveModelDefault(input: {
   return await resolvePurposeSetting(setting, ref);
 }
 
+/** The routing table as it stands. */
+async function readRoutingTable(): Promise<RoutingTable> {
+  return (
+    (await withLoopbackGateway((client) => client.request<{ table?: RoutingTable }>("routing.get", {})))?.table ?? {}
+  );
+}
+
+/** A chat route's card can still be written: the route it names is there to write (a rule must exist). */
+async function checkChatRoute(change: ChatRouteChange): Promise<{ ok: true } | { ok: false; reason: string }> {
+  const target = change.route.target;
+  return chainAt(await readRoutingTable(), target).exists
+    ? { ok: true }
+    : { ok: false, reason: `there is no routing rule ${target.slice("rule:".length)} to write the chain on now` };
+}
+
+/**
+ * The approved chat route's card: the chain it carries written on its route, as the routing tool would have written
+ * it (`withRouteAt`), through `routing.set`, which refuses what it refuses for anyone.
+ */
+async function applyChatRouteChange(change: ChatRouteChange): Promise<void> {
+  const checked = await checkChatRoute(change);
+  if (!checked.ok) {
+    throw new Error(`This can't be made now: ${checked.reason}. Nothing was changed.`);
+  }
+  await withLoopbackGateway(async (client) => {
+    const table = (await client.request<{ table?: RoutingTable }>("routing.get", {}))?.table ?? {};
+    await client.request("routing.set", {
+      table: withRouteAt(table, change.route.target, { models: change.route.models }),
+    });
+  });
+}
+
 /** The same change, resolved again now: a request can wait half an hour, and a provider can go meanwhile. */
-export async function resolveModelDefaultChange(change: ModelDefaultChange): Promise<ResolveResult> {
+export async function resolveModelDefaultChange(
+  change: ModelDefaultRequest,
+): Promise<ResolveResult | { ok: true } | { ok: false; reason: string }> {
+  if (change.setting === CHAT_ROUTE_SETTING) {
+    return await checkChatRoute(change);
+  }
+  return await resolveDefaultAgain(change);
+}
+
+async function resolveDefaultAgain(change: ModelDefaultChange): Promise<ResolveResult> {
   const model =
     change.setting === "web-search" && change.model === change.provider
       ? change.provider
@@ -463,8 +548,12 @@ async function applyFirstRow(resolved: ResolvedModelDefault & { change: { settin
  * it, all or nothing. Throws, with words for the card, when it can no longer
  * be made, so the request stays open.
  */
-export async function applyModelDefaultChange(change: ModelDefaultChange): Promise<void> {
-  const again = await resolveModelDefaultChange(change);
+export async function applyModelDefaultChange(change: ModelDefaultRequest): Promise<void> {
+  if (change.setting === CHAT_ROUTE_SETTING) {
+    await applyChatRouteChange(change);
+    return;
+  }
+  const again = await resolveDefaultAgain(change);
   if (!again.ok) {
     throw new Error(`This can't be made now: ${again.reason}. Nothing was changed.`);
   }

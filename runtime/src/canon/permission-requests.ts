@@ -27,6 +27,11 @@
  *   an agent, so it has no target: the asking agent stands in for one. Only
  *   the `models` tool raises it (`models action=set`), after resolving the
  *   model through the catalogue, so the card names what will be stored.
+ *   The same card asks for a CHAT ROUTE written so that a row that bills per
+ *   use comes ahead of the rows in the operator's plan (setting `chat-route`,
+ *   the routing experience): the default chat route, one agent's or one
+ *   rule's. It is an order, not an allow, so approving writes the chain the
+ *   card carries (`route`), as the routing tool would have.
  * - `model-pin`: an agent pinning itself, or what it starts, to a model the
  *   operator keeps out of automatic use (routable model lists plan, phase 3).
  *   Instance-wide like a model default, and raised only by the `models` tool's
@@ -124,6 +129,34 @@ export function isModelDefaultSetting(value: unknown): value is ModelDefaultSett
   return typeof value === "string" && (MODEL_DEFAULT_SETTINGS as readonly string[]).includes(value);
 }
 
+/**
+ * The `model-default` card's chat route: a chain written for the default chat
+ * route (`default`), one agent's (`agent:<id>`) or one rule's (`rule:<id>`),
+ * which puts a row that bills per use ahead of the rows in the operator's plan.
+ * Not one of the defaults `models set` writes: only the routing tool asks it.
+ */
+export const CHAT_ROUTE_SETTING = "chat-route";
+
+/** Where a chat route is written, as the card carries it. */
+const CHAT_ROUTE_TARGET = /^(default|agent:[A-Za-z0-9][A-Za-z0-9._-]{0,63}|rule:[A-Za-z0-9][A-Za-z0-9._:-]{0,127})$/u;
+
+/** One entry of a chain as the routing tool writes it: `provider/model`, a `[level]` or an `@account` on it. */
+const CHAIN_ENTRY = /^[A-Za-z0-9][A-Za-z0-9._:/@+[\]-]{0,255}$/u;
+
+/** The most entries a chat route's chain carries on a card. */
+const CHAT_ROUTE_MAX_ENTRIES = 20;
+
+/** The chat route a card names, in words: "the default chat route", "agent helper's chat route", "the routing rule voice". */
+export function describeChatRouteTarget(target: string): string {
+  if (target === "default") {
+    return "the default chat route";
+  }
+  if (target.startsWith("agent:")) {
+    return `agent ${target.slice("agent:".length)}'s chat route`;
+  }
+  return `the routing rule ${target.slice("rule:".length)}`;
+}
+
 /** What one request asks for. Lists are deduplicated and sorted by `normalizePermissionRequestChange`. */
 export type PermissionRequestChange =
   | { kind: "mode"; mode: PermissionMode }
@@ -147,6 +180,19 @@ export type PermissionRequestChange =
        * shows it beside the provider, so an API key is never approved unseen.
        */
       accountKind?: AccountKind;
+    }
+  | {
+      kind: "model-default";
+      setting: typeof CHAT_ROUTE_SETTING;
+      /** The first row the route puts ahead of the plan's rows: its catalogue provider id, model id and name. */
+      provider: string;
+      model: string;
+      /** The name of the row, or of the rows, put ahead (one short line). */
+      label: string;
+      /** The kind of account that row runs on, so an API key is never approved unseen. */
+      accountKind?: AccountKind;
+      /** The route and the whole chain approving writes, entries as the routing tool writes them. */
+      route: { target: string; models: string[] };
     }
   | {
       kind: "model-pin";
@@ -211,6 +257,49 @@ function names(value: unknown): string[] | null {
   return Array.from(new Set(trimmed)).toSorted();
 }
 
+/** A `model-default` card for a chat route, as the routing tool raises it, or the reason it is refused. */
+function normalizeChatRouteChange(
+  raw: Record<string, unknown>,
+): { ok: true; change: PermissionRequestChange } | { ok: false; reason: string } {
+  const provider = typeof raw.provider === "string" ? raw.provider.trim() : "";
+  const model = typeof raw.model === "string" ? raw.model.trim() : "";
+  if (!NAME.test(provider) || !MODEL_ID.test(model)) {
+    return { ok: false, reason: "provider and model are a catalogue provider id and model id" };
+  }
+  const label = typeof raw.label === "string" ? raw.label.trim() : "";
+  if (!label || label.length > 120 || /[\r\n]/u.test(label)) {
+    return { ok: false, reason: "label is the model's name, one short line" };
+  }
+  const route = raw.route && typeof raw.route === "object" ? (raw.route as Record<string, unknown>) : undefined;
+  const target = typeof route?.target === "string" ? route.target.trim() : "";
+  const models = Array.isArray(route?.models) ? route.models : [];
+  if (!CHAT_ROUTE_TARGET.test(target)) {
+    return { ok: false, reason: 'a chat route is "default", "agent:<id>" or "rule:<id>"' };
+  }
+  if (
+    models.length === 0 ||
+    models.length > CHAT_ROUTE_MAX_ENTRIES ||
+    !models.every((entry) => typeof entry === "string" && CHAIN_ENTRY.test(entry))
+  ) {
+    return { ok: false, reason: `a chat route's chain is 1 to ${CHAT_ROUTE_MAX_ENTRIES} provider/model entries` };
+  }
+  const accountKind = (ACCOUNT_KINDS as readonly unknown[]).includes(raw.accountKind)
+    ? (raw.accountKind as AccountKind)
+    : undefined;
+  return {
+    ok: true,
+    change: {
+      kind: "model-default",
+      setting: CHAT_ROUTE_SETTING,
+      provider,
+      model,
+      label,
+      ...(accountKind ? { accountKind } : {}),
+      route: { target, models: models as string[] },
+    },
+  };
+}
+
 /**
  * A change as the tool and the RPC accept it, or the reason it is refused.
  * A change that asks for nothing is refused: there would be nothing to approve.
@@ -265,6 +354,9 @@ export function normalizePermissionRequestChange(
       return { ok: true, change: { kind: "sandbox-admin", enabled: raw.enabled } };
     }
     case "model-default": {
+      if (raw.setting === CHAT_ROUTE_SETTING) {
+        return normalizeChatRouteChange(raw);
+      }
       if (!isModelDefaultSetting(raw.setting)) {
         return { ok: false, reason: `setting must be one of ${MODEL_DEFAULT_SETTINGS.join(", ")}` };
       }
@@ -360,6 +452,9 @@ export function describePermissionChangeAsked(change: PermissionRequestChange): 
     case "sandbox-admin":
       return change.enabled ? "manage other sandboxes as admin" : "stop managing other sandboxes";
     case "model-default":
+      if (change.setting === CHAT_ROUTE_SETTING) {
+        return `put ${change.label}, which bills per use, ahead of the models in your plan in ${describeChatRouteTarget(change.route.target)}`;
+      }
       // A new first embedding model rebuilds an index that is built on another model; the operator reads that before approving,
       // and approving is the confirmation (routable model lists plan, phase 7).
       return `make ${modelDefaultSubject(change)} ${MODEL_DEFAULT_SETTING_PHRASES[change.setting]}${
@@ -375,8 +470,29 @@ export function describePermissionChangeAsked(change: PermissionRequestChange): 
 }
 
 /** The model a `model-default` change names, with the effort a pick carries: "GPT-6 Luna at low". */
-function modelDefaultSubject(change: Extract<PermissionRequestChange, { kind: "model-default" }>): string {
+function modelDefaultSubject(
+  change: Extract<PermissionRequestChange, { kind: "model-default"; setting: ModelDefaultSetting }>,
+): string {
   return change.effort ? `${change.label} at ${change.effort}` : change.label;
+}
+
+/** What the asking agent is told once a chat route's card is settled. */
+function describeChatRouteOutcome(
+  change: Extract<PermissionRequestChange, { setting: typeof CHAT_ROUTE_SETTING }>,
+  status: Exclude<PermissionRequestStatus, "pending">,
+): string {
+  const route = describeChatRouteTarget(change.route.target);
+  switch (status) {
+    case "approved":
+      return `The operator approved your request: ${route} now tries ${change.label} before the models in your plan. Continue the task.`;
+    case "denied":
+      return `The operator said no to putting ${change.label} ahead of the models in your plan in ${route}. Nothing changed. Continue the task without it.`;
+    case "expired":
+      return (
+        `Nobody answered the request to put ${change.label} ahead of the models in your plan in ${route} in time, so nothing changed. ` +
+        "Continue the task without it, and ask again only if you still need it."
+      );
+  }
 }
 
 export type PermissionRequestParties = {
@@ -414,6 +530,9 @@ export function describePermissionRequestOutcome(
     return describeShareRequestOutcome(change, status, outcomeData);
   }
   if (change.kind === "model-default") {
+    if (change.setting === CHAT_ROUTE_SETTING) {
+      return describeChatRouteOutcome(change, status);
+    }
     // About the instance, not an agent: "X is now the default speech model", never "you can now make".
     const subject = modelDefaultSubject(change);
     const setting = MODEL_DEFAULT_SETTING_PHRASES[change.setting];
