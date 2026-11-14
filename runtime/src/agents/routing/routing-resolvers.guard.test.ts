@@ -70,8 +70,14 @@ const ORDERING: Allowed = new Map([
   ["src/catalog/curated-models.ts", "resolver: the catalogue's default orders, which the two resolvers read"],
   ["src/canon/provider-preference.ts", "resolver: the subscription step, the canon's order that resolveRoute takes"],
   ["src/agents/model-fallback.ts", "resolver: the walk takes resolveRoute's own subscription step again for a pin"],
-  ["src/agents/auto-model/run.ts", "resolver: Auto's candidates in resolveRoute's provider order, each asked of the rule"],
-  ["src/agents/auto-model/available.ts", "resolver: whether Auto has a model to choose, asked as Auto's candidates are"],
+  [
+    "src/agents/auto-model/run.ts",
+    "resolver: Auto's candidates in resolveRoute's provider order, each asked of the rule",
+  ],
+  [
+    "src/agents/auto-model/available.ts",
+    "resolver: whether Auto has a model to choose, asked as Auto's candidates are",
+  ],
   ["src/image-generation/image-kind.ts", "resolver: making images' rows for the kind resolver"],
   ["src/agents/tools/pdf-kind.ts", "resolver: reading PDFs' rows for the kind resolver"],
   ["src/judge/service.ts", "resolver: decision models' rows for the kind resolver"],
@@ -81,13 +87,25 @@ const ORDERING: Allowed = new Map([
   ["src/plugins/web-search-providers.runtime.ts", "resolver: the search plugins, handed over in their declared order"],
   ["src/image-generation/runtime.ts", "not a choice: names the catalogue's first image model in an error's example"],
   ["src/gateway/server-methods/model-purposes.ts", "not a choice: the pages' rows, from the orders the resolver reads"],
-  ["src/agents/harness-model.ts", "on purpose: a harness runs on the provider chosen for it; its model is asked of the rule"],
+  [
+    "src/agents/harness-model.ts",
+    "on purpose: a harness runs on the provider chosen for it; its model is asked of the rule",
+  ],
   ["src/agents/kimi-harness-config.ts", "on purpose: Kimi's harness runs on Kimi; its model is asked of the rule"],
-  ["src/judge/judgement-providers.ts", "4.0.30: the decisions endpoints' order is applied before the resolver (row 53)"],
-  ["src/judge/decisions-endpoints.ts", "4.0.30: the decisions endpoints' order by the operator's provider order (row 53)"],
+  [
+    "src/judge/judgement-providers.ts",
+    "4.0.30: the decisions endpoints' order is applied before the resolver (row 53)",
+  ],
+  [
+    "src/judge/decisions-endpoints.ts",
+    "4.0.30: the decisions endpoints' order by the operator's provider order (row 53)",
+  ],
   ["src/commands/onboard-search.ts", "4.0.30: the setup wizard's own search order, written to its setting (row 60)"],
   ["src/agents/model-selection.ts", "4.0.30: a bare model id takes its provider by the provider order (row 49)"],
-  ["src/cron/isolated-agent/model-selection.ts", "4.0.30: a scheduled job's floor takes a bare id's provider (rows 41, 49)"],
+  [
+    "src/cron/isolated-agent/model-selection.ts",
+    "4.0.30: a scheduled job's floor takes a bare id's provider (rows 41, 49)",
+  ],
 ]);
 
 const PICKING: Allowed = new Map([
@@ -114,7 +132,10 @@ const PICKING: Allowed = new Map([
   ["src/web-search/connection.ts", "4.0.30: a search provider's account does not read the stored place yet (lane 3)"],
   ["src/memory/embedding-probe.ts", "4.0.30: an embedding account does not read the stored place yet (lane 3)"],
   ["src/memory/embeddings-ollama.ts", "4.0.30: an embedding account does not read the stored place yet (lane 3)"],
-  ["src/memory/embeddings-on-connection.ts", "4.0.30: an embedding account does not read the stored place yet (lane 3)"],
+  [
+    "src/memory/embeddings-on-connection.ts",
+    "4.0.30: an embedding account does not read the stored place yet (lane 3)",
+  ],
   ["src/voice/connection.ts", "4.0.30: a live call's account does not read the stored place yet (lane 3)"],
   ["extensions/telegram/src/sticker-cache.ts", "4.0.30: sticker descriptions try the chat model's key first (row 71)"],
   ["extensions/voice-call/src/webhook.ts", "4.0.30: telephony's transcription is fixed to OpenAI (row 86)"],
@@ -132,8 +153,14 @@ const JUDGING: Allowed = new Map([
   ["src/gateway/kind-lists-seed.ts", "not a choice: the boot seed writes an old pick first in a kind's order"],
   ["src/tts/tts.ts", "not a choice: /tts provider writes the order, after asking the resolver's answer"],
   ["src/agents/not-routable-annotation.ts", "resolver: models.list's marks, each asked of the canon"],
-  ["src/gateway/server-methods/routing.ts", "not a choice: routing.get reports the switches; the chain gate takes them"],
-  ["src/gateway/server-methods/routing-kind-lists.ts", "not a choice: reports a kind's switches, refuses an agent's lift"],
+  [
+    "src/gateway/server-methods/routing.ts",
+    "not a choice: routing.get reports the switches; the chain gate takes them",
+  ],
+  [
+    "src/gateway/server-methods/routing-kind-lists.ts",
+    "not a choice: reports a kind's switches, refuses an agent's lift",
+  ],
   ["src/migrations/2026-11-14-account-places-per-kind.ts", "not a choice: the 4.0.29 upgrade's frozen reading"],
   ["src/agents/routing/diagnostics-not-routable.ts", "4.0.30: the chain write gate tests the blocked set itself"],
 ]);
@@ -232,7 +259,10 @@ describe("the two resolvers and the one rule", () => {
   it("gives every exception one of the four kinds of rule", () => {
     for (const reader of READERS) {
       for (const [file, rule] of reader.allowed) {
-        expect(CATEGORIES.some((category) => rule.startsWith(`${category}: `)), file).toBe(true);
+        expect(
+          CATEGORIES.some((category) => rule.startsWith(`${category}: `)),
+          file,
+        ).toBe(true);
       }
     }
   });

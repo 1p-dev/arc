@@ -4,7 +4,11 @@ import { readKindLists, readKindSeed, setModelSwitch, writeKindLists, writeKindS
 import { curatedDispatchModelId, curatedKindDispatchId } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { resolveAgentModelFallbackValues, resolveAgentModelPrimaryValue } from "../config/model-input.js";
-import { RETIRED_ONE_PICK_KEY_PATHS, type RetiredOnePicks, retiredOnePicksOf } from "../config/retired-one-pick-keys.js";
+import {
+  RETIRED_ONE_PICK_KEY_PATHS,
+  type RetiredOnePicks,
+  retiredOnePicksOf,
+} from "../config/retired-one-pick-keys.js";
 import type { AgentModelConfig } from "../config/types.agents-shared.js";
 import { getImageGenerationProvider } from "../image-generation/provider-registry.js";
 import { formatErrorMessage } from "../infra/errors.js";
