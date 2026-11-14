@@ -621,7 +621,7 @@ export function describePermissionChangeAsked(change: PermissionRequestChange): 
     case "model-default":
       if (change.setting === CHAT_ROUTE_SETTING) {
         if (change.outsideRouting) {
-          return `use ${change.label}, which is outside the routing list and may bill per token, in ${describeChatRouteTarget(change.route.target)}, so that it reads ${change.route.models.join(", ")}`;
+          return `use ${change.label}, which is used only when picked and may bill per use, in ${describeChatRouteTarget(change.route.target)}, so that it reads ${change.route.models.join(", ")}`;
         }
         return `put ${change.label}, which bills per use, ahead of the models in your plan in ${describeChatRouteTarget(change.route.target)}, so that it reads ${change.route.models.join(", ")}`;
       }
@@ -640,9 +640,9 @@ export function describePermissionChangeAsked(change: PermissionRequestChange): 
     case "model-pin":
       return `use ${change.label}, which is used only when picked, for itself or for what it starts`;
     case "model-allow":
-      return `let Player One use ${change.label} by itself for ${routingKindWords(change.routingKind)}, although it is outside the routing list and may bill per token`;
+      return `let Player One use ${change.label} by itself for ${routingKindWords(change.routingKind)}, although it is used only when picked and may bill per use`;
     case "account-place":
-      return `let Player One use the account ${change.label} by itself for ${routingKindWords(change.routingKind)}, which may bill per token`;
+      return `let Player One use the account ${change.label} by itself for ${routingKindWords(change.routingKind)}, which may bill per use`;
     case "share":
       return describeShareChangeAsked(change);
   }

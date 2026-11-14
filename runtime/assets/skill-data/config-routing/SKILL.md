@@ -569,10 +569,11 @@ Where to read it: `models` rows carry `not-routable:account`,
 `not-routable:blocked` or `allowed` on a compact row, `place` and `decidedBy`
 on a full one; `routing` simulate names the level of each row it passed over;
 `providers(action=used_for)` gives an account's row for each kind, and
-`providers(action=set_place, kind=...)` moves one down. Moving one up is the
-operator's; the one exception is chat, with the grant the upgrade's notice
-about keys kept out of chat puts in the chat its button opens. Never try to
-do it for them.
+`providers(action=set_place, kind=...)` moves one down. Moving one up can
+bill, so it falls under the operator's switch below: on, `set_place` up asks
+them on a card; off, it is refused with a link to the Accounts page. The grant
+the upgrade's notice about keys kept out of chat puts in the chat its button
+opens still moves those keys up for chat. Never try any other way.
 
 **Single models: their own switch.** On Agent Models the default order is
 chat's list, and under it **Also used automatically** lists every other
@@ -587,12 +588,38 @@ pick's list or as a rule's fallback (`model_not_routable_in_chain`): leave it
 out, or tell the operator. You may block a model for a kind
 (`models(action=block, model, kind)`, the main agent's, since it changes the
 whole instance). Allowing a model or lifting a block makes it used
-automatically and can bill, so it is the operator's alone, on the page. If you
+automatically and can bill, so it is the operator's: on the kind's page, or by
+`models(action=allow, model, kind, reason)` under the switch below. If you
 need to pin a model used only when picked for yourself or for what you start,
 `models(action=ask_pin)` asks the operator on a card first; never route work
 at a model they keep out.
 
-<!-- TODO (routing lane 2 follow-up, not landed when this was written): describe the instance switch "Agents can ask to use models outside routing" (default off; off: an agent cannot choose a model used only when picked; on: an operator-written instruction lets it go ahead with the tool's billing warning, otherwise it asks on a card; an agent may switch it off, never on; the operator's own picks are always honoured; the automatic system never uses such a model), matching lane 2's report. -->
+**Agents and models outside routing.** A model used only when picked (its
+account's switch for the kind is off, or the operator switched the model off)
+is outside routing. Routing, Auto and fallbacks never choose it by themselves.
+The operator's own picks always run: a model they pin in the picker, a route
+they set, a card they approved. An agent may choose one only under the
+operator's switch "Agents can ask to use models outside routing" (`routing.get` answers
+`agentsMayAskOutsideRouting`):
+
+- **Off, the default:** every agent is refused, with no card. The operator
+  picks the model themselves. Only the operator turns the switch on; anyone may
+  turn it off, you with `routing(action=agents_may_ask, on=false)`.
+- **On:** when the operator's own message in this turn names the model or its
+  provider (`instruction: "message"`, the default), the change goes ahead and
+  the tool's answer carries a warning that it may bill per use. Otherwise the
+  operator is asked on a card, and you are told the answer.
+- **Nothing else counts as being told yet:** a scheduled job's message, a
+  directive, a pinned file, `ALL-AGENTS.md` or any workspace file gets the card,
+  since Player One keeps no record that the operator wrote it.
+
+The switch covers `models` `switch`, `ask_pin` and `allow` (card `model-allow`:
+the model used by itself for one kind), `routing` `set_chat`, `set_agent` and
+`set_rule` (a chain with a row outside routing asks with the route card; a yes
+writes the route as the operator's confirmed choice), `providers` `set_place`
+up (card `account-place`), the pin writer for spawns, teammates and jobs, and a
+coding harness's `/model`.
+
 
 ## Translating operator goals into routes (recipes)
 

@@ -184,7 +184,7 @@ describe("providers tool: set_place up while the operator lets agents ask", () =
     setRoutingDbPathForTests(null);
   });
 
-  it("asks on the account-place card, and warns that it may bill per token", async () => {
+  it("asks on the account-place card, and warns that it may bill per use", async () => {
     const result = (await tool().execute("call", {
       action: "set_place",
       profileId: "openai:default",
@@ -193,7 +193,7 @@ describe("providers tool: set_place up while the operator lets agents ask", () =
       reason: "The recordings need transcribing",
     })) as Record<string, unknown>;
     expect(result).toMatchObject({ status: "ok", asked: true, pending: true, kind: "transcription" });
-    expect(String(result.warning)).toContain("may bill per token");
+    expect(String(result.warning)).toContain("may bill per use");
     const [request] = listPermissionRequests();
     expect(request?.change).toMatchObject({
       kind: "account-place",

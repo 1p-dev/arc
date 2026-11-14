@@ -97,11 +97,11 @@ describe("an agent routing a chat, an agent or a rule at a model outside routing
   it("asks on a card for its own chat's route, and the yes writes it as the operator's confirmed choice", async () => {
     const result = await run({ action: "set_chat", models: [KEPT, "anthropic/opus"], reason: "The review needs it" });
     expect(result).toMatchObject({ status: "ok", pending: true, route: `chat:${CHAT}`, outsideRouting: [KEPT] });
-    expect(String(result.warning)).toContain(`${KEPT} is outside the routing list`);
+    expect(String(result.warning)).toContain(`${KEPT} is used only when picked`);
     expect(writes).toEqual([]);
     const [request] = listPermissionRequests();
     expect(request?.question).toContain(
-      "which is outside the routing list and may bill per token, in this chat's own route",
+      "which is used only when picked and may bill per use, in this chat's own route",
     );
     await resolvePermissionRequest({ id: request?.id ?? "", decision: "approve", resolvedBy: "operator" });
     expect(getSessionRouteEntry(CHAT)).toEqual({ use: { models: [KEPT, "anthropic/opus"] }, setBy: "confirmed" });
@@ -139,7 +139,7 @@ describe("an agent routing a chat, an agent or a rule at a model outside routing
     grantModelPin(KEPT, Date.now() + 60_000);
     const result = await run({ action: "set_chat", models: [KEPT] });
     expect(result).toMatchObject({ status: "ok" });
-    expect(String(result.warning)).toContain(`${KEPT} is outside the routing list`);
+    expect(String(result.warning)).toContain(`${KEPT} is used only when picked`);
     expect(getSessionRouteEntry(CHAT)).toEqual({ use: { models: [KEPT] }, setBy: "confirmed" });
     expect(await run({ action: "set_chat", models: [KEPT], reason: "x" })).toMatchObject({ pending: true });
   });

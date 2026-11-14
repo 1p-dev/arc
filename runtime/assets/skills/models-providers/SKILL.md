@@ -119,10 +119,12 @@ single tool loads in the same turn.
   - `action: "ignore", model: "provider/model-id"`: makes automatic routing skip that model instance-wide. `action: "unignore"` clears either a manual ignore or an automatic availability quarantine. Both leave the model available for explicit manual selection. Catalogue rows expose this as `route:ignored` / `route:quarantined` in compact format and `automaticRouting` in full format.
   - `action: "effort_defaults"` reads the instance-wide effort defaults; `action: "set_effort_default"` writes one, global or per model.
 
-  - `action: "ask_pin", model: "provider/model-id", reason: "..."`: a model flagged `not-routable:blocked` (the operator switched it off for chat, under Also used automatically on Agent Models) or `not-routable:account` (its account is kept out of chat, on the Accounts page) is used only when picked. It still serves when chosen on purpose, but an agent that pins it for itself, or for what it starts (a switch, a spawn, a teammate, a job's model), asks first: this puts a card in the chat and you are told the answer. A yes covers one pin within 30 minutes; try the switch or the spawn again then. A single call that names a model, such as one image, needs no card.
-  - `action: "block", model: "provider/model-id", kind: "..."` (chat when left out): switches one model off for a kind, so it is used only when picked from then on. Moving down never bills, so no card is needed, but it changes the whole instance and is the main agent's alone. No action allows a model or lifts a block: that makes it used automatically and can bill, so it is the operator's alone, on the kind's page (Agent Models for chat), which asks once. Tell the operator, or `ask_pin` for a lasting choice of your own.
+  - `action: "ask_pin", model: "provider/model-id", reason: "..."`: a model flagged `not-routable:blocked` (the operator switched it off for chat, under Also used automatically on Agent Models) or `not-routable:account` (its account is kept out of chat, on the Accounts page) is used only when picked. It still serves when chosen on purpose, but an agent that pins it for itself, or for what it starts (a switch, a spawn, a teammate, a job's model), needs the operator's switch "Agents can ask to use models outside routing" on. With it off you are refused and no card can ask. With it on, a `switch` the operator's own message in this turn names goes ahead with a billing warning; otherwise `ask_pin` puts a card in the chat and you are told the answer. A yes covers one pin within 30 minutes, and `switch` honours it; try the switch or the spawn again then. A single call that names a model, such as one image, needs no card.
+  - `action: "block", model: "provider/model-id", kind: "..."` (chat when left out): switches one model off for a kind, so it is used only when picked from then on. Moving down never bills, so no card is needed, but it changes the whole instance and is the main agent's alone.
+  - `action: "allow", model: "provider/model-id", kind: "...", reason: "..."`: asks the operator to let Player One use one model by itself for a kind, although it may bill per use (card `model-allow`; a yes sets the model's "always" switch). It goes ahead at once, with a billing warning, when the operator's own message in this turn names it, and is refused while their switch is off. Lifting a block is the same act. The operator can also do it on the kind's page (Agent Models for chat), which asks once.
 
-<!-- TODO (routing lane 2 follow-up, not landed when this was written): describe the instance switch "Agents can ask to use models outside routing" (default off; off: an agent cannot choose a model used only when picked; on: an operator-written instruction lets it go ahead with the tool's billing warning, otherwise it asks on a card; an agent may switch it off, never on; the operator's own picks are always honoured; the automatic system never uses such a model), matching lane 2's report. -->
+**Models outside routing.** Routing, Auto and fallbacks never choose a model used only when picked, and the operator's own picks always run. An agent chooses one only under the operator's switch "Agents can ask to use models outside routing", off by default: off, every agent is refused; on, the operator's own message in this turn (`instruction: "message"`, the default) lets the change go ahead with a warning that it may bill per use, and anything else asks on a card. A scheduled job, a directive, a pinned file or any workspace file does not count as the operator's word yet. Only the operator turns the switch on; you may turn it off with `routing(action=agents_may_ask, on=false)`. `config-routing` has the whole rule.
+
 
 Every active agent has this tool, and `list`, `pick`, `levels`, `effort_defaults` and `switch` are open to all of them. `ignore`, `unignore`, `block` and `set_effort_default` change the whole instance, so they are the main agent's alone — any other agent is refused by name and told to ask the operator or main. `set` changes the instance too: the main agent's applies, and any other agent's becomes the operator's approval card.
 - **`whoami`** — current identity in full: live model + provider, context-window
@@ -166,10 +168,12 @@ switch.
   (`not_routable`) is yours to do for any kind; when it was the provider's
   last account on for that kind, the models allowed one by one from it are
   switched off too, and the answer names them. Moving it UP can bill, so it
-  is refused with a link to the Accounts page: the operator switches it on
-  there, in the account's Used for panel, which asks once. The one exception
-  is chat with the grant the upgrade's notice about kept-out keys puts in the
-  chat its button opens.
+  falls under the operator's switch "Agents can ask to use models outside routing": on, it asks them on a card
+  (`account-place`; pass `reason`), or goes ahead with a billing warning when
+  their message in this turn names the provider; off, it is refused with a
+  link to the Accounts page, where the operator switches it on in the account's
+  Used for panel. The grant the upgrade's notice about kept-out keys puts in
+  the chat its button opens still moves those keys up for chat.
 - A subscription, an included account and a free provider are used
   automatically for every kind they serve. An API key starts only when picked
   for a kind a plan already covers.

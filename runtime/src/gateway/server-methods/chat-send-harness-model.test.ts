@@ -236,7 +236,7 @@ describe("what running it does and says", () => {
     expect(asked).toEqual(["anthropic/claude-sonnet-5-5"]);
     expect(outcome).toEqual({
       notice:
-        "Model not changed: anthropic/claude-sonnet-5-5 is outside the routing list and may bill per token, and the operator has not allowed agents to use models outside routing, so only the operator can pin it, from the model picker.",
+        "Model not changed: anthropic/claude-sonnet-5-5 is used only when picked and may bill per use, and the operator has not allowed agents to ask for it (\"Agents can ask to use models outside routing\" is off), so only the operator can pin it, from the model picker.",
       changed: false,
       lineDrawn: false,
       inChat: true,
@@ -268,7 +268,7 @@ describe("what running it does and says", () => {
     granted = true;
     const second = await run();
     expect(second.changed).toBe(true);
-    expect(second.notice).toContain("may bill per token");
+    expect(second.notice).toContain("may bill per use");
     expect(d.spendGrant).toHaveBeenCalledWith("anthropic", "claude-sonnet-5-5");
   });
 

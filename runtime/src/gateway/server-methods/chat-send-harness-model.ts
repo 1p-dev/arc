@@ -3,6 +3,7 @@ import { modelKey } from "../../agents/model-key.js";
 import { readChatRowJudge } from "../../agents/routing/chat-row-routability.js";
 import { hasModelPinGrant, readAgentsMayAskOutsideRouting, redeemModelPinGrant } from "../../agents/routing/store.js";
 import { resolveAgentProviderConnectedRefusal } from "../../agents/session-model-authority.js";
+import { AGENTS_MAY_ASK_SWITCH_NAME } from "../../agents/tools/routing-row-words.js";
 import { extractModelDirective } from "../../auto-reply/model.js";
 import { loadConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
@@ -275,7 +276,7 @@ export async function runHarnessModelCommand(params: {
     if (outsideRouting) {
       if (!deps.agentsMayAsk()) {
         return refused(
-          `Model not changed: ${ref} is outside the routing list and may bill per token, and the operator has not allowed agents to use models outside routing, so only the operator can pin it, from the model picker.`,
+          `Model not changed: ${ref} is used only when picked and may bill per use, and the operator has not allowed agents to ask for it ("${AGENTS_MAY_ASK_SWITCH_NAME}" is off), so only the operator can pin it, from the model picker.`,
         );
       }
       if (!deps.hasGrant(found.provider, found.id)) {
@@ -287,8 +288,8 @@ export async function runHarnessModelCommand(params: {
         });
         return refused(
           asked.ok
-            ? `Model not changed yet: ${ref} is outside the routing list and may bill per token, so the operator was asked on a card in this chat. Send /model ${ref} again once they approve.`
-            : `Model not changed: ${ref} is outside the routing list and may bill per token, and the operator could not be asked (${asked.reason}).`,
+            ? `Model not changed yet: ${ref} is used only when picked and may bill per use, so the operator was asked on a card in this chat. Send /model ${ref} again once they approve.`
+            : `Model not changed: ${ref} is used only when picked and may bill per use, and the operator could not be asked (${asked.reason}).`,
         );
       }
     }
@@ -301,7 +302,7 @@ export async function runHarnessModelCommand(params: {
       // The operator's yes was for one pin: this one.
       deps.spendGrant(found.provider, found.id);
       return {
-        notice: `Model set to ${ref} for this chat, as the operator approved. It is outside the routing list and may bill per token.`,
+        notice: `Model set to ${ref} for this chat, as the operator approved. It is used only when picked and may bill per use.`,
         changed: true,
         lineDrawn: false,
         inChat,

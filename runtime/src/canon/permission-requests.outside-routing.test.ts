@@ -26,7 +26,7 @@ describe("the cards for a choice outside routing", () => {
       return;
     }
     expect(describePermissionRequest(parties, parsed.change)).toBe(
-      "Nova asks to let Player One use GPT-6 by itself for chat, although it is outside the routing list and may bill per token",
+      "Nova asks to let Player One use GPT-6 by itself for chat, although it is used only when picked and may bill per use",
     );
     expect(describePermissionRequestOutcome(parties, parsed.change, "approved")).toContain("now uses GPT-6 by itself");
   });
@@ -60,7 +60,7 @@ describe("the cards for a choice outside routing", () => {
       return;
     }
     expect(describePermissionRequest(parties, parsed.change)).toBe(
-      "Nova asks to use openai/gpt-6, which is outside the routing list and may bill per token, in this chat's own route, so that it reads openai/gpt-6",
+      "Nova asks to use openai/gpt-6, which is used only when picked and may bill per use, in this chat's own route, so that it reads openai/gpt-6",
     );
   });
 });

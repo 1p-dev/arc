@@ -119,7 +119,7 @@ describe("models ask_pin", () => {
         "Helper asks to use Fixture Pin Flagship, which is used only when picked, for itself or for what it starts",
     });
     // The answer warns that it bills per token and is not to be done unasked, and names the switch's state.
-    expect(String(result.warning)).toContain(`${FLAGSHIP} is outside the routing list`);
+    expect(String(result.warning)).toContain(`${FLAGSHIP} is used only when picked`);
     expect(String(result.warning)).toContain("bill per token");
     expect(String(result.warning)).toContain("Do not choose a model like this unless the operator asked for it.");
     expect(String(result.warning)).toContain("has allowed agents to ask");
@@ -192,7 +192,7 @@ describe("models ask_pin when the operator named the model, and the switch", () 
     releaseText = holdRunOperatorText(RUN, "Use Fixture Pin Flagship.");
     const result = await ask({ model: FLAGSHIP, reason: "x" });
     expect(result).toMatchObject({ status: "error", error: "outside_routing_off" });
-    expect(String(result.message)).toContain("has not allowed agents to use models outside routing");
+    expect(String(result.message)).toContain("has not allowed agents to ask for it");
     expect(String(result.message)).toContain("The operator can pick it in the model picker.");
     expect(listPermissionRequests()).toEqual([]);
     expect(redeemModelPinGrant(FLAGSHIP)).toBe(false);

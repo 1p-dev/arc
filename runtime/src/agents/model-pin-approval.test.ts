@@ -68,7 +68,7 @@ describe("an agent's pin to a model kept out of automatic use", () => {
     setAgentsMayAskOutsideRouting(false);
     const refusal = resolveAgentNotRoutablePinRefusal({ provider: "openai", model: "gpt-6" });
     expect(refusal?.message).toBe(formatNotRoutablePinRefusal("openai/gpt-6", "model", false));
-    expect(refusal?.message).toContain("has not allowed agents to use models outside routing");
+    expect(refusal?.message).toContain("has not allowed agents to ask for it");
     expect(refusal?.message).not.toContain("ask_pin");
   });
 
