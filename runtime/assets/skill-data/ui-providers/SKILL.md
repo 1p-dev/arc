@@ -30,7 +30,7 @@ Player One only uses by itself what the operator already pays for. Anything that
 - **Switching on a use that can bill asks once**, in the same dialog every page uses, naming who bills. Switching anything off writes at once; when it was the provider's last account on for that kind, the models allowed one by one from it are switched off too, and the page says how many.
 - **Memory search is bound to its index.** Switching memory search off on the last account of a provider a memory index is built on asks first: it names the index, what it is built on and what it would be rebuilt on, since search matches by text until the rebuild finishes. A yes switches it off and starts that rebuild; "Keep it on" writes nothing. An agent cannot switch it off there.
 - **An account with nothing that can bill shows one line** ("Used for Chat, Describing images and Reading PDFs. All in your plan.") and opens on request. One with a use that can bill, or a kind switched off, is open.
-- **The top line** says how many uses can add to a bill and on which account, each with **Show**, which opens that account's panel. It also names any kind an account serves that nothing is used for automatically. A link to `/admin/accounts?account=<provider>:<label>` opens that account's panel.
+- **The top line** is one collapsed line, "N uses can add to a bill" with a chevron (this browser remembers if it was left open); opened, it says which uses and on which account, each with **Show**, which opens that account's panel. It also names any kind an account serves that nothing is used for automatically. A link to `/admin/accounts?account=<provider>:<label>` opens that account's panel.
 
 ## The last step of adding an account
 

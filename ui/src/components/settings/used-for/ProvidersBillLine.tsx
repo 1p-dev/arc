@@ -1,7 +1,10 @@
-import { Info, TriangleAlert } from "lucide-react";
-import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
+import { useState } from "react";
+import { ChevronDown, Info, TriangleAlert } from "lucide-react";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Notice, NoticeText } from "@/components/ui/notice";
 import { usesThatBill, type UsedForRow } from "@/gateway/accountUsedFor";
 import { ROUTING_KIND_LABELS, type RoutingKind } from "@/lib/provider-kinds";
+import { cn } from "@/lib/utils";
 import { listSentence } from "./usedForWords";
 
 /**
@@ -35,12 +38,32 @@ export interface ProvidersBillLineProps {
 const SHOW_CLASS =
   "inline-flex h-7 items-center rounded-full bg-card px-3 text-xs font-medium text-foreground shadow-surface transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11";
 
+/** Whether the viewer left the warning open, kept in this browser. It starts collapsed, and works without storage. */
+export const BILL_LINE_OPEN_KEY = "aa:accountsBillLineOpen";
+
+function readOpen(): boolean {
+  try {
+    return window.localStorage.getItem(BILL_LINE_OPEN_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeOpen(open: boolean) {
+  try {
+    window.localStorage.setItem(BILL_LINE_OPEN_KEY, open ? "1" : "0");
+  } catch {
+    // Storage can be refused (a private window, blocked site data); the panel still opens and closes.
+  }
+}
+
 export function ProvidersBillLine({ accounts, quietKinds, onShow, complete }: ProvidersBillLineProps) {
   const billing = accounts.flatMap((account) => {
     const uses = usesThatBill(account.rows);
     return uses.length > 0 ? [{ ...account, uses }] : [];
   });
   const total = billing.reduce((sum, account) => sum + account.uses.length, 0);
+  const [open, setOpen] = useState(readOpen);
   const quiet =
     quietKinds.length > 0 ? (
       <NoticeText data-quiet-kinds>
@@ -66,28 +89,50 @@ export function ProvidersBillLine({ accounts, quietKinds, onShow, complete }: Pr
       </Notice>
     );
   }
+  const title = total === 1 ? "1 use can add to a bill" : `${total} uses can add to a bill`;
   return (
     <Notice tone="warning" accent data-bill-line="bills">
       <TriangleAlert aria-hidden="true" />
-      <NoticeTitle>{total === 1 ? "1 use can add to a bill" : `${total} uses can add to a bill`}</NoticeTitle>
-      {billing.map((account) => (
-        <NoticeText key={account.profileId} className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span>
-            {listSentence(account.uses.map((use) => ROUTING_KIND_LABELS[use.kind]))}, on {account.name}.
-          </span>
-          <button
-            type="button"
-            onClick={() => onShow(account.profileId)}
-            aria-label={`Show ${account.name}`}
-            className={SHOW_CLASS}
-          >
-            Show
-          </button>
-        </NoticeText>
-      ))}
-      {complete ? null : (
-        <NoticeText data-bill-line-partial>Some accounts could not be read, so there may be more.</NoticeText>
-      )}
+      {/* One line until the viewer opens it; the list of uses and accounts is under it. */}
+      <Collapsible
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          writeOpen(next);
+        }}
+        className="min-w-0"
+      >
+        <CollapsibleTrigger
+          data-bill-line-toggle
+          className="flex w-full items-center gap-2 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11"
+        >
+          <span className="notice-title min-w-0 flex-1">{title}</span>
+          <ChevronDown
+            aria-hidden="true"
+            className={cn("size-4 shrink-0 transition-transform duration-200 motion-reduce:transition-none", open && "rotate-180")}
+          />
+        </CollapsibleTrigger>
+        <CollapsibleContent className="space-y-1.5 pt-1.5">
+          {billing.map((account) => (
+            <NoticeText key={account.profileId} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span>
+                {listSentence(account.uses.map((use) => ROUTING_KIND_LABELS[use.kind]))}, on {account.name}.
+              </span>
+              <button
+                type="button"
+                onClick={() => onShow(account.profileId)}
+                aria-label={`Show ${account.name}`}
+                className={SHOW_CLASS}
+              >
+                Show
+              </button>
+            </NoticeText>
+          ))}
+          {complete ? null : (
+            <NoticeText data-bill-line-partial>Some accounts could not be read, so there may be more.</NoticeText>
+          )}
+        </CollapsibleContent>
+      </Collapsible>
       {quiet}
     </Notice>
   );

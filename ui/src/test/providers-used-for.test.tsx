@@ -9,7 +9,7 @@
  * used for automatically. A move in the list writes an order and nothing else.
  */
 
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => {
@@ -52,6 +52,7 @@ vi.mock("@/components/ModelPickerModal", () => ({ isModelFresh: () => true, mode
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 
 import { ProvidersSection } from "@/components/settings/ProvidersSection";
+import { BILL_LINE_OPEN_KEY } from "@/components/settings/used-for/ProvidersBillLine";
 
 type Row = Record<string, unknown>;
 
@@ -308,16 +309,64 @@ describe("switching memory search off where an index is built", () => {
 });
 
 describe("the top line", () => {
-  it("names each use that can add to a bill with its account, and Show opens that account", async () => {
+  const toggle = () => document.querySelector('[data-bill-line="bills"] [data-bill-line-toggle]') as HTMLElement;
+
+  beforeEach(() => {
+    window.localStorage.removeItem(BILL_LINE_OPEN_KEY);
+  });
+
+  it("starts collapsed, as one line with the count", async () => {
     await renderPage();
     const line = document.querySelector('[data-bill-line="bills"]') as HTMLElement;
     expect(line.textContent).toContain("2 uses can add to a bill");
+    expect(toggle().getAttribute("aria-expanded")).toBe("false");
+    expect(line.textContent).not.toContain("Spoken replies and Memory search, on OpenAI.");
+    expect(within(line).queryByRole("button", { name: "Show OpenAI" })).toBeNull();
+  });
+
+  it("opens on a click to name each use that can add to a bill with its account, and Show opens that account", async () => {
+    await renderPage();
+    fireEvent.click(toggle());
+    const line = document.querySelector('[data-bill-line="bills"]') as HTMLElement;
+    expect(toggle().getAttribute("aria-expanded")).toBe("true");
     expect(line.textContent).toContain("Spoken replies and Memory search, on OpenAI.");
     // Closed by hand, the key's panel opens again from the line.
     fireEvent.click(within(panel("openai:default")).getByRole("button", { expanded: true }));
     expect(kindsIn("openai:default")).toEqual([]);
     fireEvent.click(within(line).getByRole("button", { name: "Show OpenAI" }));
     await waitFor(() => expect(kindsIn("openai:default").length).toBe(5));
+  });
+
+  it("remembers whether it was left open, in this browser", async () => {
+    await renderPage();
+    fireEvent.click(toggle());
+    expect(window.localStorage.getItem(BILL_LINE_OPEN_KEY)).toBe("1");
+    cleanup();
+    await renderPage();
+    expect(toggle().getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(toggle());
+    expect(window.localStorage.getItem(BILL_LINE_OPEN_KEY)).toBe("0");
+    cleanup();
+    await renderPage();
+    expect(toggle().getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("works without storage, collapsed", async () => {
+    const getItem = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    try {
+      await renderPage();
+      expect(toggle().getAttribute("aria-expanded")).toBe("false");
+      fireEvent.click(toggle());
+      expect(toggle().getAttribute("aria-expanded")).toBe("true");
+    } finally {
+      getItem.mockRestore();
+      setItem.mockRestore();
+    }
   });
 
   it("says nothing can add to a bill only when every account answered", async () => {
