@@ -64,7 +64,6 @@ import {
   toFallbackTraceSteps,
 } from "./model-fallback-failure.js";
 import { logModelFallbackDecision } from "./model-fallback-observation.js";
-import { noModelToRunOnFailure } from "./no-model-failure.js";
 import { passOverNotRoutableFallbacks, resolveKeysThatCouldServe } from "./model-fallback-routable.js";
 import type { FallbackAttempt, ModelCandidate } from "./model-fallback.types.js";
 import {
@@ -77,6 +76,7 @@ import {
   resolveModelRefFromString,
   subscriptionAlternativeFor,
 } from "./model-selection.js";
+import { noModelToRunOnFailure } from "./no-model-failure.js";
 import type { FailoverReason } from "./pi-embedded-helpers.js";
 import { isLikelyContextOverflowError } from "./pi-embedded-helpers.js";
 import { isModelSwitchRequest } from "./pi-embedded-runner/run/model-switch-seam.js";

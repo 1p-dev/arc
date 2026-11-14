@@ -1,4 +1,3 @@
-import { newAccountPlace } from "./routability.js";
 import { carryForwardOperatorMetadata } from "../../canon/account-name.js";
 import { type Deadline, deadlineSignal } from "../../infra/timeout.js";
 import { normalizeStringEntries } from "../../shared/string-normalization.js";
@@ -33,6 +32,7 @@ import {
 } from "./oauth-refresh-failure.js";
 import { announceOAuthTerminalTransition } from "./oauth-terminal-events.js";
 import { announceOAuthTransientStreak } from "./oauth-transient-streak.js";
+import { newAccountPlace } from "./routability.js";
 import { publishAuthProfileCredentialUpdate } from "./runtime-credential-updates.js";
 import {
   clearRuntimeAuthProfileStoreSnapshots,

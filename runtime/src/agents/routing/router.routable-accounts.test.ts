@@ -107,7 +107,11 @@ describe("the router reads which accounts may be picked by themselves", () => {
 
   it("does not re-evaluate: a key with no stored place is routable whatever else is connected", () => {
     arrange(store());
-    expect(chainOf(resolveRoute({ cfg: {}, context: {} }))).toEqual(["anthropic/flag-a", "openai/flag-o", "google/flag-g"]);
+    expect(chainOf(resolveRoute({ cfg: {}, context: {} }))).toEqual([
+      "anthropic/flag-a",
+      "openai/flag-o",
+      "google/flag-g",
+    ]);
   });
 
   it("drops a row of a provider placed out from a chain the operator wrote, first row included", () => {
@@ -156,7 +160,13 @@ describe("the router reads which accounts may be picked by themselves", () => {
     arrange({
       version: 1,
       profiles: {
-        "anthropic:max": { type: "oauth", provider: "anthropic", access: "a", refresh: "r", expires: Date.now() + HOUR },
+        "anthropic:max": {
+          type: "oauth",
+          provider: "anthropic",
+          access: "a",
+          refresh: "r",
+          expires: Date.now() + HOUR,
+        },
       },
     });
     expect(chainOf(resolveRoute({ cfg: {}, context: {} }))).toEqual(["anthropic/flag-a"]);
@@ -178,7 +188,12 @@ describe("the router reads which accounts may be picked by themselves", () => {
     expect(connectedProvidersInRoutingOrder({})).toEqual(["anthropic", "openai"]);
     arrange(
       store({
-        accountPlace: { "anthropic:max": "not_routable", "anthropic:work": "not_routable", "openai:key": "not_routable", "google:key": "not_routable" },
+        accountPlace: {
+          "anthropic:max": "not_routable",
+          "anthropic:work": "not_routable",
+          "openai:key": "not_routable",
+          "google:key": "not_routable",
+        },
       }),
     );
     expect(connectedProvidersInRoutingOrder({})).toEqual([]);

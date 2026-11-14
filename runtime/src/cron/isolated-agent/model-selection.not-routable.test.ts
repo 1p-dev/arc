@@ -82,7 +82,9 @@ describe("a cron fire with nothing routable to run on", () => {
       });
       flushRouterCaches();
       prime();
-      const result = await selection({ payload: { kind: "agentTurn", message: "digest", model: "anthropic/flag-a" } as never });
+      const result = await selection({
+        payload: { kind: "agentTurn", message: "digest", model: "anthropic/flag-a" } as never,
+      });
       expect(result).toMatchObject({ ok: true, provider: "anthropic", model: "flag-a" });
     });
   });

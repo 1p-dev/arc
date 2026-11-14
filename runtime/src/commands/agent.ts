@@ -65,7 +65,6 @@ import {
   estimateModelFallbackPendingInputTokens,
   resolveModelFallbackInitialInputTokens,
 } from "../agents/model-fallback-compaction.js";
-import { noModelToRunOnFailure } from "../agents/no-model-failure.js";
 import {
   combineModelFallbackAbortSignals,
   maybeForceDevRateLimit,
@@ -92,6 +91,7 @@ import {
   resolveConfiguredModelRef,
   resolveModelRefFromString,
 } from "../agents/model-selection.js";
+import { noModelToRunOnFailure } from "../agents/no-model-failure.js";
 import { didAgentRunAnswerSuccessfully } from "../agents/pi-embedded-helpers.js";
 import { compactEmbeddedPiSession } from "../agents/pi-embedded-runner/compact.js";
 import { turnCarriesImageInput } from "../agents/pi-embedded-runner/run/images.js";

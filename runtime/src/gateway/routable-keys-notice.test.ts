@@ -17,7 +17,12 @@ import {
 
 const GRANT = "grant-0123456789abcdef"; // secret-scan-ok -- a fixture grant, not a credential
 const INVENTED = "made-up-by-an-agent-0123"; // secret-scan-ok -- a fixture grant, not a credential
-const WORK: KeyToPlace = { profileId: "anthropic:work", provider: "anthropic", subject: "Claude (work)", place: "not_routable" };
+const WORK: KeyToPlace = {
+  profileId: "anthropic:work",
+  provider: "anthropic",
+  subject: "Claude (work)",
+  place: "not_routable",
+};
 const OPENAI: KeyToPlace = { profileId: "openai:key", provider: "openai", subject: "OpenAI", place: "not_routable" };
 const GOOGLE: KeyToPlace = { profileId: "google:key", provider: "google", subject: "Google", place: "routable" };
 
@@ -72,7 +77,11 @@ describe("the upgrade places the API keys already connected, once", () => {
     const named = [WORK, OPENAI].map(({ profileId, provider, subject }) => ({ profileId, provider, subject }));
     expect(sent.message).toBe(routableKeysMessage(named));
     expect(sent.prompt).toBe(routableKeysPrompt(named, GRANT));
-    expect(sent).toMatchObject({ buttonLabel: "Make them routable", hidden: true, dedupeKey: ROUTABLE_KEYS_DEDUPE_KEY });
+    expect(sent).toMatchObject({
+      buttonLabel: "Make them routable",
+      hidden: true,
+      dedupeKey: ROUTABLE_KEYS_DEDUPE_KEY,
+    });
     expect(record()).toMatchObject({
       pending: [],
       requestId: "req-1",
@@ -111,7 +120,10 @@ describe("the upgrade places the API keys already connected, once", () => {
   it("reads a damaged record as an empty one", () => {
     expect(parseRoutableKeysRecord("nonsense")).toEqual(EMPTY_ROUTABLE_KEYS_RECORD);
     expect(
-      parseRoutableKeysRecord({ pending: [{ profileId: "a:b", provider: "a", subject: "A" }, { profileId: 3 }], requestId: 9 }),
+      parseRoutableKeysRecord({
+        pending: [{ profileId: "a:b", provider: "a", subject: "A" }, { profileId: 3 }],
+        requestId: 9,
+      }),
     ).toEqual({ version: 1, pending: [{ profileId: "a:b", provider: "a", subject: "A" }] });
   });
 });
@@ -161,4 +173,3 @@ describe("the grant that only the notice's chat holds", () => {
     });
   });
 });
-

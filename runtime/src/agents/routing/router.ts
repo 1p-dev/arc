@@ -1559,8 +1559,7 @@ function resolveRouteTier(params: { cfg: PlayerOneConfig | undefined; context: R
   // and only when a tier that chooses by itself asks (the activation and a
   // chat's route are choices on purpose and never do).
   let keptOutMemo: KeptOutProviders | undefined;
-  const keptOut = (): KeptOutProviders =>
-    (keptOutMemo ??= resolveKeptOutProviders({ connectedIds: connected().ids }));
+  const keptOut = (): KeptOutProviders => (keptOutMemo ??= resolveKeptOutProviders({ connectedIds: connected().ids }));
   // A pick by need stays on the job's account: the context's `account` when
   // the caller names it, else the provider of the route this context gets
   // without its need (the tiers below the need tier, resolved quietly and at
@@ -1803,13 +1802,7 @@ function resolveBelowNeedTiers(params: {
   // Computed per call, NOT cached in CompiledRoutes -- it depends on cfg
   // (models.providers), which can change without a store-revision bump (hot
   // config reload), and the compiled cache keys only on revision + catalogue.
-  const implicit = implicitDefaultChain(
-    cfg,
-    connected().ids,
-    compiled.providerOrder,
-    compiled.unavailable,
-    keptOut(),
-  );
+  const implicit = implicitDefaultChain(cfg, connected().ids, compiled.providerOrder, compiled.unavailable, keptOut());
   // A configured default chain that lost EVERY entry lands here; keep its
   // dropped report so the collapse stays visible on the resolved route.
   const defaultDropped = defaultChain?.dropped ?? [];

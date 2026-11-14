@@ -53,7 +53,10 @@ export function providerServesChat(provider: string): boolean {
   if (isVoiceOnlyProvider(provider)) {
     return false;
   }
-  return curatedAutoModelRows(provider).length > 0 || curatedProviderBillingFacts(provider.trim().toLowerCase()) === undefined;
+  return (
+    curatedAutoModelRows(provider).length > 0 ||
+    curatedProviderBillingFacts(provider.trim().toLowerCase()) === undefined
+  );
 }
 
 /** Accounts that could serve at all: a credential that is not expired or malformed. */
@@ -77,7 +80,10 @@ export function resolveProviderAccountRoutability(params: {
   const now = params.now ?? Date.now();
   const verdicts = new Map<string, AccountRoutability>();
   for (const profileId of servingProfileIds(params.store, params.provider, now)) {
-    verdicts.set(profileId, resolveAccountRoutability({ kind: params.kind, place: params.store.accountPlace?.[profileId] }));
+    verdicts.set(
+      profileId,
+      resolveAccountRoutability({ kind: params.kind, place: params.store.accountPlace?.[profileId] }),
+    );
   }
   return verdicts;
 }
@@ -174,7 +180,10 @@ export function otherPlanAccountServesChat(params: {
     if (kind !== "subscription" && kind !== "included") {
       continue;
     }
-    if (!providerServesChat(credential.provider) || isOperatorDisableActive(params.store.operatorDisabled?.[profileId], now)) {
+    if (
+      !providerServesChat(credential.provider) ||
+      isOperatorDisableActive(params.store.operatorDisabled?.[profileId], now)
+    ) {
       continue;
     }
     const eligibility = evaluateStoredCredentialEligibility({ credential, now });

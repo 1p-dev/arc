@@ -1,6 +1,5 @@
 import { loadModelCatalog } from "../../agents/model-catalog.js";
 import { formatTerminalModelFailureForUser } from "../../agents/model-fallback-failure.js";
-import { noModelToRunOnFailure } from "../../agents/no-model-failure.js";
 import {
   buildModelAliasIndex,
   getModelRefStatus,
@@ -12,6 +11,7 @@ import {
   resolveModelRefFromString,
   type ModelRef,
 } from "../../agents/model-selection.js";
+import { noModelToRunOnFailure } from "../../agents/no-model-failure.js";
 import { resolveRoute, type ResolvedRoute } from "../../agents/routing/router.js";
 import {
   resolveNamedEffortChoice,

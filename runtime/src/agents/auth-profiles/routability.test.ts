@@ -56,10 +56,9 @@ describe("a key placed not routable: the account order", () => {
   });
 
   it("serves a key the user named", () => {
-    expect(resolveAuthProfileOrder({ store: claudeStore(), provider: "anthropic", routableFor: "chat", named: [KEY] })).toEqual([
-      SUB,
-      KEY,
-    ]);
+    expect(
+      resolveAuthProfileOrder({ store: claudeStore(), provider: "anthropic", routableFor: "chat", named: [KEY] }),
+    ).toEqual([SUB, KEY]);
   });
 
   it("serves the key once the operator places it routable", () => {
@@ -73,7 +72,12 @@ describe("a key placed not routable: the account order", () => {
   });
 
   it("partitions an order into what routes and what is kept out, with the reason", () => {
-    const parts = partitionRoutableProfiles({ store: claudeStore(), provider: "anthropic", kind: "chat", order: [SUB, KEY] });
+    const parts = partitionRoutableProfiles({
+      store: claudeStore(),
+      provider: "anthropic",
+      kind: "chat",
+      order: [SUB, KEY],
+    });
     expect(parts.routable).toEqual([SUB]);
     expect(parts.keptOut).toEqual([{ profileId: KEY, reason: "placed_not_routable" }]);
   });
@@ -117,7 +121,13 @@ describe("where a newly added key goes", () => {
   const codexAndOpenAi: AuthProfileStore = {
     version: 1,
     profiles: {
-      "openai-codex:me": { type: "oauth", provider: "openai-codex", access: "a", refresh: "r", expires: Date.now() + HOUR },
+      "openai-codex:me": {
+        type: "oauth",
+        provider: "openai-codex",
+        access: "a",
+        refresh: "r",
+        expires: Date.now() + HOUR,
+      },
       "openai:key": { type: "api_key", provider: "openai", key: "sk-o" }, // secret-scan-ok
     },
   };
@@ -129,9 +139,9 @@ describe("where a newly added key goes", () => {
 
   it("is routable when the only plan account is the one being judged, or none exists", () => {
     expect(newAccountPlace({ store: codexAndOpenAi, profileId: "openai-codex:me" })).toBe("routable");
-    expect(newAccountPlace({ store: claudeStore({ profiles: { [KEY]: claudeStore().profiles[KEY] } }), profileId: KEY })).toBe(
-      "routable",
-    );
+    expect(
+      newAccountPlace({ store: claudeStore({ profiles: { [KEY]: claudeStore().profiles[KEY] } }), profileId: KEY }),
+    ).toBe("routable");
   });
 
   it("counts a subscription that needs reconnecting, and not a switched-off or a voice-only one", () => {
@@ -172,9 +182,21 @@ describe("a subscription at its limit", () => {
 
   it("serves a key the user named for this chat, and not one the rotation chose", () => {
     const store = cooled(claudeStore(), SUB);
-    const named = selectAuthProfile({ store, provider: "anthropic", routableFor: "chat", preferredProfile: KEY, preferredSource: "user" });
+    const named = selectAuthProfile({
+      store,
+      provider: "anthropic",
+      routableFor: "chat",
+      preferredProfile: KEY,
+      preferredSource: "user",
+    });
     expect(named.profileId).toBe(KEY);
-    const sticky = selectAuthProfile({ store, provider: "anthropic", routableFor: "chat", preferredProfile: KEY, preferredSource: "auto" });
+    const sticky = selectAuthProfile({
+      store,
+      provider: "anthropic",
+      routableFor: "chat",
+      preferredProfile: KEY,
+      preferredSource: "auto",
+    });
     expect(sticky.profileId).toBe(SUB);
   });
 });
@@ -227,7 +249,10 @@ describe("an account's place, kept with its credentials and decided once at the 
       credential: { type: "api_key", provider: "anthropic", key: "sk-two" }, // secret-scan-ok
       agentDir,
     });
-    expect(ensureAuthProfileStore(agentDir).accountPlace).toEqual({ [KEY]: "routable", "anthropic:two": "not_routable" });
+    expect(ensureAuthProfileStore(agentDir).accountPlace).toEqual({
+      [KEY]: "routable",
+      "anthropic:two": "not_routable",
+    });
   });
 
   it("places a key added where no plan account serves routable", async () => {
@@ -265,7 +290,11 @@ describe("an account's place, kept with its credentials and decided once at the 
   it("drops a malformed place on load", () => {
     fs.writeFileSync(
       path.join(agentDir, "auth-profiles.json"),
-      JSON.stringify({ version: 1, profiles: claudeStore().profiles, accountPlace: { [KEY]: "sideways", [SUB]: "not_routable" } }),
+      JSON.stringify({
+        version: 1,
+        profiles: claudeStore().profiles,
+        accountPlace: { [KEY]: "sideways", [SUB]: "not_routable" },
+      }),
       "utf8",
     );
     expect(ensureAuthProfileStore(agentDir).accountPlace).toEqual({ [SUB]: "not_routable" });

@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { resolvePlayerOneCodingAgentDir } from "../agents/agent-paths.js";
 import { accountKindForCredential } from "../agents/account-plan-predicate.js";
+import { resolvePlayerOneCodingAgentDir } from "../agents/agent-paths.js";
 import { setAccountPlace } from "../agents/auth-profiles/account-place.js";
 import { otherPlanAccountServesChat, providerServesChat } from "../agents/auth-profiles/routability.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles/store.js";
-import { providersNamedInWrittenChains } from "../agents/routing/written-providers.js";
-import { readRoutingTable } from "../agents/routing/store.js";
 import { normalizeProviderIdForAuth } from "../agents/provider-id.js";
+import { readRoutingTable } from "../agents/routing/store.js";
+import { providersNamedInWrittenChains } from "../agents/routing/written-providers.js";
 import { authProfileDisplayName } from "../canon/account-name.js";
 import { type AccountPlace, placementAtUpgrade } from "../canon/account-routability.js";
 import { isOperatorDisableActive } from "../canon/availability.js";
