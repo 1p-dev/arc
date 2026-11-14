@@ -111,7 +111,11 @@ type ResolvedCapability = {
 
 const SQLITE_COMPANION_SUFFIXES = ["", "-wal", "-shm", "-journal"] as const;
 const DEFAULT_BROKER_RUNTIME_DIR = "/run/player-one-vault";
-const registeredProtectedPaths = new Map<symbol, AgentProtectedPathSpec>();
+/** On globalThis, as the kept policy below is, so the plugin loader's second copy of this module sees the same paths. */
+const REGISTERED_PATHS_SLOT = Symbol.for("player-one.agent-protected-path.registered");
+const registeredProtectedPaths: Map<symbol, AgentProtectedPathSpec> = ((
+  globalThis as unknown as Record<symbol, Map<symbol, AgentProtectedPathSpec> | undefined>
+)[REGISTERED_PATHS_SLOT] ??= new Map());
 
 export class AgentProtectedPathError extends Error {
   readonly code = "AGENT_PROTECTED_PATH";

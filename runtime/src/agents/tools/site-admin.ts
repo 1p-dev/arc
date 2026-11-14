@@ -25,6 +25,7 @@ import { agentFilesMode, readAgentEntryFile, stripAgentsListForDisk } from "../.
 import type { PlayerOneConfig } from "../../config/config.js";
 import { acquireConfigLock, composeAgentsIntoConfig } from "../../config/mutate.js";
 import { isBlockedObjectKey } from "../../config/prototype-keys.js";
+import { CRON_STORE_MOVE_REFUSAL, CRON_STORE_PATH } from "../../cron/store-move-guard.js";
 import { readAgentCardName } from "../../flowdown/runtime/agent-card-names.js";
 import { updateGateCurrentVersion } from "../../infra/boot-state.js";
 import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
@@ -1063,6 +1064,15 @@ export function applyConfigOp(
       ok: false,
       error: "operator_only",
       message: `Refusing update_config: ${SEAT_KEY_SWITCH_AGENT_WRITE_REFUSAL} (${SEAT_KEY_SWITCH_PATH}).`,
+    };
+  }
+
+  // Where the scheduler keeps its jobs is the operator's (`cron/store-move-guard.ts`).
+  if (section === "cron" && Object.hasOwn(updates, "store")) {
+    return {
+      ok: false,
+      error: "operator_only",
+      message: `Refusing update_config: ${CRON_STORE_MOVE_REFUSAL} (${CRON_STORE_PATH}).`,
     };
   }
 

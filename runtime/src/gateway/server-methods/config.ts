@@ -26,6 +26,7 @@ import { redactConfigObject, redactConfigSnapshot, restoreRedactedValues } from 
 import { buildConfigSchema, lookupConfigSchema, type ConfigSchemaResponse } from "../../config/schema.js";
 import { extractDeliveryInfo } from "../../config/sessions.js";
 import type { ConfigValidationIssue, PlayerOneConfig } from "../../config/types.player-one.js";
+import { CRON_STORE_MOVE_REFUSAL, CRON_STORE_PATH, movesCronStore } from "../../cron/store-move-guard.js";
 import {
   formatDoctorNonInteractiveHint,
   type RestartSentinelPayload,
@@ -59,7 +60,7 @@ import {
   validateConfigSetParams,
 } from "../protocol/index.js";
 import { restoreSwappedSettings } from "../settings-swap-notice.js";
-import { isAgentConfigWriter } from "./agent-config-writer.js";
+import { isAgentConfigWriter, isOperatorCaller } from "./agent-config-writer.js";
 import { resolveBaseHashParam } from "./base-hash.js";
 import { parseRestartRequestParams } from "./restart-request.js";
 import type { GatewayClient, GatewayRequestHandlers, RespondFn } from "./types.js";
@@ -258,6 +259,32 @@ function requireAgentLeavesSeatKeySwitch(params: {
     errorShape(
       ErrorCodes.INVALID_REQUEST,
       `${params.methodName} refused: ${SEAT_KEY_SWITCH_AGENT_WRITE_REFUSAL} (${SEAT_KEY_SWITCH_PATH}).`,
+    ),
+  );
+  return false;
+}
+
+/**
+ * Where the scheduler keeps its jobs is the operator's (`cron/store-move-guard.ts`):
+ * a store moved onto a file an agent wrote would load jobs it stamped as the
+ * operator's. Only the operator's own connection moves it, as only it stamps a job.
+ */
+function requireOperatorMovesCronStore(params: {
+  client: GatewayClient | null | undefined;
+  methodName: string;
+  currentSource: PlayerOneConfig;
+  next: PlayerOneConfig;
+  respond: RespondFn;
+}): boolean {
+  if (isOperatorCaller(params.client) || !movesCronStore(params.currentSource, params.next)) {
+    return true;
+  }
+  params.respond(
+    false,
+    undefined,
+    errorShape(
+      ErrorCodes.INVALID_REQUEST,
+      `${params.methodName} refused: ${CRON_STORE_MOVE_REFUSAL} (${CRON_STORE_PATH}).`,
     ),
   );
   return false;
@@ -542,6 +569,17 @@ export const configHandlers: GatewayRequestHandlers = {
     ) {
       return;
     }
+    if (
+      !requireOperatorMovesCronStore({
+        client,
+        methodName: "config.set",
+        currentSource: snapshot.config,
+        next: parsed.config,
+        respond,
+      })
+    ) {
+      return;
+    }
     if (!requireStreamingLiveTranscription(snapshot.config, parsed.config, respond)) {
       return;
     }
@@ -644,6 +682,17 @@ export const configHandlers: GatewayRequestHandlers = {
     }
     if (
       !requireAgentLeavesSeatKeySwitch({
+        client,
+        methodName: "config.patch",
+        currentSource: snapshot.config,
+        next: validated.config,
+        respond,
+      })
+    ) {
+      return;
+    }
+    if (
+      !requireOperatorMovesCronStore({
         client,
         methodName: "config.patch",
         currentSource: snapshot.config,
@@ -805,6 +854,17 @@ export const configHandlers: GatewayRequestHandlers = {
     }
     if (
       !requireAgentLeavesSeatKeySwitch({
+        client,
+        methodName: "config.apply",
+        currentSource: snapshot.config,
+        next: parsed.config,
+        respond,
+      })
+    ) {
+      return;
+    }
+    if (
+      !requireOperatorMovesCronStore({
         client,
         methodName: "config.apply",
         currentSource: snapshot.config,

@@ -175,26 +175,28 @@ describe("an agent's file tools and the scheduler's store", () => {
     }
   });
 
-  it("protects a cron.store the operator moved, its backup and run logs, and only the store in use", async () => {
+  it("protects a cron.store the operator moved, its backup and run logs, and every place it was", async () => {
     const moved = path.join(root, "elsewhere", "tasks.json");
     protectCronStoreFromAgentFileTools(moved);
     const policy = agentPolicy();
     for (const target of [moved, `${moved}.bak`, path.join(root, "elsewhere", "runs", "nightly.jsonl")]) {
-      await expect(policy.writeFile({ path: target, operation: "write", data: "{}", mkdir: true })).rejects.toBeInstanceOf(
-        AgentProtectedPathError,
-      );
+      await expect(
+        policy.writeFile({ path: target, operation: "write", data: "{}", mkdir: true }),
+      ).rejects.toBeInstanceOf(AgentProtectedPathError);
     }
     // The folder's other files are not the scheduler's.
     await expect(
       policy.writeFile({ path: path.join(root, "elsewhere", "notes.txt"), operation: "write", data: "x", mkdir: true }),
     ).resolves.toBeUndefined();
 
-    // A reload that moves the store again releases the old place.
+    // A reload that moves the store again keeps the old place: the operator may move it back, and an agent
+    // must not have planted jobs there in between.
     const again = path.join(root, "again", "jobs.json");
     protectCronStoreFromAgentFileTools(again);
-    await expect(policy.writeFile({ path: moved, operation: "write", data: "{}", mkdir: true })).resolves.toBeUndefined();
-    await expect(policy.writeFile({ path: again, operation: "write", data: "{}", mkdir: true })).rejects.toBeInstanceOf(
-      AgentProtectedPathError,
-    );
+    for (const target of [moved, again]) {
+      await expect(
+        policy.writeFile({ path: target, operation: "write", data: "{}", mkdir: true }),
+      ).rejects.toBeInstanceOf(AgentProtectedPathError);
+    }
   });
 });

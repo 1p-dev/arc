@@ -5,7 +5,7 @@
  * registered here when the gateway builds its cron service: the store, its
  * backup and its run logs. A job's `writtenBy`, `payload.origin` and
  * `createdBy` are the gateway's to stamp, so an agent changes a job through the
- * cron tool only.
+ * cron tool only, and only the operator moves the store (cron/store-move-guard.ts).
  */
 
 import path from "node:path";
@@ -13,24 +13,31 @@ import { registerAgentProtectedPath } from "../infra/agent-protected-path.js";
 
 const LABEL = "scheduled jobs store";
 
-let releaseRegistered: (() => void) | undefined;
+/** Every store this process has used. A place the store moved away from stays protected: it may be moved back. */
+const protectedStores = new Map<string, () => void>();
 
-/** Protect the store the cron service now uses, in place of the one registered before (a config reload rebuilds it). */
+/** Protect the store the cron service now uses (a config reload rebuilds the service). */
 export function protectCronStoreFromAgentFileTools(storePath: string): void {
-  releaseRegistered?.();
+  if (protectedStores.has(storePath)) {
+    return;
+  }
   const releases = [
     registerAgentProtectedPath({ path: storePath, kind: "file", label: LABEL }),
     registerAgentProtectedPath({ path: `${storePath}.bak`, kind: "file", label: LABEL }),
     registerAgentProtectedPath({ path: path.join(path.dirname(storePath), "runs"), kind: "tree", label: LABEL }),
   ];
-  releaseRegistered = () => {
+  protectedStores.set(storePath, () => {
     for (const release of releases) {
       release();
     }
-    releaseRegistered = undefined;
-  };
+  });
 }
 
 export const __testing = {
-  release: () => releaseRegistered?.(),
+  release(): void {
+    for (const release of protectedStores.values()) {
+      release();
+    }
+    protectedStores.clear();
+  },
 };
