@@ -542,6 +542,11 @@ export const ProvidersSetAccountPlaceParamsSchema = Type.Object(
     /** The kind the place is for; chat when left out (the one place there was before). */
     kind: Type.Optional(RoutingKindSchema),
     place: Type.Union([Type.Literal("routable"), Type.Literal("not_routable"), Type.Null()]),
+    /**
+     * The operator confirmed the rebuild a switch of memory search asks about: switching it off on the last account
+     * of a provider a memory index is built on rebuilds that index on another model.
+     */
+    confirmRebuild: Type.Optional(Type.Boolean()),
   },
   { additionalProperties: false },
 );
@@ -577,6 +582,14 @@ export const AccountUsedForRowSchema = Type.Object(
     /** The use bills and is held off until the last step confirms it. */
     held: Type.Optional(Type.Literal(true)),
     reason: Type.Optional(Type.Literal("placed_not_routable")),
+    /** The level of the rule that decided the row: the account's place, or nothing above it. */
+    decidedBy: Type.Optional(DecidingLevelSchema),
+    /** Why a use is off: the last step holds it, a plan covers the kind, or it was placed off. */
+    why: Type.Optional(Type.Union([Type.Literal("held"), Type.Literal("plan_covers"), Type.Literal("placed_off")])),
+    /** The plan accounts that cover the kind, when `why` is `plan_covers` (profile ids). */
+    coveredBy: Type.Optional(Type.Array(NonEmptyString)),
+    /** Where the account's provider comes in the kind's order of providers, 1 first, while the use is on. */
+    position: Type.Optional(Type.Integer({ minimum: 1 })),
   },
   { additionalProperties: false },
 );
@@ -609,6 +622,8 @@ export const ProvidersConfirmPlacesParamsSchema = Type.Object(
         maxItems: 16,
       },
     ),
+    /** The operator confirmed the rebuild that switching memory search off here asks about (as for setAccountPlace). */
+    confirmRebuild: Type.Optional(Type.Boolean()),
   },
   { additionalProperties: false },
 );

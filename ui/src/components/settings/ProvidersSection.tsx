@@ -39,7 +39,14 @@ import { usedForOpensByItself } from "@/components/settings/used-for/usedForWord
 import { AddProviderLastStep } from "@/components/settings/used-for/AddProviderLastStep";
 import { ProvidersBillLine } from "@/components/settings/used-for/ProvidersBillLine";
 import { kindsWithNothingAutomatic } from "@/components/settings/used-for/quietKinds";
-import { readUsedFor, setUsedForPlace, type AccountPlace, type UsedForAnswer } from "@/gateway/accountUsedFor";
+import {
+  type AccountPlace,
+  type IndexAtStake,
+  readUsedFor,
+  setUsedForPlace,
+  type UsedForAnswer,
+  UsedForNeedsRebuild,
+} from "@/gateway/accountUsedFor";
 import { useModelPurposes } from "@/gateway/modelPurposesApi";
 import { useRegisterProviderAddTrigger } from "@/components/settings/provider-add-trigger";
 // The choosing surfaces' shared presentation module owns availability copy and
@@ -886,9 +893,15 @@ export function ProvidersSection({
   // it was moved while this writes; the runtime's answer, read back after the
   // write whether it took or not, is what the page draws next.
   const switchUse = useCallback(
-    async (p: ProviderInfo, kind: RoutingKind, place: AccountPlace) => {
+    async (p: ProviderInfo, kind: RoutingKind, place: AccountPlace, confirmRebuild?: true): Promise<IndexAtStake[] | null> => {
+      let held: IndexAtStake[] | null = null;
       try {
-        const { clearedAllowed } = await setUsedForPlace(gw, { profileId: p.id, kind, place });
+        const { clearedAllowed } = await setUsedForPlace(gw, {
+          profileId: p.id,
+          kind,
+          place,
+          ...(confirmRebuild ? { confirmRebuild } : {}),
+        });
         if (clearedAllowed.length > 0) {
           const count = clearedAllowed.length === 1 ? "1 model" : `${clearedAllowed.length} models`;
           toast.success(
@@ -896,7 +909,9 @@ export function ProvidersSection({
           );
         }
       } catch (err) {
-        toast.error(`Couldn't save that: ${err instanceof Error ? err.message : String(err)}`);
+        // Memory search held until the rebuild is confirmed: the panel asks, and nothing was written.
+        if (err instanceof UsedForNeedsRebuild) held = err.indexes;
+        else toast.error(`Couldn't save that: ${err instanceof Error ? err.message : String(err)}`);
       }
       const fresh = await readUsedFor(gw, p.id).catch(() => undefined);
       setUsedFor((prev) => {
@@ -905,8 +920,18 @@ export function ProvidersSection({
         const { [p.id]: _gone, ...rest } = prev;
         return rest;
       });
+      return held;
     },
     [gw],
+  );
+
+  // A plan account the runtime names as covering a kind, as the list names it.
+  const nameOfAccount = useCallback(
+    (profileId: string): string | undefined => {
+      const row = providers.find((entry) => entry.id === profileId);
+      return row ? accountDisplayName(row) : undefined;
+    },
+    [providers],
   );
 
   // The top line reads every account's rows; the kinds nothing is used for
@@ -1957,9 +1982,10 @@ export function ProvidersSection({
             answer={answer}
             accountName={accountDisplayName(p)}
             biller={providerName}
+            nameOf={nameOfAccount}
             open={panelOpen[p.id] ?? usedForOpensByItself(answer)}
             onOpenChange={(open) => setPanelOpen((prev) => ({ ...prev, [p.id]: open }))}
-            onSwitch={(kind, place) => switchUse(p, kind, place)}
+            onSwitch={(kind, place, confirmRebuild) => switchUse(p, kind, place, confirmRebuild)}
           />
         ) : null}
                   {/* Refresh message row -- animates into view. A failure
@@ -2257,6 +2283,7 @@ export function ProvidersSection({
                 gateway={gw}
                 profileId={lastStep.profileId}
                 accountName={lastStep.name}
+                nameOf={nameOfAccount}
                 onFinished={finishLastStep}
               />
             </div>

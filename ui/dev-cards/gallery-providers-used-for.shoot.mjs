@@ -85,6 +85,14 @@ for (const theme of ["light", "dark"]) {
     await log("2-asks-once", '[role="alertdialog"]');
     await page.getByRole("button", { name: "Keep it for when I pick it" }).click();
 
+    // Memory search switched off where an index is built on the key: the runtime holds it, and the panel asks.
+    await page.locator('[data-used-for="openai:default"]').getByRole("switch", { name: /^Memory search:/ }).click();
+    await page.locator("[data-rebuild-ask]").waitFor();
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: path.join(out, `${tag}-7-memory-search-asks.png`) });
+    await log("7-memory-search-asks", '[role="alertdialog"]');
+    await page.getByRole("button", { name: "Keep it on" }).click();
+
     // A key just added whose step was closed before Done: nothing that bills is on, and its row offers the step.
     await page.goto(url(theme, "added"), { waitUntil: "networkidle" });
     await ready(page);

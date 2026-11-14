@@ -226,6 +226,79 @@ describe("the Used for panel", () => {
   });
 });
 
+describe("why a use is where it is", () => {
+  it("draws the runtime's reason for a use that is off, and where a use that is on comes in its kind's order", async () => {
+    usedFor = {
+      ...USED_FOR,
+      "openai:default": {
+        stepOpen: false,
+        rows: [
+          wire("chat", false, "pay_per_use", { why: "plan_covers", coveredBy: ["anthropic:max", "openai-codex:plus"] }),
+          wire("image-generation", false, "pay_per_use", { why: "plan_covers", coveredBy: ["openai-codex:plus"] }),
+          wire("transcription", false, "pay_per_use", { why: "placed_off" }),
+          wire("spoken-replies", true, "pay_per_use", { position: 1 }),
+          wire("judgement", true, "pay_per_use", { position: 2 }),
+          wire("embedding", true, "pay_per_use", { position: 1 }),
+        ],
+      },
+    };
+    await renderPage();
+    const note = (kind: string) =>
+      panel("openai:default").querySelector(`[data-used-for-kind="${kind}"] [data-used-for-note]`)?.textContent;
+    expect(note("chat")).toBe("Off: Claude and ChatGPT cover chat.");
+    expect(note("image-generation")).toBe("Off: ChatGPT covers making images.");
+    expect(note("transcription")).toBe("Off: only when you pick it.");
+    expect(note("spoken-replies")).toBe("First choice.");
+    expect(note("judgement")).toBe("Second choice.");
+    expect(note("embedding")).toBe("New memory indexes are built on it.");
+  });
+});
+
+describe("switching memory search off where an index is built", () => {
+  const INDEX = { agentId: "main", built: { provider: "openai", model: "text-embedding-3-small" }, wants: { provider: "gemini", model: "gemini-embedding-001" } };
+
+  function holdMemorySearch() {
+    const base = state.request.getMockImplementation();
+    state.request.mockImplementation(async (method: string, params: Record<string, unknown> = {}) =>
+      method === "providers.setAccountPlace" && params.kind === "embedding" && params.confirmRebuild !== true
+        ? {
+            ok: false,
+            error: {
+              message: "A memory index is built on this provider.",
+              details: { reason: "embedding_rebuild_needs_confirmation", indexes: [INDEX] },
+            },
+          }
+        : base?.(method, params),
+    );
+  }
+
+  it("asks first, naming the index and what it would be rebuilt on, and writes nothing more on Keep it on", async () => {
+    await renderPage();
+    holdMemorySearch();
+    fireEvent.click(within(panel("openai:default")).getByRole("switch", { name: /^Memory search:/ }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("The search index of main is built on openai/text-embedding-3-small");
+    expect(dialog).toHaveTextContent("rebuilds it on gemini/gemini-embedding-001");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep it on" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(calls("providers.setAccountPlace")).toEqual([{ profileId: "openai:default", kind: "embedding", place: "not_routable" }]);
+    expect(state.toast.error).not.toHaveBeenCalled();
+  });
+
+  it("sends the switch again with the rebuild confirmed on a yes", async () => {
+    await renderPage();
+    holdMemorySearch();
+    fireEvent.click(within(panel("openai:default")).getByRole("switch", { name: /^Memory search:/ }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Switch off and rebuild" }));
+    await waitFor(() =>
+      expect(calls("providers.setAccountPlace")).toEqual([
+        { profileId: "openai:default", kind: "embedding", place: "not_routable" },
+        { profileId: "openai:default", kind: "embedding", place: "not_routable", confirmRebuild: true },
+      ]),
+    );
+  });
+});
+
 describe("the top line", () => {
   it("names each use that can add to a bill with its account, and Show opens that account", async () => {
     await renderPage();

@@ -80,6 +80,34 @@ describe("one account, two kinds, two stored places, each honoured", () => {
   });
 });
 
+describe("why each use is where it is, on the Used for answer", () => {
+  it("says the plan covers a kind kept off, names the plan account, and gives the rule's deciding level", () => {
+    const store = chatGptAndKey({
+      accountPlace: { [KEY]: "not_routable" },
+      accountKindPlaces: { [KEY]: { places: { transcription: "not_routable", "spoken-replies": "routable" } } },
+    });
+    const rows = new Map((accountUsedFor({ store, profileId: KEY }) ?? []).map((row) => [row.kind, row]));
+    // Chat is off, and ChatGPT's plan covers it.
+    expect(rows.get("chat")).toMatchObject({ routable: false, decidedBy: "account", why: "plan_covers", coveredBy: [CODEX] });
+    // Transcription is off, and no plan covers it: it was placed off.
+    expect(rows.get("transcription")).toMatchObject({ routable: false, decidedBy: "account", why: "placed_off" });
+    expect(rows.get("transcription")).not.toHaveProperty("coveredBy");
+    // A use that is on says nothing of why, and nothing above the account decided it.
+    expect(rows.get("spoken-replies")).toMatchObject({ routable: true, decidedBy: "nothing" });
+    expect(rows.get("spoken-replies")).not.toHaveProperty("why");
+  });
+
+  it("says a use the last step holds is held, before anything a plan covers", () => {
+    const store = chatGptAndKey({
+      accountPlace: { [KEY]: "not_routable" },
+      accountKindPlaces: { [KEY]: { places: { embedding: "not_routable" }, stepOpenAt: Date.now() } },
+    });
+    const rows = new Map((accountUsedFor({ store, profileId: KEY }) ?? []).map((row) => [row.kind, row]));
+    expect(rows.get("embedding")).toMatchObject({ held: true, why: "held" });
+    expect(rows.get("chat")).toMatchObject({ why: "plan_covers", coveredBy: [CODEX] });
+  });
+});
+
 describe("where a key added now goes, for each kind it serves", () => {
   it("is off where the sign-in's plan covers the kind and on where it does not", () => {
     const placements = newAccountPlacements({ store: chatGptAndKey(), profileId: KEY });

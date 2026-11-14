@@ -28,7 +28,17 @@ export interface UsedForRow {
   proposed?: AccountPlace;
   /** The use can bill and is held off until the last step confirms it. */
   held?: true;
+  /** The level of the rule that decided the row: the account's place, or nothing above it. */
+  decidedBy?: "account" | "nothing";
+  /** Why a use is off: the last step holds it, a plan covers the kind (`coveredBy` names which), or it was placed off. */
+  why?: UsedForWhy;
+  /** The plan accounts (profile ids) that cover the kind, when `why` is `plan_covers`. */
+  coveredBy?: string[];
+  /** Where the account's provider comes in the kind's order, 1 first, while the use is on. */
+  position?: number;
 }
+
+export type UsedForWhy = "held" | "plan_covers" | "placed_off";
 
 export interface UsedForAnswer {
   profileId: string;
@@ -37,7 +47,7 @@ export interface UsedForAnswer {
   rows: UsedForRow[];
 }
 
-type Answer = { ok: boolean; payload?: unknown; error?: { message?: string } };
+type Answer = { ok: boolean; payload?: unknown; error?: { message?: string; details?: unknown } };
 /** The one call this module makes; the gateway client and a test's fake both fit. */
 export interface UsedForGateway {
   request(method: string, params?: Record<string, unknown>): Promise<Answer>;
@@ -63,6 +73,12 @@ function parseRow(value: unknown): UsedForRow | undefined {
     canBill: row.canBill !== false,
     ...(isPlace(row.proposed) ? { proposed: row.proposed } : {}),
     ...(row.held === true ? { held: true as const } : {}),
+    ...(row.decidedBy === "account" || row.decidedBy === "nothing" ? { decidedBy: row.decidedBy } : {}),
+    ...(row.why === "held" || row.why === "plan_covers" || row.why === "placed_off" ? { why: row.why } : {}),
+    ...(Array.isArray(row.coveredBy)
+      ? { coveredBy: row.coveredBy.filter((id): id is string => typeof id === "string" && id.length > 0) }
+      : {}),
+    ...(typeof row.position === "number" && Number.isInteger(row.position) && row.position >= 1 ? { position: row.position } : {}),
   };
 }
 
@@ -90,7 +106,34 @@ export function parseUsedFor(payload: unknown): UsedForAnswer | undefined {
   return { profileId: answer.profileId, stepOpen: answer.stepOpen === true, rows };
 }
 
+/** A memory index a switch would leave: the agent, what it is built on, and what it would be rebuilt on (null: nothing can). */
+export type IndexAtStake = {
+  agentId: string;
+  built: { provider: string; model: string } | null;
+  wants: { provider: string; model: string } | null;
+};
+
+/**
+ * The runtime held a switch of memory search until the operator confirms the
+ * rebuild it leads to: an index is built on this account's provider. Asking is
+ * the page's job; sending the same write with `confirmRebuild` is the yes.
+ */
+export class UsedForNeedsRebuild extends Error {
+  constructor(
+    message: string,
+    readonly indexes: IndexAtStake[],
+  ) {
+    super(message);
+    this.name = "UsedForNeedsRebuild";
+  }
+}
+
 function failure(answer: Answer, fallback: string): Error {
+  const details = answer.error?.details as { reason?: unknown; indexes?: unknown } | undefined;
+  if (details?.reason === "embedding_rebuild_needs_confirmation") {
+    const indexes = Array.isArray(details.indexes) ? (details.indexes as IndexAtStake[]) : [];
+    return new UsedForNeedsRebuild(answer.error?.message ?? fallback, indexes);
+  }
   return new Error(answer.error?.message ?? fallback);
 }
 
@@ -108,7 +151,7 @@ export async function readUsedFor(gateway: UsedForGateway, profileId: string): P
  */
 export async function setUsedForPlace(
   gateway: UsedForGateway,
-  params: { profileId: string; kind: RoutingKind; place: AccountPlace },
+  params: { profileId: string; kind: RoutingKind; place: AccountPlace; confirmRebuild?: true },
 ): Promise<{ clearedAllowed: string[] }> {
   const answer = await gateway.request("providers.setAccountPlace", { ...params });
   if (!answer.ok) throw failure(answer, "The change was not saved.");
@@ -121,8 +164,9 @@ export async function confirmUsedFor(
   gateway: UsedForGateway,
   profileId: string,
   places: ReadonlyArray<{ kind: RoutingKind; place: AccountPlace }>,
+  options: { confirmRebuild?: true } = {},
 ): Promise<UsedForAnswer | undefined> {
-  const answer = await gateway.request("providers.confirmPlaces", { profileId, places: [...places] });
+  const answer = await gateway.request("providers.confirmPlaces", { profileId, places: [...places], ...options });
   if (!answer.ok) throw failure(answer, "What it will be used for was not saved.");
   return parseUsedFor(answer.payload);
 }

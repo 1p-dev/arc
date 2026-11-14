@@ -30,7 +30,7 @@ const added = params.get("state") === "added";
 const LOADED_AT = Date.now();
 
 type Place = "routable" | "not_routable";
-type Use = { kind: string; place: Place; phrase: string; proposed?: Place };
+type Use = { kind: string; place: Place; phrase: string; proposed?: Place; coveredBy?: string[]; position?: number };
 
 const PLAN = "in_your_plan";
 const KEY = "pay_per_use";
@@ -49,11 +49,11 @@ const USES: Record<string, Use[]> = {
     { kind: "pdf-reading", place: "routable", phrase: PLAN },
   ],
   "openai:default": [
-    { kind: "chat", place: "not_routable", phrase: KEY, proposed: "not_routable" },
-    { kind: "image-generation", place: "not_routable", phrase: KEY, proposed: "not_routable" },
+    { kind: "chat", place: "not_routable", phrase: KEY, proposed: "not_routable", coveredBy: ["anthropic:max", "openai-codex:plus"] },
+    { kind: "image-generation", place: "not_routable", phrase: KEY, proposed: "not_routable", coveredBy: ["openai-codex:plus"] },
     { kind: "transcription", place: "not_routable", phrase: KEY, proposed: "not_routable" },
-    { kind: "spoken-replies", place: added ? "not_routable" : "routable", phrase: KEY, proposed: "routable" },
-    { kind: "embedding", place: added ? "not_routable" : "routable", phrase: KEY, proposed: "routable" },
+    { kind: "spoken-replies", place: added ? "not_routable" : "routable", phrase: KEY, proposed: "routable", position: 1 },
+    { kind: "embedding", place: added ? "not_routable" : "routable", phrase: KEY, proposed: "routable", position: 1 },
   ],
 };
 const stepOpen: Record<string, boolean> = { "openai:default": added };
@@ -64,20 +64,35 @@ function usedFor(profileId: string) {
     ok: true,
     profileId,
     stepOpen: open,
+    // What the runtime answers for each row: its place, how it bills, why it is off, and where it comes in the order.
     rows: (USES[profileId] ?? []).map((use) => {
       const canBill = use.phrase === KEY;
+      const routable = use.place === "routable";
+      const held = open && canBill && use.proposed === "routable" && !routable;
+      const why = routable ? undefined : held ? "held" : use.coveredBy ? "plan_covers" : "placed_off";
       return {
         kind: use.kind,
         place: use.place,
-        routable: use.place === "routable",
+        routable,
         phrase: use.phrase,
         canBill,
+        decidedBy: routable ? "nothing" : "account",
         ...(open && use.proposed ? { proposed: use.proposed } : {}),
-        ...(open && canBill && use.proposed === "routable" && use.place === "not_routable" ? { held: true } : {}),
+        ...(held ? { held: true } : {}),
+        ...(why ? { why } : {}),
+        ...(why === "plan_covers" ? { coveredBy: use.coveredBy } : {}),
+        ...(routable && use.position ? { position: use.position } : {}),
       };
     }),
   };
 }
+
+const REFUSE_UNTIL_REBUILD = Symbol("refuse until the rebuild is confirmed");
+const INDEX_ON_THE_KEY = {
+  agentId: "main",
+  built: { provider: "openai", model: "text-embedding-3-small" },
+  wants: { provider: "gemini", model: "gemini-embedding-001" },
+};
 
 const account = (planLabel: string, email: string) => ({ provider: "", profileSource: "oauth", email, planLabel, fetchedAt: LOADED_AT });
 
@@ -127,6 +142,10 @@ function answer(method: string, request: Record<string, unknown>): unknown {
     case "providers.usedFor":
       return usedFor(profileId);
     case "providers.setAccountPlace": {
+      // A memory index is built on the key's provider: memory search is switched off only with the rebuild confirmed.
+      if (request.kind === "embedding" && request.place === "not_routable" && request.confirmRebuild !== true) {
+        return REFUSE_UNTIL_REBUILD;
+      }
       const use = USES[profileId]?.find((entry) => entry.kind === request.kind);
       if (use) use.place = request.place as Place;
       return { ok: true, profileId, kind: request.kind, place: request.place, clearedAllowed: [] };
@@ -157,6 +176,18 @@ const gateway = createShellGateway({ chats: false });
 const shellRequest = gateway.request.bind(gateway) as GatewayClient["request"];
 gateway.request = (async (method: string, request?: Record<string, unknown>): Promise<ResponseFrame> => {
   const own = answer(method, request ?? {});
+  if (own === REFUSE_UNTIL_REBUILD) {
+    return {
+      type: "res",
+      id: method,
+      ok: false,
+      error: {
+        code: "INVALID_REQUEST",
+        message: "A memory index is built on this provider.",
+        details: { reason: "embedding_rebuild_needs_confirmation", indexes: [INDEX_ON_THE_KEY] },
+      },
+    } as ResponseFrame;
+  }
   return own === undefined ? shellRequest(method, request ?? {}) : { type: "res", id: method, ok: true, payload: own };
 }) as GatewayClient["request"];
 

@@ -15,11 +15,13 @@ export function listSentence(names: readonly string[]): string {
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
-/** What a switch that is on means for the bound kinds, where the order chooses once. */
-const ON_MEANS: Partial<Record<RoutingKind, string>> = {
-  embedding: "New memory indexes may be built on it.",
-  "live-voice": "An agent with no voice of its own may start a call on it.",
-};
+const ORDINALS = ["First", "Second", "Third", "Fourth", "Fifth"];
+
+/** "First choice.", "Second choice.", ... "Choice 7.": where the account's provider comes in the kind's order. */
+export function choiceWords(position: number): string {
+  const ordinal = ORDINALS[position - 1];
+  return ordinal ? `${ordinal} choice.` : `Choice ${position}.`;
+}
 
 export const USED_FOR_WORDS = {
   on: "Used automatically.",
@@ -27,10 +29,45 @@ export const USED_FOR_WORDS = {
   held: "Off until you choose what it is used for.",
 } as const;
 
-/** The quiet line under a kind: what its switch, as it stands, means. */
-export function usedForNote(kind: RoutingKind, on: boolean, held = false): string {
-  if (on) return ON_MEANS[kind] ?? USED_FOR_WORDS.on;
-  return held ? USED_FOR_WORDS.held : USED_FOR_WORDS.off;
+/** What a switch that is on means for the bound kinds, where the order chooses once. */
+function boundOnWords(kind: RoutingKind, position: number | undefined): string | undefined {
+  if (kind === "embedding") {
+    return position === 1 ? "New memory indexes are built on it." : "New memory indexes may be built on it.";
+  }
+  if (kind === "live-voice") {
+    return position === 1
+      ? "A call for an agent with no voice of its own starts on it."
+      : "An agent with no voice of its own may start a call on it.";
+  }
+  return undefined;
+}
+
+/**
+ * The quiet line under a kind, as frames 1 and 2 word it, from the runtime's
+ * answer for the row and where its switch stands: where the account comes in
+ * the kind's order when it is on, and why it is off when it is ("Off: Claude
+ * and ChatGPT cover chat."). `nameOf` names a plan account the runtime says
+ * covers the kind. In the last step the switch is the person's, so a use they
+ * switched off is only when they pick it, whatever held it before.
+ */
+export function usedForNote(
+  row: UsedForRow,
+  on: boolean,
+  nameOf: (profileId: string) => string | undefined,
+  inStep = false,
+): string {
+  if (on) {
+    const position = row.routable ? row.position : undefined;
+    return boundOnWords(row.kind, position) ?? (position ? choiceWords(position) : USED_FOR_WORDS.on);
+  }
+  if (row.why === "plan_covers") {
+    const names = [...new Set((row.coveredBy ?? []).map(nameOf).filter((name): name is string => Boolean(name)))];
+    const kind = ROUTING_KIND_LABELS[row.kind].toLowerCase();
+    if (names.length > 0) return `Off: ${listSentence(names)} ${names.length === 1 ? "covers" : "cover"} ${kind}.`;
+    return `Off: a plan you have covers ${kind}.`;
+  }
+  if (row.why === "held" && !inStep) return USED_FOR_WORDS.held;
+  return inStep ? USED_FOR_WORDS.off : `Off: ${USED_FOR_WORDS.off.charAt(0).toLowerCase()}${USED_FOR_WORDS.off.slice(1)}`;
 }
 
 /** The panel opens by itself when a use can bill or a kind is switched off; otherwise it is one line. */

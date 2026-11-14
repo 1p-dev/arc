@@ -32,6 +32,22 @@ describe("reading the Used for answer", () => {
     });
   });
 
+  it("keeps the runtime's why, the plan accounts that cover the kind and where the account comes in the order", () => {
+    const answer = parseUsedFor({
+      profileId: "openai:default",
+      rows: [
+        { kind: "chat", place: "not_routable", routable: false, phrase: "pay_per_use", canBill: true, decidedBy: "account", why: "plan_covers", coveredBy: ["anthropic:max", 3] },
+        { kind: "spoken-replies", place: "routable", routable: true, phrase: "pay_per_use", canBill: true, decidedBy: "nothing", position: 1 },
+        { kind: "embedding", place: "routable", routable: true, phrase: "pay_per_use", canBill: true, why: "because", position: 0 },
+      ],
+    });
+    expect(answer?.rows[0]).toMatchObject({ decidedBy: "account", why: "plan_covers", coveredBy: ["anthropic:max"] });
+    expect(answer?.rows[1]).toMatchObject({ decidedBy: "nothing", position: 1 });
+    // A why or a position this build cannot read is left out, never shown.
+    expect(answer?.rows[2]).not.toHaveProperty("why");
+    expect(answer?.rows[2]).not.toHaveProperty("position");
+  });
+
   it("reads a row that does not say whether it can bill as one that can", () => {
     const answer = parseUsedFor({ profileId: "x:default", rows: [{ kind: "embedding", place: "routable", routable: true, phrase: "included" }] });
     expect(answer?.stepOpen).toBe(false);

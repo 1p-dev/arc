@@ -5,7 +5,6 @@ import { Switch } from "@/components/ui/switch";
 import { BillingChip } from "@/components/routing-list/BillingChip";
 import type { UsedForRow } from "@/gateway/accountUsedFor";
 import { ROUTING_KIND_LABELS, ROUTING_KIND_PAGES, type RoutingKind } from "@/lib/provider-kinds";
-import { usedForNote } from "./usedForWords";
 
 /**
  * One kind an account serves, as the Used for panel and the last step of
@@ -61,8 +60,8 @@ export interface UsedForRowLineProps {
   disabled?: boolean;
   /** Link the kind to its page for the order. The last step leaves it out: the dialog is not left mid-step. */
   linkPage?: boolean;
-  /** The note's words when the page has better ones (a held use). */
-  note?: string;
+  /** The quiet line under the kind (`usedForNote`): where it comes in the order, or why it is off. */
+  note: string;
 }
 
 export function UsedForRowLine({ row, on, accountName, onChange, disabled, linkPage = true, note }: UsedForRowLineProps) {
@@ -85,7 +84,7 @@ export function UsedForRowLine({ row, on, accountName, onChange, disabled, linkP
         className="col-span-2 row-start-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground [@container_usedfor_(min-width:30rem)]:col-span-1 [@container_usedfor_(min-width:30rem)]:col-start-2 [@container_usedfor_(min-width:30rem)]:row-start-1"
       >
         <span className="min-w-0 flex-1 basis-40" data-used-for-note>
-          {note ?? usedForNote(row.kind, on, row.held === true)}
+          {note}
         </span>
         <BillingChip phrase={row.phrase} />
         {linkPage ? <KindPageLink kind={row.kind} /> : null}

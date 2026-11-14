@@ -24,6 +24,7 @@ import {
   type RoutableKind,
 } from "../../canon/account-routability.js";
 import { isOperatorDisableActive } from "../../canon/availability.js";
+import { type DecidingLevel, resolveRowRoutability } from "../../canon/model-routability.js";
 import { type BillingPhrase, billingPhraseOfRow, phraseCanBill } from "../../canon/billing-phrase.js";
 import { isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
 import { curatedAutoModelRows, curatedProviderBillingFacts } from "../../catalog/curated-models.js";
@@ -202,19 +203,19 @@ export function providerRoutability(params: {
 }
 
 /**
- * The kinds a plan covers: a subscription or included account, other than
- * `excludeProfileId`, that serves the kind, is eligible or lapsed (a sign-in
- * that needs reconnecting is still the account the operator chose) and is not
- * switched off. A cooling plan account counts. A free provider is no plan and
- * covers nothing. This is what the add-time rule asks, for each kind.
+ * The plan accounts that cover each kind: a subscription or included account,
+ * other than `excludeProfileId`, that serves the kind, is eligible or lapsed (a
+ * sign-in that needs reconnecting is still the account the operator chose) and
+ * is not switched off. A cooling plan account counts. A free provider is no
+ * plan and covers nothing. Profile ids in store order.
  */
-export function planCoveredKinds(params: {
+export function planCoverage(params: {
   store: AuthProfileStore;
   excludeProfileId?: string;
   now?: number;
-}): Set<RoutableKind> {
+}): Map<RoutableKind, string[]> {
   const now = params.now ?? Date.now();
-  const covered = new Set<RoutableKind>();
+  const covered = new Map<RoutableKind, string[]>();
   for (const [profileId, credential] of Object.entries(params.store.profiles ?? {})) {
     if (profileId === params.excludeProfileId) {
       continue;
@@ -231,10 +232,19 @@ export function planCoveredKinds(params: {
       continue;
     }
     for (const served of servedKindsOfStoredProfile(params.store, profileId)) {
-      covered.add(served);
+      covered.set(served, [...(covered.get(served) ?? []), profileId]);
     }
   }
   return covered;
+}
+
+/** The kinds a plan covers ({@link planCoverage}): what the add-time rule asks, for each kind. */
+export function planCoveredKinds(params: {
+  store: AuthProfileStore;
+  excludeProfileId?: string;
+  now?: number;
+}): Set<RoutableKind> {
+  return new Set(planCoverage(params).keys());
 }
 
 /** Whether a plan account, other than `excludeProfileId`, serves chat: the phase 1 question, one kind of {@link planCoveredKinds}. */
@@ -376,7 +386,20 @@ export type AccountUsedForRow = {
   /** The use is held off until the last step of adding confirms it. */
   held?: true;
   reason?: NotRoutableReason;
+  /** The level of the rule that decided the row (canon `DecidingLevel`): the account's place, or nothing above it. */
+  decidedBy?: Extract<DecidingLevel, "account" | "nothing">;
+  /**
+   * Why a use is off, for the page's words: the last step of adding holds it,
+   * a plan account covers the kind (`coveredBy` names which), or it was placed
+   * off and no plan covers the kind.
+   */
+  why?: UsedForWhy;
+  /** The plan accounts that cover the kind, when `why` is `plan_covers`. */
+  coveredBy?: string[];
 };
+
+export const USED_FOR_WHYS = ["held", "plan_covers", "placed_off"] as const;
+export type UsedForWhy = (typeof USED_FOR_WHYS)[number];
 
 /**
  * The Used for answer for one account: a row for each kind it serves, in the
@@ -402,10 +425,26 @@ export function accountUsedFor(params: {
   const proposals = stepOpen
     ? new Map(newAccountPlacements({ store, profileId, now: params.now }).map((entry) => [entry.kind, entry.proposed]))
     : undefined;
+  const coverage = planCoverage({ store, excludeProfileId: profileId, now: params.now });
   return servedKindsOfStoredProfile(store, profileId).map((kind) => {
     const place = readAccountPlace(store, profileId, kind) ?? "routable";
     const verdict = resolveAccountRoutability({ kind, place });
     const proposed = proposals?.get(kind);
+    const held = stepOpen && canBill && proposed === "routable" && place === "not_routable";
+    // The rule's own answer for the row at the account's level: its place decides, or nothing above it does.
+    const decidedBy = resolveRowRoutability({
+      kind,
+      modelKey: profileId,
+      accountReason: verdict.routable ? undefined : verdict.reason,
+    }).decidedBy as Extract<DecidingLevel, "account" | "nothing">;
+    const coveredBy = coverage.get(kind) ?? [];
+    const why: UsedForWhy | undefined = verdict.routable
+      ? undefined
+      : held
+        ? "held"
+        : coveredBy.length > 0
+          ? "plan_covers"
+          : "placed_off";
     return {
       kind,
       place,
@@ -413,8 +452,11 @@ export function accountUsedFor(params: {
       phrase,
       canBill,
       ...(proposed ? { proposed } : {}),
-      ...(stepOpen && canBill && proposed === "routable" && place === "not_routable" ? { held: true as const } : {}),
+      ...(held ? { held: true as const } : {}),
       ...(verdict.routable ? {} : { reason: verdict.reason }),
+      decidedBy,
+      ...(why ? { why } : {}),
+      ...(why === "plan_covers" ? { coveredBy } : {}),
     };
   });
 }

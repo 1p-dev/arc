@@ -21,6 +21,8 @@ import {
 } from "../protocol/index.js";
 import { redeemRoutableGrant } from "../routable-keys-notice.js";
 import { isOperatorCaller } from "./agent-config-writer.js";
+import { currentProviderOrders, forgetProviderOrders, providerPosition } from "./kind-positions.js";
+import { embeddingPlaceGate, startRebuildAfterPlace } from "./providers-embedding-gate.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 /**
@@ -49,8 +51,28 @@ function store() {
   return ensureAuthProfileStore(resolvePlayerOneCodingAgentDir(), { allowKeychainPrompt: false });
 }
 
-function usedForRows(profileId: string): AccountUsedForRow[] {
-  return accountUsedFor({ store: store(), profileId }) ?? [];
+/**
+ * The Used for rows with where the account's provider comes in each kind's
+ * order, for a use that is on ("First choice"): the kind resolver's order, as
+ * every kind's page reads it.
+ */
+async function withPositions(
+  profileId: string,
+  rows: AccountUsedForRow[],
+): Promise<Array<AccountUsedForRow & { position?: number }>> {
+  const provider = providerFromProfileId(profileId);
+  if (!provider || !rows.some((row) => row.routable)) {
+    return rows;
+  }
+  const orders = await currentProviderOrders();
+  return rows.map((row) => {
+    const position = row.routable ? providerPosition(orders, row.kind, provider) : undefined;
+    return position ? { ...row, position } : row;
+  });
+}
+
+async function usedForRows(profileId: string): Promise<Array<AccountUsedForRow & { position?: number }>> {
+  return await withPositions(profileId, accountUsedFor({ store: store(), profileId }) ?? []);
 }
 
 export const providerPlacesHandlers: GatewayRequestHandlers = {
@@ -74,7 +96,20 @@ export const providerPlacesHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, OPERATOR_ONLY_UP));
       return;
     }
+    // Memory search is bound: switching it off where an index stands asks first, and rebuilds that index once confirmed.
+    const asked: Partial<Record<RoutableKind, AccountPlace | null>> = {};
+    asked[kind] = place;
     try {
+      const gate = embeddingPlaceGate({
+        profileId,
+        places: asked,
+        operator: isOperatorCaller(client),
+        confirmRebuild: params.confirmRebuild,
+      });
+      if (!gate.proceed) {
+        respond(false, undefined, gate.error);
+        return;
+      }
       const agentDir = resolvePlayerOneCodingAgentDir();
       let clearedAllowed: string[] = [];
       if (place === null) {
@@ -87,6 +122,8 @@ export const providerPlacesHandlers: GatewayRequestHandlers = {
         }
         clearedAllowed = written.clearedAllowed;
       }
+      forgetProviderOrders();
+      await startRebuildAfterPlace(gate.rebuild);
       emitCatalogChanged("providers.setAccountPlace");
       placeLog.info(
         `evt=account_place provider=${providerFromProfileId(profileId) ?? "unknown"} kind=${kind} place=${place ?? "default"} cleared_allowed=${clearedAllowed.length}`,
@@ -98,7 +135,7 @@ export const providerPlacesHandlers: GatewayRequestHandlers = {
   },
 
   // What an account is used for, kind by kind, with how each use bills.
-  "providers.usedFor": ({ params, respond }) => {
+  "providers.usedFor": async ({ params, respond }) => {
     if (!validateProvidersUsedForParams(params)) {
       respond(
         false,
@@ -118,7 +155,7 @@ export const providerPlacesHandlers: GatewayRequestHandlers = {
         return;
       }
       const stepOpen = store().accountKindPlaces?.[profileId]?.stepOpenAt !== undefined;
-      respond(true, { ok: true, profileId, stepOpen, rows }, undefined);
+      respond(true, { ok: true, profileId, stepOpen, rows: await withPositions(profileId, rows) }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
     }
@@ -155,18 +192,25 @@ export const providerPlacesHandlers: GatewayRequestHandlers = {
       for (const entry of params.places) {
         places[entry.kind] = entry.place;
       }
+      const gate = embeddingPlaceGate({ profileId, places, operator: true, confirmRebuild: params.confirmRebuild });
+      if (!gate.proceed) {
+        respond(false, undefined, gate.error);
+        return;
+      }
       const result = await confirmAccountPlaces({ profileId, places, agentDir: resolvePlayerOneCodingAgentDir() });
       if (!result.found) {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `unknown provider account: ${profileId}`));
         return;
       }
+      forgetProviderOrders();
+      await startRebuildAfterPlace(gate.rebuild);
       emitCatalogChanged("providers.confirmPlaces");
       placeLog.info(
         `evt=account_places_confirmed provider=${providerFromProfileId(profileId) ?? "unknown"} closed=${result.closed} on=${
           Object.values(result.places).filter((place) => place === "routable").length
         }`,
       );
-      respond(true, { ok: true, profileId, closed: result.closed, rows: usedForRows(profileId) }, undefined);
+      respond(true, { ok: true, profileId, closed: result.closed, rows: await usedForRows(profileId) }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
     }
@@ -216,6 +260,7 @@ export const providerPlacesHandlers: GatewayRequestHandlers = {
         return;
       }
       await redeemRoutableGrant({ token: grant, profileId });
+      forgetProviderOrders();
       emitCatalogChanged("providers.redeemPlaceGrant");
       placeLog.info(
         `evt=account_place provider=${providerFromProfileId(profileId) ?? "unknown"} kind=chat place=routable via=grant`,
