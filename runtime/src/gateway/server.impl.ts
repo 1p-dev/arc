@@ -174,6 +174,7 @@ import { seedKindListsFromConfig } from "./kind-lists-seed.js";
 import type { MaintenanceScheduler } from "./maintenance-scheduler.js";
 import { writeManagerStopNotice } from "./manager-stop-notice.js";
 import { startGatewayModelPricingRefresh } from "./model-pricing-cache.js";
+import { NEW_MODELS_CHECK_DELAY_MS, runNewModelsCheck } from "./new-models-notice.js";
 import { NodeRegistry } from "./node-registry.js";
 import { bringModelRoutingCurrent, runPlayerOneBootSequence } from "./player-one-boot.js";
 import { installPlayerOneRegistrations } from "./player-one-registrations/install.js";
@@ -1616,6 +1617,16 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       await placeExistingKeys();
       await sleepWithAbort(ROUTABLE_KEYS_CHECK_DELAY_MS, signal);
       await announceKeptOutKeys();
+    });
+  }
+  // The new-models notice: one bell notice for each catalogue change that
+  // brings models to an account used automatically (new-models-notice.ts).
+  // At boot it sees a new image's catalogue; a refresh's change runs it too
+  // (catalog/catalogue-gateway.ts). It swallows its own failures.
+  if (!minimalTestGateway) {
+    bootJobs.start("new-models-check", async (signal) => {
+      await sleepWithAbort(NEW_MODELS_CHECK_DELAY_MS, signal);
+      await runNewModelsCheck();
     });
   }
   if (!minimalTestGateway) {
