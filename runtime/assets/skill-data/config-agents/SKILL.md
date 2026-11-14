@@ -57,9 +57,9 @@ The per-modality model knobs are NOT routing and DO still live in config (they
 pick a helper model when the chosen chat model lacks that input type):
 
 ```
-agents.defaults.imageModel.primary / .fallbacks            -- when the chat model lacks image input; set, it goes before the chat provider's own describer (Admin > Image Models > Vision)
-agents.defaults.imageGenerationModel.primary / .fallbacks
-agents.defaults.pdfModel.primary / .fallbacks              -- defaults to imageModel, then session model
+agents.defaults.imageModel.primary / .fallbacks            -- an old setting: read once at boot into the first rows of the Vision tab's Images list, then ignored (Admin > Image Models > Vision, or `models set`)
+agents.defaults.imageGenerationModel.primary / .fallbacks  -- an old setting: read once into the Generation list, then ignored (Admin > Image Models, or `models set`)
+agents.defaults.pdfModel.primary / .fallbacks              -- defaults to the models placed in the Images list, then session model
 ```
 
 These ids are not schema-checked against the catalogue; a typo fails at runtime

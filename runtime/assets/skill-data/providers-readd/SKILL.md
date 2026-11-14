@@ -44,8 +44,9 @@ What a reason means:
 What still works meanwhile, so you can say so:
 
 - `transcription`: a voice note skips a choice that cannot serve and goes to Player One Provider, then to the connected providers that transcribe.
-- `image-generation: saved choice <provider>`: the default image model (`agents.defaults.imageGenerationModel`) is on a provider that cannot serve images; `image_generate` with no model tries it, says why it failed, and runs on another connected provider. Never change the default without the operator's say.
-- `image-description: saved choice <provider>, reason not-connected`: the vision model (`agents.defaults.imageModel`) runs on a chat model, so a sign-in serves it too; meanwhile the chat model's own provider describes images.
+- `image-generation: saved choice <provider>`: the first row the operator placed in the Image Models Generation list (read there from the old `agents.defaults.imageGenerationModel`) is on a provider that cannot serve images; `image_generate` passes the row over and runs on the next row that can. Never change the list without the operator's say.
+- `image-description: saved choice <provider>, reason not-connected`: the first row of the Vision tab's Images list (read there from the old `agents.defaults.imageModel`) runs on a chat model, so a sign-in serves it too; meanwhile the next row, then the chat model's own provider, describes images.
+- `video-description: saved choice <provider>`: the same for the Vision tab's Video list, read from the old `tools.media.video.models`.
 
 ## The retired settings
 

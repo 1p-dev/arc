@@ -104,7 +104,7 @@ Per-modality:
 
 ```
 tools.media.image.{enabled,maxBytes,maxChars,prompt,timeoutSeconds,attachments,models,scope}
-tools.media.audio.{enabled,maxBytes,maxChars,prompt,timeoutSeconds,attachments,models,scope}
+tools.media.audio.{enabled,maxBytes,maxChars,prompt,timeoutSeconds,attachments,models,scope}   -- `models`: plain provider entries are read once into the Voice Models Transcription list; a command or an entry with settings of its own still runs first
 tools.media.video.{enabled,maxBytes,maxChars,prompt,timeoutSeconds,attachments,models,scope}
 tools.media.concurrency
 ```
