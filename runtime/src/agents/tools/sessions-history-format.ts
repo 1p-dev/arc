@@ -6,7 +6,7 @@ import {
   userSpeakerKind,
   userSpeakerLabel,
 } from "../../sessions/message-speaker.js";
-import { isTypedSystemEntry, systemEntryLabel } from "../../sessions/system-entry-reader.js";
+import { isRunRefusalEntry, isTypedSystemEntry, systemEntryLabel } from "../../sessions/system-entry-reader.js";
 import { truncateUtf16Safe } from "../../utils.js";
 
 /**
@@ -55,13 +55,25 @@ export function isSystemHistoryMessage(value: unknown): boolean {
   return typeof marker?.kind === "string" && SYSTEM_HISTORY_KINDS.has(marker.kind);
 }
 
-export function isChatHistoryMessage(value: unknown, opts: { includeSystem: boolean; includeTools: boolean }): boolean {
+export function isChatHistoryMessage(
+  value: unknown,
+  opts: {
+    includeSystem: boolean;
+    includeTools: boolean;
+    /**
+     * Keep the record of a refused or failed run among the messages. Without
+     * it a harness reading a chat sees the turn it sent and nothing after, and
+     * cannot tell a run refused at once from one still thinking.
+     */
+    includeRunRefusals?: boolean;
+  },
+): boolean {
   const message = historyRecord(value);
   if (!message) {
     return false;
   }
   if (isSystemHistoryMessage(message)) {
-    return opts.includeSystem;
+    return opts.includeSystem || (opts.includeRunRefusals === true && isRunRefusalEntry(message));
   }
   if (message.role === "user" || message.role === "assistant") {
     return true;

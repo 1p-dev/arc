@@ -340,6 +340,30 @@ export const INBOUND_SYSTEM_ENTRY_TYPE_VALUES: readonly SystemEntryType[] = SYST
   (type) => !(RUNTIME_WRITTEN_SYSTEM_ENTRY_TYPES as readonly string[]).includes(type),
 );
 
+/**
+ * The entries that say a run was refused or ended in failure: a provider or
+ * limit error, the card a turn with no model to run on writes, and a switch the
+ * context-fit guard refused. They are the only reason a turn that never
+ * answered left a trace, so a reader of the conversation as text (`chat_read`,
+ * the harness inbox) shows them beside the messages, where every other typed
+ * entry stays out of it. The UI draws the same set as its error card
+ * (`SYSTEM_ERROR_TYPES` in `ui/src/components/assistant-ui/thread/cards.tsx`).
+ */
+export const RUN_REFUSAL_SYSTEM_ENTRY_TYPES = [
+  "api-error",
+  "rate-limit",
+  "usage-limit",
+  "overloaded",
+  "billing",
+  "auth",
+  "timeout",
+  "context-overflow",
+  "transport",
+  "run-incomplete",
+  "model-refused",
+  "inline-user-turn-rejected",
+] as const satisfies readonly SystemEntryType[];
+
 export const SYSTEM_SEVERITY_VALUES = ["info", "warn", "error"] as const;
 export type SystemSeverity = (typeof SYSTEM_SEVERITY_VALUES)[number];
 

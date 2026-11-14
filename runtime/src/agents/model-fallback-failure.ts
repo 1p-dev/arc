@@ -4,6 +4,7 @@ import {
   TERMINAL_WALK_HEADLINE,
   type TraceStep,
 } from "../canon/displacement.js";
+import { formatApproxDuration } from "../canon/duration.js";
 import { REASON_POLICY } from "../canon/reason-policy.js";
 import type { ProviderIssue } from "../shared/provider-issue.js";
 import { FailoverError, isFailoverError, resolveFailoverStatus } from "./failover-error.js";
@@ -255,6 +256,25 @@ function availabilityHint(providers: readonly AvailableFallbackProvider[]): stri
   return `${first.label} is connected but is not in this agent's model chain. Switch to it or add it under Settings → Models.${additional}`;
 }
 
+/**
+ * When the soonest rate limit behind a walk lifts, if an attempt recorded it:
+ * "about 50 minutes, 10:00 UTC". Said in the card's own sentence, so a reader
+ * of the entry as text (a harness's `chat_read`) learns when to try again
+ * without opening the trace.
+ */
+function formatSoonestLimitReset(attempts: readonly FallbackAttempt[], now: number): string | undefined {
+  const soonest = attempts
+    .filter((attempt) => attempt.reason === "rate_limit" && typeof attempt.until === "number" && attempt.until > now)
+    .reduce<number | undefined>(
+      (best, attempt) => (best === undefined || (attempt.until as number) < best ? (attempt.until as number) : best),
+      undefined,
+    );
+  if (soonest === undefined) {
+    return undefined;
+  }
+  return `${formatApproxDuration(soonest - now)}, ${new Date(soonest).toISOString().slice(11, 16)} UTC`;
+}
+
 function appendHint(message: string, hint: string | undefined): string {
   return hint ? `${message} ${hint}` : message;
 }
@@ -386,12 +406,13 @@ function presentTerminalModelFailureBase(params: {
   }
 
   if (reason === "rate_limit") {
+    const resetAt = formatSoonestLimitReset(attempts, params.now ?? Date.now());
     return {
       reason,
       provider,
       title: providerIssue?.title ?? "Every configured provider is rate-limited",
       message: appendHint(
-        `Wait for ${formatProviderList(providers)} to reset, or switch to another connected provider.`,
+        `Wait for ${formatProviderList(providers)} to reset${resetAt ? ` (${resetAt})` : ""}, or switch to another connected provider.`,
         hint,
       ),
       action: { label: "Review providers", path: "/admin/providers" },

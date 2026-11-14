@@ -249,6 +249,46 @@ describe("persistChatRequestFailure", () => {
     });
   });
 
+  // A turn refused before any lifecycle event (nothing routable, so nothing was
+  // tried) is the one the walk never wrote an entry for. The failure itself
+  // carries the card, so the chat reads "No model is selected" and not a bare
+  // API error, and the entry is written once however often the refusal is
+  // recorded: a retry of the same run adds nothing.
+  it("writes a run refused before it began as its own card, once, however often it is recorded", async () => {
+    const sessionKey = "agent:main:aa:no-model";
+    const transcriptPath = createTranscript(sessionKey);
+    // After the module reset, from the same graph the writer was loaded in: the
+    // writer tells the failure by its class.
+    const { noRoutableModelFailure } = await import("../agents/model-fallback-failure.js");
+    const failure = noRoutableModelFailure();
+    const params = {
+      sessionKey,
+      message: "Anyone there?",
+      idempotencyKey: "no-model-turn-1",
+      clientMessageId: "no-model-turn-1",
+      rawError: failure.message,
+      failure,
+    };
+
+    persistChatRequestFailure(params);
+    persistChatRequestFailure(params);
+    persistChatRequestFailure({ ...params, rawError: "a retry words it differently" });
+    const entries = readEntries(transcriptPath);
+    const systemRows = entries.filter(
+      (entry) => entry.message?.idempotencyKey === `${params.idempotencyKey}:system-error`,
+    );
+
+    expect(systemRows).toHaveLength(1);
+    expect(systemRows[0]?.message?.content).toContain("No model is selected");
+    expect(systemRows[0]?.message?.playerOneSystem).toMatchObject({
+      type: "auth",
+      data: {
+        runId: params.idempotencyKey,
+        modelFailure: { reason: "no_usable_account", title: "No model is selected" },
+      },
+    });
+  });
+
   it("does not materialize a failed turn for an unregistered agent", async () => {
     const sessionKey = "agent:ghost:aa:rejected";
     const transcriptPath = createUnmaterializedSession(sessionKey);

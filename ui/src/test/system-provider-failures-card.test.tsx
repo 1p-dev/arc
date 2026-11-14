@@ -76,4 +76,72 @@ describe("SystemNoticeCard provider failures", () => {
     expect(attempts[1]).toHaveTextContent("anthropic/claude-opus-4-8");
     expect(attempts[1]).toHaveTextContent("OAuth token refresh failed");
   });
+  // A run refused at once (a limit with nothing routable behind it, or no model
+  // selected) leaves ONE typed entry, and this card is how the chat shows it:
+  // the same entry a harness reads as text through `chat_read`. The data is the
+  // shape mai wrote on 2026-11-14.
+  it("draws a run refused at its limit as the limit card: the key that could serve, and when it resets", () => {
+    const message =
+      "Wait for ChatGPT to reset (about 50 minutes, 10:00 UTC), or switch to another connected provider. " +
+      "OpenAI (G1) is connected and could answer now, but it bills per token and is kept out of automatic use. " +
+      "To use it for this chat, pick it with /model openai/gpt-6-sol@openai:default. " +
+      "To let Player One use it whenever a subscription is at its limit, make it routable under Settings → Providers.";
+    const modelFailure = {
+      reason: "rate_limit",
+      provider: "openai-codex",
+      title: "ChatGPT usage limit reached",
+      message,
+      action: { label: "Review providers", path: "/admin/providers" },
+      attempts: [
+        {
+          provider: "openai-codex",
+          model: "gpt-6-sol",
+          error: "Provider openai-codex is in cooldown: usable again in about 50 minutes (10:00 UTC).",
+          reason: "rate_limit",
+          until: 1794650408000,
+        },
+      ],
+      availableProviders: [],
+    };
+    render(
+      <MemoryRouter>
+        <SystemNoticeCard
+          system={{
+            type: "rate-limit",
+            severity: "warn",
+            data: { rawError: "All models failed (1)", modelFailure },
+          }}
+          text={`⚠️ ChatGPT usage limit reached. ${message}`}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("ChatGPT usage limit reached")).toBeInTheDocument();
+    expect(screen.getByText(/to reset \(about 50 minutes, 10:00 UTC\)/)).toBeInTheDocument();
+    expect(screen.getByText(/OpenAI \(G1\) is connected and could answer now/)).toBeInTheDocument();
+    expect(screen.getByText(/make it routable under Settings → Providers/)).toBeInTheDocument();
+  });
+
+  it("draws a turn with no model to run on as the No model is selected card", () => {
+    const modelFailure = {
+      reason: "no_usable_account",
+      title: "No model is selected",
+      message:
+        "Every connected account, or every model it serves, is kept out of automatic use, so there is no model to run on by itself. Select a model for this chat, or make an account routable under Settings → Providers or a model routable under Settings → Agent Models.",
+      action: { label: "Review accounts", path: "/admin/providers" },
+      attempts: [],
+      availableProviders: [],
+    };
+    render(
+      <MemoryRouter>
+        <SystemNoticeCard
+          system={{ type: "auth", severity: "error", data: { rawError: modelFailure.message, modelFailure } }}
+          text={`⚠️ ${modelFailure.title}. ${modelFailure.message}`}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("No model is selected")).toBeInTheDocument();
+    expect(screen.getByText(/Select a model for this chat/)).toBeInTheDocument();
+  });
 });

@@ -362,6 +362,35 @@ describe("the terminal card carries the explainer (operator, 2026-08-20)", () =>
   });
 });
 
+describe("the limit card says when the limit lifts", () => {
+  const NOW = Date.parse("2026-11-14T09:10:00.000Z");
+  const limited = (until?: number) => ({
+    provider: "openai-codex",
+    model: "gpt-6-sol",
+    error: "429 usage limit exceeded",
+    reason: "rate_limit" as const,
+    ...(until === undefined ? {} : { until }),
+  });
+
+  it("names the soonest reset, as a span and a clock, in the card's own sentence", () => {
+    const result = presentTerminalModelFailure({
+      attempts: [limited(NOW + 50 * 60_000), limited(NOW + 3 * 3_600_000)],
+      now: NOW,
+    });
+
+    expect(result.reason).toBe("rate_limit");
+    expect(result.message).toContain("to reset (about 50 minutes, 10:00 UTC), or switch to another connected provider.");
+  });
+
+  it("says nothing of a time it does not know, or one already past", () => {
+    for (const attempts of [[limited()], [limited(NOW - 60_000)]]) {
+      const result = presentTerminalModelFailure({ attempts, now: NOW });
+      expect(result.message).toMatch(/to reset, or switch to another connected provider\./);
+      expect(result.message).not.toContain("UTC");
+    }
+  });
+});
+
 describe("a transient provider throttle never presents as the customer's usage limit", () => {
   // Tenant 92a3b4c6, 2026-08-24: a Claude Max customer at a fraction of their
   // window was told "Claude usage limit reached" five times in one chat. The

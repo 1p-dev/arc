@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import { resolveSessionAgentId } from "../agents/agent-scope.js";
 import { resolveSessionLane } from "../agents/pi-embedded-runner/lanes.js";
+import { isModelFallbackFailureError, serializeTerminalModelFailure } from "../agents/model-fallback-failure.js";
 import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
 import { isDrainRefusalHeldByQueue } from "../agents/session-input/drain-hold.js";
 import { isSamePath } from "../canon/paths.js";
@@ -149,7 +150,16 @@ function persistChatRequestFailureToTranscript(
     return { ok: true, recorded: true };
   }
 
-  const classified = classifyRunErrorToSystemEntry(params.rawError);
+  // A refusal the model walk or the no-model check raised carries the card it
+  // would have shown had the run begun: the limit card, "No model is selected".
+  // Written from the failure itself, so a turn refused before any lifecycle
+  // event reads the same as one the walk ended.
+  const classified = classifyRunErrorToSystemEntry(
+    params.rawError,
+    isModelFallbackFailureError(params.failure)
+      ? { modelFailure: serializeTerminalModelFailure(params.failure), rawError: params.rawError }
+      : undefined,
+  );
   const appended = appendSystemEntryToTranscript({
     transcriptPath,
     type: classified.type,

@@ -234,7 +234,7 @@ function readChatRows(params: {
       }
       continue;
     }
-    if (!isChatHistoryMessage(message, { includeSystem: false, includeTools: false })) {
+    if (!isChatHistoryMessage(message, { includeSystem: false, includeTools: false, includeRunRefusals: true })) {
       continue;
     }
     const sanitized = sanitizeHistoryMessage(message, { includeReasoning: false, includeTurnInfo: false });

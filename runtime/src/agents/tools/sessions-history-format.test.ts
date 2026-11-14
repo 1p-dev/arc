@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildMcpHarnessRemoteAuthor } from "../../sessions/remote-author.js";
 import { OTHER_SPEAKERS } from "../../test-helpers/typed-entry-transcript.js";
-import { formatHistoryMessageHeader, historyMessageLabel } from "./sessions-history-format.js";
+import { formatHistoryMessageHeader, historyMessageLabel, isChatHistoryMessage } from "./sessions-history-format.js";
 
 /**
  * Who the compact history says spoke. `chat_read`, the inbox and
@@ -90,5 +90,48 @@ describe("historyMessageLabel", () => {
     expect(historyMessageLabel({ role: "user", content: "hi", provenance: { kind: "external_user" } })).toBe("User");
     expect(historyMessageLabel({ role: "assistant", content: "hello" })).toBe("Agent");
     expect(historyMessageLabel({ role: "user", content: "x", provenance: { kind: "internal_system" } })).toBe("System");
+  });
+});
+
+/**
+ * A run refused at once left one entry and no reply, so a reader that dropped
+ * every typed entry saw the turn it sent and nothing after it, and could not
+ * tell "refused" from "still thinking". The record of a refused or failed run
+ * is the one kind of entry such a reader keeps, chosen by the entry's type.
+ */
+describe("isChatHistoryMessage and the record of a refused run", () => {
+  const entry = (type: string) => ({
+    role: "user",
+    content: `[system] ${type}`,
+    provenance: { kind: "internal_system" },
+    playerOneSystem: { type },
+  });
+  const keepRefusals = { includeSystem: false, includeTools: false, includeRunRefusals: true };
+
+  it.each(["rate-limit", "usage-limit", "billing", "auth", "api-error", "run-incomplete", "model-refused"])(
+    "keeps a %s entry when asked to, and leaves it out by default",
+    (type) => {
+      expect(isChatHistoryMessage(entry(type), keepRefusals)).toBe(true);
+      expect(isChatHistoryMessage(entry(type), { includeSystem: false, includeTools: false })).toBe(false);
+    },
+  );
+
+  it.each(["mode-change", "compaction", "model-fallback", "agent-turn-context", "abort", "gateway-restart"])(
+    "still leaves a %s entry out: it says nothing about why nothing answered",
+    (type) => {
+      expect(isChatHistoryMessage(entry(type), keepRefusals)).toBe(false);
+    },
+  );
+
+  it("reads the type from the row as the history page surfaces it", () => {
+    const surfaced = { role: "user", content: "x", __playerOne: { seq: 2, kind: "system", system: { type: "auth" } } };
+    expect(isChatHistoryMessage(surfaced, keepRefusals)).toBe(true);
+    expect(historyMessageLabel(surfaced)).toBe("System:auth");
+  });
+
+  it("does not take a user's own words for an entry because they sound like one", () => {
+    const words = { role: "user", content: "[system] rate-limit" };
+    expect(isChatHistoryMessage(words, { includeSystem: false, includeTools: false })).toBe(true);
+    expect(historyMessageLabel(words)).toBe("User");
   });
 });

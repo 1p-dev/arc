@@ -1708,6 +1708,7 @@ export const chatHandlers: GatewayRequestHandlers = {
                 }
               : {}),
           rawError: failureMessage,
+          failure,
         });
         if (!persisted.ok) {
           context.logGateway.warn(`webchat server failure persistence failed: ${persisted.error ?? "unknown error"}`);
