@@ -213,11 +213,12 @@ describe("legacy config detection", () => {
       },
     });
     expect(res.changes).toContain("Moved memorySearch → agents.defaults.memorySearch.");
+    // `fallback` was retired in 4.0.29: it moves with the block, and the migrated config no longer holds it.
     expect(res.config?.agents?.defaults?.memorySearch).toMatchObject({
       provider: "local",
-      fallback: "none",
       query: { maxResults: 7 },
     });
+    expect(res.config?.agents?.defaults?.memorySearch).not.toHaveProperty("fallback");
     expect((res.config as { memorySearch?: unknown }).memorySearch).toBeUndefined();
   });
   it("merges top-level memorySearch into agents.defaults.memorySearch", async () => {
@@ -242,9 +243,9 @@ describe("legacy config detection", () => {
     expect(res.config?.agents?.defaults?.memorySearch).toMatchObject({
       provider: "openai",
       model: "text-embedding-3-small",
-      fallback: "none",
       query: { maxResults: 7 },
     });
+    expect(res.config?.agents?.defaults?.memorySearch).not.toHaveProperty("fallback");
   });
   it("keeps nested agents.defaults.memorySearch values when merging legacy defaults", async () => {
     const res = migrateLegacyConfig({
