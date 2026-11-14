@@ -542,14 +542,13 @@ describe("when the browser drops the connection", () => {
     { done: 0.9 },
   ];
 
-  it("reads the page again after a cut-off between a fill and the click, types again, and presses on the new page", async () => {
+  it("reads the page again after a cut-off between a fill and the click, does not type what the page holds, and presses on the new page", async () => {
     let cut = true;
     const h = harness({
       start: loginPage(),
       rounds: [
         ...login().slice(0, 2),
-        { vals: { email: "e2", password: "e3" } },
-        { next: { ref: "e4", p: 0.9 } },
+        { vals: { email: "e2", password: "e3" }, next: { ref: "e4", p: 0.9 } },
         { done: 0.9 },
       ],
       onClick: () => accountPage,
@@ -564,8 +563,10 @@ describe("when the browser drops the connection", () => {
     expect(out.stop).toBe("done");
     expect(out.recoveries).toBe(1);
     expect(out.steps).toContain("step 3 cut off by the browser, page read again");
-    // A fill is safe to repeat; the click is not repeated blind: it is decided again on the new page.
-    expect(h.calls.fill).toHaveLength(2);
+    // The page still holds what was typed, so it is not typed again; the click is not repeated blind: it is
+    // decided again on the new page.
+    expect(h.calls.fill).toHaveLength(1);
+    expect(out.steps).toContain('value "email" already filled in textbox "E-Mail"');
     expect(h.calls.click).toEqual(["e4", "e4"]);
   });
 
@@ -1212,16 +1213,21 @@ describe("a page of 266 clickable elements", () => {
     ].join("\n"),
   });
 
+  const article: Page = {
+    url: "https://en.wikipedia.org/wiki/Article_250",
+    snapshot: ["- main [ref=e1]:", '  - heading "Article 250" [ref=e2]'].join("\n"),
+  };
+
   it("picks the right one through the split, where one request was refused for its 255-option limit", async () => {
     const h = harness({
       start: wikipedia(),
       request: { goal: "open Article 250", inputs: {} },
       rounds: [],
-      onClick: (ref) => (ref === "e260" ? accountPage : undefined),
+      onClick: (ref) => (ref === "e260" ? article : undefined),
     });
     h.deps.fits = (request) => fitsJudgeBudget(request as never, "typesafe");
     const seen: string[][] = [];
-    h.deps.ask = vi.fn(async (request) => {
+    h.deps.ask = vi.fn(async (request: Parameters<GoalDeps["ask"]>[0]) => {
       const problems = validateJudgementRequest(request.state, request.questions);
       if (problems.length > 0) {
         throw new Error(problems.join("; "));
@@ -1234,7 +1240,7 @@ describe("a page of 266 clickable elements", () => {
       for (const [id, question] of Object.entries(request.questions)) {
         if (question.type === "noul") {
           const url = (request.state as { page: { url: string } }).page.url;
-          answers[id] = { type: "noul", noul: id === "done" && url.endsWith("/account") ? 0.95 : 0.02 };
+          answers[id] = { type: "noul", noul: id === "done" && url.endsWith("/Article_250") ? 0.95 : 0.02 };
         } else if (question.type === "choice") {
           const offered = Object.keys(question.criteria);
           const choice = offered.includes("e260") ? "e260" : "none";
