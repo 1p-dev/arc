@@ -251,7 +251,6 @@ export function collectConfiguredModelPricingRefs(config: PlayerOneConfig): Mode
 
   addModelListLike({ value: config.agents?.defaults?.model, aliasIndex, refs });
   addModelListLike({ value: config.agents?.defaults?.imageModel, aliasIndex, refs });
-  addModelListLike({ value: config.agents?.defaults?.pdfModel, aliasIndex, refs });
   addResolvedModelRef({ raw: config.agents?.defaults?.sentry?.model, aliasIndex, refs });
   addModelListLike({ value: config.tools?.subagents?.model, aliasIndex, refs });
   addResolvedModelRef({ raw: config.messages?.tts?.summaryModel, aliasIndex, refs });

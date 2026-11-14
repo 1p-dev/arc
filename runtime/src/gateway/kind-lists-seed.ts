@@ -4,6 +4,7 @@ import { readKindLists, readKindSeed, setModelSwitch, writeKindLists, writeKindS
 import { curatedDispatchModelId, curatedKindDispatchId } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { resolveAgentModelFallbackValues, resolveAgentModelPrimaryValue } from "../config/model-input.js";
+import { type RetiredOnePicks, retiredOnePicksOf } from "../config/retired-one-pick-keys.js";
 import type { AgentModelConfig } from "../config/types.agents-shared.js";
 import { getImageGenerationProvider } from "../image-generation/provider-registry.js";
 import { formatErrorMessage } from "../infra/errors.js";
@@ -41,10 +42,14 @@ import type { ReaddFeature, RetiredSetting } from "./provider-readd-check.js";
  * and a value an older writer (the setup wizard) stored later is carried at the
  * next boot.
  *
- * The setting stays in the config until the sweep (phase 8) retires its key; no
- * reader looks at it any more. The command-line entries of `tools.media.*`, and
- * its provider entries that carry settings, are not picks and stay where they
- * are, read first as they always were.
+ * The sweep (phase 8) retired the decision model and the PDF model
+ * (config/retired-one-pick-keys.ts): the boot's legacy migration removes them
+ * from `1p.json`, so the seed reads them from the config as stored, before that
+ * runs, and carries the value then. The other settings stay in the config, each
+ * for the reason that module gives; the seed reads them from the loaded config.
+ * The command-line entries of `tools.media.*`, and its provider entries that
+ * carry settings, are not picks and stay where they are, read first as they
+ * always were.
  *
  * A carried pick is no loss, so the re-add notice never names it: its row is
  * the kind's first, and the re-add check names it as a saved choice only when
@@ -69,7 +74,8 @@ type PickSource = {
   feature?: ReaddFeature;
   /** What the marker is kept under: the kind, or the kind and the setting when two settings feed one list. */
   marker?: string;
-  read: (cfg: PlayerOneConfig) => Pick | undefined;
+  /** `retired`: what the retired settings held in the config as stored (`retiredOnePicksOf`). */
+  read: (cfg: PlayerOneConfig, retired: RetiredOnePicks) => Pick | undefined;
 };
 
 /** `provider/model` as a row key, the provider as the kinds spell it and a superseded model as its successor. */
@@ -135,8 +141,8 @@ const PICKS: readonly PickSource[] = [
   {
     kind: "judgement",
     setting: "agents.defaults.judgementModel",
-    read: (cfg) => {
-      const pick = cfg.agents?.defaults?.judgementModel?.trim();
+    read: (_cfg, retired) => {
+      const pick = retired.judgementModel?.trim();
       const slash = pick?.indexOf("/") ?? -1;
       // A superseded id runs as its successor, as the judge always read it.
       return pick && slash > 0 && slash < pick.length - 1
@@ -198,7 +204,7 @@ const PICKS: readonly PickSource[] = [
     setting: "agents.defaults.pdfModel",
     feature: "image-description",
     marker: "pdf-reading:agents.defaults.pdfModel",
-    read: (cfg) => modelList(cfg.agents?.defaults?.pdfModel, curatedDispatchModelId, normalizeProviderId),
+    read: (_cfg, retired) => modelList(retired.pdfModel, curatedDispatchModelId, normalizeProviderId),
   },
   {
     kind: "video-description",
@@ -288,12 +294,17 @@ function undefinedUnlessDefault(
   return model ? `${provider}/${model}` : undefined;
 }
 
-/** The rows each old setting in `cfg` names, by kind, in the order the lists take them: what the seed would carry, and nothing is written. */
+/**
+ * The rows each old setting names, by kind, in the order the lists take them: what the seed would carry, and nothing
+ * is written. `stored` is the config as stored, where a retired setting still is (default: `cfg` itself).
+ */
 export function kindPicksFromConfig(
   cfg: PlayerOneConfig,
+  stored: unknown = cfg,
 ): Array<{ kind: ListedKind; setting: string; keys: string[] }> {
+  const retired = retiredOnePicksOf(stored);
   return PICKS.flatMap((source) => {
-    const pick = source.read(cfg);
+    const pick = source.read(cfg, retired);
     return pick ? [{ kind: source.kind, setting: source.setting, keys: [...new Set(pick.keys)] }] : [];
   });
 }
@@ -303,14 +314,17 @@ export function kindPicksFromConfig(
  * carried this boot, each once (none on a later boot), for the log and the
  * tests: they are no loss, so the re-add check never hears of them. Never
  * throws: a diagnostic must not cost a boot, and a pick not carried is carried
- * at the next one.
+ * at the next one. `stored` is the config as stored, before the legacy
+ * migration removes a retired setting (the boot's snapshot `resolved`); a
+ * retired setting is read only from it.
  */
-export async function seedKindListsFromConfig(cfg: PlayerOneConfig): Promise<RetiredSetting[]> {
+export async function seedKindListsFromConfig(cfg: PlayerOneConfig, stored: unknown = cfg): Promise<RetiredSetting[]> {
   const carried: RetiredSetting[] = [];
+  const retired = retiredOnePicksOf(stored);
   for (const source of PICKS) {
     const marker = source.marker ?? source.kind;
     try {
-      const pick = source.read(cfg);
+      const pick = source.read(cfg, retired);
       if (!pick || readKindSeed(marker) === pick.value) {
         continue;
       }

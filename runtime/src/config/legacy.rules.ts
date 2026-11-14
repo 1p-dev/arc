@@ -5,6 +5,7 @@ import {
   RETIRED_MEMORY_SEARCH_FALLBACK_NOTE,
   retiredMemorySearchKeysIn,
 } from "./retired-memory-search-keys.js";
+import { RETIRED_ONE_PICK_DEFAULTS_KEYS, RETIRED_ONE_PICK_KEYS_NOTE } from "./retired-one-pick-keys.js";
 import { RETIRED_PROVIDER_KEYS_NOTE, retiredProviderKeyPathsUnder } from "./retired-provider-keys.js";
 import { RETIRED_VOICE_KEYS_NOTE, retiredVoiceKeyPathsUnder } from "./retired-voice-keys.js";
 import { RETIRED_WEB_SEARCH_KEY_PATHS, RETIRED_WEB_SEARCH_KEYS_NOTE } from "./retired-web-search-keys.js";
@@ -85,6 +86,12 @@ export const LEGACY_CONFIG_RULES: LegacyConfigRule[] = [
     message: `agents.defaults.memorySearch.fallback was retired (${RETIRED_MEMORY_SEARCH_FALLBACK_NOTE}) and is removed automatically on load.`,
     match: hasRetiredMemorySearchFallback,
   },
+  // The one-pick model settings (routable model lists, phase 8): one rule per key, so the boot sanitizer, should the
+  // migration not reach it, drops only that key.
+  ...RETIRED_ONE_PICK_DEFAULTS_KEYS.map((key) => ({
+    path: ["agents", "defaults", key],
+    message: `agents.defaults.${key} was retired (${RETIRED_ONE_PICK_KEYS_NOTE}) and is removed automatically on load.`,
+  })),
   {
     path: ["agents", "list"],
     message: `agents.list[].memorySearch.fallback was retired (${RETIRED_MEMORY_SEARCH_FALLBACK_NOTE}) and is removed automatically on load.`,

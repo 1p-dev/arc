@@ -133,14 +133,6 @@ export type AgentDefaultsConfig = {
    */
   voiceModels?: VoiceModelsConfig;
   /**
-   * The installation's decision model (`provider/model`), used by the judge
-   * when a call pins none and its provider is usable; otherwise the model
-   * catalogue's leading decision model. Admin > Decision Models sets it.
-   */
-  judgementModel?: string;
-  /** Optional PDF-capable model and fallbacks (provider/model). Accepts string or {primary,fallbacks}. */
-  pdfModel?: AgentModelConfig;
-  /**
    * The operator's own model for a need a background job asks for, instead of
    * the catalogue's pick (agents/model-picks.ts). Each is one chain entry,
    * `provider/model` with an optional thinking level in brackets. Unset, the

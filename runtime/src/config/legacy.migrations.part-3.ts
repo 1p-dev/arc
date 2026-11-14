@@ -24,6 +24,7 @@ import {
   stripRetiredMemorySearchFallback,
   stripRetiredMemorySearchKeys,
 } from "./retired-memory-search-keys.js";
+import { RETIRED_ONE_PICK_KEYS_NOTE, stripRetiredOnePickKeys } from "./retired-one-pick-keys.js";
 import { RETIRED_PROVIDER_KEYS_NOTE, stripRetiredProviderKeys } from "./retired-provider-keys.js";
 import { RETIRED_VOICE_KEYS_NOTE, stripRetiredVoiceKeys } from "./retired-voice-keys.js";
 import { RETIRED_WEB_SEARCH_KEYS_NOTE, stripRetiredWebSearchKeys } from "./retired-web-search-keys.js";
@@ -622,6 +623,18 @@ export const LEGACY_CONFIG_MIGRATIONS_PART_3: LegacyConfigMigration[] = [
     apply: (raw, changes) => {
       for (const path of stripRetiredProviderKeys(raw)) {
         changes.push(`Removed retired ${path}: ${RETIRED_PROVIDER_KEYS_NOTE}.`);
+      }
+    },
+  },
+  {
+    id: "remove-one-pick-model-settings",
+    describe: "Remove the one-pick model settings, each read into its kind's list",
+    // Routable model lists plan, phase 8: the decision model and the PDF model are each the first row of their kind's
+    // list. The boot seed carried the value before this ran (gateway/kind-lists-seed.ts, from the config as stored);
+    // the setting is removed by path, and its value is never logged.
+    apply: (raw, changes) => {
+      for (const key of stripRetiredOnePickKeys(getRecord(getRecord(raw.agents)?.defaults))) {
+        changes.push(`Removed retired agents.defaults.${key}: ${RETIRED_ONE_PICK_KEYS_NOTE}.`);
       }
     },
   },

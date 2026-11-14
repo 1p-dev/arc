@@ -114,14 +114,10 @@ describe("config schema regressions", () => {
     expect(res.ok).toBe(true);
   });
 
-  it("accepts pdf default model and limits", () => {
+  it("accepts the pdf limits", () => {
     const res = validateConfigObject({
       agents: {
         defaults: {
-          pdfModel: {
-            primary: "anthropic/claude-opus-4-6",
-            fallbacks: ["openai/gpt-5-mini"],
-          },
           pdfMaxBytesMb: 12,
           pdfMaxPages: 25,
         },
@@ -135,7 +131,6 @@ describe("config schema regressions", () => {
     const res = validateConfigObject({
       agents: {
         defaults: {
-          pdfModel: { primary: "openai/gpt-5-mini" },
           pdfMaxBytesMb: 0,
           pdfMaxPages: 0,
         },

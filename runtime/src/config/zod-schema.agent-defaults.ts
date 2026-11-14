@@ -56,14 +56,6 @@ export const AgentDefaultsSchema = z
       })
       .strict()
       .optional(),
-    // The installation's judgement model, `provider/model`: the judge's choice when a
-    // call pins none and that provider is usable. No catalogue check, as above.
-    judgementModel: z
-      .string()
-      .trim()
-      .regex(/^[^/\s]+\/\S+$/, "judgementModel must be provider/model")
-      .optional(),
-    pdfModel: AgentModelSchema.optional(),
     modelPicks: z
       .object({
         fast: ChainEntrySchema.optional(),

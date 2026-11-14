@@ -143,7 +143,7 @@ Before any write, find the section you are touching and `skills_load skill="<chi
 | `models` | `config-models` | Providers, model definitions, `models.providers.*.api` enum (the #63 case), `bedrockDiscovery`, merge/replace |
 | model routing (NOT config) | `config-routing` | The Model Router: which models serve which work -- rules, chains, per-agent/surface/task/chat routes, roles. Lives in the routing store, changed via the `routing` tool / `routing.*` RPCs. The legacy `agents.defaults.model` / `agents.list[].model` keys are migrated and unread -- do not write them |
 | `gateway` | `config-gateway` | `port`, `bind`, `auth.mode`, `tls`, `controlUi`, `http`, `reload`, `tailscale`, `remote`, `nodes`, `push`, `tools` |
-| `agents` | `config-agents` | `agents.defaults` + `agents.list[]`: imageModel/pdfModel, identity, workspace, memorySearch, compaction, sandbox, runtime (embedded/acp/a2a), per-agent tools. Text-model choice moved to `config-routing` |
+| `agents` | `config-agents` | `agents.defaults` + `agents.list[]`: imageModel, identity, workspace, memorySearch, compaction, sandbox, runtime (embedded/acp/a2a), per-agent tools. Text-model choice moved to `config-routing` |
 | `tools` | `config-tools` | Global `allow`/`deny`, `exec`, `web` (search/fetch), `media` (image/audio/video), `links`, `subagents`, `sandbox`, `agentToAgent`, `elevated`, `loopDetection`, `fs`, `sessions`, `message.crossContext`, `message.broadcast` |
 | `channels` | `config-channels` | Per-provider channel config: telegram, discord, slack, whatsapp, signal, imessage, msteams, matrix, mattermost, irc, zalo + per-channel reply runtime (history, chunking, queue, dm/group policy) |
 | `bindings` | `config-bindings` | `bindings[]` -- routing rules and ACP conversation bindings |

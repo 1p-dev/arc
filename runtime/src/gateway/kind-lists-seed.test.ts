@@ -88,6 +88,18 @@ describe("the old one-pick settings read into the kinds' lists", () => {
     }
   });
 
+  it("reads a retired setting from the config as stored, which the loaded config no longer holds (phase 8)", async () => {
+    const stored = { agents: { defaults: { judgementModel: "openai/gpt-6-luna", pdfModel: "openai/gpt-5-mini" } } };
+    const carried = await seedKindListsFromConfig({}, stored);
+    expect(readKindLists("judgement").routable).toEqual(["openai/gpt-6-luna"]);
+    expect(readKindLists("pdf-reading").routable[0]).toBe(`openai/${curatedDispatchModelId("openai", "gpt-5-mini")}`);
+    expect(carried.map((entry) => entry.setting)).toEqual(["agents.defaults.judgementModel", "agents.defaults.pdfModel"]);
+    // The loaded config alone carries nothing: the retired keys are read only from the config as stored.
+    closeRoutingStore();
+    setRoutingDbPathForTests(":memory:");
+    expect(await seedKindListsFromConfig({}, {})).toEqual([]);
+  });
+
   it("carries nothing for a decision model named without its provider", async () => {
     expect(await seedKindListsFromConfig(cfg({ judgementModel: "nonsense" }))).toEqual([]);
     expect(readKindLists("judgement")).toEqual({ routable: [], notRoutable: [] });

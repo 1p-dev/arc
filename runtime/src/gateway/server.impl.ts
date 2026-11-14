@@ -634,9 +634,11 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // tells the operator what they served (one-provider-connection, phase 2).
   // The one-pick settings are read into the kinds' lists first (routable model
   // lists, phases 4 to 7): a carried pick is no loss, so the check never names
-  // it, and names its row when its provider cannot serve.
+  // it, and names its row when its provider cannot serve. The ones the sweep
+  // retired (phase 8) are read from the config as stored, since the legacy
+  // migration below removes them and the boot read already left them out.
   if (!minimalTestGateway) {
-    await seedKindListsFromConfig(configSnapshot.config);
+    await seedKindListsFromConfig(configSnapshot.config, configSnapshot.resolved);
   }
   const retiredSettingsAtLoad = minimalTestGateway ? [] : await captureRetiredProviderSettings(configSnapshot.parsed);
   try {

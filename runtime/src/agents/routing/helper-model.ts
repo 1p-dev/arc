@@ -46,8 +46,8 @@ export type HelperModelFacts = {
   ruleModel: () => (RoutedChain & { ruleId: string }) | null;
   /** Whether the catalogue grades a model for judgement. */
   isJudgementModel: (provider: string, model: string) => boolean;
-  /** A usable decision model (the judge service's own cheap check, which
-   *  honours `agents.defaults.judgementModel`), or null. */
+  /** A usable decision model (the judge service's own cheap check, the
+   *  first row of the Decision Models list), or null. */
   judgementTarget: () => ModelRef | null;
   /** The router's `need: "fast"` chain, led by `agents.defaults.modelPicks`. */
   fastPick: () => RoutedChain | null;

@@ -16,12 +16,12 @@ async function withTempAgentDir<T>(run: (agentDir: string) => Promise<T>): Promi
 }
 
 describe("createPlayerOneTools PDF registration", () => {
-  it("includes pdf tool when pdfModel is configured", async () => {
+  it("includes the pdf tool for an agent with a model", async () => {
     await withTempAgentDir(async (agentDir) => {
       const cfg: PlayerOneConfig = {
         agents: {
           defaults: {
-            pdfModel: { primary: "openai/gpt-5-mini" },
+            model: { primary: "openai/gpt-5-mini" },
           },
         },
       };

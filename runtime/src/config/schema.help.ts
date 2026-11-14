@@ -995,11 +995,6 @@ export const FIELD_HELP: Record<string, string> = {
     "Live-call transcription, per voice provider, for agents with no transcription model of their own. It must be a model that streams; a config write naming one that does not is refused.",
   "agents.defaults.voiceModels.realtimeVoice":
     "The speech-to-speech model a Fast voice call runs on, per voice provider. Fast voice stays each agent's own switch, off by default; this only chooses its model.",
-  "agents.defaults.judgementModel":
-    "The installation's decision model (provider/model), used by the decide tool when a call pins none and that provider is connected and switched on; otherwise the model catalogue's leading decision model. A superseded id runs as its successor. Admin > Decision Models sets it.",
-  "agents.defaults.pdfModel.primary":
-    "Optional PDF model (provider/model) for the PDF analysis tool. Defaults to imageModel, then session model.",
-  "agents.defaults.pdfModel.fallbacks": "Ordered fallback PDF models (provider/model).",
   "agents.defaults.pdfMaxBytesMb": "Maximum PDF file size in megabytes for the PDF tool (default: 10).",
   "agents.defaults.modelPicks":
     "Your own model for a need a background job asks for, instead of the catalogue's pick from the connected providers.",
