@@ -1,6 +1,6 @@
 ---
 name: config-auth
-description: "Provider/model auth -- named auth profiles, per-provider failover ordering, billing-failure cooldown tuning. NOTE: profiles + account order have MOVED to the auth-profiles store (auth-profiles.json), managed by the `providers` tool (connect / set_order) + Settings -> Providers, not `site_admin`; this section is now mainly the cooldown-tuning reference. NOT `gateway.auth.*` (runtime HTTP/WebSocket access -- that's config-gateway)."
+description: "Provider/model auth -- named auth profiles, per-provider failover ordering, billing-failure cooldown tuning. NOTE: profiles + account order have MOVED to the auth-profiles store (auth-profiles.json), managed by the `providers` tool (connect / set_order) + Settings -> Accounts, not `site_admin`; this section is now mainly the cooldown-tuning reference. NOT `gateway.auth.*` (runtime HTTP/WebSocket access -- that's config-gateway)."
 parent: config-safety
 metadata:
   player-one:
@@ -17,7 +17,7 @@ disable-model-invocation: true
 Auth profiles and their failover order are no longer hand-written `1p.json`
 keys. Credentials and account ordering live in the per-agent **auth-profiles
 store** (`auth-profiles.json`); the way to manage them is the `providers` tool +
-Settings -> Providers, not `site_admin`:
+Settings -> Accounts, not `site_admin`:
 
 - Connect an account / set its key -> `providers connect` (a `label` adds a
   second account under the same provider, e.g. `anthropic:work`).

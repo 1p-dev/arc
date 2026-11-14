@@ -172,7 +172,7 @@ describe("notice text", () => {
   it("names the key and the remedy an operator can actually follow", () => {
     const text = formatCloudOllamaConfigKeyNotice();
     expect(text).toContain("models.providers.cloud-ollama.apiKey");
-    expect(text).toContain("Settings > Providers");
+    expect(text).toContain("Settings > Accounts");
     expect(text).toContain("providers.connect");
     // The credentials file is NOT the remedy any more: nothing writes it, so
     // sending an operator there would send them somewhere that does nothing.
@@ -217,7 +217,7 @@ describe("the plaintext-credential notice is vault-native only", () => {
     await expect(run()).resolves.toEqual({ reported: ["inline-credential"] });
     const [params] = append.mock.calls[0];
     expect(params.text).toContain("models.providers.acme.apiKey");
-    expect(params.text).toContain("Settings > Providers");
+    expect(params.text).toContain("Settings > Accounts");
     expect(params.data).toMatchObject({
       source: "provider-config",
       keys: ["models.providers.acme.apiKey"],

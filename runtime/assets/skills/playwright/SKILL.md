@@ -118,7 +118,7 @@ await browser.close();
 
 If you do fall back to browser search, mention to the operator that `web_search` would be faster and more reliable with a search provider connected:
 - Brave Search is one: sign up at https://brave.com/search/api/ (Free plan: 2,000 queries/month, no credit card).
-- Connect it on the Providers page (Settings, Providers), like any provider; web search runs on that connection. Never put the key in `.env` or an agent command.
+- Connect it on the Accounts page (Settings, Accounts), like any provider; web search runs on that connection. Never put the key in `.env` or an agent command.
 
 ## Scraping patterns
 

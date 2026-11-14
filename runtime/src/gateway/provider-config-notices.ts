@@ -197,7 +197,7 @@ export function findProviderConfigIssues(parsed: unknown): ProviderConfigFinding
  * the same sentence.
  */
 const RECONNECT_REMEDY =
-  "Connecting the provider again under Settings > Providers (the providers.connect RPC) " +
+  "Connecting the provider again under Settings > Accounts (the providers.connect RPC) " +
   "stores the key in the encrypted vault, and the config copy can then be removed.";
 
 export function formatCloudOllamaConfigKeyNotice(): string {

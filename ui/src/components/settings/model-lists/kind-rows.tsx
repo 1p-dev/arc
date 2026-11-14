@@ -51,7 +51,7 @@ function noteOf(row: PurposeListRow, place: RoutingPlace): RoutingRow["note"] {
       <>
         Its account is off for this use.{" "}
         <Link to={PROVIDERS_PATH} className="underline underline-offset-2 hover:text-foreground">
-          Change it on Providers
+          Change it on Accounts
         </Link>
       </>
     );

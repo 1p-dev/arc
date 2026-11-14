@@ -42,7 +42,7 @@ selection; the next non-voice turn returns to that model.
    wins over it; it only fills the gap when the operator has set nothing.
 6. The default chain (the catch-all).
 7. Nothing configured -- THE DEFAULT RULE: the **first provider's first model**.
-   "First provider" = the operator's provider order (Settings -> Providers,
+   "First provider" = the operator's provider order (Settings -> Accounts,
    stored in the routing store; re-ordering takes effect on the next message).
    "First model" = that provider's flagship -- its `recommended` row, else its
    first model that is graded **agentic** (non-agentic specialists like coding

@@ -117,7 +117,7 @@ function SkillRow({ skill, onOpen }: { skill: SkillEntry; onOpen: (s: SkillEntry
             {[
               ...skill.missing.bins,
               ...skill.missing.env,
-              ...missingProviders.map((provider) => `${provider} (connect on Providers)`),
+              ...missingProviders.map((provider) => `${provider} (connect on Accounts)`),
             ].map((m) => (
               <code
                 key={m}

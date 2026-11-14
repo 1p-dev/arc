@@ -28,7 +28,7 @@ Quick guide to your web search, research, and browsing capabilities. Pick the li
 
 1. **Fetching a known URL, or checking whether something is on a page?** Use `web_fetch`. Simplest option.
 2. **Inspecting or interacting rather than reading?** Status code, headers, redirect chain, raw markup or JSON exactly as served, a non-GET, custom headers or auth, a file to disk, or debugging TLS/DNS: `curl -sSL -D - <url> | head -c 20000` via `exec`, and `grep` for the one thing you are checking. Raw HTML of a normal page is around ten times the tokens of the `web_fetch` extract, so only pull it when the markup itself is the question.
-3. **Quick search, just need results?** Use `web_search` or Keiro `/search-engine`. `web_search` runs on the search provider connected on the Providers page (Settings, Providers); with none connected it searches DuckDuckGo and its answer says so, which is the moment to suggest the operator connect one there.
+3. **Quick search, just need results?** Use `web_search` or Keiro `/search-engine`. `web_search` runs on the search provider connected on the Accounts page (Settings, Accounts); with none connected it searches DuckDuckGo and its answer says so, which is the moment to suggest the operator connect one there.
 4. **Search + need page content extracted?** Use Keiro `/search` or `/search-pro`.
 5. **Deep research across multiple sources?** Use Keiro `/research` or `/research-pro`.
 6. **Direct answer to a question?** Use Keiro `/answer`.

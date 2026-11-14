@@ -172,7 +172,7 @@ describe("Admin > Decision Models", () => {
     await waitFor(() => routable());
     const row = rowOf(kept.key);
     expect(within(row).getByText(/Its account is off for this use\./)).toBeTruthy();
-    expect(within(row).getByRole("link", { name: "Change it on Providers" }).getAttribute("href")).toBe("/admin/accounts");
+    expect(within(row).getByRole("link", { name: "Change it on Accounts" }).getAttribute("href")).toBe("/admin/accounts");
     // Free: nothing can bill, so nothing asks.
     moveUp(kept.key, "Judge C");
     await waitFor(() =>

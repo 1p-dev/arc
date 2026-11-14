@@ -114,7 +114,7 @@ memorySearch.sync.sessions.deltaBytes / deltaMessages / postCompactionForce
 
 Changing `outputDimensionality` requires a full reindex -- stored vectors must match.
 
-Memory search keeps no key, endpoint or header of its own: a remote provider embeds on that provider's connection (Providers page, or the `providers` tool), the same one chat uses. Never write a key into `memorySearch`; `remote.apiKey`, `remote.baseUrl` and `remote.headers` were retired and are removed on load. A custom endpoint is a custom provider connection named as `memorySearch.provider`, with `memorySearch.model` set. A local Ollama's host, key and headers are its own `models.providers.ollama` block.
+Memory search keeps no key, endpoint or header of its own: a remote provider embeds on that provider's connection (Accounts page, or the `providers` tool), the same one chat uses. Never write a key into `memorySearch`; `remote.apiKey`, `remote.baseUrl` and `remote.headers` were retired and are removed on load. A custom endpoint is a custom provider connection named as `memorySearch.provider`, with `memorySearch.model` set. A local Ollama's host, key and headers are its own `models.providers.ollama` block.
 
 ### Compaction
 

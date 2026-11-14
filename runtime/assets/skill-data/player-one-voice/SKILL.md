@@ -69,7 +69,7 @@ Voice is the right channel when the user wants to:
 3. Pick an agent (or stay on the default)
 4. Talk
 
-If no voice provider is connected, the operator is walked to the Providers page to connect ElevenLabs or OpenAI once (one connection serves its chat models and its voices); otherwise the first tap just works. Sending a recorded voice message needs a provider that can transcribe it: without one the send is refused with a message asking the operator to check which provider transcribes voice notes on Admin > Voice Models.
+If no voice provider is connected, the operator is walked to the Accounts page to connect ElevenLabs or OpenAI once (one connection serves its chat models and its voices); otherwise the first tap just works. Sending a recorded voice message needs a provider that can transcribe it: without one the send is refused with a message asking the operator to check which provider transcribes voice notes on Admin > Voice Models.
 
 ## Related skills
 

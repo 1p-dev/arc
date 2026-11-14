@@ -75,4 +75,4 @@ To save something ("remember this", "put this in our knowledge base"), call `sav
 
 ## Audio messages
 
-Voice recordings from webchat are transcribed by the provider chosen for files on Admin > Voice Models, else by the platform's own transcription (Player One Provider on that page), else by the first connected provider that transcribes. If you receive `[Audio message]` with no text, no provider could transcribe it: the operator connects one under Admin > Providers or picks one on Admin > Voice Models. See `AUDIO.md` in the workspace for setup instructions.
+Voice recordings from webchat are transcribed by the provider chosen for files on Admin > Voice Models, else by the platform's own transcription (Player One Provider on that page), else by the first connected provider that transcribes. If you receive `[Audio message]` with no text, no provider could transcribe it: the operator connects one under Admin > Accounts or picks one on Admin > Voice Models. See `AUDIO.md` in the workspace for setup instructions.
