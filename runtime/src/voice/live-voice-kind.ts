@@ -1,6 +1,6 @@
-import { VOICE_CALL_PROVIDERS } from "../canon/voice-speech-models.js";
 import { resolveKindOrder, type KindOrder, type KindRow } from "../agents/routing/kind-resolver.js";
 import { productionKindSources, type KindSources } from "../agents/routing/kind-sources.js";
+import { VOICE_CALL_PROVIDERS } from "../canon/voice-speech-models.js";
 import { curatedProviderIds } from "../catalog/curated-models.js";
 
 /**

@@ -57,8 +57,8 @@ import {
   resolveVoiceConnection,
   voiceConnectionStatuses,
 } from "../../voice/connection.js";
-import { chooseLiveVoiceProvider, liveVoiceKindOrder } from "../../voice/live-voice-kind.js";
 import { getSpeakBackMode, setSpeakBackMode, SPEAK_BACK_MODE } from "../../voice/conversation-modes.js";
+import { chooseLiveVoiceProvider, liveVoiceKindOrder } from "../../voice/live-voice-kind.js";
 import { listProviderVoices } from "../../voice/provider-voices.js";
 import { resolveRealtimeVoiceSession } from "../../voice/realtime-mode.js";
 import {

@@ -87,7 +87,11 @@ describe("a kind's two lists over the routing RPCs", () => {
   });
 
   describe("embeddings, a bound kind", () => {
-    const OPENAI_INDEX = { agentId: "main", built: { provider: "openai", model: "a" }, wants: { provider: "gemini", model: "b" } };
+    const OPENAI_INDEX = {
+      agentId: "main",
+      built: { provider: "openai", model: "a" },
+      wants: { provider: "gemini", model: "b" },
+    };
 
     beforeEach(() => {
       rebuild.moved = [];

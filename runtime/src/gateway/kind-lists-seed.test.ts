@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { fixtureModel, installFixtureCatalogue } from "../../test/helpers/models.js";
 import { closeRoutingStore, readKindLists, setRoutingDbPathForTests, writeKindLists } from "../agents/routing/store.js";
 import { curatedDispatchModelId } from "../catalog/curated-models.js";
-import { defaultEmbeddingModelFor } from "../memory/embedding-catalogue.js";
 import type { PlayerOneConfig } from "../config/config.js";
+import { defaultEmbeddingModelFor } from "../memory/embedding-catalogue.js";
 import { seedKindListsFromConfig } from "./kind-lists-seed.js";
 
 const cfg = (picks: { judgementModel?: string; searchProvider?: string }): PlayerOneConfig =>
@@ -265,7 +265,10 @@ describe("the old one-pick settings read into the kinds' lists", () => {
     it("carries a value once: a row the operator moved first stays first at the next boot, and a new value is carried again", async () => {
       const config = embedding({ provider: "openai" });
       await seedKindListsFromConfig(config);
-      await writeKindLists("embedding", { routable: [`gemini/${geminiDefault}`, `openai/${openaiDefault}`], notRoutable: [] });
+      await writeKindLists("embedding", {
+        routable: [`gemini/${geminiDefault}`, `openai/${openaiDefault}`],
+        notRoutable: [],
+      });
       expect(await seedKindListsFromConfig(config)).toEqual([]);
       expect(readKindLists("embedding").routable[0]).toBe(`gemini/${geminiDefault}`);
       await seedKindListsFromConfig(embedding({ provider: "mistral" }));

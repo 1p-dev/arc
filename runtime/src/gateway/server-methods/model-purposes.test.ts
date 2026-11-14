@@ -447,7 +447,9 @@ describe("models.purposes", () => {
 
     it("keeps a model written by hand (Ollama, a local file) as a provider with its one row, so the page can show it", () => {
       const payload = modelPurposesPayload(
-        deps({ placed: { embedding: { routable: ["ollama/nomic-embed-text", `${KINDS}/embed-text`], notRoutable: [] } } }),
+        deps({
+          placed: { embedding: { routable: ["ollama/nomic-embed-text", `${KINDS}/embed-text`], notRoutable: [] } },
+        }),
       );
       const hand = payload.purposes.embedding.providers.find((entry) => entry.provider === "ollama");
       expect(hand).toMatchObject({ rows: [{ id: "nomic-embed-text" }], usable: true });
@@ -501,7 +503,11 @@ describe("models.purposes", () => {
 
     it("keeps a provider that cannot serve a call in its list, marked with the connection's reason", () => {
       const payload = modelPurposesPayload(deps({ connected: [], liveVoiceOrder: order(() => "not-connected") }));
-      expect(payload.liveVoice?.lists.routable[0]).toMatchObject({ key: KINDS, usable: false, reason: "not-connected" });
+      expect(payload.liveVoice?.lists.routable[0]).toMatchObject({
+        key: KINDS,
+        usable: false,
+        reason: "not-connected",
+      });
     });
   });
 

@@ -124,9 +124,7 @@ export const routingKindListsHandlers: GatewayRequestHandlers = {
     }
     try {
       const gate =
-        kind === "embedding"
-          ? embeddingsWriteGate(null, confirmRebuild, respond)
-          : { proceed: true, rebuild: false };
+        kind === "embedding" ? embeddingsWriteGate(null, confirmRebuild, respond) : { proceed: true, rebuild: false };
       if (!gate.proceed) {
         return;
       }

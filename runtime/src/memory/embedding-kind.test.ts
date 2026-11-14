@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { KindStoredLists } from "../agents/routing/kind-resolver.js";
 import type { KindSources } from "../agents/routing/kind-sources.js";
-import { embeddingKindOrder } from "./embedding-kind.js";
 import { defaultEmbeddingModelFor, MEMORY_EMBEDDING_ADAPTERS } from "./embedding-catalogue.js";
+import { embeddingKindOrder } from "./embedding-kind.js";
 
 const none: KindStoredLists = { routable: [], notRoutable: [] };
 
-function sources(overrides: { stored?: KindStoredLists; providerOrder?: string[]; ignored?: string[] } = {}): KindSources {
+function sources(
+  overrides: { stored?: KindStoredLists; providerOrder?: string[]; ignored?: string[] } = {},
+): KindSources {
   return {
     stored: () => overrides.stored ?? none,
     providerOrder: () => overrides.providerOrder ?? [],
@@ -72,7 +74,10 @@ describe("the embeddings list", () => {
       }),
       blockOf: connected("openai", "google", "my-embedder"),
     });
-    expect(order.routable.slice(0, 2).map((state) => state.row.key)).toEqual(["ollama/nomic-embed-text", "my-embedder/bge-m3"]);
+    expect(order.routable.slice(0, 2).map((state) => state.row.key)).toEqual([
+      "ollama/nomic-embed-text",
+      "my-embedder/bge-m3",
+    ]);
     // Ollama is asked when it embeds, so it is a candidate; the ignored OpenAI model is off.
     expect(order.candidates.map((row) => row.provider)).toContain("ollama");
     expect(order.candidates.map((row) => row.provider)).not.toContain("openai");

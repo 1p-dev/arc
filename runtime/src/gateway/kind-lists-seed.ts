@@ -12,7 +12,11 @@ import { defaultAudioModelFor, defaultImageModelFor, defaultVideoModelFor } from
 import { normalizeMediaProviderId } from "../media-understanding/provider-id.js";
 import { buildMediaUnderstandingRegistry } from "../media-understanding/provider-registry.js";
 import { resolveModelEntries } from "../media-understanding/resolve.js";
-import { defaultEmbeddingModelFor, embeddingModelToSend, memoryEmbeddingAdapter } from "../memory/embedding-catalogue.js";
+import {
+  defaultEmbeddingModelFor,
+  embeddingModelToSend,
+  memoryEmbeddingAdapter,
+} from "../memory/embedding-catalogue.js";
 import { DEFAULT_LOCAL_MODEL } from "../memory/embeddings.js";
 import { normalizeSpeechProviderId } from "../tts/provider-registry.js";
 import { readTtsPrefsProvider, resolveTtsConfig, resolveTtsPrefsPath } from "../tts/tts.js";
@@ -238,7 +242,9 @@ const PICKS: readonly PickSource[] = [
       if (adapter) {
         const named = model.replace(new RegExp(`^(?:${adapter.id}|${adapter.provider}|models)/`, "i"), "");
         const id = named || defaultEmbeddingModelFor(adapter.id);
-        return id ? { value: `${adapter.id}/${model}`, keys: [`${adapter.id}/${embeddingModelToSend(adapter.id, id)}`] } : undefined;
+        return id
+          ? { value: `${adapter.id}/${model}`, keys: [`${adapter.id}/${embeddingModelToSend(adapter.id, id)}`] }
+          : undefined;
       }
       if (provider === "local") {
         const path = memorySearch?.local?.modelPath?.trim() || DEFAULT_LOCAL_MODEL;

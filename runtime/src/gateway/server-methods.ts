@@ -58,6 +58,7 @@ import { judgeProbeHandlers } from "./server-methods/judge-probe.js";
 import { locksHandlers } from "./server-methods/locks.js";
 import { logsHandlers } from "./server-methods/logs.js";
 import { maintenanceTasksHandlers } from "./server-methods/maintenance-tasks.js";
+import { memoryEmbeddingHandlers } from "./server-methods/memory-embedding.js";
 import { memorySystemsHandlers } from "./server-methods/memory-systems.js";
 import { modelPurposesHandlers } from "./server-methods/model-purposes.js";
 import { modelsHandlers } from "./server-methods/models.js";
@@ -79,7 +80,6 @@ import {
   rejectReservedEngramGatewayMutation,
   rejectUnregisteredPluginChatAppend,
 } from "./server-methods/reserved-engram-session.js";
-import { memoryEmbeddingHandlers } from "./server-methods/memory-embedding.js";
 import { routingKindListsHandlers } from "./server-methods/routing-kind-lists.js";
 import { routingHandlers } from "./server-methods/routing.js";
 import { searchEventsHandlers } from "./server-methods/search-events.js";

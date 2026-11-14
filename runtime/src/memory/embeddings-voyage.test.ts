@@ -32,10 +32,7 @@ beforeEach(async () => {
 async function createDefaultVoyageProvider(model: string, fetchMock: ReturnType<typeof createFetchMock>) {
   vi.stubGlobal("fetch", fetchMock);
   mockPublicPinnedHostname();
-  return createVoyageEmbeddingProvider(
-    { config: {} as never, provider: "voyage", model },
-    VOYAGE_CONNECTION,
-  );
+  return createVoyageEmbeddingProvider({ config: {} as never, provider: "voyage", model }, VOYAGE_CONNECTION);
 }
 
 describe("voyage embedding provider", () => {

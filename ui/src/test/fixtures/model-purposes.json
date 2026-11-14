@@ -447,14 +447,34 @@
           ],
           "default": "embed-text",
           "usable": true,
-          "accountKind": "api",
-          "current": {
-            "saved": "embed-text",
-            "row": "embed-text",
-            "status": "current"
-          }
+          "accountKind": "api"
         }
-      ]
+      ],
+      "lists": {
+        "routable": [
+          {
+            "key": "player-one-fixture-l6/embed-text",
+            "provider": "player-one-fixture-l6",
+            "id": "embed-text",
+            "name": "Fixture Embed Text",
+            "accountKind": "api",
+            "usable": true,
+            "placed": false
+          }
+        ],
+        "notRoutable": [
+          {
+            "key": "player-one-fixture-l6/embed-multi",
+            "provider": "player-one-fixture-l6",
+            "id": "embed-multi",
+            "name": "Fixture Embed Multi",
+            "accountKind": "api",
+            "usable": true,
+            "placed": false
+          }
+        ],
+        "customised": false
+      }
     },
     "judgement": {
       "providers": [
@@ -487,6 +507,23 @@
         "notRoutable": [],
         "customised": false
       }
+    }
+  },
+  "liveVoice": {
+    "lists": {
+      "routable": [
+        {
+          "key": "player-one-fixture-l6",
+          "provider": "player-one-fixture-l6",
+          "name": "player-one-fixture-l6",
+          "label": "player-one-fixture-l6",
+          "accountKind": "api",
+          "usable": true,
+          "placed": false
+        }
+      ],
+      "notRoutable": [],
+      "customised": false
     }
   }
 }

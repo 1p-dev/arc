@@ -54,9 +54,9 @@ import { autoLocalModel, embeddingKindOrder } from "../../memory/embedding-kind.
 import type { SpeechProviderPlugin } from "../../plugins/types.js";
 import { sortWebSearchProvidersForAutoDetect } from "../../plugins/web-search-providers.shared.js";
 import { listSpeechProviders } from "../../tts/provider-registry.js";
-import { liveVoiceKindOrder } from "../../voice/live-voice-kind.js";
 import { speechKindOrder, speechProviderName, speechRowKey, speechRowProvider } from "../../tts/speech-kind.js";
 import { resolveTtsConfig } from "../../tts/tts.js";
+import { liveVoiceKindOrder } from "../../voice/live-voice-kind.js";
 import { listWebSearchProviders, webSearchCandidates } from "../../web-search/runtime.js";
 import { purposeLists, type PurposeLists } from "./model-purpose-lists.js";
 import type { GatewayRequestHandlers } from "./types.js";
@@ -769,19 +769,17 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
       ...(deps.kindSources ? { sources: deps.kindSources("live-voice") } : {}),
       connected: deps.voiceProviders().filter((provider) => deps.connectionAccess(provider).usable),
     });
-  const liveVoiceProviders = deps.voiceProviders().map(
-    (provider): PurposeProvider => {
-      const access = deps.connectionAccess(provider);
-      return {
-        provider,
-        label: getKnownProvider(provider)?.displayName ?? provider,
-        rows: [],
-        usable: access.usable,
-        ...(access.usable ? {} : { reason: access.reason }),
-        ...apiKeyKind(provider),
-      };
-    },
-  );
+  const liveVoiceProviders = deps.voiceProviders().map((provider): PurposeProvider => {
+    const access = deps.connectionAccess(provider);
+    return {
+      provider,
+      label: getKnownProvider(provider)?.displayName ?? provider,
+      rows: [],
+      usable: access.usable,
+      ...(access.usable ? {} : { reason: access.reason }),
+      ...apiKeyKind(provider),
+    };
+  });
 
   // Web search: every search provider, each on its provider's connection (plan
   // one-provider-connection, phase 4), so it is usable exactly when the provider
