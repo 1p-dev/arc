@@ -916,7 +916,7 @@ describe("a relay that the extension took the tab back from", () => {
       await drops()();
     });
 
-    await expect(tool.execute?.("call-2", clickCall)).rejects.toThrow(/SIDEKICK_SITE_NEVER_CAPTURED/);
+    await expect(tool.execute?.("call-2", clickCall)).rejects.toThrow(/the person keeps this site out of reach/);
 
     expect(node.relayPauses).toEqual([100]);
     expect(node.cdpActions.filter((action) => action === "attach")).toHaveLength(2);

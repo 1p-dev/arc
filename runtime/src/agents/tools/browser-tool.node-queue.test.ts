@@ -65,10 +65,13 @@ describe("calls to one browser node", () => {
       },
       clock,
     );
+    const refused = expect(waiting).rejects.toThrow(
+      /busy with another chat's calls for 31 seconds, so this call was not sent/,
+    );
     now = 31_000;
     release();
     await head;
-    await expect(waiting).rejects.toThrow(/busy with another chat's calls for 31 seconds, so this call was not sent/);
+    await refused;
     expect(sent).toBe(false);
   });
 });
