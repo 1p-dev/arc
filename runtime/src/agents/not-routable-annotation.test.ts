@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { withStateDirEnv } from "../test-helpers/state-dir-env.js";
 import { FIXTURE_PROVIDER_IDS } from "../canon/fixture-providers.js";
+import { withStateDirEnv } from "../test-helpers/state-dir-env.js";
 import { saveAuthProfileStore } from "./auth-profiles.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
 import { collectChatRowDecisions, collectNotRoutableAnnotations } from "./not-routable-annotation.js";
