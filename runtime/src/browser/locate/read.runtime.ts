@@ -9,7 +9,7 @@
  */
 
 import { answerWithin, reasonOf, runHelperChatChain } from "../../agents/routing/helper-chat.runtime.js";
-import { chatBudgetForLevel } from "../../agents/routing/helper-model.js";
+import { chatBudgetForLevel, judgementPin } from "../../agents/routing/helper-model.js";
 import { createHelperModelChooser } from "../../agents/routing/helper-model.runtime.js";
 import { BROWSER_LOCATE_ROUTING_SCOPE } from "../../agents/routing/needs.js";
 import { curatedTokenizerFamily } from "../../catalog/curated-models.js";
@@ -74,7 +74,8 @@ export async function readPage(ctx: LocateContext | null, params: ReadParams): P
   } else if (passages.length === 0) {
     outcome = { found: { kind: "nothing" }, route: choice.kind, passages: 0, calls: 0 };
   } else if (choice.kind === "judgement") {
-    const model = `${choice.provider}/${choice.model}`;
+    const pin = judgementPin(choice);
+    const model = pin.model;
     try {
       const judged = await judgeRead({
         question: params.question,
@@ -86,7 +87,7 @@ export async function readPage(ctx: LocateContext | null, params: ReadParams): P
             judge({
               state: request.state,
               questions: request.questions,
-              model,
+              ...pin,
               cfg: ctx.config,
               agentDir: ctx.agentDir,
               deadlineMs: READ_JUDGEMENT_DEADLINE_MS,

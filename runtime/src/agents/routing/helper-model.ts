@@ -92,6 +92,21 @@ export function chooseHelperModel(facts: HelperModelFacts): HelperChoice | null 
   return session ? { kind: "chat", provider: session.provider, model: session.model, step: "session" } : null;
 }
 
+/**
+ * What a helper's decision-model call pins: the choice's model, and whether the
+ * Decision Models list picked it by itself (`step: "judgement"`) rather than an
+ * operator rule for the job's scope. The judge chooses the account of the
+ * list's pick as an automatic call's, so a key kept out of decisions never
+ * serves it (routing experience; Frank, 2026-11-14: no automatic part uses a
+ * non-routable model by its own choice).
+ */
+export function judgementPin(choice: Pick<HelperChoice, "provider" | "model" | "step">): {
+  model: string;
+  automatic: boolean;
+} {
+  return { model: `${choice.provider}/${choice.model}`, automatic: choice.step === "judgement" };
+}
+
 /** An entry as a log line and a failure reason name it:
  *  `provider/model`, with `[level]` when it has one. */
 export function helperEntryName(entry: HelperEntry): string {

@@ -2,6 +2,7 @@ import { describeConnectionUnavailable } from "../agents/providers/provider-acce
 import {
   type ProviderAccessDeps,
   type ProviderAccessReason,
+  type ProviderAccessUse,
   productionProviderAccessDeps,
   resolveProviderAccess,
 } from "../agents/providers/provider-access.js";
@@ -50,13 +51,18 @@ export type WebToolConnection =
 /**
  * The key and endpoint `provider`'s connection gives a web tool, or the answer
  * the tool returns instead. Read when the tool runs, so a provider connected a
- * moment ago serves the next call.
+ * moment ago serves the next call. `use` is the call's kind and how it chose
+ * the provider (web search names `web-search`): a key kept out of the kind is
+ * passed over, and a provider the list chose by itself never runs on one.
  */
 export async function resolveWebToolConnection(
-  params: { tool: string; provider: string; config?: PlayerOneConfig },
+  params: { tool: string; provider: string; config?: PlayerOneConfig; use?: ProviderAccessUse },
   deps: ProviderAccessDeps = productionProviderAccessDeps,
 ): Promise<WebToolConnection> {
-  const access = await resolveProviderAccess({ provider: params.provider, cfg: params.config }, deps);
+  const access = await resolveProviderAccess(
+    { ...params.use, provider: params.provider, cfg: params.config },
+    deps,
+  );
   if (!access.ok) {
     return {
       ok: false,

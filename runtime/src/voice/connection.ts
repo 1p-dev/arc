@@ -223,6 +223,9 @@ export async function resolveVoiceCallConnections(
     ttsProvider?: string;
     sttCredentialId?: string;
     ttsCredentialId?: string;
+    /** How each direction's provider was chosen (`kind: "live-voice"`); absent, every account is read as before. */
+    sttUse?: ProviderAccessUse;
+    ttsUse?: ProviderAccessUse;
     cfg?: PlayerOneConfig;
   },
   deps: ProviderAccessDeps = productionProviderAccessDeps,
@@ -233,14 +236,19 @@ export async function resolveVoiceCallConnections(
   const sttPreferred = params.sttCredentialId?.trim() || undefined;
   const ttsPreferred = params.ttsCredentialId?.trim() || undefined;
   const stt = sttProvider
-    ? requireLiveCallEndpoint(await resolveVoiceConnection(sttProvider, { cfg, preferredProfile: sttPreferred }, deps))
+    ? requireLiveCallEndpoint(
+        await resolveVoiceConnection(sttProvider, { ...params.sttUse, cfg, preferredProfile: sttPreferred }, deps),
+      )
     : undefined;
+  // One account serves both directions only when both were chosen alike: a speech provider the list chose by itself
+  // never takes the account a provider named on purpose may use.
+  const sameUse = Boolean(params.sttUse?.automatic) === Boolean(params.ttsUse?.automatic);
   const tts = !ttsProvider
     ? undefined
-    : stt && ttsProvider === sttProvider && (!ttsPreferred || ttsPreferred === stt.profileId)
+    : stt && sameUse && ttsProvider === sttProvider && (!ttsPreferred || ttsPreferred === stt.profileId)
       ? stt
       : requireLiveCallEndpoint(
-          await resolveVoiceConnection(ttsProvider, { cfg, preferredProfile: ttsPreferred }, deps),
+          await resolveVoiceConnection(ttsProvider, { ...params.ttsUse, cfg, preferredProfile: ttsPreferred }, deps),
         );
   return { ...(stt ? { stt } : {}), ...(tts ? { tts } : {}) };
 }

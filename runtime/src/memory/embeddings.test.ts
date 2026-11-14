@@ -365,6 +365,37 @@ describe("auto follows the embeddings list", () => {
   });
 });
 
+// Frank, 2026-11-14: no automatic part uses a non-routable model by its own choice. A new index can bill.
+describe("a key kept out of memory search", () => {
+  it("never embeds a new index the list chose by itself; a named provider (an index's own, an agent's) still does", async () => {
+    vi.stubGlobal("fetch", createFetchMock());
+    mockPublicPinnedHostname();
+    // The seam as the stored place makes it: OpenAI's key is kept out of memory search, Mistral's is on.
+    vi.mocked(accessModule.resolveProviderAccess).mockImplementation(async ({ provider, kind, automatic, onPurpose }) => {
+      if (provider === "openai" && kind === "embedding" && automatic && !onPurpose) {
+        return { ok: false, provider, reason: "kept-out" };
+      }
+      const keys: Record<string, string> = { openai: "openai-key", mistral: "mistral-key" }; // secret-scan-ok: inert fixture
+      const apiKey = keys[provider]; // secret-scan-ok: inert fixture looked up by provider
+      return apiKey
+        ? { ok: true, provider, apiKey, profileId: `${provider}:default`, baseUrl: ENDPOINTS[provider] }
+        : { ok: false, provider, reason: "not-connected" };
+    });
+
+    const auto = await createAutoProvider();
+    expect(requireProvider(auto).id).toBe("mistral");
+    expect(accessModule.resolveProviderAccess).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: "openai", kind: "embedding", automatic: true, onPurpose: false }),
+    );
+
+    const named = await createEmbeddingProvider({ config: {} as never, provider: "openai", model: openaiEmbedding });
+    expect(requireProvider(named)).toMatchObject({ id: "openai", model: openaiEmbedding });
+    expect(accessModule.resolveProviderAccess).toHaveBeenLastCalledWith(
+      expect.objectContaining({ provider: "openai", kind: "embedding", onPurpose: true }),
+    );
+  });
+});
+
 describe("a local model that cannot load", () => {
   it("never moves to a connected provider: it throws, and nothing is embedded elsewhere", async () => {
     mockMissingLocalEmbeddingDependency();

@@ -1,8 +1,14 @@
 import fsSync from "node:fs";
+import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import { modelKey } from "../agents/model-key.js";
 import { providerAccessStatus } from "../agents/providers/provider-access.js";
 import { resolveKindOrder, type KindOrder, type KindRow } from "../agents/routing/kind-resolver.js";
-import { productionKindSources, splitKindKey, type KindSources } from "../agents/routing/kind-sources.js";
+import {
+  kindAccountReason,
+  productionKindSources,
+  splitKindKey,
+  type KindSources,
+} from "../agents/routing/kind-sources.js";
 import { curatedKindModels } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { resolveUserPath } from "../utils.js";
@@ -28,6 +34,12 @@ import {
  * are offered, in the lower list, until the operator moves one up. A model the
  * operator wrote by hand (`local`, `ollama`, a custom connection) is a row once
  * the seed or the operator has placed it.
+ *
+ * A provider whose every key the operator kept out of memory search is in the
+ * lower list (`kindAccountReason`, the account's stored place), so a NEW index
+ * is never built on it by itself: it can bill (routing experience; Frank,
+ * 2026-11-14). An index that is built follows its own meta, whatever the list
+ * says (embedding-target.ts).
  */
 
 export type EmbeddingAdapter = { id: string; provider: string };
@@ -40,6 +52,8 @@ export type EmbeddingKindDeps = {
   blockOf?: (provider: string) => string | undefined;
   /** The local model's path, when one is configured and its file is on disk. Absent: none. */
   localModel?: string;
+  /** The credential store whose places keep a key out of memory search. Absent: the agent's own, read when first asked. */
+  authStore?: AuthProfileStore;
 };
 
 /**
@@ -118,6 +132,7 @@ export function embeddingKindOrder(params: { cfg: PlayerOneConfig; agentDir?: st
         const parts = splitKindKey(row.key);
         return parts !== undefined && ignored.has(modelKey(row.provider, parts.model));
       },
+      accountReason: kindAccountReason({ kind: "embedding", authStore: params.authStore, agentDir: params.agentDir }),
     },
   });
 }

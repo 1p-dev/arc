@@ -5,7 +5,7 @@
  * Pure; no mocks.
  */
 import { describe, expect, it } from "vitest";
-import { chooseHelperModel, helperEntryName } from "./helper-model.js";
+import { chooseHelperModel, helperEntryName, judgementPin } from "./helper-model.js";
 
 describe("which model answers a helper job", () => {
   const JEV = { provider: "typesafe", model: "jev-1.13.0" };
@@ -102,5 +102,19 @@ describe("a chain entry's name in a log line", () => {
   it("is provider/model, with the level when it has one", () => {
     expect(helperEntryName({ provider: "ollama", model: "glm-5.3", level: "low" })).toBe("ollama/glm-5.3[low]");
     expect(helperEntryName({ provider: "typesafe", model: "jev-1.13.0" })).toBe("typesafe/jev-1.13.0");
+  });
+});
+
+describe("a helper's decision-model pin", () => {
+  it("is the list's own pick when the Decision Models list chose it, and the operator's when a rule named it", () => {
+    // The judge chooses a list pick's account as an automatic call's: a key kept out of decisions never serves it.
+    expect(judgementPin({ provider: "typesafe", model: "jev-1.13.0", step: "judgement" })).toEqual({
+      model: "typesafe/jev-1.13.0",
+      automatic: true,
+    });
+    expect(judgementPin({ provider: "typesafe", model: "jev-1.13.0", step: "rule" })).toEqual({
+      model: "typesafe/jev-1.13.0",
+      automatic: false,
+    });
   });
 });

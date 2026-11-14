@@ -1,5 +1,10 @@
+import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import { connectionProviderName } from "../agents/providers/provider-access-message.js";
-import { providerAccessStatus, type ProviderAccessReason } from "../agents/providers/provider-access.js";
+import {
+  providerAccessStatus,
+  type ProviderAccessReason,
+  type ProviderAccessUse,
+} from "../agents/providers/provider-access.js";
 import { describeKindDrop, type KindOrder } from "../agents/routing/kind-resolver.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { logVerbose } from "../globals.js";
@@ -93,6 +98,8 @@ export function webSearchCandidates(params: {
   config?: PlayerOneConfig;
   providers: readonly PluginWebSearchProviderEntry[];
   sources?: WebSearchKindSources;
+  /** The credential store whose places keep a key out of web search. Absent: the agent's own. */
+  authStore?: AuthProfileStore;
 }): { candidates: PluginWebSearchProviderEntry[]; order: KindOrder } {
   const order = webSearchKindOrder(params);
   const byId = new Map(params.providers.map((provider) => [provider.id, provider] as const));
@@ -210,16 +217,21 @@ async function attemptSearch(params: {
   definition: WebSearchProviderToolDefinition;
   config?: PlayerOneConfig;
   args: Record<string, unknown>;
+  /** The call named the provider, or the operator allowed its row: a key kept out of web search may serve it. */
+  onPurpose: boolean;
 }): Promise<SearchAttempt> {
   const { provider, definition, config, args } = params;
   try {
     if (!provider.connection) {
       return { ok: true, result: await definition.execute(args) };
     }
+    // The account is chosen for web search: a key kept out of it never serves a provider the list chose by itself.
+    const use: ProviderAccessUse = { kind: "web-search", onPurpose: params.onPurpose, automatic: !params.onPurpose };
     const resolved = await resolveWebToolConnection({
       tool: `web_search (${provider.id})`,
       provider: provider.connection,
       config,
+      use,
     });
     if (!resolved.ok) {
       return { ok: false, reason: resolved.reason, result: resolved.result };
@@ -242,7 +254,12 @@ async function attemptSearch(params: {
  * reason as a value), as it was when the first provider was the only one.
  */
 function withFailover(params: {
-  candidates: ReadonlyArray<{ provider: PluginWebSearchProviderEntry; definition?: WebSearchProviderToolDefinition }>;
+  candidates: ReadonlyArray<{
+    provider: PluginWebSearchProviderEntry;
+    definition?: WebSearchProviderToolDefinition;
+    /** Named by the call, or allowed by the operator: chosen on purpose. */
+    onPurpose: boolean;
+  }>;
   create: (provider: PluginWebSearchProviderEntry) => WebSearchProviderToolDefinition | null;
   head: WebSearchProviderToolDefinition;
   providers: PluginWebSearchProviderEntry[];
@@ -261,7 +278,7 @@ function withFailover(params: {
       for (const entry of candidates) {
         const definition = (entry.definition ??= create(entry.provider) ?? undefined);
         const attempt: SearchAttempt = definition
-          ? await attemptSearch({ provider: entry.provider, definition, config, args })
+          ? await attemptSearch({ provider: entry.provider, definition, config, args, onPurpose: entry.onPurpose })
           : { ok: false, reason: "it has no search tool here" };
         if (attempt.ok) {
           const keyless = !entry.provider.connection;
@@ -334,11 +351,16 @@ export function resolveWebSearchDefinition(
     if (!lead || !head) {
       return null;
     }
+    // The rows the operator allowed: used by themselves whatever their account's place, so chosen on purpose.
+    const allowed = new Set(
+      order.routable.filter((state) => state.decidedBy === "allowed").map((state) => state.row.key),
+    );
     return {
       provider: lead,
       definition: withFailover({
         candidates: chain.map((provider) => ({
           provider,
+          onPurpose: named !== undefined || allowed.has(provider.id),
           ...(provider === lead ? { definition: head } : {}),
         })),
         create,

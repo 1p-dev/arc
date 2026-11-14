@@ -11,6 +11,7 @@
  */
 
 import { answerWithin } from "../../agents/routing/helper-chat.runtime.js";
+import { judgementPin } from "../../agents/routing/helper-model.js";
 import { createHelperModelChooser } from "../../agents/routing/helper-model.runtime.js";
 import { BROWSER_LOCATE_ROUTING_SCOPE } from "../../agents/routing/needs.js";
 import { curatedTokenizerFamily } from "../../catalog/curated-models.js";
@@ -50,7 +51,8 @@ export function openGoalJudge(ctx: LocateContext | null): GoalJudge {
       refused: `The model chosen for browser tasks is a chat model, whose probabilities are not calibrated. ${USE_STEPS}`,
     };
   }
-  const model = `${choice.provider}/${choice.model}`;
+  const pin = judgementPin(choice);
+  const model = pin.model;
   const family = curatedTokenizerFamily(choice.provider, choice.model);
   return {
     model,
@@ -60,7 +62,7 @@ export function openGoalJudge(ctx: LocateContext | null): GoalJudge {
         judge({
           state: request.state,
           questions: request.questions,
-          model,
+          ...pin,
           cfg: ctx.config,
           agentDir: ctx.agentDir,
           deadlineMs: GOAL_JUDGEMENT_DEADLINE_MS,

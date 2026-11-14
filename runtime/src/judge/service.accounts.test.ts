@@ -10,9 +10,13 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearRuntimeAuthProfileStoreSnapshots } from "../agents/auth-profiles/store.js";
 import type { JudgementQuestions } from "../canon/judgement-contract.js";
+import { curatedProviderIds } from "../catalog/curated-models.js";
+import { kindsServedByAccount } from "../catalog/provider-offers.js";
 import {
   judge,
   judgementAccountFor,
+  judgementKindOrder,
+  productionDeps,
   resolveJudgementTarget,
   type JudgeServiceDeps,
   type JudgementAccount,
@@ -101,6 +105,113 @@ describe("the account a judgement call uses (the chat dispatch rule, on the real
     writeAuthStore({ profiles: {} });
     expect(judgementAccountFor(LEAD, { agentDir })).toEqual({ usable: true });
   });
+
+  // Frank, 2026-11-14: no automatic part uses a non-routable model by its own choice. The order, the account and its
+  // key are production's, read from the store written here; the adapters are fakes, so nothing is called.
+  describe("a key kept out of decisions", () => {
+    // A catalogue provider whose key serves decisions, so its place for them is read; LEAD is a fixture with none.
+    const DECIDER =
+      curatedProviderIds().find((provider) => kindsServedByAccount({ provider, signIn: false }).includes("judgement")) ??
+      "";
+    const DECIDER_ROW = `${DECIDER}/decider-lead`;
+    const questions: JudgementQuestions = { refund: { type: "noul", instructions: "Refund asked?" } };
+    const state = { text: "I want my money back." };
+    const key = (provider: string, id: string) => ({ type: "api_key", provider, key: `fixture-key-${id}` }); // secret-scan-ok: inert fixture
+    const keptOut = (...profileIds: string[]) =>
+      Object.fromEntries(profileIds.map((profileId) => [profileId, { places: { judgement: "not_routable" } }]));
+
+    function fakeAdapter(provider: string): JudgementAdapter {
+      return {
+        provider,
+        supports: ["choice", "score", "noul"],
+        judge: vi.fn(async ({ model }) => ({ model, answers: { refund: { type: "noul" as const, noul: 0.9 } } })),
+      };
+    }
+
+    function decisionDeps(adapters: JudgementAdapter[], overrides: Partial<JudgeServiceDeps> = {}): JudgeServiceDeps {
+      const chain = [DECIDER_ROW, `${LEAD}/judge-a-lead`];
+      return {
+        ...productionDeps({ agentDir }),
+        chain: () => chain,
+        native: () => chain,
+        optIns: () => [],
+        offered: () => [],
+        adapters,
+        isConnected: () => true,
+        isSwitchedOff: () => false,
+        kindLists: () => ({ routable: [], notRoutable: [] }),
+        providerOrder: () => [],
+        ignored: () => new Set(),
+        sleep: async () => {},
+        now: () => 0,
+        ...overrides,
+      };
+    }
+
+    /** The key a fake adapter was called with. */
+    const keyUsed = (adapter: JudgementAdapter) => vi.mocked(adapter.judge).mock.calls[0]?.[0]?.apiKey;
+
+    it("is never chosen automatically: its provider is in the lower list, and the next row answers", async () => {
+      expect(DECIDER).not.toBe("");
+      writeAuthStore({
+        profiles: { [`${DECIDER}:default`]: key(DECIDER, "decider"), [`${LEAD}:default`]: key(LEAD, "lead") },
+        accountKindPlaces: keptOut(`${DECIDER}:default`),
+      });
+      const decider = fakeAdapter(DECIDER);
+      const lead = fakeAdapter(LEAD);
+      const deps = decisionDeps([decider, lead]);
+      expect(judgementKindOrder(deps).notRoutable.find((entry) => entry.row.key === DECIDER_ROW)).toMatchObject({
+        kept: { drop: "account_not_routable" },
+        decidedBy: "account",
+      });
+      expect(resolveJudgementTarget({}, deps)).toEqual({ provider: LEAD, model: "judge-a-lead" });
+      await expect(judge({ state, questions }, deps)).resolves.toMatchObject({ provider: LEAD });
+      expect(decider.judge).not.toHaveBeenCalled();
+    });
+
+    it("leaves its provider in the list while another key is on, and the call runs on the key that is on", async () => {
+      writeAuthStore({
+        profiles: { [`${DECIDER}:default`]: key(DECIDER, "off"), [`${DECIDER}:second`]: key(DECIDER, "on") },
+        accountKindPlaces: keptOut(`${DECIDER}:default`),
+      });
+      const decider = fakeAdapter(DECIDER);
+      await expect(judge({ state, questions }, decisionDeps([decider, fakeAdapter(LEAD)]))).resolves.toMatchObject({
+        provider: DECIDER,
+      });
+      expect(keyUsed(decider)).toBe("fixture-key-on");
+    });
+
+    it("never serves a helper job's pin of the list's own pick, and the job is told why", async () => {
+      writeAuthStore({
+        profiles: { [`${DECIDER}:default`]: key(DECIDER, "decider") },
+        accountKindPlaces: keptOut(`${DECIDER}:default`),
+      });
+      const decider = fakeAdapter(DECIDER);
+      const refusal = judge({ state, questions, model: DECIDER_ROW, automatic: true }, decisionDeps([decider]));
+      await expect(refusal).rejects.toMatchObject({ kind: "account" });
+      expect(decider.judge).not.toHaveBeenCalled();
+    });
+
+    it("still serves a call that names the model, and a model the operator allowed, on purpose", async () => {
+      writeAuthStore({
+        profiles: { [`${DECIDER}:default`]: key(DECIDER, "decider") },
+        accountKindPlaces: keptOut(`${DECIDER}:default`),
+      });
+      const named = fakeAdapter(DECIDER);
+      await expect(judge({ state, questions, model: DECIDER_ROW }, decisionDeps([named]))).resolves.toMatchObject({
+        provider: DECIDER,
+      });
+      expect(keyUsed(named)).toBe("fixture-key-decider");
+
+      const allowed = fakeAdapter(DECIDER);
+      const deps = decisionDeps([allowed, fakeAdapter(LEAD)], {
+        kindLists: () => ({ routable: [], notRoutable: [], allowed: [DECIDER_ROW] }),
+      });
+      expect(resolveJudgementTarget({}, deps)).toEqual({ provider: DECIDER, model: "decider-lead" });
+      await expect(judge({ state, questions }, deps)).resolves.toMatchObject({ provider: DECIDER });
+      expect(keyUsed(allowed)).toBe("fixture-key-decider");
+    });
+  });
 });
 
 describe("the judge with an account switched off", () => {
@@ -163,11 +274,15 @@ describe("the judge with an account switched off", () => {
   });
 
   it("reads only the chosen account's key", async () => {
-    const resolveApiKey = vi.fn(async (_provider: string, _profileId?: string) => "k");
+    const resolveApiKey = vi.fn(async (_provider: string, _profileId?: string, _use?: unknown) => "k");
     await judge(
       { state, questions },
       deps({ [LEAD]: { usable: true, profileId: `${LEAD}:second` } }, { resolveApiKey }),
     );
-    expect(resolveApiKey).toHaveBeenCalledWith(LEAD, `${LEAD}:second`);
+    expect(resolveApiKey).toHaveBeenCalledWith(
+      LEAD,
+      `${LEAD}:second`,
+      expect.objectContaining({ kind: "judgement", automatic: true }),
+    );
   });
 });

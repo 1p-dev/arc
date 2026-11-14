@@ -1,5 +1,5 @@
 import { getKnownProvider } from "../agents/providers/known-providers.js";
-import { resolveProviderAccess } from "../agents/providers/provider-access.js";
+import { type ProviderAccessUse, resolveProviderAccess } from "../agents/providers/provider-access.js";
 import { curatedProviderIds } from "../catalog/curated-models.js";
 import { memoryEmbeddingAdapter, resolveEmbeddingModel } from "./embedding-catalogue.js";
 import type { EmbeddingUnavailable } from "./embedding-unavailable.js";
@@ -22,10 +22,15 @@ export type RemoteEmbeddingCreated =
  * is memory's name for the provider (an adapter in embedding-catalogue.ts) or
  * the id of a custom provider connection, which embeds on OpenAI's wire with
  * the configured model, since a custom endpoint has no catalogue rows.
+ *
+ * `use` is how the provider was chosen for memory search: a key kept out of it
+ * is passed over, and a provider the list chose for a new index by itself
+ * (`automatic`) never embeds on one.
  */
 export async function createRemoteEmbeddingOnConnection(
   id: string,
   options: EmbeddingProviderOptions,
+  use: ProviderAccessUse,
 ): Promise<RemoteEmbeddingCreated> {
   const adapter = memoryEmbeddingAdapter(id);
   const provider = adapter?.provider ?? id.trim().toLowerCase();
@@ -35,7 +40,7 @@ export async function createRemoteEmbeddingOnConnection(
     // which holds the platform's own voice key) is never sent memory text.
     return { ok: false, unavailable: { reason: "does-not-embed", provider } };
   }
-  const access = await resolveProviderAccess({ provider, cfg: options.config, agentDir: options.agentDir });
+  const access = await resolveProviderAccess({ ...use, provider, cfg: options.config, agentDir: options.agentDir });
   if (!access.ok) {
     return { ok: false, unavailable: { reason: access.reason, provider } };
   }

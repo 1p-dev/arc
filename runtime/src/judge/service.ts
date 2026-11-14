@@ -3,6 +3,7 @@ import {
   isProviderSwitchedOff,
   providerAccessStatus,
   providerEndpoint,
+  type ProviderAccessUse,
   type ProviderAccount,
   resolveProviderAccess,
 } from "../agents/providers/provider-access.js";
@@ -11,9 +12,12 @@ import {
   describeKindDrop,
   resolveKindOrder,
   type KindOrder,
+  type KindRow,
   type KindStoredLists,
 } from "../agents/routing/kind-resolver.js";
+import { kindAccountReason } from "../agents/routing/kind-sources.js";
 import { readKindLists, readOperatorIgnoredModelKeys, readRoutingTable } from "../agents/routing/store.js";
+import type { NotRoutableReason } from "../canon/account-routability.js";
 import {
   validateJudgementRequest,
   type JudgementQuestions,
@@ -61,6 +65,14 @@ import { JudgementError, type JudgementAdapter, type JudgementAdapterResponse } 
  * ranking takes the connected decision model before the chat pick, so an
  * OpenAI key alone now ranks search through the Decisions API.
  *
+ * THE ACCOUNT'S PLACE FOR DECISIONS (routing experience; Frank, 2026-11-14:
+ * no automatic part uses a non-routable model by its own choice). A provider
+ * whose every key the operator kept out of decisions is in the lower list
+ * (`kindAccountReason`, the one helper every kind reads), so an unpinned call
+ * never picks it. The account a call runs on is chosen for decisions too: a
+ * model the list picked by itself never runs on a key kept out of them, while
+ * a model the call names, or the operator allowed, may.
+ *
  * FALLBACK ON FAILURE, like routing: a call that pins no model and fails on its
  * target (a refused key, a spent account, an outage or an unreadable answer)
  * moves to the next usable model in the chain, inside the same deadline. A
@@ -100,18 +112,23 @@ export type JudgementAccount = ProviderAccount;
  * seam answers it: the API-key account chosen by the rule chat dispatch uses
  * (an account the operator switched off, or one cooling down, never serves),
  * or why none can. A provider with no account reads as usable here, because
- * `isConnected` answers for it.
+ * `isConnected` answers for it. With a use (`kind: "judgement"`), a key kept
+ * out of decisions is passed over, and an automatic call with every key kept
+ * out is refused (`accounts-kept-out`).
  */
 export function judgementAccountFor(
   provider: string,
-  params: { cfg?: PlayerOneConfig; agentDir?: string },
+  params: { cfg?: PlayerOneConfig; agentDir?: string } & ProviderAccessUse,
 ): JudgementAccount {
-  const status = providerAccessStatus({ provider, cfg: params.cfg, agentDir: params.agentDir });
+  const status = providerAccessStatus({ ...params, provider });
   if (status.ok) {
     return { usable: true, profileId: status.profileId };
   }
   if (status.reason === "not-connected") {
     return { usable: true };
+  }
+  if (status.reason === "kept-out") {
+    return { usable: false, reason: "accounts-kept-out" };
   }
   return { usable: false, reason: status.reason === "switched-off" ? "accounts-off" : "accounts-unavailable" };
 }
@@ -124,10 +141,13 @@ export interface JudgeServiceDeps {
   adapters: readonly JudgementAdapter[];
   isConnected: (provider: string) => boolean;
   isSwitchedOff: (provider: string) => boolean;
-  /** The account a call would use (judgementAccountFor). Absent: nothing is known against any account. */
-  account?: (provider: string) => JudgementAccount;
-  /** The provider's API key: `profileId`'s when an account was chosen, else the provider's own resolution. */
-  resolveApiKey: (provider: string, profileId?: string) => Promise<string | undefined>;
+  /**
+   * The account a call would use (judgementAccountFor). `use` is the call's (`kind: "judgement"`, chosen on purpose or
+   * by the list); absent, the connection as a page reads it. Absent: nothing is known against any account.
+   */
+  account?: (provider: string, use?: ProviderAccessUse) => JudgementAccount;
+  /** The provider's API key: `profileId`'s when an account was chosen, else the provider's own resolution, for `use`. */
+  resolveApiKey: (provider: string, profileId?: string, use?: ProviderAccessUse) => Promise<string | undefined>;
   resolveBaseUrl: (provider: string) => string | undefined;
   sleep: (ms: number) => Promise<void>;
   now: () => number;
@@ -148,6 +168,11 @@ export interface JudgeServiceDeps {
   providerOrder?: () => readonly string[];
   /** The models the operator ignored, as `provider/model` keys: off for the judge as for chat. Absent: none. */
   ignored?: () => ReadonlySet<string>;
+  /**
+   * The account level of the Decision Models rows: why a provider's keys are kept out of decisions, from their stored
+   * place (`kindAccountReason`). Absent: no account is kept out.
+   */
+  accountReason?: (row: Pick<KindRow, "provider">) => NotRoutableReason | undefined;
 }
 
 /**
@@ -167,9 +192,16 @@ export function productionDeps(params: { cfg?: PlayerOneConfig; agentDir?: strin
       return answer.ok || answer.reason !== "not-connected";
     },
     isSwitchedOff: (provider) => isProviderSwitchedOff(provider),
-    account: (provider) => judgementAccountFor(provider, params),
-    resolveApiKey: async (provider) => {
-      const access = await resolveProviderAccess({ provider, cfg: params.cfg, agentDir: params.agentDir });
+    account: (provider, use) => judgementAccountFor(provider, { ...params, ...use }),
+    // The account `account` chose, for the same use, so a key kept out of decisions is never read for a list's pick.
+    resolveApiKey: async (provider, profileId, use) => {
+      const access = await resolveProviderAccess({
+        ...use,
+        provider,
+        cfg: params.cfg,
+        agentDir: params.agentDir,
+        preferredProfile: profileId,
+      });
       return access.ok ? access.apiKey : undefined;
     },
     resolveBaseUrl: (provider) => providerEndpoint(provider),
@@ -188,6 +220,7 @@ export function productionDeps(params: { cfg?: PlayerOneConfig; agentDir?: strin
       }
     },
     ignored: readOperatorIgnoredModelKeys,
+    accountReason: kindAccountReason({ kind: "judgement", agentDir: params.agentDir }),
   };
 }
 
@@ -258,8 +291,28 @@ export function judgementKindOrder(deps: JudgeServiceDeps): KindOrder {
       providerOrder: deps.providerOrder?.() ?? [],
       providerBlock: (candidate) => blockedBy(candidate.provider, deps),
       ignored: (candidate) => ignored.has(modelKey(splitRef(candidate.key).provider, splitRef(candidate.key).model)),
+      // The account's place for decisions: a provider whose every key is kept out is in the lower list.
+      ...(deps.accountReason ? { accountReason: deps.accountReason } : {}),
     },
   });
+}
+
+/**
+ * How the account of a call on `target` is chosen for decisions. A model the
+ * call names (a pin), or one the operator allowed, is chosen on purpose: a key
+ * kept out of decisions serves it when no other key can. A model the list
+ * picked by itself (an unpinned call's, or a helper job's pin of the list's own
+ * pick, `automatic`) never runs on a key kept out of decisions.
+ */
+function accountUse(
+  target: JudgementTarget,
+  params: { model?: string; automatic?: boolean },
+  deps: JudgeServiceDeps,
+): ProviderAccessUse {
+  const named = Boolean(params.model?.trim()) && params.automatic !== true;
+  const allowed = (deps.kindLists?.().allowed ?? []).includes(`${target.provider}/${target.model}`);
+  const onPurpose = named || allowed;
+  return { kind: "judgement", onPurpose, automatic: !onPurpose };
 }
 
 /** Whether a model id is one the catalogue lists as an opt-in, usable or not. */
@@ -404,6 +457,11 @@ export type JudgeParams = {
   questions: JudgementQuestions;
   /** `provider/model` or a bare model id. Omit to take the catalogue's lead. */
   model?: string;
+  /**
+   * The pinned `model` is the Decision Models list's own pick, not the caller's (a helper job's judgement step,
+   * `resolveJudgementTarget`): its account is chosen as the list's, so a key kept out of decisions never serves it.
+   */
+  automatic?: boolean;
   cfg?: PlayerOneConfig;
   agentDir?: string;
   deadlineMs?: number;
@@ -508,7 +566,13 @@ type JudgeRequestBody = { state: JudgementState; questions: JudgementQuestions }
  */
 async function judgeOn(
   target: JudgementTarget,
-  params: JudgeRequestBody & { signal?: AbortSignal; split?: JudgeSplitMode; retries?: false },
+  params: JudgeRequestBody & {
+    signal?: AbortSignal;
+    split?: JudgeSplitMode;
+    retries?: false;
+    model?: string;
+    automatic?: boolean;
+  },
   deps: JudgeServiceDeps,
   clock: { started: number; deadline: number },
 ): Promise<JudgementResult> {
@@ -523,9 +587,17 @@ async function judgeOn(
       `${target.provider} cannot answer ${unsupported.map(([id, q]) => `${id} (${q.type})`).join(", ")}; it supports ${adapter.supports.join(", ")}`,
     );
   }
-  // The chosen account's key only: a switched-off account's key is never read.
-  const account = deps.account?.(target.provider);
-  const apiKey = await deps.resolveApiKey(target.provider, account?.usable ? account.profileId : undefined);
+  // The chosen account's key only: a switched-off account's key is never read, nor one kept out of decisions for a
+  // model the list picked by itself.
+  const use = accountUse(target, params, deps);
+  const account = deps.account?.(target.provider, use);
+  if (account && !account.usable && account.reason === "accounts-kept-out") {
+    throw new JudgementError(
+      "account",
+      `every ${target.provider} account is kept out of decisions, so ${target.provider}/${target.model} is used only when named`,
+    );
+  }
+  const apiKey = await deps.resolveApiKey(target.provider, account?.usable ? account.profileId : undefined, use);
   if (!apiKey) {
     throw new JudgementError("not_connected", `no usable credential for ${target.provider}`);
   }

@@ -1,5 +1,6 @@
+import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import { resolveKindOrder, type KindOrder, type KindRow } from "../agents/routing/kind-resolver.js";
-import { productionKindSources, type KindSources } from "../agents/routing/kind-sources.js";
+import { kindAccountReason, productionKindSources, type KindSources } from "../agents/routing/kind-sources.js";
 import { VOICE_CALL_PROVIDERS } from "../canon/voice-speech-models.js";
 import { curatedProviderIds } from "../catalog/curated-models.js";
 
@@ -15,12 +16,18 @@ import { curatedProviderIds } from "../catalog/curated-models.js";
  *
  * The voice-bot and the call path's wire format are untouched: the runtime
  * chooses, then starts the call with that provider as it always started one.
+ *
+ * A provider whose every key the operator kept out of live calls is in the
+ * lower list (`kindAccountReason`, the account's stored place), so a call never
+ * starts on it by itself (routing experience; Frank, 2026-11-14).
  */
 
 export type LiveVoiceDeps = {
   sources?: KindSources;
   /** The voice providers whose connection can serve a live call now. */
   connected: readonly string[];
+  /** The credential store whose places keep a key out of live calls. Absent: the agent's own, read when first asked. */
+  authStore?: AuthProfileStore;
 };
 
 export function liveVoiceKindOrder(deps: LiveVoiceDeps): KindOrder {
@@ -44,6 +51,7 @@ export function liveVoiceKindOrder(deps: LiveVoiceDeps): KindOrder {
     facts: {
       providerOrder: sources.providerOrder(),
       providerBlock: (row) => (connected.has(row.provider) ? undefined : "not-connected"),
+      accountReason: kindAccountReason({ kind: "live-voice", authStore: deps.authStore }),
     },
   });
 }
@@ -56,4 +64,13 @@ export function liveVoiceKindOrder(deps: LiveVoiceDeps): KindOrder {
  */
 export function chooseLiveVoiceProvider(order: KindOrder): string | undefined {
   return (order.candidates[0] ?? order.routable[0]?.row)?.provider;
+}
+
+/**
+ * Whether the operator allowed `provider`'s row of the list: it is used by
+ * itself whatever its account's place, so the call's account is chosen on
+ * purpose (a key kept out of live calls may serve it).
+ */
+export function liveVoiceRowAllowed(order: KindOrder, provider: string): boolean {
+  return order.routable.some((state) => state.row.provider === provider && state.decidedBy === "allowed");
 }

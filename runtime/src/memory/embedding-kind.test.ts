@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import type { KindStoredLists } from "../agents/routing/kind-resolver.js";
 import type { KindSources } from "../agents/routing/kind-sources.js";
 import { defaultEmbeddingModelFor, MEMORY_EMBEDDING_ADAPTERS } from "./embedding-catalogue.js";
@@ -81,5 +82,39 @@ describe("the embeddings list", () => {
     // Ollama is asked when it embeds, so it is a candidate; the ignored OpenAI model is off.
     expect(order.candidates.map((row) => row.provider)).toContain("ollama");
     expect(order.candidates.map((row) => row.provider)).not.toContain("openai");
+  });
+});
+
+// Frank, 2026-11-14: no automatic part uses a non-routable model by its own choice. Memory search can bill.
+describe("a key kept out of memory search", () => {
+  const openaiLead = `openai/${defaultEmbeddingModelFor("openai")}`;
+  const store = {
+    version: 1,
+    profiles: { "openai:default": { type: "api_key", provider: "openai", key: "fixture-key" } }, // secret-scan-ok: inert fixture
+    accountKindPlaces: { "openai:default": { places: { embedding: "not_routable" } } },
+  } as unknown as AuthProfileStore;
+
+  it("is never the model a new index is built on: its provider is in the lower list, and the next row is first", () => {
+    const order = embeddingKindOrder({
+      cfg: {},
+      sources: sources(),
+      blockOf: connected("openai", "google"),
+      authStore: store,
+    });
+    expect(order.candidates.map((row) => row.provider)).toEqual(["google"]);
+    expect(order.notRoutable.find((state) => state.row.key === openaiLead)).toMatchObject({
+      kept: { drop: "account_not_routable" },
+      decidedBy: "account",
+    });
+  });
+
+  it("builds on it once the operator allows the model", () => {
+    const order = embeddingKindOrder({
+      cfg: {},
+      sources: sources({ stored: { routable: [], notRoutable: [], allowed: [openaiLead] } }),
+      blockOf: connected("openai", "google"),
+      authStore: store,
+    });
+    expect(order.candidates[0]?.key).toBe(openaiLead);
   });
 });

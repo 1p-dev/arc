@@ -20,7 +20,7 @@
  */
 
 import { answerWithin, reasonOf, runHelperChatChain } from "../../agents/routing/helper-chat.runtime.js";
-import { chatBudgetForLevel, type HelperChoice, type HelperKind } from "../../agents/routing/helper-model.js";
+import { chatBudgetForLevel, judgementPin, type HelperChoice, type HelperKind } from "../../agents/routing/helper-model.js";
 import {
   createHelperModelChooser,
   type HelperModelChooser,
@@ -95,7 +95,7 @@ async function askDecisionModel(
     const result = await answerWithin(
       deps.judge({
         ...placementJudgeRequest(brief, keyed),
-        model: `${choice.provider}/${choice.model}`,
+        ...judgementPin(choice),
         cfg: ctx.config,
         agentDir: ctx.agentDir,
         deadlineMs,

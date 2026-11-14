@@ -1,3 +1,4 @@
+import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import { modelKey } from "../agents/model-key.js";
 import { providerAccessStatus } from "../agents/providers/provider-access.js";
 import {
@@ -6,6 +7,7 @@ import {
   type KindRow,
   type KindStoredLists,
 } from "../agents/routing/kind-resolver.js";
+import { kindAccountReason } from "../agents/routing/kind-sources.js";
 import { readKindLists, readOperatorIgnoredModelKeys, readRoutingTable } from "../agents/routing/store.js";
 import { curatedDefaultFor } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
@@ -19,6 +21,10 @@ import type { PluginWebSearchProviderEntry } from "../plugins/types.js";
  * first inside the connected tier and the providers that need no key last.
  * Which row serves is decided here and nowhere else: `resolveWebSearchDefinition`
  * builds the tool from it, and `models.purposes` draws the page from it.
+ *
+ * A search provider whose every key the operator kept out of web search is in
+ * the lower list (`kindAccountReason`, the account's stored place), so a search
+ * never runs on it by itself (routing experience; Frank, 2026-11-14).
  */
 
 /** What a call reads besides the providers: tests hand these in, production reads the stores. */
@@ -64,6 +70,8 @@ export function webSearchKindOrder(params: {
   providers: readonly PluginWebSearchProviderEntry[];
   config?: PlayerOneConfig;
   sources?: WebSearchKindSources;
+  /** The credential store whose places keep a key out of web search. Absent: the agent's own, read when first asked. */
+  authStore?: AuthProfileStore;
 }): KindOrder {
   const sources = params.sources ?? PRODUCTION_SEARCH_SOURCES;
   const byKey = new Map(params.providers.map((provider) => [provider.id, provider] as const));
@@ -94,6 +102,7 @@ export function webSearchKindOrder(params: {
         const key = provider ? rowModelKey(provider) : undefined;
         return key !== undefined && ignored.has(key);
       },
+      accountReason: kindAccountReason({ kind: "web-search", authStore: params.authStore }),
     },
   });
 }

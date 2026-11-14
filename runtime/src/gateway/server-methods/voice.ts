@@ -58,7 +58,7 @@ import {
   voiceConnectionStatuses,
 } from "../../voice/connection.js";
 import { getSpeakBackMode, setSpeakBackMode, SPEAK_BACK_MODE } from "../../voice/conversation-modes.js";
-import { chooseLiveVoiceProvider, liveVoiceKindOrder } from "../../voice/live-voice-kind.js";
+import { chooseLiveVoiceProvider, liveVoiceKindOrder, liveVoiceRowAllowed } from "../../voice/live-voice-kind.js";
 import { listProviderVoices } from "../../voice/provider-voices.js";
 import { resolveRealtimeVoiceSession } from "../../voice/realtime-mode.js";
 import {
@@ -188,21 +188,35 @@ function inferConfiguredVoiceProvider(
   config: AgentVoiceConfig | null,
   connected: readonly string[],
 ): string | undefined {
+  return inferVoiceProvider(config, connected).provider;
+}
+
+/**
+ * The provider a call's voice is on when the request names none, and whether
+ * the Live calls list chose it by itself (`automatic`): an agent with no voice
+ * of its own, on a row the operator did not allow. The call's account is then
+ * chosen for live calls as the list's, so a key kept out of them never serves.
+ */
+function inferVoiceProvider(
+  config: AgentVoiceConfig | null,
+  connected: readonly string[],
+): { provider: string | undefined; automatic: boolean } {
+  const own = (provider: string | undefined) => ({ provider, automatic: false });
   const configured = config?.ttsProvider?.trim().toLowerCase();
   if (configured) {
-    return configured;
+    return own(configured);
   }
 
   // The catalogue says whose model or voice a stored one is.
   const model = config?.ttsModel?.trim() ?? "";
   const byModel = model ? speechProvidersForModel(model) : [];
   if (byModel.length === 1) {
-    return byModel[0];
+    return own(byModel[0]);
   }
   const voiceId = config?.ttsVoiceId?.trim().toLowerCase() ?? "";
   const byVoice = voiceId ? speechProvidersForVoice(voiceId) : [];
   if (byVoice.length === 1) {
-    return byVoice[0];
+    return own(byVoice[0]);
   }
 
   // An agent with a voice of its own (a stored model, voice or speech-to-text choice that names no provider the catalogue
@@ -213,11 +227,13 @@ function inferConfiguredVoiceProvider(
     config?.sttProvider?.trim() ||
     config?.sttModel?.trim()
   ) {
-    return connected.length === 1 ? connected[0] : undefined;
+    return own(connected.length === 1 ? connected[0] : undefined);
   }
   // An agent with no voice of its own calls on the first provider of the Live voice list that can serve (the order
   // is read here, before the call starts, so a call's providers are fixed when it starts).
-  return chooseLiveVoiceProvider(liveVoiceKindOrder({ connected }));
+  const order = liveVoiceKindOrder({ connected });
+  const provider = chooseLiveVoiceProvider(order);
+  return { provider, automatic: provider !== undefined && !liveVoiceRowAllowed(order, provider) };
 }
 
 /**
@@ -466,7 +482,8 @@ export const voiceHandlers: GatewayRequestHandlers = {
       // is using OpenAI TTS).
       const requestSttProvider = readVoiceParam(params, "sttProvider", "stt_provider") as string | undefined;
       const requestTtsProvider = readVoiceParam(params, "ttsProvider", "tts_provider") as string | undefined;
-      const inferredProvider = inferConfiguredVoiceProvider(agentVoice, connected);
+      const inferred = inferVoiceProvider(agentVoice, connected);
+      const inferredProvider = inferred.provider;
       // A reconnect stays on the providers its call started on: the list is read for a new call only.
       const resolvedTtsProvider = realtime
         ? "openai"
@@ -563,6 +580,11 @@ export const voiceHandlers: GatewayRequestHandlers = {
       const requestedTtsCredentialId =
         (readVoiceParam(params, "ttsCredentialId", "tts_credential_id") as string | undefined) ??
         (preexistingCall?.ttsProvider === resolvedTtsProvider ? preexistingCall?.ttsCredentialId : undefined);
+      // Each direction's account is chosen for live calls. A provider the list chose by itself (no request, stored
+      // voice, fast voice or started call named it) never runs on a key kept out of them; one named on purpose may.
+      const ttsAutomatic = !realtime && inferred.automatic && !requestTtsProvider && !preexistingCall?.ttsProvider;
+      const sttAutomatic = ttsAutomatic && !requestSttProvider && !preexistingCall?.sttProvider;
+      const liveUse = (automatic: boolean) => ({ kind: "live-voice" as const, automatic, onPurpose: !automatic });
       // Resolve before registering the live call. A provider whose connection
       // cannot serve must fail as an ordinary start error, with the seam's
       // sentence naming the Providers page, not leave voice mode active and
@@ -570,6 +592,8 @@ export const voiceHandlers: GatewayRequestHandlers = {
       const { stt, tts } = await resolveVoiceCallConnections({
         sttProvider: resolvedSttProvider,
         ttsProvider: resolvedTtsProvider,
+        sttUse: liveUse(sttAutomatic),
+        ttsUse: liveUse(ttsAutomatic),
         // A fast-voice call runs on the OpenAI connection's own choice of account, whatever the request named.
         sttCredentialId: realtime ? undefined : requestedSttCredentialId,
         ttsCredentialId: realtime ? undefined : requestedTtsCredentialId,

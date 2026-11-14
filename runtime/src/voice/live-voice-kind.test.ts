@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
+import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import type { KindStoredLists } from "../agents/routing/kind-resolver.js";
 import type { KindSources } from "../agents/routing/kind-sources.js";
 import { curatedProviderIds } from "../catalog/curated-models.js";
-import { chooseLiveVoiceProvider, liveVoiceKindOrder } from "./live-voice-kind.js";
+import { chooseLiveVoiceProvider, liveVoiceKindOrder, liveVoiceRowAllowed } from "./live-voice-kind.js";
 
 const none: KindStoredLists = { routable: [], notRoutable: [] };
 const sources = (stored: KindStoredLists = none, providerOrder: string[] = []): KindSources => ({
@@ -41,5 +42,40 @@ describe("the live voice list", () => {
     // Nothing placed in the routable list: the lower list's row is not the choice.
     const lower = sources({ routable: [], notRoutable: ["elevenlabs", "openai"] });
     expect(chooseLiveVoiceProvider(liveVoiceKindOrder({ sources: lower, connected: [] }))).toBeUndefined();
+  });
+});
+
+// Frank, 2026-11-14: no automatic part uses a non-routable model by its own choice.
+describe("a key kept out of live calls", () => {
+  const store = {
+    version: 1,
+    profiles: { "openai:default": { type: "api_key", provider: "openai", key: "fixture-key" } }, // secret-scan-ok: inert fixture
+    accountKindPlaces: { "openai:default": { places: { "live-voice": "not_routable" } } },
+  } as unknown as AuthProfileStore;
+  const both = ["openai", "elevenlabs"];
+
+  it("never starts a call by itself: its provider is in the lower list, and the next row is chosen", () => {
+    const order = liveVoiceKindOrder({
+      sources: sources({ routable: ["openai", "elevenlabs"], notRoutable: [] }),
+      connected: both,
+      authStore: store,
+    });
+    expect(order.candidates.map((row) => row.key)).toEqual(["elevenlabs"]);
+    expect(chooseLiveVoiceProvider(order)).toBe("elevenlabs");
+    expect(order.notRoutable.find((state) => state.row.key === "openai")).toMatchObject({
+      kept: { drop: "account_not_routable" },
+      decidedBy: "account",
+    });
+  });
+
+  it("starts a call on it once the operator allows the row, which is then a choice on purpose", () => {
+    const order = liveVoiceKindOrder({
+      sources: sources({ routable: ["openai"], notRoutable: [], allowed: ["openai"] }),
+      connected: both,
+      authStore: store,
+    });
+    expect(chooseLiveVoiceProvider(order)).toBe("openai");
+    expect(liveVoiceRowAllowed(order, "openai")).toBe(true);
+    expect(liveVoiceRowAllowed(order, "elevenlabs")).toBe(false);
   });
 });

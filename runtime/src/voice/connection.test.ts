@@ -27,6 +27,7 @@ import {
 const ELEVEN_KEY = "fixture-elevenlabs-connection-key"; // secret-scan-ok: inert fixture
 const ELEVEN_WORK_KEY = "fixture-elevenlabs-work-key"; // secret-scan-ok: inert fixture
 const OPENAI_KEY = "fixture-openai-connection-key"; // secret-scan-ok: inert fixture
+const OPENAI_LIVE_KEY = "fixture-openai-live-calls-key"; // secret-scan-ok: inert fixture
 const ENVIRONMENT_KEY = "fixture-environment-key"; // secret-scan-ok: inert fixture
 const SIGN_IN_TOKEN = "fixture-sign-in-token"; // secret-scan-ok: inert fixture
 
@@ -151,6 +152,46 @@ describe("voice on the provider's connection", () => {
       ttsApiKey: ELEVEN_WORK_KEY, // secret-scan-ok: inert fixture
     });
     expect(JSON.stringify(voiceCallKeys(resumed))).not.toContain("https://");
+  });
+
+  // Frank, 2026-11-14: no automatic part uses a non-routable model by its own choice.
+  it("chooses each direction's account for live calls: a key kept out of them never serves a provider the list chose", async () => {
+    const withPlaces = (profiles: AuthProfileStore["profiles"], keptOut: string[]): ProviderAccessDeps => {
+      const store: AuthProfileStore = {
+        version: 1,
+        profiles,
+        accountKindPlaces: Object.fromEntries(keptOut.map((id) => [id, { places: { "live-voice": "not_routable" } }])),
+      };
+      return { ...providerAccessDepsForStore(store), providerRow: (provider) => rows[provider] };
+    };
+    const automatic = { kind: "live-voice" as const, automatic: true, onPurpose: false };
+    const onPurpose = { kind: "live-voice" as const, automatic: false, onPurpose: true };
+
+    const two = withPlaces(
+      { "openai:default": apiKey("openai", OPENAI_KEY), "openai:live": apiKey("openai", OPENAI_LIVE_KEY) },
+      ["openai:default"],
+    );
+    const listed = await resolveVoiceCallConnections(
+      { sttProvider: "openai", ttsProvider: "openai", sttUse: automatic, ttsUse: automatic },
+      two,
+    );
+    expect(listed.stt).toMatchObject({ profileId: "openai:live", apiKey: OPENAI_LIVE_KEY }); // secret-scan-ok: inert fixture
+    expect(listed.tts).toBe(listed.stt);
+
+    const onlyKeptOut = withPlaces({ "openai:default": apiKey("openai", OPENAI_KEY) }, ["openai:default"]);
+    await expect(
+      resolveVoiceCallConnections({ ttsProvider: "openai", ttsUse: automatic }, onlyKeptOut),
+    ).rejects.toMatchObject({ provider: "openai", reason: "kept-out" });
+    // Named on purpose (an agent's own voice, a request, a reconnect): it serves.
+    const named = await resolveVoiceCallConnections({ ttsProvider: "openai", ttsUse: onPurpose }, onlyKeptOut);
+    expect(named.tts?.profileId).toBe("openai:default");
+    // One direction named, the other the list's: the list's direction is not handed the named one's account.
+    await expect(
+      resolveVoiceCallConnections(
+        { sttProvider: "openai", ttsProvider: "openai", sttUse: onPurpose, ttsUse: automatic },
+        onlyKeptOut,
+      ),
+    ).rejects.toMatchObject({ provider: "openai", reason: "kept-out" });
   });
 
   it("fails a call whose second direction's provider cannot serve, naming that provider", async () => {

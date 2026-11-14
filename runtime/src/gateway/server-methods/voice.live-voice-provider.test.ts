@@ -184,6 +184,42 @@ describe("an agent whose voice is set but names no provider", () => {
   });
 });
 
+// Frank, 2026-11-14: no automatic part uses a non-routable model by its own choice.
+describe("the account a call runs on", () => {
+  const automatic = { kind: "live-voice", automatic: true, onPurpose: false };
+  const onPurpose = { kind: "live-voice", automatic: false, onPurpose: true };
+
+  it("is chosen for live calls by itself when the list chose the provider, so a key kept out of them never serves", async () => {
+    expect((await start()).ok).toBe(true);
+    expect(resolveVoiceCallConnections).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sttUse: automatic, ttsUse: automatic }),
+    );
+  });
+
+  it("is chosen on purpose for an agent's own voice, a reconnect and a row the operator allowed", async () => {
+    getAgentVoiceConfig.mockReturnValue({ ttsProvider: "openai", sttProvider: "openai" });
+    expect((await start()).ok).toBe(true);
+    expect(resolveVoiceCallConnections).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sttUse: onPurpose, ttsUse: onPurpose }),
+    );
+
+    getAgentVoiceConfig.mockReturnValue(undefined);
+    calls.existing = { ttsProvider: "openai", sttProvider: "openai" };
+    expect((await start()).ok).toBe(true);
+    expect(resolveVoiceCallConnections).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sttUse: onPurpose, ttsUse: onPurpose }),
+    );
+
+    calls.existing = undefined;
+    // A placed row is also allowed ("always"): used by itself whatever its account's place.
+    await placeKindRows({ "live-voice": ["openai"] });
+    expect((await start()).ok).toBe(true);
+    expect(resolveVoiceCallConnections).toHaveBeenLastCalledWith(
+      expect.objectContaining({ ttsProvider: "openai", sttUse: onPurpose, ttsUse: onPurpose }),
+    );
+  });
+});
+
 describe("no failover during a call", () => {
   it("keeps a reconnect on the providers its call started on, whatever the list says now", async () => {
     calls.existing = { ttsProvider: "openai", sttProvider: "openai" };

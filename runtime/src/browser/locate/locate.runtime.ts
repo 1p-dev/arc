@@ -9,7 +9,7 @@
  */
 
 import { answerWithin, reasonOf, runHelperChatChain } from "../../agents/routing/helper-chat.runtime.js";
-import { chatBudgetForLevel, type HelperChoice } from "../../agents/routing/helper-model.js";
+import { chatBudgetForLevel, judgementPin, type HelperChoice } from "../../agents/routing/helper-model.js";
 import { createHelperModelChooser, type HelperModelContext } from "../../agents/routing/helper-model.runtime.js";
 import { BROWSER_LOCATE_ROUTING_SCOPE } from "../../agents/routing/needs.js";
 import { curatedTokenizerFamily } from "../../catalog/curated-models.js";
@@ -63,7 +63,7 @@ async function askJudgement(
   options: readonly LocateCandidate[][],
   page: LocatePage,
 ): Promise<{ answers: Array<LocateAnswer | null>; calls: number }> {
-  const model = `${choice.provider}/${choice.model}`;
+  const pin = judgementPin(choice);
   const judged = await judgeLocate({
     steps,
     optionsPerStep: options,
@@ -74,7 +74,7 @@ async function askJudgement(
         judge({
           state: request.state,
           questions: request.questions,
-          model,
+          ...pin,
           cfg: ctx.config,
           agentDir: ctx.agentDir,
           deadlineMs: LOCATE_JUDGEMENT_DEADLINE_MS,

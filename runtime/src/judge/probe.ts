@@ -63,8 +63,8 @@ export async function probeJudgementModel(
   const keys = new Set<string>();
   const deps: JudgeServiceDeps = {
     ...base,
-    resolveApiKey: async (provider, profileId) => {
-      const key = await base.resolveApiKey(provider, profileId);
+    resolveApiKey: async (provider, profileId, use) => {
+      const key = await base.resolveApiKey(provider, profileId, use);
       if (key) {
         keys.add(key);
       }

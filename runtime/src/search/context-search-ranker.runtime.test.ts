@@ -100,6 +100,8 @@ describe("the judgement ranker", () => {
     expect(call).toMatchObject({
       state: { brief: "the brief" },
       model: "typesafe/jev-1.13.0",
+      // The list's own pick: its account is chosen as an automatic call's, never a key kept out of decisions.
+      automatic: true,
       cfg: CONFIG,
       agentDir: "/agents/main",
       deadlineMs: 3000,

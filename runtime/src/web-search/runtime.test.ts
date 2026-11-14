@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ProviderAccessReason } from "../agents/providers/provider-access.js";
-import { closeRoutingStore, setRoutingDbPathForTests, writeKindLists } from "../agents/routing/store.js";
+import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
+import type { ProviderAccessReason, ProviderAccessUse } from "../agents/providers/provider-access.js";
+import {
+  closeRoutingStore,
+  setModelSwitch,
+  setRoutingDbPathForTests,
+  writeKindLists,
+} from "../agents/routing/store.js";
 import { curatedDefaultFor } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { createEmptyPluginRegistry } from "../plugins/registry.js";
@@ -16,6 +22,10 @@ const access = vi.hoisted(() => ({
   state: new Map<string, ProviderAccessReason | "ok">(),
   /** Providers the list saw as serving, whose connection is gone when the search runs. */
   vanished: new Set<string>(),
+  /** Providers whose every key is kept out of web search: a call the list chose is refused, one on purpose serves. */
+  keptOut: new Set<string>(),
+  /** What each call asked the seam for, in order. */
+  uses: [] as Array<{ provider: string } & ProviderAccessUse>,
 }));
 
 vi.mock("../agents/providers/provider-access.js", async (importOriginal) => {
@@ -29,7 +39,11 @@ vi.mock("../agents/providers/provider-access.js", async (importOriginal) => {
         ? { ok: true, provider, profileId: `${provider}:default` }
         : { ok: false, provider, reason: state };
     },
-    resolveProviderAccess: async ({ provider }: { provider: string }) => {
+    resolveProviderAccess: async ({ provider, kind, onPurpose, automatic }: { provider: string } & ProviderAccessUse) => {
+      access.uses.push({ provider, kind, onPurpose, automatic });
+      if (access.keptOut.has(provider) && kind === "web-search" && automatic && !onPurpose) {
+        return { ok: false, provider, reason: "kept-out" };
+      }
       const state = access.vanished.has(provider) ? "not-connected" : stateOf(provider);
       return state === "ok"
         ? {
@@ -114,6 +128,8 @@ describe("web search runs on its provider's connection", () => {
     executed = [];
     access.state.clear();
     access.vanished.clear();
+    access.keptOut.clear();
+    access.uses.length = 0;
     setRoutingDbPathForTests(":memory:");
   });
 
@@ -328,6 +344,32 @@ describe("web search runs on its provider's connection", () => {
     });
   });
 
+  // Frank, 2026-11-14: no automatic part uses a non-routable model by its own choice.
+  it("never runs a search the list chose on a key kept out of web search; a call that names it, or an allowed row, does", async () => {
+    access.state.set("brave", "ok");
+    access.state.set("google", "ok");
+    access.keptOut.add("brave");
+    activate([
+      searchProvider({ id: "brave", connection: "brave", order: 10 }, executed),
+      searchProvider({ id: "gemini", connection: "google", order: 20 }, executed),
+    ]);
+
+    await runWebSearch({ config: {}, args: { query: "chosen by the list" } });
+    expect(executed.map((entry) => entry.provider)).toEqual(["gemini"]);
+    expect(access.uses[0]).toEqual({ provider: "brave", kind: "web-search", onPurpose: false, automatic: true });
+
+    executed.length = 0;
+    await runWebSearch({ config: {}, providerId: "brave", args: { query: "named" } });
+    expect(executed.map((entry) => entry.provider)).toEqual(["brave"]);
+    expect(access.uses.at(-1)).toEqual({ provider: "brave", kind: "web-search", onPurpose: true, automatic: false });
+
+    executed.length = 0;
+    setModelSwitch("web-search", "brave", "always");
+    await runWebSearch({ config: {}, args: { query: "allowed" } });
+    expect(executed.map((entry) => entry.provider)).toEqual(["brave"]);
+    expect(access.uses.at(-1)).toMatchObject({ provider: "brave", onPurpose: true });
+  });
+
   it("a call that names its provider is a choice on purpose: that one, with no fallback", async () => {
     access.state.set("google", "ok");
     activate([
@@ -377,5 +419,19 @@ describe("which search providers the list tries", () => {
   it("passes over a provider that is switched off", () => {
     access.state.set("brave", "switched-off");
     expect(ids({})).toEqual(["gemini", "duckduckgo"]);
+  });
+
+  it("never picks by itself a provider whose every key is kept out of web search: it is in the lower list", () => {
+    const store = {
+      version: 1,
+      profiles: { "brave:default": { type: "api_key", provider: "brave", key: "fixture-key" } }, // secret-scan-ok: inert fixture
+      accountKindPlaces: { "brave:default": { places: { "web-search": "not_routable" } } },
+    } as unknown as AuthProfileStore;
+    const { candidates, order } = webSearchCandidates({ providers: providers(), sources: NO_SOURCES, authStore: store });
+    expect(candidates.map((entry) => entry.id)).toEqual(["gemini", "duckduckgo"]);
+    expect(order.notRoutable.find((state) => state.row.key === "brave")).toMatchObject({
+      kept: { drop: "account_not_routable" },
+      decidedBy: "account",
+    });
   });
 });
