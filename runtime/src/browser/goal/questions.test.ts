@@ -121,6 +121,14 @@ describe("a page with more options than one call may carry", () => {
   });
 });
 
+describe("a page with nothing to press", () => {
+  it("asks no next-click question, because a choice takes two options and none is only one", () => {
+    const result = round({ view: structuralValues('- main [ref=e1]:\n  - heading "Article" [ref=e2]') });
+    expect(Object.keys(result.request.questions)).not.toContain("next");
+    expect(Object.keys(result.request.questions)).toContain("done");
+  });
+});
+
 describe("dialog scoping, after the loop got past a marked dialog", () => {
   const withBanner = [
     '- dialog "Cookies" [ref=e20]:',

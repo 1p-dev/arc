@@ -170,7 +170,8 @@ export function buildRound(input: GoalRoundInput): GoalRound {
   const keyNames = Object.keys(keys);
   const pageState = { title: page.title ?? "", url: page.url ?? "" };
   const assemble = (shown: readonly LocateCandidate[], text: string) => {
-    const questions: JudgementQuestions = { next: nextQuestion(goal, shown) };
+    // A choice takes at least two options and "none" is one: a page with nothing to press has no next-click question.
+    const questions: JudgementQuestions = shown.length > 0 ? { next: nextQuestion(goal, shown) } : {};
     if (fields.length > 0) {
       for (const key of keyNames) {
         questions[`v_${key}`] = valueQuestion(key, keys[key].describe, fields);
