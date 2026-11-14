@@ -808,10 +808,12 @@ describe("a relay that the extension took the tab back from", () => {
   const TAKEN_BACK = "SIDEKICK_TARGET_NOT_FOUND: Player One is not attached to a tab. Attach first.";
 
   /** What the relay dropping under a call looks like: the node says so, the relay ends, Playwright errors. */
-  const drops = (reason: string = TAKEN_BACK) => async () => {
-    await failCdpRelayEndpointForNode(NODE_ID, reason);
-    throw new Error("Target page, context or browser has been closed");
-  };
+  const drops =
+    (reason: string = TAKEN_BACK) =>
+    async () => {
+      await failCdpRelayEndpointForNode(NODE_ID, reason);
+      throw new Error("Target page, context or browser has been closed");
+    };
 
   const clickCall = { action: "act", target: "node", relay: true, request: { kind: "click", ref: "e12" } };
   it("runs the whole call again over a fresh relay to the same tab, and the agent never hears of it", async () => {
@@ -824,7 +826,10 @@ describe("a relay that the extension took the tab back from", () => {
 
     expect(result?.details).toMatchObject({ ok: true, via: "relay" });
     expect(node.cdpActions.filter((action) => action === "attach")).toHaveLength(2);
-    expect(node.relayRoutes.filter((route) => route.path === "/act"), "the call, not a frame, is sent again").toHaveLength(2);
+    expect(
+      node.relayRoutes.filter((route) => route.path === "/act"),
+      "the call, not a frame, is sent again",
+    ).toHaveLength(2);
     expect(getCdpRelayEndpointForNode(NODE_ID)?.closed).toBe(false);
   });
 
@@ -857,7 +862,10 @@ describe("a relay that the extension took the tab back from", () => {
     );
 
     expect(node.relayPauses).toEqual([100, 250, 500]);
-    expect(node.cdpActions.filter((action) => action === "attach"), "the first, and three re-attaches").toHaveLength(4);
+    expect(
+      node.cdpActions.filter((action) => action === "attach"),
+      "the first, and three re-attaches",
+    ).toHaveLength(4);
   });
 
   it("waits 100 ms and 250 ms for a relay that drops twice", async () => {
@@ -923,7 +931,10 @@ describe("a relay that the extension took the tab back from", () => {
 
     await expect(tool.execute?.("call-2", clickCall)).rejects.toThrow(/ended: SIDEKICK_TARGET_NOT_FOUND/);
 
-    expect(node.relayRoutes.filter((route) => route.path === "/act"), "the click was not sent to the other tab").toHaveLength(1);
+    expect(
+      node.relayRoutes.filter((route) => route.path === "/act"),
+      "the click was not sent to the other tab",
+    ).toHaveLength(1);
     expect(getCdpRelayEndpointForNode(NODE_ID), "and it is let go").toBeUndefined();
   });
 });

@@ -5,7 +5,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { RELAY_REATTACH_DELAYS_MS, relayWasTakenBack, runWithReattach } from "./reattach.js";
 
-const ended = (reason: string | null, targetId = "TAB-1") => ({ closed: reason !== null, closedReason: reason, targetId });
+const ended = (reason: string | null, targetId = "TAB-1") => ({
+  closed: reason !== null,
+  closedReason: reason,
+  targetId,
+});
 
 describe("which ended relays are attached again", () => {
   it.each([
@@ -26,7 +30,9 @@ describe("which ended relays are attached again", () => {
 
   it("is never true of a relay that is still up", () => {
     expect(relayWasTakenBack({ closed: false, closedReason: null, targetId: "TAB-1" })).toBe(false);
-    expect(relayWasTakenBack({ closed: false, closedReason: "the browser detached the tab", targetId: "TAB-1" })).toBe(false);
+    expect(relayWasTakenBack({ closed: false, closedReason: "the browser detached the tab", targetId: "TAB-1" })).toBe(
+      false,
+    );
   });
 });
 
