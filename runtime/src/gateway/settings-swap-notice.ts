@@ -69,8 +69,10 @@ export type SettingsSwapRecord = {
 /** The record on disk, read as unknown: a hand-edited or half-written file degrades to an empty one. */
 export function parseSettingsSwapRecord(value: unknown): SettingsSwapRecord {
   const raw = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
-  const text = (key: string): string | undefined =>
-    typeof raw[key] === "string" && raw[key] && (raw[key] as string).length <= 256 ? (raw[key] as string) : undefined;
+  const text = (key: string): string | undefined => {
+    const value = raw[key];
+    return typeof value === "string" && value && value.length <= 256 ? value : undefined;
+  };
   return {
     version: 1,
     ...(text("brokenName") ? { brokenName: text("brokenName") } : {}),
