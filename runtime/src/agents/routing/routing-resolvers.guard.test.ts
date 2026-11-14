@@ -71,6 +71,7 @@ const ORDERING: Allowed = new Map([
   ["src/canon/provider-preference.ts", "resolver: the subscription step, the canon's order that resolveRoute takes"],
   ["src/agents/model-fallback.ts", "resolver: the walk takes resolveRoute's own subscription step again for a pin"],
   ["src/agents/auto-model/run.ts", "resolver: Auto's candidates in resolveRoute's provider order, each asked of the rule"],
+  ["src/agents/auto-model/available.ts", "resolver: whether Auto has a model to choose, asked as Auto's candidates are"],
   ["src/image-generation/image-kind.ts", "resolver: making images' rows for the kind resolver"],
   ["src/agents/tools/pdf-kind.ts", "resolver: reading PDFs' rows for the kind resolver"],
   ["src/judge/service.ts", "resolver: decision models' rows for the kind resolver"],
