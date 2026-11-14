@@ -106,6 +106,7 @@ const ADVERTISED = [
   "config.get",
   "config.openFile",
   "config.patch",
+  "config.restoreSwappedSettings",
   "config.schema",
   "config.schema.lookup",
   "config.set",

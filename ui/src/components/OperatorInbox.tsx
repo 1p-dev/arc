@@ -9,6 +9,7 @@ import {
   Infinity as InfinityIcon,
   MessageSquarePlus,
   Play,
+  RotateCcw,
   Shield,
   Terminal,
   Volume2,
@@ -109,6 +110,11 @@ function isSiteAssistNudge(req: OperatorRequest): boolean {
 /** Authenticated in-app navigation, used for operator-only review pages. */
 function isOpenPathNudge(req: OperatorRequest): boolean {
   return req.action?.kind === "open_path";
+}
+
+/** Critical-looking notice whose button restores the settings a boot swapped for a backup. */
+function isRestoreSettingsNudge(req: OperatorRequest): boolean {
+  return req.action?.kind === "restore_settings";
 }
 
 const SOUND_SETTING_KEY = "player-one:operator-inbox-sound";
@@ -976,6 +982,28 @@ export default function OperatorInbox() {
     [claimAction, finaliseAction, navigate, openingRequestId, releaseAction],
   );
 
+  const restoreSettingsNudge = useCallback(
+    async (req: OperatorRequest) => {
+      if (req.action?.kind !== "restore_settings" || openingRequestId) return;
+      setOpeningRequestId(req.id);
+      try {
+        // The runtime claims and finishes the action itself; only it knows
+        // whether the restore was written.
+        const result = await api.restoreSwappedSettings(req.id);
+        if (result.ok) {
+          toast.success(result.message);
+        } else {
+          toast.error(result.message);
+        }
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "Could not restore your settings.");
+      } finally {
+        setOpeningRequestId(null);
+      }
+    },
+    [api, openingRequestId],
+  );
+
   const openAlertChat = useCallback(
     async (msg: MailboxAlert) => {
       if (openingMessageId || startingMessageId) return;
@@ -1413,6 +1441,47 @@ export default function OperatorInbox() {
                                 title="Dismiss"
                               >
                                 <X className="w-3 h-3 text-muted-foreground" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      }
+                      if (isRestoreSettingsNudge(req)) {
+                        const action = req.action!;
+                        return (
+                          <div
+                            key={req.id}
+                            className="border-b border-border/50 bg-destructive/5 px-4 py-3"
+                          >
+                            <div className="flex items-start gap-2">
+                              <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-destructive" />
+                              <div className="min-w-0 flex-1">
+                                <p className="mb-0.5 whitespace-pre-wrap break-words text-xs font-semibold text-foreground">
+                                  {req.question}
+                                </p>
+                                <p className="text-[11px] text-muted-foreground">
+                                  {req.source.kind} · {timeAgo(req.createdAt)}
+                                </p>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    void restoreSettingsNudge(req);
+                                  }}
+                                  disabled={openingRequestId === req.id}
+                                  className="mt-1.5 inline-flex items-center gap-1 rounded-xl border border-destructive/40 bg-destructive/10 px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-destructive/20 disabled:opacity-50"
+                                >
+                                  <RotateCcw className="h-3 w-3" />
+                                  {action.label || "Restore my settings"}
+                                </button>
+                              </div>
+                              <button
+                                onClick={() => {
+                                  void cancelRequest(req.id);
+                                }}
+                                className="shrink-0 rounded p-0.5 transition-colors hover:bg-muted"
+                                title="Dismiss"
+                              >
+                                <X className="h-3 w-3 text-muted-foreground" />
                               </button>
                             </div>
                           </div>

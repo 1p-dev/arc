@@ -111,6 +111,14 @@ export type OperatorRequestAction =
       kind: "open_path";
       path: string;
       label?: string;
+    }
+  | {
+      /**
+       * Puts the settings a boot swapped for a backup back (config.restoreSwappedSettings).
+       * Carries no data: what is restored is found again when the operator clicks.
+       */
+      kind: "restore_settings";
+      label?: string;
     };
 
 export type OperatorRequest = {
@@ -1108,6 +1116,20 @@ export async function notifyOpenChat(params: NotifyOpenChatParams): Promise<Noti
     projectId: params.projectId,
     hidden: params.hidden,
   });
+}
+
+export type NotifyRestoreSettingsParams = {
+  message: string;
+  buttonLabel?: string;
+  dedupeKey?: string;
+};
+
+/** Create a one-click notification whose button restores the settings a boot swapped for a backup. */
+export async function notifyRestoreSettings(params: NotifyRestoreSettingsParams): Promise<NotifyInAppActionResult> {
+  return notifyInAppAction(
+    { message: params.message, prompt: params.message, dedupeKey: params.dedupeKey, urgency: "normal" },
+    { kind: "restore_settings", label: params.buttonLabel },
+  );
 }
 
 /** Create a one-click notification that opens the Help panel with a prompt. */

@@ -2120,6 +2120,21 @@ export function useJobsApi() {
         }
       },
 
+      /** The bell's "Restore my settings" button: the runtime restores, and answers in plain words. */
+      restoreSwappedSettings: async (
+        requestId: string,
+      ): Promise<{ ok: boolean; message: string }> => {
+        const res = await gw.request("config.restoreSwappedSettings", { requestId });
+        const payload = res.payload as { ok?: boolean; message?: string } | undefined;
+        if (!res.ok || !payload) {
+          return { ok: false, message: res.error?.message ?? "Could not restore your settings." };
+        }
+        return {
+          ok: payload.ok === true,
+          message: payload.message ?? (payload.ok === true ? "Your settings are back." : "Nothing was restored."),
+        };
+      },
+
       /** The operator read or dismissed these notices in the bell (#880). */
       markOperatorNoticesRead: async (requestIds: string[]): Promise<boolean> => {
         if (requestIds.length === 0) return true;
@@ -2164,6 +2179,11 @@ export type OperatorRequestAction =
   | {
       kind: "open_path";
       path: string;
+      label?: string;
+    }
+  | {
+      /** Puts back the settings a boot swapped for a backup (config.restoreSwappedSettings). */
+      kind: "restore_settings";
       label?: string;
     };
 

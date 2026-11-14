@@ -216,6 +216,7 @@ Setting things up is normally done by asking the assistant rather than by callin
 | `config.get` | `operator.read` |  | `gateway/server-methods/config.ts` |  |
 | `config.openFile` | `operator.admin` (by prefix) |  | `gateway/server-methods/config.ts` |  |
 | `config.patch` | `operator.admin` (by prefix) |  | `gateway/server-methods/config.ts` |  |
+| `config.restoreSwappedSettings` | `operator.admin` (by prefix) |  | `gateway/server-methods/config.ts` |  |
 | `config.schema` | `operator.admin` (by prefix) |  | `gateway/server-methods/config.ts` |  |
 | `config.schema.lookup` | `operator.read` |  | `gateway/server-methods/config.ts` |  |
 | `config.set` | `operator.admin` (by prefix) |  | `gateway/server-methods/config.ts` |  |

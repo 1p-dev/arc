@@ -180,6 +180,7 @@ import { reportProviderConfigNotices } from "./provider-config-notices.js";
 import { installProviderDiscoveryNotices } from "./provider-discovery-notices.js";
 import { PROVIDER_READD_CHECK_DELAY_MS, runProviderReaddCheck } from "./provider-readd-notice.js";
 import { captureRetiredProviderSettings } from "./provider-readd-record.js";
+import { runSettingsSwapCheck, SETTINGS_SWAP_CHECK_DELAY_MS } from "./settings-swap-notice.js";
 import { installProviderTerminalNotices } from "./provider-terminal-notices.js";
 import {
   installResourceDiskNotices,
@@ -1584,6 +1585,15 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     bootJobs.start("provider-readd-check", async (signal) => {
       await sleepWithAbort(PROVIDER_READD_CHECK_DELAY_MS, signal);
       await runProviderReaddCheck({ retiredAtLoad: retiredSettingsAtLoad });
+    });
+  }
+  // The settings-swap notice: one bell notice, once, when a 4.0.25 boot swapped
+  // the config for an older backup over a retired key and the original is still
+  // kept beside it (settings-swap-notice.ts). Never restores by itself.
+  if (!minimalTestGateway) {
+    bootJobs.start("settings-swap-check", async (signal) => {
+      await sleepWithAbort(SETTINGS_SWAP_CHECK_DELAY_MS, signal);
+      await runSettingsSwapCheck();
     });
   }
   if (!minimalTestGateway) {
