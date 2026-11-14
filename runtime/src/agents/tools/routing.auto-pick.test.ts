@@ -17,8 +17,18 @@ const loopbackRequest = vi.fn(async (method: string, params: Record<string, unkn
     store.writes.push(store.table);
     return { diagnostics: [] };
   }
+  if (method === "models.list") {
+    // The listed model runs by itself, so an Auto pick may hold it (routing.billing-order.test.ts: one that does not).
+    return { models: [{ provider: "<provider>", id: "<model>", connected: true, decidedBy: "nothing" }] };
+  }
   return {};
 });
+
+// Auto has a chat model used automatically to choose from (auto-model/available.ts).
+vi.mock("../auto-model/available.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../auto-model/available.js")>()),
+  autoHasRoutableChoice: () => true,
+}));
 
 vi.mock("../../gateway/loopback/client.js", () => ({
   withLoopbackGateway: async (fn: (client: unknown) => Promise<unknown>) =>
