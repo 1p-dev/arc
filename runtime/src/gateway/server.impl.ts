@@ -179,6 +179,7 @@ import { installPlayerOneRegistrations } from "./player-one-registrations/instal
 import { reportProviderConfigNotices } from "./provider-config-notices.js";
 import { installProviderDiscoveryNotices } from "./provider-discovery-notices.js";
 import { PROVIDER_READD_CHECK_DELAY_MS, runProviderReaddCheck } from "./provider-readd-notice.js";
+import { seedKindListsFromConfig } from "./kind-lists-seed.js";
 import { captureRetiredProviderSettings } from "./provider-readd-record.js";
 import { installProviderTerminalNotices } from "./provider-terminal-notices.js";
 import {
@@ -631,7 +632,13 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // the legacy migration removes them from 1p.json and any config write
   // rewrites an agent's file without them. The re-add check further down
   // tells the operator what they served (one-provider-connection, phase 2).
-  const retiredSettingsAtLoad = minimalTestGateway ? [] : await captureRetiredProviderSettings(configSnapshot.parsed);
+  // The one-pick settings for decision models and web search are read into
+  // those kinds' lists first (routable model lists, phase 4), and named with
+  // the retired settings so the check reports what the seed did.
+  const carriedPicks = minimalTestGateway ? [] : await seedKindListsFromConfig(configSnapshot.config);
+  const retiredSettingsAtLoad = minimalTestGateway
+    ? []
+    : await captureRetiredProviderSettings(configSnapshot.parsed, undefined, carriedPicks);
   try {
     await migrateAgentsListToFiles({
       config: configSnapshot.config,

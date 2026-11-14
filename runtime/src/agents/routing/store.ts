@@ -223,6 +223,13 @@ function migrate(db: DatabaseSync): void {
       model_key TEXT PRIMARY KEY,
       created_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS routing_kind_rows (
+      kind TEXT NOT NULL,
+      row_key TEXT NOT NULL,
+      place TEXT NOT NULL,
+      position INTEGER NOT NULL,
+      PRIMARY KEY (kind, row_key)
+    );
     CREATE TABLE IF NOT EXISTS routing_pin_grants (
       model_key TEXT PRIMARY KEY,
       expires_at INTEGER NOT NULL
@@ -1097,6 +1104,86 @@ export function readNotRoutableModelKeys(): Set<string> {
     model_key: string;
   }>;
   return new Set(rows.map((r) => r.model_key));
+}
+
+// ── A kind's two lists ──────────────────────────────────────────────────────
+
+/** A kind's two lists as the operator placed them: row keys, in order. Empty lists are the kind's default order. */
+export type KindListsValue = { routable: string[]; notRoutable: string[] };
+
+/**
+ * What the operator placed in a kind's two lists (routable model lists plan,
+ * phase 4; the order and the lists' meaning are agents/routing/kind-resolver.ts).
+ * A key is `provider/model` for a model kind and a search provider's id for web
+ * search. Both lists empty means nothing was placed: the kind's default order.
+ * Empty when the store cannot be read.
+ */
+export function readKindLists(kind: string): KindListsValue {
+  const s = open();
+  if (!s) {
+    return { routable: [], notRoutable: [] };
+  }
+  const rows = stmt(s, `SELECT row_key, place FROM routing_kind_rows WHERE kind = ? ORDER BY position`).all(kind) as Array<{
+    row_key: string;
+    place: string;
+  }>;
+  return {
+    routable: rows.filter((row) => row.place === "routable").map((row) => row.row_key),
+    notRoutable: rows.filter((row) => row.place === "not_routable").map((row) => row.row_key),
+  };
+}
+
+/**
+ * Replace a kind's two lists, in one transaction that takes the write lock
+ * first (so a competing writer's wait is the safe writer's, not a blocked
+ * event loop). A key in both lists stays in the routable one. Writing both
+ * lists empty is the same as `resetKindLists`. Throws when the store is
+ * unavailable: a write must never silently do nothing.
+ */
+export async function writeKindLists(kind: string, lists: KindListsValue): Promise<void> {
+  const s = open();
+  if (!s) {
+    throw new Error("routing store unavailable");
+  }
+  const routable = [...new Set(lists.routable)];
+  const notRoutable = [...new Set(lists.notRoutable)].filter((key) => !routable.includes(key));
+  await runSqliteWrite({
+    db: s.db,
+    busyTimeoutMs: ROUTING_DB_BUSY_TIMEOUT_MS,
+    run: () => {
+      s.db.exec("BEGIN IMMEDIATE");
+      try {
+        s.db.prepare(`DELETE FROM routing_kind_rows WHERE kind = ?`).run(kind);
+        const insert = s.db.prepare(`INSERT INTO routing_kind_rows (kind, row_key, place, position) VALUES (?, ?, ?, ?)`);
+        routable.forEach((key, position) => insert.run(kind, key, "routable", position));
+        notRoutable.forEach((key, position) => insert.run(kind, key, "not_routable", routable.length + position));
+        s.db.exec("COMMIT");
+      } catch (err) {
+        s.db.exec("ROLLBACK");
+        throw err;
+      }
+    },
+  });
+  bump(s);
+}
+
+/** Return a kind to its default order. */
+export async function resetKindLists(kind: string): Promise<void> {
+  await writeKindLists(kind, { routable: [], notRoutable: [] });
+}
+
+/** What the seed read into a kind's lists, and when: the value of the old setting it carried, so it is carried once. */
+export function readKindSeed(kind: string): string | undefined {
+  const s = open();
+  return s ? readSetting<string>(s, `kindSeed:${kind}`) : undefined;
+}
+
+export function writeKindSeed(kind: string, value: string): void {
+  const s = open();
+  if (!s) {
+    throw new Error("routing store unavailable");
+  }
+  writeSetting(s, `kindSeed:${kind}`, value);
 }
 
 /**

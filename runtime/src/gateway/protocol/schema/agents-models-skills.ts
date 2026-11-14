@@ -318,6 +318,23 @@ export const RoutingModelSetNotRoutableParamsSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** A kind's two lists, as the page writes them: row keys in order. Only the kinds with lists are accepted by the handler. */
+export const RoutingKindSetParamsSchema = Type.Object(
+  {
+    kind: NonEmptyString,
+    routable: Type.Array(NonEmptyString, { maxItems: 500 }),
+    notRoutable: Type.Array(NonEmptyString, { maxItems: 500 }),
+  },
+  { additionalProperties: false },
+);
+
+export const RoutingKindResetParamsSchema = Type.Object(
+  {
+    kind: NonEmptyString,
+  },
+  { additionalProperties: false },
+);
+
 export const RoutingTestParamsSchema = Type.Object(
   {
     context: Type.Optional(Type.Record(Type.String(), Type.Unknown())),

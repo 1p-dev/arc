@@ -80,6 +80,7 @@ import {
   rejectUnregisteredPluginChatAppend,
 } from "./server-methods/reserved-engram-session.js";
 import { routingHandlers } from "./server-methods/routing.js";
+import { routingKindListsHandlers } from "./server-methods/routing-kind-lists.js";
 import { searchEventsHandlers } from "./server-methods/search-events.js";
 import { sendHandlers } from "./server-methods/send.js";
 import { sessionIndexHandlers } from "./server-methods/session-index.js";
@@ -229,6 +230,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...judgeProbeHandlers,
   ...embeddingProbeHandlers,
   ...routingHandlers,
+  ...routingKindListsHandlers,
   ...onboardHandlers,
   ...platformStatusHandlers,
   // The platform link (private-repo/1p/plans/platform-sign-in/): the control plane's upgrade

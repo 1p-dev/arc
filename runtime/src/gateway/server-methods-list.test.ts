@@ -405,6 +405,8 @@ const ADVERTISED = [
   "routing.deactivate",
   "routing.flagships",
   "routing.get",
+  "routing.kind.reset",
+  "routing.kind.set",
   "routing.model.setIgnored",
   "routing.model.setNotRoutable",
   "routing.providers",

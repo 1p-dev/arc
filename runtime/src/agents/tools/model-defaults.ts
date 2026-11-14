@@ -31,6 +31,7 @@ import {
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 import type {
   ModelPurposesPayload,
+  PurposeAnswer,
   PurposeProvider,
   PurposeUnusableReason,
 } from "../../gateway/server-methods/model-purposes.js";
@@ -120,6 +121,33 @@ function listHint(setting: ModelDefaultSetting): string {
     : `models(action=list, kind=${setting}) shows them`;
 }
 
+/** The kinds whose choice is the first row of their two lists, not a config setting. */
+const LISTED_SETTINGS: ReadonlySet<ModelDefaultSetting> = new Set(["judgement", "web-search"]);
+
+/** The row's key in its kind's lists: `provider/model` for decision models, the search provider's id for web search. */
+function listKey(setting: ModelDefaultSetting, resolved: { provider: string; model: string }, settingId: string): string {
+  return setting === "web-search" ? settingId : `${resolved.provider}/${resolved.model}`;
+}
+
+/**
+ * A row in the not-routable list is never made the first by an agent: putting
+ * it in the automatic order makes per-token use possible, which only the
+ * operator does, on the page (canon/model-routability.ts).
+ */
+function notRoutableRefusal(
+  setting: ModelDefaultSetting,
+  answer: PurposeAnswer | undefined,
+  key: string,
+  job: string,
+): ResolveResult | undefined {
+  return LISTED_SETTINGS.has(setting) && answer?.lists?.notRoutable.some((row) => row.key === key)
+    ? {
+        ok: false,
+        reason: `${key} is in the Not routable list, so it is never picked automatically for ${job}. Only the operator moves it up, on its page`,
+      }
+    : undefined;
+}
+
 /** A purpose setting: its provider on this installation, usable, and the row. */
 async function resolvePurposeSetting(
   setting: PurposeSetting,
@@ -145,6 +173,10 @@ async function resolvePurposeSetting(
   const settingId = entry.settingId ?? entry.provider;
   // Web search chooses a provider; one that runs no model has no row to name.
   if (setting === "web-search" && entry.rows.length === 0) {
+    const refusal = notRoutableRefusal(setting, answer, settingId, job);
+    if (refusal) {
+      return refusal;
+    }
     return {
       ok: true,
       resolved: {
@@ -172,6 +204,10 @@ async function resolvePurposeSetting(
   const row = entry.rows.find((candidate) => candidate.id === canonical);
   if (!row) {
     return { ok: false, reason: `${asked} is not one of ${providerName}'s models for ${job}; ${listHint(setting)}` };
+  }
+  const refusal = notRoutableRefusal(setting, answer, listKey(setting, { provider: entry.provider, model: row.id }, settingId), job);
+  if (refusal) {
+    return refusal;
   }
   return {
     ok: true,
@@ -326,7 +362,9 @@ export function modelDefaultPatch(resolved: ResolvedModelDefault, snapshot: Conf
     case "image-description":
       return { agents: { defaults: { imageModel: { primary: ref } } } };
     case "web-search":
-      return { tools: { web: { search: { provider: settingId } } } };
+    case "judgement":
+      // Written as the first row of the kind's lists, never into the config (`applyResolvedModelDefault`).
+      throw new Error(`${change.setting} is set in the routing store, not by a config patch`);
     case "embedding": {
       // A length the new model cannot be asked for goes; one it offers stays.
       const length = snapshot.config?.agents?.defaults?.memorySearch?.outputDimensionality;
@@ -352,8 +390,6 @@ export function modelDefaultPatch(resolved: ResolvedModelDefault, snapshot: Conf
           defaults: { voiceModels: { [VOICE_MODELS_KEY[change.setting] as string]: { [settingId]: change.model } } },
         },
       };
-    case "judgement":
-      return { agents: { defaults: { judgementModel: ref } } };
     case "cheap":
     case "fast":
       return {
@@ -368,12 +404,36 @@ export function modelDefaultPatch(resolved: ResolvedModelDefault, snapshot: Conf
 
 /** Write a resolved change through the operator's own path: `config.get`, then `config.patch` with the base hash. */
 export async function applyResolvedModelDefault(resolved: ResolvedModelDefault): Promise<void> {
+  if (LISTED_SETTINGS.has(resolved.change.setting)) {
+    await applyFirstRow(resolved);
+    return;
+  }
   await withLoopbackGateway(async (client) => {
     const snapshot = await client.request<ConfigSnapshot>("config.get", {});
     await client.request("config.patch", {
       raw: JSON.stringify(modelDefaultPatch(resolved, snapshot ?? {})),
       acknowledged_skills_loaded: true,
       ...(snapshot?.hash ? { baseHash: snapshot.hash } : {}),
+    });
+  });
+}
+
+/**
+ * Decision models and web search: the pick becomes the first row of the kind's
+ * routable list, ahead of whatever the operator placed before. Rows nobody
+ * placed stay in their default order behind it, so the write freezes nothing.
+ */
+async function applyFirstRow(resolved: ResolvedModelDefault): Promise<void> {
+  const { change, settingId } = resolved;
+  const key = listKey(change.setting, change, settingId);
+  await withLoopbackGateway(async (client) => {
+    const lists = (await client.request<ModelPurposesPayload>("models.purposes", {}))?.purposes?.[change.setting]?.lists;
+    const placed = (rows: ReadonlyArray<{ key: string; placed: boolean }> | undefined) =>
+      (rows ?? []).filter((row) => row.placed).map((row) => row.key);
+    await client.request("routing.kind.set", {
+      kind: change.setting,
+      routable: [key, ...placed(lists?.routable).filter((other) => other !== key)],
+      notRoutable: placed(lists?.notRoutable),
     });
   });
 }

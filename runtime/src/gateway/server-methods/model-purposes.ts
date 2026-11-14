@@ -29,14 +29,17 @@ import {
   judgementDefaultFor,
   judgementOfferedModelIds,
 } from "../../judge/judgement-providers.js";
-import { judgementAdapterProviders } from "../../judge/service.js";
+import { judgementAdapterProviders, judgementKindOrder, productionDeps as judgeProductionDeps } from "../../judge/service.js";
 import { defaultAudioModelFor, defaultImageModelFor } from "../../media-understanding/defaults.js";
 import { buildMediaUnderstandingRegistry } from "../../media-understanding/provider-registry.js";
 import { listManagedInfrastructureProviders } from "../../media-understanding/recording-transcriber.js";
 import { resolveModelEntries } from "../../media-understanding/resolve.js";
 import type { MediaUnderstandingProvider } from "../../media-understanding/types.js";
 import { embeddingCatalogueProvider, MEMORY_REMOTE_EMBEDDING_PROVIDERS } from "../../memory/embedding-catalogue.js";
-import { listWebSearchProviders, resolveWebSearchProviderId } from "../../web-search/runtime.js";
+import { listWebSearchProviders, webSearchCandidates } from "../../web-search/runtime.js";
+import { sortWebSearchProvidersForAutoDetect } from "../../plugins/web-search-providers.shared.js";
+import type { KindOrder } from "../../agents/routing/kind-resolver.js";
+import { purposeLists, type PurposeLists } from "./model-purpose-lists.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 /**
@@ -151,10 +154,12 @@ export type PurposeAnswer = {
   providers: PurposeProvider[];
   /** The setting holds something this list cannot show as one pick (a hand-made list, a local model). */
   custom?: true;
-  /** Web search: the search provider the config names (its `settingId` or `provider`), when it names one listed here. */
+  /** Web search: the first search provider the operator placed in the routable list (its `settingId` or `provider`). */
   configured?: string;
-  /** Web search: the search provider in effect (its `settingId` or `provider`), configured or auto-detected. */
+  /** Web search: the search provider in effect (its `settingId` or `provider`): the first in the routable list that can serve. */
   active?: string;
+  /** Decision models and web search: the kind's two lists, from the kind resolver (agents/routing/kind-resolver.ts). */
+  lists?: PurposeLists;
 };
 
 export type ModelPurposesPayload = {
@@ -183,7 +188,10 @@ export type ModelPurposesDeps = {
   /** The provider's account kind from its stored accounts (agents/model-billing.ts). Absent: none is known. */
   accountKind?: (provider: string) => AccountKind | undefined;
   webSearchProviders: (cfg: PlayerOneConfig) => ReturnType<typeof listWebSearchProviders>;
-  activeWebSearchProvider: (cfg: PlayerOneConfig) => string | undefined;
+  /** The Web Search lists' order (kind resolver). Absent: read from the stores. */
+  webSearchOrder?: (cfg: PlayerOneConfig, providers: ReturnType<typeof listWebSearchProviders>) => KindOrder;
+  /** The Decision Models lists' order (kind resolver). Absent: read from the stores. */
+  judgementOrder?: (cfg: PlayerOneConfig) => KindOrder;
 };
 
 function productionDeps(): ModelPurposesDeps {
@@ -223,14 +231,6 @@ function productionDeps(): ModelPurposesDeps {
       }
     },
     webSearchProviders: (config) => listWebSearchProviders({ config }),
-    // "Auto" is decided live, on the connections as they are now (web-search/runtime.ts).
-    activeWebSearchProvider: (config) => {
-      try {
-        return resolveWebSearchProviderId({ config, search: config.tools?.web?.search }) || undefined;
-      } catch {
-        return undefined;
-      }
-    },
   };
 }
 
@@ -544,9 +544,14 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
   // access seam says that connection serves; those that run a model carry the
   // catalogue's row. A keyless provider (DuckDuckGo) has no account, so no kind.
   const search = cfg.tools?.web?.search as Record<string, unknown> | undefined;
-  const configuredSearch = typeof search?.provider === "string" ? search.provider.trim().toLowerCase() : "";
+  const searchPlugins = deps.webSearchProviders(cfg);
+  const searchOrder =
+    deps.webSearchOrder?.(cfg, searchPlugins) ??
+    webSearchCandidates({ config: cfg, providers: sortWebSearchProvidersForAutoDetect(searchPlugins) }).order;
+  // The first search provider the operator placed: what the one-pick setting was.
+  const configuredSearch = searchOrder.placedFirst?.key ?? "";
   const webSearch: PurposeAnswer = {
-    providers: deps.webSearchProviders(cfg).map((plugin) => {
+    providers: searchPlugins.map((plugin) => {
       const connection = plugin.connection;
       const usable = connection ? deps.connectionAccess(connection) : { usable: true };
       const kind = connection ? accountsKind(connection) : {};
@@ -575,15 +580,17 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
   if (webSearch.providers.some((entry) => (entry.settingId ?? entry.provider) === configuredSearch)) {
     webSearch.configured = configuredSearch;
   }
-  const active = deps.activeWebSearchProvider(cfg);
+  const active = searchOrder.candidates[0]?.key;
   if (active) {
     webSearch.active = active;
   }
+  webSearch.lists = purposeLists("web-search", searchOrder, webSearch.providers);
 
   // Judgement: the providers the judge has an adapter for, usable by the judge's own rule
-  // (connected, not switched off, an account that can serve), and the installation's
-  // choice (agents.defaults.judgementModel) on the provider it names.
-  const judgementChoice = splitRef(cfg.agents?.defaults?.judgementModel);
+  // (connected, not switched off, an account that can serve), and the Decision Models
+  // lists (agents/routing/kind-resolver.ts): the first row the operator placed is the saved choice.
+  const judgementOrder = deps.judgementOrder?.(cfg) ?? judgementKindOrder(judgeProductionDeps({ cfg }));
+  const judgementChoice = splitRef(judgementOrder.placedFirst?.key);
   const judgement: PurposeAnswer = {
     providers: inCatalogueOrder(deps.judgementProviders())
       .map((provider) =>
@@ -604,6 +611,7 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
         ),
       ),
   };
+  judgement.lists = purposeLists("judgement", judgementOrder, judgement.providers);
 
   return {
     revision: curatedCatalogueRevision(),

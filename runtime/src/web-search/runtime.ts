@@ -7,8 +7,10 @@ import { resolveBundledPluginWebSearchProviders } from "../plugins/web-search-pr
 import { resolvePluginWebSearchProviders } from "../plugins/web-search-providers.runtime.js";
 import { resolveRuntimeWebSearchProviders } from "../plugins/web-search-providers.runtime.js";
 import { sortWebSearchProvidersForAutoDetect } from "../plugins/web-search-providers.shared.js";
+import { describeKindDrop, type KindOrder } from "../agents/routing/kind-resolver.js";
 import type { RuntimeWebSearchMetadata } from "../secrets/runtime-web-tools.types.js";
 import { resolveWebToolConnection } from "./connection.js";
+import { type WebSearchKindSources, webSearchKindOrder } from "./search-kind.js";
 
 type WebSearchConfig = NonNullable<PlayerOneConfig["tools"]>["web"] extends infer Web
   ? Web extends { search?: infer Search }
@@ -81,20 +83,34 @@ export function listConfiguredWebSearchProviders(params?: {
 }
 
 /**
- * The search provider in effect, first match wins:
- * 1. `tools.web.search.provider`, when it names a loaded provider, connected or
- *    not: an unconnected one answers with the reason when it runs, never a
- *    silent switch to another provider (one no plugin serves falls to "auto");
- * 2. "auto": the first provider in auto-detect order whose connection can serve
- *    now (`webSearchProviderAccess`), so connecting Google once makes Gemini
- *    search work (plan one-provider-connection, phase 4);
- * 3. the first provider that needs no key (DuckDuckGo), whose answer then says
- *    that no search provider is connected (`resolveWebSearchDefinition`).
+ * The search providers a call tries, in order: Web Search's routable list
+ * (`webSearchKindOrder`: what the operator placed, then the plugins' declared
+ * order, the providers that need no key last), each able to serve now. A
+ * provider that cannot serve, whose model is ignored or that sits in the
+ * not-routable list is passed over. Empty when none can.
+ */
+export function webSearchCandidates(params: {
+  config?: PlayerOneConfig;
+  providers: readonly PluginWebSearchProviderEntry[];
+  sources?: WebSearchKindSources;
+}): { candidates: PluginWebSearchProviderEntry[]; order: KindOrder } {
+  const order = webSearchKindOrder(params);
+  const byId = new Map(params.providers.map((provider) => [provider.id, provider] as const));
+  return {
+    order,
+    candidates: order.candidates.flatMap((row) => (byId.has(row.key) ? [byId.get(row.key) as PluginWebSearchProviderEntry] : [])),
+  };
+}
+
+/**
+ * The search provider that answers first: the first candidate of the routable
+ * list, or, when none can serve, the first provider the plugins declare (whose
+ * answer then names why it cannot). Empty when no search plugin is loaded.
  */
 export function resolveWebSearchProviderId(params: {
-  search?: WebSearchConfig;
   config?: PlayerOneConfig;
   providers?: PluginWebSearchProviderEntry[];
+  sources?: WebSearchKindSources;
 }): string {
   const providers = sortWebSearchProvidersForAutoDetect(
     params.providers ??
@@ -103,50 +119,19 @@ export function resolveWebSearchProviderId(params: {
         bundledAllowlistCompat: true,
       }),
   );
-  const raw =
-    params.search && "provider" in params.search && typeof params.search.provider === "string"
-      ? params.search.provider.trim().toLowerCase()
-      : "";
-
-  if (raw) {
-    const explicit = providers.find((provider) => provider.id === raw);
-    if (explicit) {
-      return explicit.id;
-    }
-    // A provider no loaded plugin serves (a typo, a switched-off plugin, Grok's
-    // unregistered search) falls back to "auto", as the snapshot's warning says.
+  const { candidates } = webSearchCandidates({ config: params.config, providers, sources: params.sources });
+  const first = candidates[0];
+  if (first) {
+    logVerbose(`web_search: "${first.id}" is first in the routable list that can serve`);
+    return first.id;
   }
-
-  let keylessFallbackProviderId = "";
-  for (const provider of providers) {
-    if (!provider.connection) {
-      keylessFallbackProviderId ||= provider.id;
-      continue;
-    }
-    if (!webSearchProviderAccess(provider, params.config).usable) {
-      continue;
-    }
-    logVerbose(`web_search: no provider configured, auto-detected "${provider.id}" from its connection`);
-    return provider.id;
-  }
-  if (keylessFallbackProviderId) {
-    logVerbose(
-      `web_search: no provider configured and none connected, falling back to keyless provider "${keylessFallbackProviderId}"`,
-    );
-    return keylessFallbackProviderId;
-  }
-
   return providers[0]?.id ?? "";
 }
 
-function configuredSearchId(search: WebSearchConfig): string {
-  return search && typeof search.provider === "string" ? search.provider.trim().toLowerCase() : "";
-}
-
 /**
- * The note a keyless search's answer carries when "auto" fell back to it
- * because no search provider is connected, so the agent can tell the operator
- * what would search better and where to connect it.
+ * The note a keyless search's answer carries when it answered because no
+ * search provider that needs a connection could, so the agent can tell the
+ * operator what would search better and where to connect it.
  */
 function noConnectedSearchProviderNotice(providers: PluginWebSearchProviderEntry[], used: string): string {
   const names = [
@@ -160,37 +145,105 @@ function noConnectedSearchProviderNotice(providers: PluginWebSearchProviderEntry
     : `No search provider is connected, so this search ran on ${used}, which needs no key.`;
 }
 
+/** The note an answer carries when an earlier provider in the list failed and a later one answered. */
+function failoverNotice(failed: readonly SearchFailure[], used: string): string {
+  const named = failed.map((entry) => `${entry.label} (${entry.reason})`).join(", ");
+  return `Web search could not use ${named}, so this answer is from ${used}, the next provider in the Web Search list.`;
+}
+
+type SearchFailure = { label: string; reason: string };
+
+/** An answer that is the provider's own failure: the connection's reason, which the next provider may not share. */
+function failureReasonOf(result: Record<string, unknown>): string | undefined {
+  return typeof result.error === "string" && result.error.startsWith("provider_") ? result.error : undefined;
+}
+
+type SearchAttempt =
+  | { ok: true; result: Record<string, unknown> }
+  | { ok: false; reason: string; thrown?: unknown; result?: Record<string, unknown> };
+
 /**
- * The provider's tool with its connection step in front: a provider that runs
- * on a connection is called with that connection's key and endpoint, read
- * through the provider access seam when the search runs, or answers with the
- * seam's reason and is never called; a keyless provider "auto" fell back to
- * says so in its answer.
+ * One provider's try: its connection step in front (the key and endpoint come
+ * from its provider's connection through the provider access seam, read when
+ * the search runs; a connection that cannot serve is a failure with the seam's
+ * reason, and the provider is never called), then its tool. A thrown error is
+ * a failure too, and the caller may move on to the next provider.
  */
-function withConnectionStep(params: {
+async function attemptSearch(params: {
   provider: PluginWebSearchProviderEntry;
   definition: WebSearchProviderToolDefinition;
   config?: PlayerOneConfig;
-  fallbackNotice?: string;
+  args: Record<string, unknown>;
+}): Promise<SearchAttempt> {
+  const { provider, definition, config, args } = params;
+  try {
+    if (!provider.connection) {
+      return { ok: true, result: await definition.execute(args) };
+    }
+    const resolved = await resolveWebToolConnection({
+      tool: `web_search (${provider.id})`,
+      provider: provider.connection,
+      config,
+    });
+    if (!resolved.ok) {
+      return { ok: false, reason: resolved.reason, result: resolved.result };
+    }
+    const result = await definition.execute(args, resolved.connection);
+    const reason = failureReasonOf(result);
+    return reason ? { ok: false, reason, result } : { ok: true, result };
+  } catch (thrown) {
+    return { ok: false, reason: thrown instanceof Error ? thrown.message : String(thrown), thrown };
+  }
+}
+
+/**
+ * The tool that walks the candidates: the first provider answers, and when it
+ * fails the next does, with a `notice` saying which failed. A call that names
+ * its provider has one candidate and no fallback. When every provider failed
+ * the first one's own failure is the answer (its thrown error, or the seam's
+ * reason as a value), as it was when the first provider was the only one.
+ */
+function withFailover(params: {
+  candidates: ReadonlyArray<{ provider: PluginWebSearchProviderEntry; definition?: WebSearchProviderToolDefinition }>;
+  create: (provider: PluginWebSearchProviderEntry) => WebSearchProviderToolDefinition | null;
+  head: WebSearchProviderToolDefinition;
+  providers: PluginWebSearchProviderEntry[];
+  /** The operator put the first provider first on purpose: a keyless one needs no apology. */
+  keylessIsChosen: boolean;
+  config?: PlayerOneConfig;
 }): WebSearchProviderToolDefinition {
-  const { provider, definition, config, fallbackNotice } = params;
+  const { candidates, create, head, config } = params;
   return {
-    ...definition,
+    ...head,
     execute: async (args) => {
-      const connectionProvider = provider.connection;
-      if (!connectionProvider) {
-        const result = await definition.execute(args);
-        return fallbackNotice ? { ...result, notice: fallbackNotice } : result;
+      const failed: SearchFailure[] = [];
+      let first: SearchAttempt | undefined;
+      for (const entry of candidates) {
+        const definition = (entry.definition ??= create(entry.provider) ?? undefined);
+        const attempt: SearchAttempt = definition
+          ? await attemptSearch({ provider: entry.provider, definition, config, args })
+          : { ok: false, reason: "it has no search tool here" };
+        if (attempt.ok) {
+          const keyless = !entry.provider.connection;
+          if (failed.length > 0) {
+            return { ...attempt.result, notice: failoverNotice(failed, entry.provider.label) };
+          }
+          return keyless && !params.keylessIsChosen
+            ? { ...attempt.result, notice: noConnectedSearchProviderNotice(params.providers, entry.provider.label) }
+            : attempt.result;
+        }
+        first ??= attempt;
+        failed.push({ label: entry.provider.label, reason: attempt.reason });
       }
-      const resolved = await resolveWebToolConnection({
-        tool: `web_search (${provider.id})`,
-        provider: connectionProvider,
-        config,
-      });
-      if (!resolved.ok) {
-        return resolved.result;
+      if (first && !first.ok) {
+        if (first.thrown !== undefined) {
+          throw first.thrown;
+        }
+        if (first.result) {
+          return first.result;
+        }
       }
-      return definition.execute(args, resolved.connection);
+      throw new Error("web_search has no provider in its list that can serve.");
     },
   };
 }
@@ -218,37 +271,50 @@ export function resolveWebSearchDefinition(
     return null;
   }
 
-  const configuredId = options?.providerId ?? options?.runtimeWebSearch?.providerConfigured;
-  const autoId = resolveWebSearchProviderId({ config: options?.config, search, providers });
-  const provider =
-    (configuredId ? providers.find((entry) => entry.id === configuredId) : undefined) ??
-    providers.find((entry) => entry.id === autoId) ??
-    providers[0];
-  if (!provider) {
-    return null;
-  }
-
-  const definition = provider.createTool({
-    config: options?.config,
-    searchConfig: search as Record<string, unknown> | undefined,
-    runtimeMetadata: options?.runtimeWebSearch,
-  });
-  if (!definition) {
-    return null;
-  }
-
-  // "Auto" fell back to a keyless provider because none is connected: its answer says so. A configured
-  // provider that names the keyless one is a choice, not a fallback.
-  const autoFellBack =
-    !provider.connection && provider.id !== configuredId && provider.id !== configuredSearchId(search);
-  return {
-    provider,
-    definition: withConnectionStep({
-      provider,
-      definition,
+  // A call that names its provider is a choice on purpose: that one, with no fallback. Otherwise the list decides.
+  const named = options?.providerId ? providers.find((entry) => entry.id === options.providerId) : undefined;
+  const { candidates, order } = webSearchCandidates({ config: options?.config, providers });
+  const chain = named ? [named] : candidates;
+  const create = (entry: PluginWebSearchProviderEntry) =>
+    entry.createTool({
       config: options?.config,
-      ...(autoFellBack ? { fallbackNotice: noConnectedSearchProviderNotice(providers, provider.label) } : {}),
+      searchConfig: search as Record<string, unknown> | undefined,
+      runtimeMetadata: options?.runtimeWebSearch,
+    });
+  const lead = chain[0] ?? providers[0];
+  if (!lead) {
+    return null;
+  }
+  const head = create(lead);
+  if (!head) {
+    return null;
+  }
+  if (chain.length === 0) {
+    // Nothing in the routable list can serve: the tool still exists, and says what was passed over.
+    return { provider: lead, definition: { ...head, execute: async () => nothingRoutableResult(order) } };
+  }
+  return {
+    provider: lead,
+    definition: withFailover({
+      candidates: chain.map((provider, index) => ({ provider, ...(index === 0 ? { definition: head } : {}) })),
+      create,
+      head,
+      providers,
+      keylessIsChosen: named !== undefined || order.placedFirst?.key === lead.id,
+      config: options?.config,
     }),
+  };
+}
+
+/** The answer when no search provider in the list can serve: the reasons as values, and a sentence. */
+function nothingRoutableResult(order: KindOrder): Record<string, unknown> {
+  const passedOver = order.passedOver.map((entry) => ({ provider: entry.row.key, why: describeKindDrop(entry) }));
+  return {
+    error: "no_routable_search_provider",
+    passedOver,
+    message: `web_search cannot run: no search provider in the Web Search list can serve now (${passedOver
+      .map((entry) => `${entry.provider}: ${entry.why}`)
+      .join("; ")}). Connect one on the Providers page, or move one into the routable list on the Web Search page.`,
   };
 }
 

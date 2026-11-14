@@ -1,0 +1,82 @@
+import type { AccountKind } from "../../canon/account-kind.js";
+import type { KindOrder, KindRowState } from "../../agents/routing/kind-resolver.js";
+import type { PurposeProvider, PurposeUnusableReason } from "./model-purposes.js";
+
+/**
+ * A kind's two lists as `models.purposes` answers them (routable model lists
+ * plan, phase 4): what the Decision Models and Web Search pages draw, built
+ * from the kind resolver's order, so a page shows what a call would do. A row
+ * the page cannot name (a provider the purpose's list does not carry, such as
+ * a catalogue provider with no decision adapter here) is left out.
+ */
+
+export type PurposeListRow = {
+  /** The row's key in the lists: `provider/model`, or a search provider's id. */
+  key: string;
+  /** The catalogue provider the row runs on (a search provider that runs no model: its own id). */
+  provider: string;
+  /** The model id, for a model kind. */
+  id?: string;
+  /** The id the setting uses for the provider, when it differs (web search calls xAI `grok`). */
+  settingId?: string;
+  /** The row's name: the model's, or the search provider's. */
+  name: string;
+  /** A display name for a provider the catalogue has no file for. */
+  label?: string;
+  accountKind?: AccountKind;
+  /** The provider can serve it now and its model is not ignored. A row that cannot is still in its list, marked. */
+  usable: boolean;
+  /** Why not, when its provider cannot serve. */
+  reason?: PurposeUnusableReason;
+  /** The operator ignored the model: off, whichever list it is in. */
+  ignored?: true;
+  /** The operator placed this row, or it is where the catalogue's order put it. */
+  placed: boolean;
+};
+
+export type PurposeLists = {
+  routable: PurposeListRow[];
+  notRoutable: PurposeListRow[];
+  /** The operator placed at least one row. False is the default order, and nothing to reset. */
+  customised: boolean;
+};
+
+function rowOf(kind: "judgement" | "web-search", state: KindRowState, providers: readonly PurposeProvider[]): PurposeListRow | undefined {
+  const { row } = state;
+  const entry =
+    kind === "web-search"
+      ? providers.find((candidate) => (candidate.settingId ?? candidate.provider) === row.key)
+      : providers.find((candidate) => candidate.provider === row.provider);
+  if (!entry) {
+    return undefined;
+  }
+  const id = kind === "judgement" ? row.key.slice(row.key.indexOf("/") + 1) : undefined;
+  const modelName = id !== undefined ? entry.rows.find((candidate) => candidate.id === id)?.name : entry.rows[0]?.name;
+  const blocked = state.kept?.drop === "provider_unavailable";
+  return {
+    key: row.key,
+    provider: entry.provider,
+    ...(id !== undefined ? { id } : {}),
+    ...(entry.settingId ? { settingId: entry.settingId } : {}),
+    name: entry.label ?? modelName ?? id ?? row.key,
+    ...(entry.label ? { label: entry.label } : {}),
+    ...(entry.accountKind ? { accountKind: entry.accountKind } : {}),
+    usable: state.kept?.drop !== "provider_unavailable" && state.kept?.drop !== "model_ignored",
+    ...(blocked && entry.reason ? { reason: entry.reason } : {}),
+    ...(state.kept?.drop === "model_ignored" ? { ignored: true as const } : {}),
+    placed: state.placed,
+  };
+}
+
+export function purposeLists(
+  kind: "judgement" | "web-search",
+  order: KindOrder,
+  providers: readonly PurposeProvider[],
+): PurposeLists {
+  const rows = (states: KindRowState[]) =>
+    states.flatMap((state) => {
+      const row = rowOf(kind, state, providers);
+      return row ? [row] : [];
+    });
+  return { routable: rows(order.routable), notRoutable: rows(order.notRoutable), customised: order.customised };
+}

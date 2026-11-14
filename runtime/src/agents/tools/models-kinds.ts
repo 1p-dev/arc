@@ -101,7 +101,7 @@ const VOICE_KINDS: ReadonlySet<OtherKind> = new Set(["speech", "narration", "rea
 export const KIND_SETTING: Readonly<Record<OtherKind, string>> = {
   "image-generation": "agents.defaults.imageGenerationModel",
   "image-description": "agents.defaults.imageModel",
-  "web-search": "tools.web.search.provider",
+  "web-search": "the Web Search lists (routing store)",
   "audio-description": "tools.media.audio.models",
   transcription: "tools.media.audio.models",
   "realtime-transcription": "agents.defaults.voiceModels.realtimeTranscription.<provider>",
@@ -109,7 +109,7 @@ export const KIND_SETTING: Readonly<Record<OtherKind, string>> = {
   narration: "agents.defaults.voiceModels.narration.<provider>",
   "realtime-voice": "agents.defaults.voiceModels.realtimeVoice.<provider>",
   embedding: "agents.defaults.memorySearch",
-  judgement: "agents.defaults.judgementModel",
+  judgement: "the Decision Models lists (routing store)",
 };
 
 const UNUSABLE_TEXT: Readonly<Record<PurposeUnusableReason, string>> = {
@@ -507,7 +507,7 @@ export async function executeListKind(params: KindListParams, fetchCatalog: () =
   }
   if (kind === "web-search") {
     notes.push(
-      `configured = the search provider the config names; active = the one in effect${answer.active ? ` (${answer.active})` : ""}. A provider that runs no model lists none.`,
+      `configured = the first search provider the operator placed in the routable list; active = the one that answers first${answer.active ? ` (${answer.active})` : ""}. A provider that runs no model lists none.`,
     );
   }
   if (providers.length === 0) {
@@ -521,6 +521,13 @@ export async function executeListKind(params: KindListParams, fetchCatalog: () =
     providers,
     ...(answer.configured ? { configured: answer.configured } : {}),
     ...(answer.active ? { active: answer.active } : {}),
+    // Decision models and web search choose by two lists: the order a call picks in, and what is kept out of it.
+    ...(answer.lists
+      ? {
+          routable: answer.lists.routable.map((row) => (row.usable ? row.key : `${row.key} (cannot serve now)`)),
+          notRoutable: answer.lists.notRoutable.map((row) => row.key),
+        }
+      : {}),
     ...(params.format === "compact" && providers.length > 0 ? { legend: KIND_LEGEND } : {}),
     ...(notes.length > 0 ? { note: notes.join(" ") } : {}),
   });

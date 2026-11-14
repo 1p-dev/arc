@@ -873,6 +873,8 @@ Live updates come as the `instance.overview.changed` event, which carries the sa
 | `routing.deactivate` | `operator.admin` |  | `gateway/server-methods/routing.ts` |  |
 | `routing.flagships` | `operator.read` |  | `gateway/server-methods/routing.ts` |  |
 | `routing.get` | `operator.read` |  | `gateway/server-methods/routing.ts` |  |
+| `routing.kind.reset` | `operator.admin` |  | `gateway/server-methods/routing-kind-lists.ts` |  |
+| `routing.kind.set` | `operator.admin` |  | `gateway/server-methods/routing-kind-lists.ts` |  |
 | `routing.model.setIgnored` | `operator.admin` |  | `gateway/server-methods/routing.ts` |  |
 | `routing.model.setNotRoutable` | `operator.admin` |  | `gateway/server-methods/routing.ts` |  |
 | `routing.providers` | `operator.read` |  | `gateway/server-methods/routing.ts` |  |

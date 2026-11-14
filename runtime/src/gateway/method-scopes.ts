@@ -970,6 +970,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "routing.set",
     "routing.model.setIgnored",
     "routing.model.setNotRoutable",
+    "routing.kind.set",
+    "routing.kind.reset",
     "routing.session.set",
     "routing.activate",
     "routing.deactivate",
