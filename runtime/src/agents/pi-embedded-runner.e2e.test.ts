@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import type { EmbeddedRunAttemptResult } from "./pi-embedded-runner/run/types.js";
 import {
   cleanupEmbeddedPiRunnerTestWorkspace,
+  connectEmbeddedPiRunnerOpenAi,
   createEmbeddedPiRunnerOpenAiConfig,
   createEmbeddedPiRunnerTestWorkspace,
   type EmbeddedPiRunnerTestWorkspace,
@@ -164,6 +165,7 @@ beforeAll(async () => {
   ({ SessionManager } = await import("@earendil-works/pi-coding-agent/core/session-manager"));
   e2eWorkspace = await createEmbeddedPiRunnerTestWorkspace("player-one-embedded-agent-");
   ({ agentDir, workspaceDir } = e2eWorkspace);
+  await connectEmbeddedPiRunnerOpenAi(agentDir);
 }, 180_000);
 
 afterAll(async () => {

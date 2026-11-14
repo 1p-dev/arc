@@ -15,18 +15,26 @@ export async function createEmbeddedPiRunnerTestWorkspace(prefix: string): Promi
   const workspaceDir = path.join(tempRoot, "workspace");
   await fs.mkdir(agentDir, { recursive: true });
   await fs.mkdir(workspaceDir, { recursive: true });
-  // The openai provider is connected: a run takes its key from the agent's auth
-  // store and from nowhere else (one-provider-connection, phase 7).
-  await fs.writeFile(
-    path.join(agentDir, "auth-profiles.json"),
-    JSON.stringify({
+  return { tempRoot, agentDir, workspaceDir };
+}
+
+/**
+ * Connect the openai provider the way the Providers page does: a run takes its
+ * key from the agent's auth store and from nowhere else (one-provider-connection,
+ * phase 7). The store saves where the runtime reads it, which is the canonical
+ * store rather than `agentDir` when the single store is on.
+ */
+export async function connectEmbeddedPiRunnerOpenAi(agentDir: string): Promise<void> {
+  const { saveAuthProfileStore } = await import("../auth-profiles/store.js");
+  saveAuthProfileStore(
+    {
       version: 1,
       profiles: {
         "openai:default": { type: "api_key", provider: "openai", key: "openai-connection-key" }, // secret-scan-ok: inert fixture
       },
-    }),
+    },
+    agentDir,
   );
-  return { tempRoot, agentDir, workspaceDir };
 }
 
 export async function cleanupEmbeddedPiRunnerTestWorkspace(

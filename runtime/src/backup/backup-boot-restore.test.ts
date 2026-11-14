@@ -110,7 +110,7 @@ function stage(j: PendingRestoreJournal = journal()): void {
         providers: {
           acme: {
             apiKey: { source: "vault", provider: "player-one", id: "fixture-acme-item" },
-            headers: { Authorization: SECRET_SENTINEL }, // secret-scan-ok: test fixture
+            headers: { "X-Tenant": SECRET_SENTINEL }, // secret-scan-ok: test fixture
             baseUrl: "https://acme.example",
           },
         },
@@ -154,7 +154,7 @@ function seedLive(): void {
   liveConfig = {
     gateway: { auth: { token: "target-token" }, port: 18789 }, // secret-scan-ok: test fixture
     agents: { defaults: { model: "fresh-model" }, list: [{ id: "main" }, { id: "restored-agent" }] },
-    models: { providers: { acme: { headers: { Authorization: "target-header" } } } }, // secret-scan-ok: inert fixture
+    models: { providers: { acme: { headers: { "X-Tenant": "target-header" } } } }, // secret-scan-ok: inert fixture
   };
 }
 
@@ -197,7 +197,7 @@ function assertFinished(): void {
   // A redacted secret keeps the live value rather than landing as the sentinel,
   // and the archive's retired inline provider key never lands (phase 7).
   expect(liveConfig.models).toEqual({
-    providers: { acme: { headers: { Authorization: "target-header" }, baseUrl: "https://acme.example" } }, // secret-scan-ok: inert fixture
+    providers: { acme: { headers: { "X-Tenant": "target-header" }, baseUrl: "https://acme.example" } }, // secret-scan-ok: inert fixture
   });
 
   const prefs = databases["1p.db"].prepare("SELECT key, value_json FROM ui_preferences ORDER BY key").all();
@@ -461,7 +461,7 @@ describe("mergeStagedConfigKeys", () => {
     // A provider's header is the model-provider secret sample: its inline
     // apiKey is retired and stripped on restore (one-provider-connection, phase 7).
     const live: Record<string, unknown> = {
-      models: { providers: { acme: { headers: { Authorization: "target-header" } } } }, // secret-scan-ok: inert fixture
+      models: { providers: { acme: { headers: { "X-Tenant": "target-header" } } } }, // secret-scan-ok: inert fixture
       env: { vars: { KEEP: "target" } },
       tools: { web: { keys: ["target-a"] } },
     };
@@ -470,8 +470,8 @@ describe("mergeStagedConfigKeys", () => {
       {
         models: {
           providers: {
-            acme: { headers: { Authorization: SECRET_SENTINEL }, baseUrl: "https://acme.example" }, // secret-scan-ok: test credential plumbing
-            other: { headers: { Authorization: SECRET_SENTINEL } }, // secret-scan-ok: test credential plumbing
+            acme: { headers: { "X-Tenant": SECRET_SENTINEL }, baseUrl: "https://acme.example" }, // secret-scan-ok: test credential plumbing
+            other: { headers: { "X-Tenant": SECRET_SENTINEL } }, // secret-scan-ok: test credential plumbing
           },
         },
         env: SECRET_SENTINEL,
@@ -483,7 +483,7 @@ describe("mergeStagedConfigKeys", () => {
     expect(live).toEqual({
       models: {
         providers: {
-          acme: { headers: { Authorization: "target-header" }, baseUrl: "https://acme.example" }, // secret-scan-ok: inert fixture
+          acme: { headers: { "X-Tenant": "target-header" }, baseUrl: "https://acme.example" }, // secret-scan-ok: inert fixture
           other: { headers: {} },
         },
       },
