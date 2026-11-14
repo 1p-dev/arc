@@ -81,13 +81,29 @@ const key = (id: string, provider: string, extra: Row = {}): Row => ({
 });
 const account = (provider: string, extra: Row): Row => ({ provider, profileSource: "oauth", fetchedAt: 1, ...extra });
 
-function serve(providers: Row[], providerOrder: string[] = []) {
+const use = (kind: string, routable: boolean, phrase = "in_your_plan") => ({
+  kind,
+  place: routable ? "routable" : "not_routable",
+  routable,
+  phrase,
+  canBill: phrase === "pay_per_use" || phrase === "plan_can_cost_extra",
+});
+const PLAN_USES = [use("chat", true), use("image-description", true), use("pdf-reading", true)];
+
+function serve(providers: Row[], providerOrder: string[] = [], usedFor: Record<string, Row[]> = {}) {
   state.routing.getTable.mockResolvedValue({ providerOrder });
   state.request.mockReset();
-  state.request.mockImplementation(async (method: string) => {
+  state.request.mockImplementation(async (method: string, ...arguments_: unknown[]) => {
     if (method === "onboard.status") return { ok: true, payload: { providers } };
     if (method === "config.get") return { ok: true, payload: { config: {} } };
     if (method === "routing.flagships") return { ok: true, payload: { flagships: {} } };
+    if (method === "providers.usedFor") {
+      const params = (arguments_ as unknown[])[0] as { profileId: string } | undefined;
+      const rows = usedFor[params?.profileId ?? ""];
+      return rows
+        ? { ok: true, payload: { ok: true, profileId: params?.profileId, stepOpen: false, rows } }
+        : { ok: false, error: { message: "unknown" } };
+    }
     return { ok: true, payload: {} };
   });
 }
@@ -268,5 +284,55 @@ describe("groups of accounts", () => {
     expect(rows().map((row) => row.getAttribute("data-routing-row"))).toEqual(["anthropic:a", "anthropic:k", "anthropic:b"]);
     expect(headers()).toHaveLength(0);
     expect(document.querySelector("[data-group-link]")).toBeNull();
+  });
+});
+
+describe("what a group is used for, said once", () => {
+  const claudeThree = () => [oauth("anthropic:a", "anthropic"), oauth("anthropic:b", "anthropic"), oauth("anthropic:c", "anthropic")];
+  const usedPanels = () => [...document.querySelectorAll<HTMLElement>("[data-used-for]")].map((el) => el.getAttribute("data-used-for"));
+
+  it("shows the shared line once for a group whose accounts are used the same, and not on each row", async () => {
+    serve(claudeThree(), [], { "anthropic:a": PLAN_USES, "anthropic:b": PLAN_USES, "anthropic:c": PLAN_USES });
+    render(<ProvidersSection />);
+    await waitFor(() => expect(document.querySelectorAll("[data-group-used-for]")).toHaveLength(1));
+    expect(document.querySelector("[data-group-used-for]")?.textContent).toContain(
+      "Used for Chat, Describing images and Reading PDFs. All in your plan.",
+    );
+    expect(usedPanels()).toEqual([]);
+    expect(document.body.textContent?.match(/Used for Chat, Describing images/g)).toHaveLength(1);
+  });
+
+  it("gives only the account that differs a line saying how, under the shared one", async () => {
+    serve(claudeThree(), [], {
+      "anthropic:a": PLAN_USES,
+      "anthropic:b": PLAN_USES,
+      "anthropic:c": [use("chat", true), use("image-description", true), use("pdf-reading", false)],
+    });
+    render(<ProvidersSection />);
+    await waitFor(() => expect(usedPanels()).toEqual(["anthropic:c"]));
+    expect(document.querySelectorAll("[data-group-used-for]")).toHaveLength(1);
+    expect(document.querySelector("[data-group-used-for]")?.textContent).toContain("Reading PDFs");
+    expect(rowOf("anthropic:c").querySelector("[data-used-for]")?.textContent).toContain("Not used for Reading PDFs.");
+    expect(rowOf("anthropic:a").querySelector("[data-used-for]")).toBeNull();
+  });
+
+  it("opens each account's own panel under it when the group's line is opened, so a switch is on one account", async () => {
+    serve(claudeThree(), [], { "anthropic:a": PLAN_USES, "anthropic:b": PLAN_USES, "anthropic:c": PLAN_USES });
+    render(<ProvidersSection />);
+    await waitFor(() => expect(document.querySelectorAll("[data-group-used-for]")).toHaveLength(1));
+    fireEvent.click(document.querySelector("[data-group-used-for] button")!);
+    await waitFor(() => expect(usedPanels()).toEqual(["anthropic:a", "anthropic:b", "anthropic:c"]));
+    const switches = rowOf("anthropic:b").querySelectorAll("[role=switch]");
+    expect(switches.length).toBeGreaterThan(0);
+    expect(switches[0].getAttribute("aria-label")).toContain("Claude");
+    // No link to the kinds' pages: the Order link is gone.
+    expect(rowOf("anthropic:b").textContent).not.toContain("Order");
+  });
+
+  it("keeps a lone account's own line", async () => {
+    serve([oauth("openai-codex:sent", "openai-codex", { customName: "SENT" })], [], { "openai-codex:sent": PLAN_USES });
+    render(<ProvidersSection />);
+    await waitFor(() => expect(usedPanels()).toEqual(["openai-codex:sent"]));
+    expect(document.querySelector("[data-group-used-for]")).toBeNull();
   });
 });

@@ -312,11 +312,11 @@ describe("the top line", () => {
     await renderPage();
     const line = document.querySelector('[data-bill-line="bills"]') as HTMLElement;
     expect(line.textContent).toContain("2 uses can add to a bill");
-    expect(line.textContent).toContain("Spoken replies and Memory search, on OpenAI API key.");
+    expect(line.textContent).toContain("Spoken replies and Memory search, on OpenAI.");
     // Closed by hand, the key's panel opens again from the line.
     fireEvent.click(within(panel("openai:default")).getByRole("button", { expanded: true }));
     expect(kindsIn("openai:default")).toEqual([]);
-    fireEvent.click(within(line).getByRole("button", { name: "Show OpenAI API key" }));
+    fireEvent.click(within(line).getByRole("button", { name: "Show OpenAI" }));
     await waitFor(() => expect(kindsIn("openai:default").length).toBe(5));
   });
 
@@ -372,7 +372,7 @@ describe("an account whose last step was closed early", () => {
     await renderPage([CLAUDE, CHATGPT, { ...KEY, placeStepOpen: true }]);
     fireEvent.click(screen.getByRole("button", { name: "Choose what it is used for" }));
     const dialog = await screen.findByRole("dialog");
-    expect(await within(dialog).findByText("OpenAI API key is connected")).toBeInTheDocument();
+    expect(await within(dialog).findByText("OpenAI is connected")).toBeInTheDocument();
     // The held use starts where the default proposes it; nothing is written yet.
     expect(within(dialog).getByRole("switch", { name: /^Spoken replies:/ })).toHaveAttribute("aria-checked", "true");
     fireEvent.keyDown(dialog, { key: "Escape" });
@@ -397,7 +397,7 @@ describe("moving an account in the list", () => {
 
   it("onto another provider writes the routing store's provider order", async () => {
     await renderPage();
-    fireEvent.keyDown(screen.getByRole("button", { name: "Reorder OpenAI API key, or press for options" }), { key: "ArrowUp", altKey: true });
+    fireEvent.keyDown(screen.getByRole("button", { name: "Reorder OpenAI, or press for options" }), { key: "ArrowUp", altKey: true });
     await waitFor(() => expect(state.routing.setTable).toHaveBeenCalled());
     expect(state.routing.setTable.mock.calls[0][0]).toMatchObject({ providerOrder: ["anthropic", "openai", "openai-codex"] });
   });

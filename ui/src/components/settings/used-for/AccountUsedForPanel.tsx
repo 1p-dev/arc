@@ -35,6 +35,8 @@ export interface AccountUsedForPanelProps {
    */
   onSwitch: (kind: RoutingKind, place: AccountPlace, confirmed?: readonly IndexAtStake[]) => Promise<IndexAtStake[] | null>;
   disabled?: boolean;
+  /** The closed line, where it is not the account's own summary: in a group, how this account differs from the group's. */
+  closedSummary?: string;
 }
 
 export function AccountUsedForPanel({
@@ -46,6 +48,7 @@ export function AccountUsedForPanel({
   onOpenChange,
   onSwitch,
   disabled,
+  closedSummary,
 }: AccountUsedForPanelProps) {
   // The switch the operator just moved, shown where they moved it while it writes; then the runtime's answer.
   const [pending, setPending] = useState<{ kind: RoutingKind; on: boolean } | null>(null);
@@ -90,7 +93,7 @@ export function AccountUsedForPanel({
             <span className="tabular-nums">{usedForCounts(rows)}</span>
           </span>
         ) : (
-          <span className="min-w-0 flex-1">{usedForSummary(rows)}</span>
+          <span className="min-w-0 flex-1">{closedSummary ?? usedForSummary(rows)}</span>
         )}
         <ChevronDown
           aria-hidden="true"

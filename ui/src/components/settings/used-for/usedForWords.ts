@@ -100,3 +100,60 @@ export function lastStepDoneLabel(rows: readonly UsedForRow[], on: Readonly<Part
   const extra = billing.every((row) => row.phrase === "plan_can_cost_extra");
   return `Done: ${uses} ${extra ? "can cost extra" : "will bill per use"}`;
 }
+
+/** What one answer says, as a string two answers can be compared by: each kind, whether it is on, and how it bills. */
+function usedForSignature(rows: readonly UsedForRow[]): string {
+  return [...rows]
+    .sort((a, b) => a.kind.localeCompare(b.kind))
+    .map((row) => `${row.kind}:${row.routable ? "on" : "off"}:${row.phrase}`)
+    .join("|");
+}
+
+/**
+ * The Used for line of a group of accounts, said once. The accounts of a group
+ * share a type, so most often they share an answer too: the rows, once, are the
+ * group's line. When one differs (a use switched off on one account only), the
+ * line is still the one most of the group shares (the first of them on a tie),
+ * and the account that differs gets a short sentence saying how: "Not used for
+ * Reading PDFs.". `differences[i]` is account i's, undefined when it matches or
+ * has no answer. The panel's switches stay per account; nothing here writes.
+ */
+export function groupUsedFor(answers: ReadonlyArray<UsedForAnswer | undefined>): {
+  shared: UsedForRow[] | undefined;
+  differences: Array<string | undefined>;
+} {
+  const counts = new Map<string, { count: number; rows: UsedForRow[] }>();
+  for (const answer of answers) {
+    if (!answer || answer.rows.length === 0) continue;
+    const signature = usedForSignature(answer.rows);
+    const seen = counts.get(signature);
+    if (seen) seen.count += 1;
+    else counts.set(signature, { count: 1, rows: answer.rows });
+  }
+  let shared: { count: number; rows: UsedForRow[] } | undefined;
+  for (const entry of counts.values()) if (!shared || entry.count > shared.count) shared = entry;
+  if (!shared) return { shared: undefined, differences: answers.map(() => undefined) };
+  const sharedRows = shared.rows;
+  const sharedSignature = usedForSignature(sharedRows);
+  const sharedByKind = new Map(sharedRows.map((row) => [row.kind, row]));
+  return {
+    shared: sharedRows,
+    differences: answers.map((answer) => {
+      if (!answer || answer.rows.length === 0 || usedForSignature(answer.rows) === sharedSignature) return undefined;
+      const here = new Map(answer.rows.map((row) => [row.kind, row]));
+      const names = (kinds: RoutingKind[]) => listSentence(kinds.map((kind) => ROUTING_KIND_LABELS[kind]));
+      const not = sharedRows.filter((row) => row.routable && !here.get(row.kind)?.routable).map((row) => row.kind);
+      const also = answer.rows.filter((row) => row.routable && !sharedByKind.get(row.kind)?.routable).map((row) => row.kind);
+      const billed = answer.rows.filter((row) => {
+        const other = sharedByKind.get(row.kind);
+        return row.routable && other?.routable && other.phrase !== row.phrase;
+      });
+      const parts = [
+        not.length > 0 ? `Not used for ${names(not)}.` : undefined,
+        also.length > 0 ? `Also used for ${names(also)}.` : undefined,
+        ...billed.map((row) => `${ROUTING_KIND_LABELS[row.kind]} is ${BILLING_LABELS[row.phrase].toLowerCase()}.`),
+      ].filter((part): part is string => Boolean(part));
+      return parts.join(" ");
+    }),
+  };
+}

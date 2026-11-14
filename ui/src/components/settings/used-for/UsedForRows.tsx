@@ -1,16 +1,14 @@
 import type { ReactNode } from "react";
-import { Link, useInRouterContext } from "react-router-dom";
-import { ChevronRight } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { BillingChip } from "@/components/routing-list/BillingChip";
 import type { UsedForRow } from "@/gateway/accountUsedFor";
-import { ROUTING_KIND_LABELS, ROUTING_KIND_PAGES, type RoutingKind } from "@/lib/provider-kinds";
+import { ROUTING_KIND_LABELS } from "@/lib/provider-kinds";
 
 /**
  * One kind an account serves, as the Used for panel and the last step of
  * adding it both draw it (routing experience, frames 1 and 2): the kind, what
- * its switch means, how the use bills, a link to the kind's page for the order,
- * and the switch. On a phone the kind and its switch share the first line and
+ * its switch means, how the use bills, and the switch (no link to the kind's page:
+ * Frank, 2026-11-14, the Order link can go). On a phone the kind and its switch share the first line and
  * the rest goes under them; from 30rem of room it is one line.
  *
  * The words are `usedForWords.ts`'s.
@@ -25,31 +23,6 @@ export function UsedForList({ children, label }: { children: ReactNode; label: s
   );
 }
 
-const LINK_CLASS =
-  "inline-flex h-7 shrink-0 items-center gap-0.5 rounded-full px-2 font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11";
-
-/** The kind's page, for its order and its single models. A plain link where the panel is drawn outside the router (a gate). */
-function KindPageLink({ kind }: { kind: RoutingKind }) {
-  const routed = useInRouterContext();
-  const label = ROUTING_KIND_LABELS[kind];
-  const body = (
-    <>
-      Order
-      <ChevronRight className="size-3.5" aria-hidden="true" />
-    </>
-  );
-  const name = `Order for ${label.toLowerCase()}`;
-  return routed ? (
-    <Link to={ROUTING_KIND_PAGES[kind]} aria-label={name} className={LINK_CLASS}>
-      {body}
-    </Link>
-  ) : (
-    <a href={ROUTING_KIND_PAGES[kind]} aria-label={name} className={LINK_CLASS}>
-      {body}
-    </a>
-  );
-}
-
 export interface UsedForRowLineProps {
   row: UsedForRow;
   /** Where the switch stands: the row's place on a page, the person's choice in the last step. */
@@ -58,13 +31,11 @@ export interface UsedForRowLineProps {
   accountName: string;
   onChange: (on: boolean) => void;
   disabled?: boolean;
-  /** Link the kind to its page for the order. The last step leaves it out: the dialog is not left mid-step. */
-  linkPage?: boolean;
   /** The quiet line under the kind (`usedForNote`): where it comes in the order, or why it is off. */
   note: string;
 }
 
-export function UsedForRowLine({ row, on, accountName, onChange, disabled, linkPage = true, note }: UsedForRowLineProps) {
+export function UsedForRowLine({ row, on, accountName, onChange, disabled, note }: UsedForRowLineProps) {
   const label = ROUTING_KIND_LABELS[row.kind];
   // Container variants are spelled whole: Tailwind builds only the classes it finds written out.
   return (
@@ -87,7 +58,6 @@ export function UsedForRowLine({ row, on, accountName, onChange, disabled, linkP
           {note}
         </span>
         <BillingChip phrase={row.phrase} />
-        {linkPage ? <KindPageLink kind={row.kind} /> : null}
       </div>
     </li>
   );

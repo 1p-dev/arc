@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { Loader2, Plus, Trash2, Key, Zap, Check, X, RefreshCw, ChevronLeft, SlidersHorizontal, Snowflake, Image as ImageIcon, Scale, UserX, Ban, Power, PowerOff, LogIn, type LucideIcon } from "lucide-react";
+import { ChevronDown, Loader2, Plus, Trash2, Key, Zap, Check, X, RefreshCw, ChevronLeft, SlidersHorizontal, Snowflake, Image as ImageIcon, Scale, UserX, Ban, Power, PowerOff, LogIn, type LucideIcon } from "lucide-react";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
@@ -36,7 +36,7 @@ import type { RoutingMove, RoutingRow } from "@/components/routing-list/types";
 import { planReorder, type OrderWrite } from "@/lib/providerAccountLists";
 import { Notice, NoticeText } from "@/components/ui/notice";
 import { AccountUsedForPanel } from "@/components/settings/used-for/AccountUsedForPanel";
-import { usedForOpensByItself } from "@/components/settings/used-for/usedForWords";
+import { groupUsedFor, usedForOpensByItself, usedForSummary } from "@/components/settings/used-for/usedForWords";
 import { AddProviderLastStep } from "@/components/settings/used-for/AddProviderLastStep";
 import { ProvidersBillLine } from "@/components/settings/used-for/ProvidersBillLine";
 import { kindsWithNothingAutomatic } from "@/components/settings/used-for/quietKinds";
@@ -374,7 +374,14 @@ function accountName(info: Pick<ProviderInfo, "provider" | "customName" | "accou
   });
 }
 
-type AccountGroup = { position: "start" | "middle" | "end"; kind: AccountKind | undefined };
+type AccountGroup = {
+  position: "start" | "middle" | "end";
+  kind: AccountKind | undefined;
+  /** The first account's id: the group's own key. */
+  id: string;
+  /** Every account of the group, in order. */
+  members: string[];
+};
 
 /** The type an account is grouped by: its provider and its kind. */
 const accountTypeKey = (info: Pick<ProviderInfo, "provider" | "accountKind">) => `${info.provider}\u0000${info.accountKind ?? ""}`;
@@ -391,9 +398,10 @@ function accountGroups(ordered: readonly ProviderInfo[]) {
     let end = start + 1;
     while (end < ordered.length && accountTypeKey(ordered[end]) === accountTypeKey(ordered[start])) end += 1;
     if (end - start >= 2) {
+      const members = ordered.slice(start, end).map((member) => member.id);
       for (let i = start; i < end; i += 1) {
         const position = i === start ? "start" : i === end - 1 ? "end" : "middle";
-        groups.set(ordered[i].id, { position, kind: ordered[i].accountKind });
+        groups.set(ordered[i].id, { position, kind: ordered[i].accountKind, id: ordered[start].id, members });
       }
     }
     start = end;
@@ -678,6 +686,8 @@ export function ProvidersSection({
   const [usedFor, setUsedFor] = useState<Record<string, UsedForAnswer>>({});
   // The Used for panels the operator opened or closed; the rest open by themselves when a use can bill.
   const [panelOpen, setPanelOpen] = useState<Record<string, boolean>>({});
+  // A group's Used for line, open: every account of it shows its own panel, so a switch is always on one account.
+  const [groupPanelOpen, setGroupPanelOpen] = useState<Record<string, boolean>>({});
   // An account a link named (`?account=<id>`) or the top line's Show: its panel opens and it comes into view.
   const [focusAccount, setFocusAccount] = useState<string | null>(() => {
     try {
@@ -1541,6 +1551,13 @@ export function ProvidersSection({
    * last step offered again, the Used for panel, then refresh, sign-in and
    * test results). The row's name, logo and kind are the list's own.
    */
+  // A group's accounts share a type, so they mostly share what they are used for: said once, for the group, and only
+  // an account that differs says how.
+  const groupLines = new Map<string, ReturnType<typeof groupUsedFor>>();
+  for (const group of groupOf.values()) {
+    if (!groupLines.has(group.id)) groupLines.set(group.id, groupUsedFor(group.members.map((id) => usedFor[id])));
+  }
+
   const accountRowParts = (p: ProviderInfo, index: number) => {
     const providerName = providerDisplayName(p.provider);
     const test = testResults[p.id] ?? { status: "idle" as const };
@@ -1578,11 +1595,13 @@ export function ProvidersSection({
     // until the operator chooses, and the row offers the step again.
     const stepOffered = p.source === "profile" && (p.placeStepOpen === true || answer?.stepOpen === true);
 
+    const groupSharedLine = isGroupHead && group ? groupLines.get(group.id)?.shared : undefined;
     const header = isGroupHead ? (
       /* The group's own band, above its first account: the type's name (the
          provider, then the kind tag every row of the group shares) and the
          provider's switch, title left and switch right. When the provider is
          off this is where "Off" is said once. */
+      <div data-group-header>
       <div
         className={cn(
           "flex items-center gap-2 px-3 pb-0.5 pt-3",
@@ -1626,6 +1645,30 @@ export function ProvidersSection({
                     }
                   />
         </div>
+      </div>
+        {groupSharedLine && group ? (
+          /* What the group is used for, once: its accounts share a type, so they
+             share the answer. Opening it opens each account's own panel under
+             that account, so a switch always changes the one account it sits on. */
+          <div className="px-3 pb-1 text-xs" data-group-used-for={group.id}>
+            <button
+              type="button"
+              aria-expanded={groupPanelOpen[group.id] === true}
+              onClick={() => setGroupPanelOpen((prev) => ({ ...prev, [group.id]: !prev[group.id] }))}
+              className="-mx-2 flex w-[calc(100%+1rem)] items-center gap-2 rounded-lg px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11"
+            >
+              <span className="min-w-0 flex-1">
+                {groupPanelOpen[group.id] === true
+                  ? "Used for: each account's own switches are under it."
+                  : usedForSummary(groupSharedLine)}
+              </span>
+              <ChevronDown
+                aria-hidden="true"
+                className={cn("size-4 shrink-0 transition-transform duration-200 motion-reduce:transition-none", groupPanelOpen[group.id] === true && "rotate-180")}
+              />
+            </button>
+          </div>
+        ) : null}
       </div>
     ) : null;
 
@@ -1993,6 +2036,14 @@ export function ProvidersSection({
       </div>
     );
 
+    // In a group the line is the group's, said once on its header. An account shows its own only where it differs from
+    // the group (how, in one sentence), or when it is opened: from the group's line, or by a link that names it.
+    const groupLine = group ? groupLines.get(group.id) : undefined;
+    const memberIndex = group ? group.members.indexOf(p.id) : -1;
+    const ownDifference = groupLine?.differences[memberIndex];
+    const showOwnUsedFor =
+      !group || ownDifference !== undefined || panelOpen[p.id] === true || groupPanelOpen[group.id] === true;
+
     const footer = (
       <>
         {stepOffered ? (
@@ -2009,15 +2060,20 @@ export function ProvidersSection({
             </NoticeText>
           </Notice>
         ) : null}
-        {answer && answer.rows.length > 0 ? (
+        {answer && answer.rows.length > 0 && showOwnUsedFor ? (
           <AccountUsedForPanel
             answer={answer}
             accountName={accountName(p)}
             biller={providerName}
             nameOf={nameOfAccount}
-            open={panelOpen[p.id] ?? usedForOpensByItself(answer)}
+            open={
+              group
+                ? (panelOpen[p.id] ?? groupPanelOpen[group.id] ?? false)
+                : (panelOpen[p.id] ?? usedForOpensByItself(answer))
+            }
             onOpenChange={(open) => setPanelOpen((prev) => ({ ...prev, [p.id]: open }))}
             onSwitch={(kind, place, confirmed) => switchUse(p, kind, place, confirmed)}
+            closedSummary={ownDifference}
           />
         ) : null}
                   {/* Refresh message row -- animates into view. A failure

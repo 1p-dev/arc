@@ -150,7 +150,6 @@ export function AddProviderLastStep({ gateway, profileId, accountName, onFinishe
               row={row}
               on={on[row.kind] === true}
               accountName={accountName}
-              linkPage={false}
               note={usedForNote(row, on[row.kind] === true, nameOf ?? (() => undefined), true)}
               disabled={saving !== null}
               onChange={(next) => setOn((prev) => ({ ...prev, [row.kind]: next }))}
