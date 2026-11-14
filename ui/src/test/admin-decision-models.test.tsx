@@ -5,12 +5,14 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelPurposes, PurposeLists } from "@/gateway/modelPurposesApi";
 import { fixtureModelPurposes, kindLists, listRow } from "@/test/helpers/model-purposes";
+import { hasRow, keysIn, lowerList, moveDown, moveEarlier, moveUp, rightNow, rowOf, upperList } from "@/test/helpers/kind-page";
 
 /**
  * Admin > Decision Models: the models the decide tool answers with when a call
- * names none, as two lists (routable model lists plan, phase 4). The lists are
- * models.purposes' `judgement.lists`, and a move writes both through
- * routing.kind.set.
+ * names none, on the routing list (the routing experience, section 05). The
+ * rows are models.purposes' `judgement.lists`; a drag writes the order
+ * (routing.kind.order.set) and no switch, and a move across the line writes
+ * one model's switch (routing.model.setSwitch).
  */
 
 const state = vi.hoisted(() => ({
@@ -25,7 +27,7 @@ const state = vi.hoisted(() => ({
   // What `judge.probe` answers: the page's Test button.
   probe: null as unknown,
   // The write the runtime would make: the answer the page reads back.
-  onSet: null as null | ((params: { routable: string[]; notRoutable: string[] }) => void),
+  onOrder: null as null | ((params: { order: string[] }) => void),
 }));
 
 vi.mock("@/gateway/store", async () => {
@@ -37,9 +39,9 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import { DecisionModelsSection } from "@/components/settings/DecisionModelsSection";
 
-const LEAD = listRow({ key: "fixture-media/judge-a", provider: "fixture-media", id: "judge-a", name: "Judge A", accountKind: "api" });
-const SECOND = listRow({ key: "fixture-media/judge-b", provider: "fixture-media", id: "judge-b", name: "Judge B", accountKind: "api" });
-const LIMITED = listRow({ key: "fixture-media/judge-c", provider: "fixture-media", id: "judge-c", name: "Judge C", accountKind: "api" });
+const LEAD = listRow({ key: "fixture-media/judge-a", provider: "fixture-media", id: "judge-a", name: "Judge A", accountKind: "api", billing: "pay_per_use", decidedBy: "nothing" });
+const SECOND = listRow({ key: "fixture-media/judge-b", provider: "fixture-media", id: "judge-b", name: "Judge B", accountKind: "api", billing: "pay_per_use", decidedBy: "nothing" });
+const LIMITED = listRow({ key: "fixture-media/judge-c", provider: "fixture-media", id: "judge-c", name: "Judge C", accountKind: "api", billing: "pay_per_use", decidedBy: "blocked" });
 
 function setLists(lists: PurposeLists | undefined) {
   (state.purposes as ModelPurposes).purposes.judgement.lists = lists;
@@ -57,22 +59,21 @@ function renderPage() {
   );
 }
 
-const routable = () => screen.getByRole("list", { name: "Routable" });
-const lower = () => screen.getByRole("list", { name: "Not routable" });
-const rowOf = (key: string) => (document.querySelector(`[data-list-row="${key}"]`) as HTMLElement).closest('[role="listitem"]') as HTMLElement;
+const routable = () => upperList();
 
 beforeEach(() => {
   state.purposes = fixtureModelPurposes();
   setLists(kindLists([LEAD, SECOND], [LIMITED]));
   state.probe = { ok: false, error: { message: "unexpected probe" } };
-  state.onSet = null;
+  state.onOrder = null;
   state.gateway.request.mockReset().mockImplementation(async (method: string, params: Record<string, unknown>) => {
     switch (method) {
       case "models.purposes":
         return { ok: true, payload: state.purposes };
-      case "routing.kind.set":
-        state.onSet?.(params as { routable: string[]; notRoutable: string[] });
+      case "routing.kind.order.set":
+        state.onOrder?.(params as { order: string[] });
         return { ok: true, payload: { ok: true } };
+      case "routing.model.setSwitch":
       case "routing.kind.reset":
         return { ok: true, payload: { ok: true } };
       case "judge.probe":
@@ -88,94 +89,149 @@ afterEach(() => {
 });
 
 describe("Admin > Decision Models", () => {
-  it("draws the routable list in the order a call picks in, and the not routable list below, with each row's account kind", async () => {
+  it("draws the models used automatically in the order a call picks in, the others below, each with its account kind and billing", async () => {
     renderPage();
     await waitFor(() => routable());
-    const keys = (list: HTMLElement) => [...list.querySelectorAll("[data-list-row]")].map((node) => node.getAttribute("data-list-row"));
-    expect(keys(routable())).toEqual([LEAD.key, SECOND.key]);
-    expect(keys(lower())).toEqual([LIMITED.key]);
+    expect(keysIn(routable())).toEqual([LEAD.key, SECOND.key]);
+    expect(keysIn(lowerList())).toEqual([LIMITED.key]);
     expect(within(rowOf(LEAD.key)).getByText("API")).toBeTruthy();
-    // The order is the choice: there is no Automatic card.
-    expect(screen.queryByRole("button", { name: /^Automatic/ })).toBeNull();
+    expect(within(rowOf(LEAD.key)).getByText("Pay per use")).toBeTruthy();
+    // There are no arrows: a row moves by its grip, its menu, or the button across the line.
+    expect(screen.queryByRole("button", { name: /^Move up/ })).toBeNull();
   });
 
-  it("writes both lists, in order, when a row is moved up", async () => {
+  it("says what answers right now, and what takes over when it cannot", async () => {
+    setLists(kindLists([listRow({ ...LEAD, usable: false, reason: "switched-off" }), SECOND, listRow({ ...LEAD, key: "fixture-media/judge-d", id: "judge-d", name: "Judge D" })], [LIMITED]));
+    renderPage();
+    const now = await waitFor(() => rightNow());
+    // The first row cannot serve, so the second answers; the third takes over.
+    expect(now.getAttribute("data-right-now")).toBe(SECOND.key);
+    expect(within(now).getByText(/Judge B/)).toBeTruthy();
+    expect(within(now).getByText(/pay per use/)).toBeTruthy();
+    expect(within(now).getByText(/If it cannot serve: Judge D/)).toBeTruthy();
+  });
+
+  it("says nothing answers right now when no row used automatically can serve", async () => {
+    setLists(kindLists([listRow({ ...LEAD, usable: false, reason: "unavailable" })], [LIMITED]));
+    renderPage();
+    const now = await waitFor(() => rightNow());
+    expect(within(now).getByText(/Nothing answers right now/)).toBeTruthy();
+  });
+
+  it("writes the order and no switch when a row is dragged up", async () => {
     renderPage();
     await waitFor(() => routable());
-    fireEvent.click(within(rowOf(SECOND.key)).getByRole("button", { name: /^Move up \(higher priority\): Judge B/ }));
+    moveEarlier(SECOND.key, "Judge B");
+    await waitFor(() => expect(calls("routing.kind.order.set")).toEqual([{ kind: "judgement", order: [SECOND.key, LEAD.key] }]));
+    expect(calls("routing.model.setSwitch")).toEqual([]);
+    expect(calls("routing.kind.set")).toEqual([]);
+  });
+
+  it("writes one switch, and no order, when a row is moved below the line", async () => {
+    renderPage();
+    await waitFor(() => routable());
+    moveDown(LEAD.key, "Judge A");
     await waitFor(() =>
-      expect(calls("routing.kind.set")).toEqual([
-        { kind: "judgement", routable: [SECOND.key, LEAD.key], notRoutable: [LIMITED.key] },
-      ]),
+      expect(calls("routing.model.setSwitch")).toEqual([{ kind: "judgement", modelKey: LEAD.key, switch: "never" }]),
+    );
+    expect(calls("routing.kind.order.set")).toEqual([]);
+  });
+
+  it("asks before a row that bills is used automatically, and writes nothing on No", async () => {
+    renderPage();
+    await waitFor(() => routable());
+    moveUp(LIMITED.key, "Judge C");
+    const dialog = await waitFor(() => screen.getByRole("alertdialog"));
+    expect(within(dialog).getByText("Pay per use")).toBeTruthy();
+    expect(within(dialog).getByText(/Judge C, for decisions/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep it for when I pick it" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(calls("routing.model.setSwitch")).toEqual([]);
+    expect(keysIn(lowerList())).toEqual([LIMITED.key]);
+  });
+
+  it("lifts the operator's own block with one switch on Yes, then writes where it landed", async () => {
+    renderPage();
+    await waitFor(() => routable());
+    moveUp(LIMITED.key, "Judge C");
+    const dialog = await waitFor(() => screen.getByRole("alertdialog"));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Use it automatically" }));
+    // Only the block kept it down, so the switch is taken away rather than set to "always".
+    await waitFor(() =>
+      expect(calls("routing.model.setSwitch")).toEqual([{ kind: "judgement", modelKey: LIMITED.key, switch: null }]),
+    );
+    await waitFor(() =>
+      expect(calls("routing.kind.order.set")).toEqual([{ kind: "judgement", order: [LEAD.key, SECOND.key, LIMITED.key] }]),
     );
   });
 
-  it("writes both lists when a row is made not routable, and when one is made routable again", async () => {
+  it("allows a model whose account is kept out with one switch, and says why it was below the line", async () => {
+    const kept = listRow({ ...LIMITED, decidedBy: "account", billing: "free", accountKind: undefined });
+    setLists(kindLists([LEAD, SECOND], [kept]));
     renderPage();
     await waitFor(() => routable());
-    fireEvent.click(within(rowOf(LEAD.key)).getByRole("button", { name: /^Make not routable: Judge A/ }));
+    const row = rowOf(kept.key);
+    expect(within(row).getByText(/Its account is off for this use\./)).toBeTruthy();
+    expect(within(row).getByRole("link", { name: "Change it on Providers" }).getAttribute("href")).toBe("/admin/providers");
+    // Free: nothing can bill, so nothing asks.
+    moveUp(kept.key, "Judge C");
     await waitFor(() =>
-      expect(calls("routing.kind.set")[0]).toEqual({
-        kind: "judgement",
-        routable: [SECOND.key],
-        notRoutable: [LIMITED.key, LEAD.key],
-      }),
+      expect(calls("routing.model.setSwitch")).toEqual([{ kind: "judgement", modelKey: kept.key, switch: "always" }]),
     );
-    await waitFor(() => expect(screen.getAllByRole("button", { name: /^Make routable: Judge C/ })).toHaveLength(1));
-    fireEvent.click(screen.getByRole("button", { name: /^Make routable: Judge C/ }));
-    await waitFor(() =>
-      expect(calls("routing.kind.set")[1]).toEqual({
-        kind: "judgement",
-        routable: [LEAD.key, SECOND.key, LIMITED.key],
-        notRoutable: [],
-      }),
-    );
+    expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
   it("asks again after a write, so the page shows what the runtime answered", async () => {
-    state.onSet = ({ routable: next, notRoutable }) => {
+    state.onOrder = ({ order }) => {
       const byKey = new Map([LEAD, SECOND, LIMITED].map((row) => [row.key, row]));
-      setLists(kindLists(next.map((key) => byKey.get(key)!), notRoutable.map((key) => byKey.get(key)!), true));
+      setLists(kindLists(order.map((key) => byKey.get(key)!), [LIMITED], true));
     };
     renderPage();
     await waitFor(() => routable());
-    fireEvent.click(within(rowOf(SECOND.key)).getByRole("button", { name: /^Move up \(higher priority\): Judge B/ }));
-    await waitFor(() =>
-      expect([...routable().querySelectorAll("[data-list-row]")].map((node) => node.getAttribute("data-list-row"))).toEqual([
-        SECOND.key,
-        LEAD.key,
-      ]),
-    );
+    moveEarlier(SECOND.key, "Judge B");
+    await waitFor(() => expect(keysIn(routable())).toEqual([SECOND.key, LEAD.key]));
     expect(calls("models.purposes").length).toBeGreaterThan(1);
   });
 
-  it("offers Reset to the default order only when the operator has placed something, and resets through the runtime", async () => {
+  it("offers Reset the order only when the operator has placed something, and resets through the runtime", async () => {
     const first = renderPage();
     await waitFor(() => routable());
-    expect(screen.queryByRole("button", { name: "Reset to the default order" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reset the order" })).toBeNull();
     first.unmount();
 
     setLists(kindLists([LEAD, SECOND], [LIMITED], true));
     renderPage();
-    const reset = await waitFor(() => screen.getByRole("button", { name: "Reset to the default order" }));
+    const reset = await waitFor(() => screen.getByRole("button", { name: "Reset the order" }));
     fireEvent.click(reset);
     await waitFor(() => expect(calls("routing.kind.reset")).toEqual([{ kind: "judgement" }]));
   });
 
-  it("greys out a row whose provider cannot serve, says why, and links to Providers; the row stays editable", async () => {
-    setLists(kindLists([listRow({ ...LEAD, usable: false, reason: "switched-off" }), SECOND], [LIMITED]));
+  it("draws no row for a provider that was never connected, and offers to add one under the list", async () => {
+    const never = listRow({ ...SECOND, key: "fixture-other/judge-x", provider: "fixture-other", name: "Judge X", usable: false, reason: "not-connected", placed: true });
+    setLists(kindLists([LEAD, never], [LIMITED], true));
+    renderPage();
+    await waitFor(() => routable());
+    expect(hasRow(never.key)).toBe(false);
+    expect(screen.queryByText("Judge X")).toBeNull();
+    expect(screen.getByRole("link", { name: "Add a provider" }).getAttribute("href")).toBe("/admin/providers");
+  });
+
+  it("keeps a signed-out account's row, greyed with its fix and the way to Providers; the row still moves", async () => {
+    setLists(kindLists([listRow({ ...LEAD, usable: false, reason: "unavailable" }), SECOND], [LIMITED]));
     renderPage();
     await waitFor(() => routable());
     const row = rowOf(LEAD.key);
-    expect(within(row).getByText(/Switched off\./)).toBeTruthy();
-    expect(within(row).getByRole("link", { name: "Providers" }).getAttribute("href")).toBe("/admin/providers");
+    expect(within(row).getByText(/Its accounts can't be used right now\./)).toBeTruthy();
+    expect(within(row).getByRole("link", { name: "Open Providers" }).getAttribute("href")).toBe("/admin/providers");
     expect(row.className).toContain("text-muted-foreground");
-    expect((within(row).getByRole("button", { name: /^Move down/ }) as HTMLButtonElement).disabled).toBe(false);
-    expect(within(rowOf(SECOND.key)).queryByText(/Switched off\./)).toBeNull();
+    expect((within(row).getByRole("button", { name: "Only when I pick it: Judge A" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(within(rowOf(SECOND.key)).queryByText(/can't be used/)).toBeNull();
+    // Nothing was left out, so nothing offers to add a provider.
+    expect(screen.queryByRole("link", { name: "Add a provider" })).toBeNull();
   });
 
   it.each([
-    ["not-connected", /Not connected\./],
+    ["switched-off", /Switched off\./],
     ["unavailable", /Its accounts can't be used right now\./],
     ["needs-api-key", /Connected by a sign-in\. Add an API key to it on the Providers page\./],
   ] as const)("says %s in the Providers page's words", async (reason, text) => {
@@ -185,30 +241,13 @@ describe("Admin > Decision Models", () => {
     expect(within(rowOf(LEAD.key)).getByText(text)).toBeTruthy();
   });
 
-  it("marks an ignored model as Ignored, without blaming its provider", async () => {
-    setLists(kindLists([listRow({ ...LEAD, usable: false, ignored: true }), SECOND], []));
+  it("marks an ignored model as ignored, without blaming its provider", async () => {
+    setLists(kindLists([listRow({ ...LEAD, usable: false, ignored: true, decidedBy: "off" }), SECOND], []));
     renderPage();
     await waitFor(() => routable());
     const row = rowOf(LEAD.key);
-    expect(within(row).getByText("Ignored")).toBeTruthy();
-    expect(within(row).queryByText(/Not connected\./)).toBeNull();
-    expect(within(row).queryByRole("link", { name: "Providers" })).toBeNull();
-  });
-
-  it("says what it needs when no decision model provider offers a model", async () => {
-    setLists(kindLists([], []));
-    renderPage();
-    await waitFor(() =>
-      expect(screen.getByText("Needs a decision model provider connected under Admin > Providers.")).toBeTruthy(),
-    );
-  });
-
-  it("says what it needs when no row in the routable list can serve", async () => {
-    setLists(kindLists([listRow({ ...LEAD, usable: false, reason: "not-connected" })], [LIMITED]));
-    renderPage();
-    await waitFor(() =>
-      expect(screen.getByText("Needs a decision model provider connected under Admin > Providers.")).toBeTruthy(),
-    );
+    expect(within(row).getByText(/^Ignored/)).toBeTruthy();
+    expect(within(row).queryByRole("link", { name: "Open Providers" })).toBeNull();
   });
 
   describe("Test button", () => {
@@ -236,7 +275,8 @@ describe("Admin > Decision Models", () => {
       expect(state.gateway.request).toHaveBeenCalledWith("judge.probe", { provider: LEAD.provider, model: LEAD.id });
       expect(calls("judge.probe")).toHaveLength(1);
       // A test checks a model; it does not change the lists.
-      expect(calls("routing.kind.set")).toEqual([]);
+      expect(calls("routing.kind.order.set")).toEqual([]);
+      expect(calls("routing.model.setSwitch")).toEqual([]);
     });
 
     it("says why a model failed, in words, with the provider's message", async () => {
@@ -263,13 +303,13 @@ describe("Admin > Decision Models", () => {
       expect(screen.getByText(/missing scope: operator\.write/)).toBeTruthy();
     });
 
-    it("cannot test a row whose provider cannot serve, and says why", async () => {
-      setLists(kindLists([listRow({ ...LEAD, usable: false, reason: "not-connected" })], []));
+    it("cannot test a row whose account cannot serve, and says why", async () => {
+      setLists(kindLists([listRow({ ...LEAD, usable: false, reason: "unavailable" })], []));
       renderPage();
       await waitFor(() => routable());
       const button = testButtons()[0];
       expect(button.disabled).toBe(true);
-      expect((button.parentElement as HTMLElement).title).toMatch(/Not connected\./);
+      expect((button.parentElement as HTMLElement).title).toMatch(/Its accounts can't be used right now\./);
       fireEvent.click(button);
       expect(calls("judge.probe")).toEqual([]);
     });

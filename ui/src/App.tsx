@@ -274,6 +274,8 @@ export const appRoutes = (
       <Route path="/admin/images/vision" element={<AdminImages />} />
       <Route path="/admin/embedding-models" element={<AdminMemoryModels />} />
       <Route path="/admin/voice" element={<AdminVoice />} />
+      <Route path="/admin/voice/transcription" element={<AdminVoice />} />
+      <Route path="/admin/voice/calls" element={<AdminVoice />} />
       <Route path="/admin/voice/health" element={<AdminVoice />} />
       <Route path="/admin/decision-models" element={<AdminDecisionModels />} />
       <Route path="/admin/endpoints" element={<Endpoints />} />

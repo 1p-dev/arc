@@ -6,14 +6,16 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelPurposes, PurposeLists } from "@/gateway/modelPurposesApi";
 import { fixtureModelPurposes, kindLists, listRow } from "@/test/helpers/model-purposes";
+import { keysIn, lowerList, upperList } from "@/test/helpers/kind-page";
 
 /**
  * Admin > Image Models: two tabs, each its own route. Generation
  * (`/admin/images`) holds the generation list and Vision
- * (`/admin/images/vision`) the lists that describe images and videos, each
- * kind on the two lists (routable model lists plan, phase 5). Rows and the
- * order come from the runtime (`models.purposes`, `lists`); a move writes
- * both lists through routing.kind.set, and no page writes a config key.
+ * (`/admin/images/vision`) the lists that describe images, videos and PDFs,
+ * each kind on the routing list (the routing experience, section 05, frames
+ * 3 and 4). Rows and the order come from the runtime (`models.purposes`,
+ * `lists`); a drag writes the order and a move across the line one switch,
+ * and no page writes a config key.
  */
 
 const state = vi.hoisted(() => ({
@@ -80,7 +82,8 @@ beforeEach(() => {
         return { ok: true, payload: { hash: "hash-1", config: state.config } };
       case "config.patch":
         return { ok: true, payload: { ok: true } };
-      case "routing.kind.set":
+      case "routing.kind.order.set":
+      case "routing.model.setSwitch":
       case "routing.kind.reset":
         return { ok: true, payload: { ok: true } };
       default:
@@ -95,11 +98,11 @@ afterEach(() => {
 
 // A tab is open once its lists are drawn.
 function understanding() {
-  return sectionOf("image-description").querySelector('[data-list="routable"]') ?? (() => { throw new Error("no list"); })();
+  return upperList(sectionOf("image-description"));
 }
 
 function generation() {
-  return sectionOf("image-generation").querySelector('[data-list="routable"]') ?? (() => { throw new Error("no list"); })();
+  return upperList(sectionOf("image-generation"));
 }
 
 /** The assist definition ids registered so far, in order. */
@@ -182,112 +185,154 @@ describe("Image Models: the skills name the tabs' routes", () => {
   });
 });
 
-const sectionOf = (kind: string) => document.querySelector(`[data-kind="${kind}"]`) as HTMLElement;
-const routableIn = (kind: string) => within(sectionOf(kind)).getByRole("list", { name: "Routable" });
-const rowIn = (kind: string, key: string) =>
-  (sectionOf(kind).querySelector(`[data-list-row="${key}"]`) as HTMLElement).closest('[role="listitem"]') as HTMLElement;
-const keysOf = (list: HTMLElement) => [...list.querySelectorAll("[data-list-row]")].map((node) => node.getAttribute("data-list-row"));
+const sectionOf = (kind: string) => {
+  const section = document.querySelector(`[data-kind="${kind}"]`);
+  if (!section) throw new Error(`no ${kind} section`);
+  return section as HTMLElement;
+};
+const routableIn = (kind: string) => upperList(sectionOf(kind));
+// The same model can be on two lists of the Vision tab, so a row is found inside its kind's section.
+const rowIn = (kind: string, key: string) => sectionOf(kind).querySelector(`[data-routing-row="${key}"]`) as HTMLElement;
+const pressIn = (kind: string, key: string, name: string) => fireEvent.click(within(rowIn(kind, key)).getByRole("button", { name }));
 
 function calls(method: string): Array<Record<string, unknown>> {
   return state.gateway.request.mock.calls.filter(([m]) => m === method).map(([, params]) => params as Record<string, unknown>);
 }
 
-function setLists(purpose: "image-generation" | "image-description" | "video-description", lists: PurposeLists) {
-  (state.purposes as ModelPurposes).purposes[purpose].lists = lists;
+type VisionKind = "image-generation" | "image-description" | "video-description" | "pdf-reading";
+
+function setLists(purpose: VisionKind, lists: PurposeLists) {
+  const answers = (state.purposes as ModelPurposes).purposes;
+  answers[purpose] = { ...(answers[purpose] ?? { providers: [] }), lists };
 }
 
-const CODEX = listRow({ key: "openai-codex/gpt-image-2", provider: "openai-codex", id: "gpt-image-2", name: "ChatGPT image", accountKind: "subscription" });
-const OPENAI = listRow({ key: "openai/gpt-image-2", provider: "openai", id: "gpt-image-2", name: "GPT Image 2", accountKind: "api" });
-const GOOGLE = listRow({ key: "google/imagen-5", provider: "google", id: "imagen-5", name: "Imagen 5", accountKind: "api" });
-const VISION_A = listRow({ key: "anthropic/claude-5-sonnet", provider: "anthropic", id: "claude-5-sonnet", name: "Claude 5 Sonnet", accountKind: "subscription" });
-const VISION_B = listRow({ key: "google/gemini-3.8-flash", provider: "google", id: "gemini-3.8-flash", name: "Gemini 3.8 Flash", accountKind: "api" });
-const VIDEO_A = listRow({ key: "google/gemini-3.8-flash", provider: "google", id: "gemini-3.8-flash", name: "Gemini 3.8 Flash", accountKind: "api" });
-const VIDEO_B = listRow({ key: "moonshot/kimi-video", provider: "moonshot", id: "kimi-video", name: "Kimi video", accountKind: "api" });
+const CODEX = listRow({ key: "openai-codex/gpt-image-2", provider: "openai-codex", id: "gpt-image-2", name: "ChatGPT image", accountKind: "subscription", billing: "in_your_plan", decidedBy: "nothing" });
+const OPENAI = listRow({ key: "openai/gpt-image-2", provider: "openai", id: "gpt-image-2", name: "GPT Image 2", accountKind: "api", billing: "pay_per_use", decidedBy: "nothing" });
+const GOOGLE = listRow({ key: "google/imagen-5", provider: "google", id: "imagen-5", name: "Imagen 5", accountKind: "api", billing: "pay_per_use", decidedBy: "account" });
+const VISION_A = listRow({ key: "anthropic/claude-5-sonnet", provider: "anthropic", id: "claude-5-sonnet", name: "Claude 5 Sonnet", accountKind: "subscription", billing: "in_your_plan" });
+const VISION_B = listRow({ key: "google/gemini-3.8-flash", provider: "google", id: "gemini-3.8-flash", name: "Gemini 3.8 Flash", accountKind: "api", billing: "pay_per_use" });
+const VIDEO_A = listRow({ key: "google/gemini-3.8-flash", provider: "google", id: "gemini-3.8-flash", name: "Gemini 3.8 Flash", accountKind: "api", billing: "pay_per_use" });
+const VIDEO_B = listRow({ key: "moonshot/kimi-video", provider: "moonshot", id: "kimi-video", name: "Kimi video", accountKind: "subscription", billing: "in_your_plan", decidedBy: "blocked" });
+const PDF_A = listRow({ key: "anthropic/claude-5-sonnet", provider: "anthropic", id: "claude-5-sonnet", name: "Claude 5 Sonnet", accountKind: "subscription", billing: "in_your_plan" });
 
 describe("Image Models: image generation, on the Generation tab", () => {
   beforeEach(() => {
     setLists("image-generation", kindLists([CODEX, OPENAI], [GOOGLE]));
   });
 
-  it("draws the models in the order a call tries them, the sign-in's image model among them, and no Automatic card", async () => {
+  it("draws the models in the order a call tries them, the sign-in's image model among them, and says which draws now", async () => {
     renderPage(GENERATION_PATH);
     await waitFor(() => routableIn("image-generation"));
-    expect(keysOf(routableIn("image-generation"))).toEqual(["openai-codex/gpt-image-2", "openai/gpt-image-2"]);
+    expect(keysIn(routableIn("image-generation"))).toEqual(["openai-codex/gpt-image-2", "openai/gpt-image-2"]);
     expect(within(rowIn("image-generation", CODEX.key)).getByText("Subscription")).toBeTruthy();
+    expect(within(rowIn("image-generation", CODEX.key)).getByText("In your plan")).toBeTruthy();
     expect(within(rowIn("image-generation", OPENAI.key)).getByText("API")).toBeTruthy();
-    expect(within(within(sectionOf("image-generation")).getByRole("list", { name: "Not routable" })).getByText("Imagen 5")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /^Automatic/ })).toBeNull();
+    expect(within(lowerList(sectionOf("image-generation"))).getByText("Imagen 5")).toBeTruthy();
+    const now = within(sectionOf("image-generation")).getByRole("group", { name: "Right now" });
+    expect(now.getAttribute("data-right-now")).toBe(CODEX.key);
+    expect(within(now).getByText(/If it cannot serve: GPT Image 2/)).toBeTruthy();
   });
 
-  it("greys out a model whose provider cannot serve, says why and links to Providers", async () => {
-    setLists("image-generation", kindLists([CODEX, listRow({ ...OPENAI, usable: false, reason: "not-connected" })], []));
+  it("draws no row for a provider that was never connected, and greys one whose account cannot serve", async () => {
+    setLists(
+      "image-generation",
+      kindLists([CODEX, listRow({ ...OPENAI, usable: false, reason: "unavailable" }), listRow({ ...GOOGLE, usable: false, reason: "not-connected" })], []),
+    );
     renderPage(GENERATION_PATH);
     await waitFor(() => routableIn("image-generation"));
+    expect(keysIn(routableIn("image-generation"))).toEqual([CODEX.key, OPENAI.key]);
     const row = rowIn("image-generation", OPENAI.key);
-    expect(within(row).getByText(/^Not connected\./)).toBeTruthy();
-    expect(within(row).getByRole("link", { name: "Providers" }).getAttribute("href")).toBe("/admin/providers");
+    expect(within(row).getByText(/^Its accounts can't be used right now\./)).toBeTruthy();
+    expect(within(row).getByRole("link", { name: "Open Providers" }).getAttribute("href")).toBe("/admin/providers");
+    expect(within(sectionOf("image-generation")).getByRole("link", { name: "Add a provider" })).toBeTruthy();
   });
 
-  it("writes both lists of image-generation when a model is moved, and never a config key", async () => {
+  it("says why a key's model is below the line, and asks before it is used automatically", async () => {
     renderPage(GENERATION_PATH);
     await waitFor(() => routableIn("image-generation"));
-    fireEvent.click(within(rowIn("image-generation", OPENAI.key)).getByRole("button", { name: /^Move up \(higher priority\)/ }));
+    expect(within(rowIn("image-generation", GOOGLE.key)).getByText(/Its account is off for this use/)).toBeTruthy();
+    pressIn("image-generation", GOOGLE.key, "Use automatically: Imagen 5");
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText(/Imagen 5, for making images/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Use it automatically" }));
     await waitFor(() =>
-      expect(calls("routing.kind.set")).toEqual([
-        { kind: "image-generation", routable: ["openai/gpt-image-2", "openai-codex/gpt-image-2"], notRoutable: ["google/imagen-5"] },
-      ]),
+      expect(calls("routing.model.setSwitch")).toEqual([{ kind: "image-generation", modelKey: GOOGLE.key, switch: "always" }]),
     );
     expect(patches()).toEqual([]);
   });
 
-  it("offers Reset to the default order only once the operator has placed something, and resets through routing.kind.reset", async () => {
+  it("writes the order of image-generation and no switch when a model is dragged, and never a config key", async () => {
+    renderPage(GENERATION_PATH);
+    await waitFor(() => routableIn("image-generation"));
+    fireEvent.keyDown(within(rowIn("image-generation", OPENAI.key)).getByRole("button", { name: "Reorder GPT Image 2" }), {
+      key: "ArrowUp",
+      altKey: true,
+    });
+    await waitFor(() =>
+      expect(calls("routing.kind.order.set")).toEqual([
+        { kind: "image-generation", order: ["openai/gpt-image-2", "openai-codex/gpt-image-2"] },
+      ]),
+    );
+    expect(calls("routing.model.setSwitch")).toEqual([]);
+    expect(patches()).toEqual([]);
+  });
+
+  it("offers Reset the order only once the operator has placed something, and resets through routing.kind.reset", async () => {
     const first = renderPage(GENERATION_PATH);
     await waitFor(() => routableIn("image-generation"));
-    expect(screen.queryByRole("button", { name: "Reset to the default order" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reset the order" })).toBeNull();
     first.unmount();
     setLists("image-generation", kindLists([CODEX, OPENAI], [GOOGLE], true));
     renderPage(GENERATION_PATH);
-    fireEvent.click(await screen.findByRole("button", { name: "Reset to the default order" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Reset the order" }));
     await waitFor(() => expect(calls("routing.kind.reset")).toEqual([{ kind: "image-generation" }]));
     expect(patches()).toEqual([]);
   });
 });
 
-describe("Image Models: image and video description, on the Vision tab", () => {
+describe("Image Models: images, video and PDFs, on the Vision tab", () => {
   beforeEach(() => {
     setLists("image-description", kindLists([VISION_A, VISION_B], []));
     setLists("video-description", kindLists([VIDEO_A], [VIDEO_B]));
   });
 
-  it("draws a list for images and a list of its own for video, each with its heading", async () => {
+  it("draws a list for images, one for video and one for PDFs, each with its heading, from one read", async () => {
+    setLists("pdf-reading", kindLists([PDF_A], []));
     renderPage(VISION_PATH);
     await waitFor(() => routableIn("image-description"));
     expect(screen.getByRole("heading", { level: 2, name: "Images" })).toBeTruthy();
     expect(screen.getByRole("heading", { level: 2, name: "Video" })).toBeTruthy();
-    expect(keysOf(routableIn("image-description"))).toEqual(["anthropic/claude-5-sonnet", "google/gemini-3.8-flash"]);
-    expect(keysOf(routableIn("video-description"))).toEqual(["google/gemini-3.8-flash"]);
-    expect(within(within(sectionOf("video-description")).getByRole("list", { name: "Not routable" })).getByText("Kimi video")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /^Automatic/ })).toBeNull();
-    // One read serves both lists.
+    expect(screen.getByRole("heading", { level: 2, name: "PDFs" })).toBeTruthy();
+    expect(keysIn(routableIn("image-description"))).toEqual(["anthropic/claude-5-sonnet", "google/gemini-3.8-flash"]);
+    expect(keysIn(routableIn("video-description"))).toEqual(["google/gemini-3.8-flash"]);
+    expect(keysIn(routableIn("pdf-reading"))).toEqual(["anthropic/claude-5-sonnet"]);
+    expect(within(lowerList(sectionOf("video-description"))).getByText("Kimi video")).toBeTruthy();
     expect(calls("models.purposes")).toHaveLength(1);
   });
 
-  it("writes each kind's own lists, and no config key", async () => {
+  it("draws no PDFs list while the runtime does not answer that kind", async () => {
     renderPage(VISION_PATH);
     await waitFor(() => routableIn("image-description"));
-    fireEvent.click(within(rowIn("image-description", VISION_A.key)).getByRole("button", { name: /^Make not routable/ }));
+    expect(screen.queryByRole("heading", { level: 2, name: "PDFs" })).toBeNull();
+    expect(document.querySelector('[data-kind="pdf-reading"]')).toBeNull();
+  });
+
+  it("writes each kind's own switch, and no config key", async () => {
+    setLists("pdf-reading", kindLists([PDF_A], []));
+    renderPage(VISION_PATH);
+    await waitFor(() => routableIn("image-description"));
+    pressIn("image-description", VISION_A.key, "Only when I pick it: Claude 5 Sonnet");
     await waitFor(() =>
-      expect(calls("routing.kind.set")).toEqual([
-        { kind: "image-description", routable: ["google/gemini-3.8-flash"], notRoutable: ["anthropic/claude-5-sonnet"] },
-      ]),
+      expect(calls("routing.model.setSwitch")).toEqual([{ kind: "image-description", modelKey: VISION_A.key, switch: "never" }]),
     );
-    fireEvent.click(within(rowIn("video-description", VIDEO_B.key)).getByRole("button", { name: /^Make routable/ }));
+    // In the plan: nothing can bill, so nothing asks. Only the operator's block kept it down, so the block is lifted.
+    pressIn("video-description", VIDEO_B.key, "Use automatically: Kimi video");
     await waitFor(() =>
-      expect(calls("routing.kind.set")[1]).toEqual({
-        kind: "video-description",
-        routable: ["google/gemini-3.8-flash", "moonshot/kimi-video"],
-        notRoutable: [],
-      }),
+      expect(calls("routing.model.setSwitch")[1]).toEqual({ kind: "video-description", modelKey: VIDEO_B.key, switch: null }),
+    );
+    pressIn("pdf-reading", PDF_A.key, "Only when I pick it: Claude 5 Sonnet");
+    await waitFor(() =>
+      expect(calls("routing.model.setSwitch")[2]).toEqual({ kind: "pdf-reading", modelKey: PDF_A.key, switch: "never" }),
     );
     expect(patches()).toEqual([]);
   });
@@ -300,7 +345,8 @@ describe("Image Models: image and video description, on the Vision tab", () => {
     renderPage(VISION_PATH);
     await waitFor(() => routableIn("video-description"));
     expect(within(rowIn("video-description", VIDEO_A.key)).getByText(/^Connected by a sign-in\./)).toBeTruthy();
-    expect(within(rowIn("video-description", VIDEO_B.key)).queryByText(/Providers/)).toBeNull();
+    expect(within(rowIn("video-description", VIDEO_B.key)).getByText(/^Ignored/)).toBeTruthy();
+    expect(within(rowIn("video-description", VIDEO_B.key)).queryByRole("link", { name: "Open Providers" })).toBeNull();
   });
 
   it("says when the config lists command-line describers that run first", async () => {

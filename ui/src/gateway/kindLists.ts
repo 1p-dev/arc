@@ -1,10 +1,19 @@
 import type { GatewayClient } from "@/gateway/client";
 
 /**
- * The two lists of a kind that is not chat (routable model lists plan, phase
- * 4), written to the routing store by `routing.kind.set` and
- * `routing.kind.reset`. The runtime owns the order: a page writes the rows it
- * shows, whole, and reads the answer back from `models.purposes`.
+ * The writes of a kind's page (the routing experience, section 05): a kind's
+ * ORDER and one model's SWITCH are two separate writes, so a drag never marks
+ * a row as allowed or blocked.
+ *
+ * - `routing.kind.order.set`: the rows used automatically, in the order the
+ *   operator left them. It sets no switch.
+ * - `routing.model.setSwitch`: one row's switch for the kind, "always" (used
+ *   automatically even when its account is kept out), "never" (only when
+ *   picked), or null (it follows its account again).
+ * - `routing.kind.reset`: the kind's default order, its switches cleared.
+ *
+ * The runtime owns the lists: a page writes, then reads the answer back from
+ * `models.purposes`.
  */
 
 export type ListedKind =
@@ -13,10 +22,14 @@ export type ListedKind =
   | "image-generation"
   | "image-description"
   | "video-description"
+  | "pdf-reading"
   | "transcription"
   | "spoken-replies"
   | "embedding"
   | "live-voice";
+
+/** A model's switch for one kind, as `routing.model.setSwitch` takes it. */
+export type ModelSwitch = "always" | "never" | null;
 
 type GatewayResponse = {
   ok: boolean;
@@ -54,23 +67,38 @@ function failure(res: GatewayResponse, fallback: string): Error {
   return new Error(res.error?.message ?? fallback);
 }
 
-/** Save both lists: row keys, in the order the operator left them. */
-export async function setKindLists(
+type WriteOptions = { confirmRebuild?: true };
+
+/** Save the order of the rows used automatically: row keys, first to last. Sets no switch. */
+export async function setKindOrder(
   gateway: GatewayClient,
   kind: ListedKind,
-  lists: { routable: string[]; notRoutable: string[] },
-  options: { confirmRebuild?: true } = {},
+  order: string[],
+  options: WriteOptions = {},
 ): Promise<void> {
-  const res = (await gateway.request("routing.kind.set", { kind, ...lists, ...options })) as GatewayResponse;
-  if (!res.ok) throw failure(res, "The lists were not saved");
+  const res = (await gateway.request("routing.kind.order.set", { kind, order, ...options })) as GatewayResponse;
+  if (!res.ok) throw failure(res, "The order was not saved");
+}
+
+/** Set one row's switch for the kind. */
+export async function setModelSwitch(
+  gateway: GatewayClient,
+  kind: ListedKind,
+  modelKey: string,
+  modelSwitch: ModelSwitch,
+  options: WriteOptions = {},
+): Promise<void> {
+  const res = (await gateway.request("routing.model.setSwitch", {
+    kind,
+    modelKey,
+    switch: modelSwitch,
+    ...options,
+  })) as GatewayResponse;
+  if (!res.ok) throw failure(res, "The change was not saved");
 }
 
 /** Return a kind to its default order. */
-export async function resetKindLists(
-  gateway: GatewayClient,
-  kind: ListedKind,
-  options: { confirmRebuild?: true } = {},
-): Promise<void> {
+export async function resetKindLists(gateway: GatewayClient, kind: ListedKind, options: WriteOptions = {}): Promise<void> {
   const res = (await gateway.request("routing.kind.reset", { kind, ...options })) as GatewayResponse;
   if (!res.ok) throw failure(res, "The order was not reset");
 }

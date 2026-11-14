@@ -157,7 +157,7 @@ Everything the operator configures or supervises about their installation lives 
 | `/admin` | Admin | The Admin landing page, and a directory of every page under it. |
 | `/admin/providers` | Providers | Connect AI providers (OAuth or API key) and manage their accounts. Drag to set the order, which decides which is tried first. |
 | `/admin/models` | Agent Models | The models agents use when no rule matches: the first answers, the rest are fallbacks. Sub-tabs `effort`, `routing`, `simulate` and `web-search` are their own routes. |
-| `/admin/images` | Image Models | Generation: the model that creates new images. Its Vision tab, the model that describes images agents are sent, is its own route, `/admin/images/vision`. |
+| `/admin/images` | Image Models | Generation: the model that creates new images. Its Vision tab, the models that describe the images, videos and PDFs agents are sent, is its own route, `/admin/images/vision`. |
 | `/admin/gateway` | Runtime | Connection details, live status, the Advanced and Development toggles, Flush Caches, Restart Runtime, and component versions. |
 | `/admin/background-tasks` | Background Tasks | The runtime's scheduled maintenance tasks: when each last ran, how long it took and whether it failed, with Pause, Resume and Run now on each. Where to look when something in the background seems slow or keeps failing. |
 | `/admin/resources` | Resources | Live machine health: memory, CPU, storage, pressure, browser and top processes. Where to look when something feels slow or full. |
@@ -188,7 +188,7 @@ Common ID-bearing routes the agent will want to build on the fly. Substitute the
 - **New chat with an agent** — `/chat/<agentId>` (blank chat, agent pre-selected; single segment; restores a concrete project when entered from All projects)
 - **Chat session** — `/chat/<sessionPath>` where `sessionPath = sessionKey.replace(/:/g, "/")` (starts `agent/…`, ≥3 segments; preserves All projects)
 - **Search scoped** — `/search?scope=sessions&pinned=1`
-- **Admin page** — `/admin/<page>` (see the Admin table above, or the `admin-ui-pages` skill for the complete list); the Agent Models sub-tabs are `/admin/models`, `/admin/models/effort`, `/admin/models/routing`, `/admin/models/simulate`, `/admin/models/web-search`; the Image Models tabs are `/admin/images` (Generation) and `/admin/images/vision` (Vision)
+- **Admin page** — `/admin/<page>` (see the Admin table above, or the `admin-ui-pages` skill for the complete list); the Agent Models sub-tabs are `/admin/models`, `/admin/models/effort`, `/admin/models/routing`, `/admin/models/simulate`, `/admin/models/web-search`; the Image Models tabs are `/admin/images` (Generation) and `/admin/images/vision` (Vision); the Voice Models tabs are `/admin/voice` (Speech), `/admin/voice/transcription`, `/admin/voice/calls` (Live calls) and `/admin/voice/health`
 
 ## Rules
 

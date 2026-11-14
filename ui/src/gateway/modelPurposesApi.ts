@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import type { AccountKind } from "@/lib/accountKind";
+import type { WireBillingPhrase } from "@/lib/billingPhrase";
 
 /**
  * `models.purposes`, the admin model pages' one read. For each job a model
@@ -116,7 +117,14 @@ export type PurposeListRow = {
   ignored?: true;
   /** The operator placed this row, rather than the catalogue's order leaving it there. */
   placed: boolean;
+  /** How the row bills, in one of the five phrases, in the runtime's ids (its canon `billing-phrase.ts`): read through `billingPhraseFromWire`. */
+  billing?: WireBillingPhrase;
+  /** The level that decided which list the row is in: off, allowed, the account, blocked, or nothing above. */
+  decidedBy?: DecidingLevel;
 };
+
+/** The levels of the routing rule, in the order they are asked (the runtime's canon `model-routability.ts`). */
+export type DecidingLevel = "off" | "allowed" | "account" | "blocked" | "nothing";
 
 /** A kind's two lists: the routable one in the order a call picks in, and the one never picked by itself. */
 export type PurposeLists = {
@@ -140,7 +148,11 @@ export type PurposeAnswer = {
 
 export type ModelPurposes = {
   revision: number;
-  purposes: Record<ModelPurpose, PurposeAnswer>;
+  /**
+   * Reading PDFs (`pdf-reading`) is a kind of its own on the resolver from the routing experience's lane 3; until the
+   * runtime answers it, the key is absent and Vision draws no PDFs list.
+   */
+  purposes: Record<ModelPurpose, PurposeAnswer> & { "pdf-reading"?: PurposeAnswer };
   /**
    * Live voice's lists (routable model lists plan, phase 7): the providers a live call for an agent with no voice of its
    * own can start on, in order. Not a purpose: a provider's models are chosen on the purposes above.

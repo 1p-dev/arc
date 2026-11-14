@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { Loader2 } from "lucide-react";
-import { useModelPurposes, type ModelPurpose, type ModelPurposesState } from "@/gateway/modelPurposesApi";
+import { useModelPurposes, type ModelPurposesState, type PurposeAnswer } from "@/gateway/modelPurposesApi";
+import type { ListedKind } from "@/gateway/kindLists";
 import { KindLists } from "@/components/settings/model-lists/KindLists";
 import { imagesTabPath, IMAGES_PAGE_LABEL, type ImagesTab } from "@/components/settings/image-tabs";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
@@ -8,19 +8,19 @@ import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { Notice, NoticeText } from "@/components/ui/notice";
 
-// Image Models has two tabs, and every list on them is two lists (routable model
-// lists plan, phase 5): the routable one is the order a call picks in, first row
-// first, and the next row serves when one cannot; the lower one is never picked
-// by itself and still works when a call names its model.
+// Image Models has two tabs, and every list on them is the routing list (the
+// routing experience, section 05, frames 3 and 4): "Right now", then the models
+// used automatically in the order a call tries them, the line, and the models
+// used only when a call names them.
 // - Generation: the models the image_generate tool creates images with. One
 //   order, whatever the chat model is, and the ChatGPT sign-in's image model is
 //   a row like any other;
-// - Vision: the models that describe the images an agent is sent, and the models
-//   that describe its videos, a list of its own.
-// Rows and the order are the runtime's (`models.purposes`: `image-generation`,
-// `image-description` and `video-description`, each with `lists`); a move writes
-// both lists (`routing.kind.set`) and Reset returns the catalogue's order. No
-// page here writes a config key.
+// - Vision: three lists down the page, each with its heading: the models that
+//   describe the images an agent is sent, its videos, and its PDFs.
+// Rows, places and order are the runtime's (`models.purposes`: `image-generation`,
+// `image-description`, `video-description` and `pdf-reading`, each with `lists`);
+// a drag writes the order and a move across the line one switch (`KindLists`).
+// A provider that was never connected has no row. No page here writes a config key.
 
 // One definition per tab, each registered by the list it describes, so the
 // assistant answers about the tab that is open.
@@ -36,11 +36,12 @@ const GENERATION_ASSIST_DEF = defineAssist({
       "operator's choice. Generating is a tool, not this page.",
   },
   summary:
-    "Admin → Image Models → Generation: the models the image-generation tool creates images with, in two " +
-    "lists. The routable list is the order they are tried in: the first model that can serve creates the " +
-    "image, and the next takes over when it fails. The Not routable list is never picked by itself. The order " +
-    "is the same whichever chat model is in use, and a ChatGPT sign-in's image model is a row like the others. " +
-    "Rows whose provider cannot serve are greyed out with the reason. A call that names its model is not " +
+    "Admin → Image Models → Generation: the models the image-generation tool creates images with. Right now " +
+    "names the model that would draw now. Used automatically is the order they are tried in: the first model " +
+    "that can serve creates the image, and the next takes over when it fails. Only when you pick it is never " +
+    "used by itself. The order is the same whichever chat model is in use, and a ChatGPT sign-in's image model " +
+    "is a row like the others. A provider that was never connected has no row; a row whose account cannot " +
+    "serve is greyed with the fix. A call that names its model is not " +
     `moved to another. The models that describe images are on the Vision tab (${imagesTabPath("vision")}). The ` +
     "assistant generates images and recommends models with its tools; the order is the operator's.",
   skills: ["ui-images"],
@@ -75,11 +76,12 @@ const VISION_ASSIST_DEF = defineAssist({
       "operator's choice. Describing is a tool, not this page.",
   },
   summary:
-    "Admin → Image Models → Vision: the models that describe an image or a video an agent is sent, each in two " +
-    "lists. The routable list is the order they are tried in: the first model that can serve describes it, and " +
-    "the next takes over when it fails. The Not routable list is never picked by itself. Images are only " +
-    "described when the chat model cannot see them; the image tool uses the same list. Rows whose provider " +
-    `cannot serve are greyed out with the reason. The models that create images are on the Generation tab (${imagesTabPath("generation")}). ` +
+    "Admin → Image Models → Vision: three lists, the models that describe an image, a video or a PDF an agent " +
+    "is sent. In each, Used automatically is the order they are tried in: the first model that can serve " +
+    "describes it, and the next takes over when it fails; Only when you pick it is never used by itself. " +
+    "Images are only described when the chat model cannot see them; the image tool uses the same list. A " +
+    "provider that was never connected has no row; a row whose account cannot serve is greyed with the fix. " +
+    `The models that create images are on the Generation tab (${imagesTabPath("generation")}). ` +
     "The assistant describes images and recommends models with its tools; the order is the operator's.",
   skills: ["ui-images"],
   panel: {
@@ -91,7 +93,7 @@ const VISION_ASSIST_DEF = defineAssist({
       id: "pick-image-understanding-model",
       label: "Which model should describe images?",
       prompt:
-        "Help me order the models that describe the images and videos my agents are sent, from the ones I have " +
+        "Help me order the models that describe the images, videos and PDFs my agents are sent, from the ones I have " +
         "connected, and explain when my chat model reads an image itself instead.",
     },
   ],
@@ -101,7 +103,7 @@ const VISION_ASSIST_DEF = defineAssist({
  * The open tab's list. The page (`pages/admin/AdminImages.tsx`) owns the
  * address, the strip and the header, whose description is the tab's
  * explanation, so Generation's one list carries no heading of its own; Vision
- * has two, which are named. Only the open tab is mounted.
+ * has three, which are named. Only the open tab is mounted.
  */
 export function ImagesSection({ tab }: { tab: ImagesTab }) {
   return (
@@ -116,45 +118,35 @@ export function ImagesSection({ tab }: { tab: ImagesTab }) {
   );
 }
 
-function Loading() {
-  return (
-    <div className="flex items-center gap-2 text-sm text-muted-foreground">
-      <Loader2 className="h-4 w-4 animate-spin" /> Loading models…
-    </div>
-  );
-}
-
-/** One kind's two lists, from `models.purposes`, with the heading that names them. */
+/** One kind's list, from `models.purposes`, with the heading that names it on a tab of several. */
 function KindSection({
-  purpose,
+  kind,
+  answer,
   state,
   heading,
   description,
   what,
-  routableHint,
-  notRoutableHint,
+  use,
+  label,
+  automaticHint,
   notice,
 }: {
-  purpose: Extract<ModelPurpose, "image-generation" | "image-description" | "video-description">;
+  kind: Extract<ListedKind, "image-generation" | "image-description" | "video-description" | "pdf-reading">;
+  answer: PurposeAnswer | undefined;
   state: ModelPurposesState;
   /** Absent on a tab with one list: the page's own header says what it is. */
   heading?: string;
   description?: ReactNode;
   what: string;
-  routableHint: ReactNode;
-  notRoutableHint: ReactNode;
+  use: string;
+  label: string;
+  automaticHint: ReactNode;
   notice?: ReactNode;
 }) {
   const { purposes, loading, error, refresh } = state;
-  const lists = purposes?.purposes[purpose]?.lists;
-  const id = `${purpose}-heading`;
+  const id = `${kind}-heading`;
   return (
-    <section
-      className="space-y-4"
-      aria-labelledby={heading ? id : undefined}
-      aria-label={heading ? undefined : what}
-      data-kind={purpose}
-    >
+    <section className="space-y-4" aria-labelledby={heading ? id : undefined} aria-label={heading ? undefined : label} data-kind={kind}>
       {heading ? (
         <div>
           <h2 id={id} className="text-lg font-semibold">
@@ -164,18 +156,18 @@ function KindSection({
         </div>
       ) : null}
       {notice}
-      {loading && !purposes ? (
-        <Loading />
-      ) : error && !purposes ? (
+      {error && !purposes ? (
         <p className="text-sm text-destructive">{error}</p>
       ) : (
         <KindLists
-          kind={purpose}
-          lists={lists}
+          kind={kind}
+          lists={answer?.lists}
+          loading={loading && !purposes}
           refresh={refresh}
           what={what}
-          routableHint={routableHint}
-          notRoutableHint={notRoutableHint}
+          use={use}
+          label={label}
+          automaticHint={automaticHint}
         />
       )}
     </section>
@@ -185,41 +177,47 @@ function KindSection({
 /**
  * Generation: the image-generation rows of every provider the runtime can call,
  * the ChatGPT sign-in's image model among them, in the order a call tries them.
- * A row whose provider is not connected, is switched off or has its model
- * ignored stays in its list, greyed with the reason.
  */
 function ImageGenerationList() {
   useAssistDefinition(GENERATION_ASSIST_DEF, "tab");
   const state = useModelPurposes();
   return (
     <KindSection
-      purpose="image-generation"
+      kind="image-generation"
+      answer={state.purposes?.purposes["image-generation"]}
       state={state}
       what="the image generation models"
-      routableHint="Tried first to last. The first model that can serve creates the image, and the next one takes over when it fails."
-      notRoutableHint="Never picked by itself or as a failover. Still creates an image when a call names it."
+      use="Making images"
+      label="Image generation models"
+      automaticHint="Tried in this order. The first that can serve creates the image."
     />
   );
 }
 
 /**
- * Vision: the models that describe the images an agent is sent, and, on a list
- * of its own, the models that describe its videos.
+ * Vision: the models that describe the images an agent is sent, then on lists
+ * of their own its videos and its PDFs. PDFs is a kind of its own from the
+ * routing experience's lane 3: while the runtime does not answer it, the list
+ * is not drawn.
  */
 function VisionLists() {
   useAssistDefinition(VISION_ASSIST_DEF, "tab");
   const state = useModelPurposes();
-  const custom = state.purposes?.purposes["image-description"]?.custom === true;
+  const answers = state.purposes?.purposes;
+  const custom = answers?.["image-description"]?.custom === true;
+  const pdfs = answers?.["pdf-reading"];
   return (
-    <div className="space-y-10">
+    <div className="space-y-12">
       <KindSection
-        purpose="image-description"
+        kind="image-description"
+        answer={answers?.["image-description"]}
         state={state}
         heading="Images"
         description="The models that describe an image an agent is sent when its chat model cannot see it, and the models the image tool uses. A chat model that sees images reads them itself."
         what="the image description models"
-        routableHint="Tried first to last. The first model that can serve describes the image, and the next one takes over when it fails."
-        notRoutableHint="Never picked by itself or as a failover."
+        use="Describing images"
+        label="Image description models"
+        automaticHint="Tried in this order. The first that can serve describes the image."
         notice={
           custom ? (
             <Notice>
@@ -232,15 +230,29 @@ function VisionLists() {
         }
       />
       <KindSection
-        purpose="video-description"
+        kind="video-description"
+        answer={answers?.["video-description"]}
         state={state}
         heading="Video"
         description="The models that describe a video an agent is sent. Only some providers read video, so the list is shorter."
         what="the video description models"
-        routableHint="Tried first to last. The first model that can serve describes the video, and the next one takes over when it fails."
-        notRoutableHint="Never picked by itself or as a failover."
+        use="Describing video"
+        label="Video description models"
+        automaticHint="Tried in this order. The first that can serve describes the video."
       />
+      {pdfs ? (
+        <KindSection
+          kind="pdf-reading"
+          answer={pdfs}
+          state={state}
+          heading="PDFs"
+          description="The models that read a PDF an agent is sent, when its chat model cannot read the file itself."
+          what="the PDF models"
+          use="Reading PDFs"
+          label="PDF models"
+          automaticHint="Tried in this order. The first that can serve reads the PDF."
+        />
+      ) : null}
     </div>
   );
 }
-

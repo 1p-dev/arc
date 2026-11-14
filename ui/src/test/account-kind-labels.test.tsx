@@ -32,7 +32,8 @@ import { ModelInfoModal } from "@/components/ModelInfoModal";
 import { ModelPickerModal } from "@/components/ModelPickerModal";
 import { ModelRoutingEditor } from "@/components/ModelRoutingEditor";
 import { collapseProviderRows, isSubscriptionServed, providerRow, resolveProviderFamily } from "@/components/modelProviders";
-import { ModelChoiceList } from "@/components/settings/model-lists/ModelChoiceList";
+import { RoutingList } from "@/components/routing-list/RoutingList";
+import { toRoutingRow } from "@/components/settings/model-lists/kind-rows";
 import { impliedBilling } from "@/lib/accountKind";
 import { accountKindFor, sharedAccountKind } from "@/lib/providerAccountKind";
 import type { ProviderMeta } from "@/monitors/hooks";
@@ -233,26 +234,21 @@ describe("the model info card", () => {
   });
 });
 
-describe("the admin model lists (Voice, Image, Embedding, Decision, Web Search)", () => {
-  it("label each provider group with the kind the runtime gives", () => {
+describe("the kind pages' lists (Voice, Image, Embedding, Decision, Web Search)", () => {
+  it("label each row with the kind the runtime gives, and none where it gives none", () => {
+    const rows = [
+      toRoutingRow({ key: `${INCLUDED}/included-transcribe`, provider: INCLUDED, id: "included-transcribe", name: "Included transcription", label: "Player One Provider", accountKind: "included", usable: true, placed: false }, "routable"),
+      toRoutingRow({ key: `${METERED.provider}/fixture-a`, provider: METERED.provider, id: "fixture-a", name: "Fixture A", accountKind: "api", usable: true, placed: false }, "routable"),
+      toRoutingRow({ key: "self-hosted/fixture-b", provider: "self-hosted", id: "fixture-b", name: "Fixture B", usable: true, placed: false }, "routable"),
+    ];
     render(
       <MemoryRouter>
-        <ModelChoiceList
-          label="Transcription models"
-          groups={[
-            { provider: INCLUDED, label: "Player One Provider", rows: [{ id: "included-transcribe", name: "Included" }], usable: true, accountKind: "included" },
-            { provider: METERED.provider, rows: [{ id: "fixture-a", name: "Fixture A" }], usable: true, accountKind: "api" },
-            { provider: "self-hosted", rows: [{ id: "fixture-b", name: "Fixture B" }], usable: true },
-          ]}
-          selected={null}
-          onPick={vi.fn()}
-          saving={null}
-          empty="Nothing"
-        />
+        <RoutingList rows={rows} onChange={vi.fn()} label="Transcription models" />
       </MemoryRouter>,
     );
-    expect(kindIn(screen.getByRole("region", { name: "Player One Provider" }))).toBe("Included");
-    expect(kindIn(screen.getByRole("region", { name: resolveProviderFamily(METERED.provider).label }))).toBe("API");
-    expect(kindIn(screen.getByRole("region", { name: resolveProviderFamily("self-hosted").label }))).toBeUndefined();
+    const row = (name: string) => screen.getByText(name).closest('[role="listitem"]');
+    expect(kindIn(row("Included transcription"))).toBe("Included");
+    expect(kindIn(row("Fixture A"))).toBe("API");
+    expect(kindIn(row("Fixture B"))).toBeUndefined();
   });
 });

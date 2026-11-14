@@ -1,18 +1,11 @@
 import type { GatewayClient } from "@/gateway/client";
 import { resolveProviderFamily } from "@/components/modelProviders";
-import type {
-  PurposeAnswer,
-  PurposeListRow,
-  PurposeProvider,
-  PurposeRow,
-  PurposeUnusableReason,
-} from "@/gateway/modelPurposesApi";
-import type { ModelChoiceGroup, ModelChoiceRow } from "./ModelChoiceList";
+import type { PurposeListRow, PurposeProvider, PurposeUnusableReason } from "@/gateway/modelPurposesApi";
 
 /**
- * Turning a `models.purposes` answer into the list's groups, and the one way
- * the admin model pages write a pick: a merge patch through `config.patch`,
- * against the config's current hash.
+ * The words of the admin model pages' rows, and the one way they write a pick
+ * that is a setting (a voice provider's model): a merge patch through
+ * `config.patch`, against the config's current hash.
  */
 
 /** The key a pick is saved and shown by: a `provider/model` ref. */
@@ -37,46 +30,6 @@ export function unusableText(reason: PurposeUnusableReason | undefined): string 
 /** The provider's name beside a row of a kind's list: the catalogue's label for it. */
 export function listRowProviderTitle(row: PurposeListRow): string {
   return row.label ?? resolveProviderFamily(row.provider).label;
-}
-
-export function purposeGroups(
-  answer: PurposeAnswer | undefined,
-  opts: {
-    facts?: (row: PurposeRow) => string[];
-  } = {},
-): ModelChoiceGroup[] {
-  return (answer?.providers ?? [])
-    .filter((provider) => provider.rows.length > 0)
-    .map((provider) => ({
-      provider: provider.provider,
-      ...(provider.label ? { label: provider.label } : {}),
-      rows: provider.rows.map(
-        (row): ModelChoiceRow => ({
-          id: row.id,
-          name: row.name,
-          ...(row.tagline ? { tagline: row.tagline } : {}),
-          ...(row.description ? { description: row.description } : {}),
-          ...(row.releasedAt ? { releasedAt: row.releasedAt } : {}),
-          ...(opts.facts ? { facts: opts.facts(row) } : {}),
-        }),
-      ),
-      ...(provider.default ? { defaultId: provider.default } : {}),
-      usable: provider.usable,
-      ...(provider.usable ? {} : { unusableText: unusableText(provider.reason) }),
-      ...(provider.accountKind ? { accountKind: provider.accountKind } : {}),
-    }));
-}
-
-/** The provider holding the saved choice, if any. */
-export function savedProvider(answer: PurposeAnswer | undefined): PurposeProvider | undefined {
-  return answer?.providers.find((provider) => provider.current !== undefined);
-}
-
-/** The card the saved choice lands on (the row the runtime uses for it), or null. */
-export function selectedChoice(answer: PurposeAnswer | undefined): { provider: string; id: string } | null {
-  const provider = savedProvider(answer);
-  const row = provider?.current?.row;
-  return provider && row ? { provider: provider.provider, id: row } : null;
 }
 
 /** The provider's name for a setting: its setting id when it has one. */

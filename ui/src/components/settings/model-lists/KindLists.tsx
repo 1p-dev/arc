@@ -1,78 +1,82 @@
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
-import { AccountKindLabel } from "@/components/AccountKindLabel";
-import { resolveProviderFamily } from "@/components/modelProviders";
-import { RoutableLists } from "@/components/RoutableLists";
+import { BillingConfirmDialog } from "@/components/routing-list/BillingConfirmDialog";
+import { RoutingList } from "@/components/routing-list/RoutingList";
+import type { RoutingMove, RoutingRow } from "@/components/routing-list/types";
 import { Button } from "@/components/ui/button";
 import { useGateway } from "@/gateway/hooks";
-import { KindListsNeedConfirmation, resetKindLists, setKindLists, type ListedKind } from "@/gateway/kindLists";
+import {
+  KindListsNeedConfirmation,
+  resetKindLists,
+  setKindOrder,
+  setModelSwitch,
+  type ListedKind,
+} from "@/gateway/kindLists";
 import type { PurposeListRow, PurposeLists } from "@/gateway/modelPurposesApi";
-import { availabilityPresentation, availabilityToneClasses, UNAVAILABLE_CONFIG_ROW_CLASSES } from "@/lib/modelAvailability";
-import type { RoutableListsValue } from "@/lib/routableListMove";
-import { cn } from "@/lib/utils";
-import { listRowProviderTitle, saveErrorText, unusableText } from "./purposes";
+import { writeForMove } from "./kind-moves";
+import { hasAccount, PROVIDERS_PATH, rowBilling, servingRows, shownListRows, toRoutingRow } from "./kind-rows";
+import { listRowProviderTitle, saveErrorText } from "./purposes";
+import { RightNow } from "./RightNow";
 
 /**
- * The two lists of a kind that is not chat, drawn once for the Decision Models
- * and Web Search pages (routable model lists plan, phase 4). The order of the
- * upper list is the order a call picks in: the first row that can serve, and
- * the next when it fails. The lower list is never picked by itself, and still
- * works when a call names it. A page gives the rows' lists from
- * `models.purposes` and what it adds under a row (a Test button); this writes
- * both lists whole through `routing.kind.set`, and a reset returns the order to
- * the catalogue's. A row that cannot serve stays in its list, greyed with the
- * reason: this is a configuration surface, so the grey informs and never blocks.
+ * A kind's page body (the routing experience, section 05, "A kind's page"):
+ * "Right now", then the one routing list every routing page draws, Agent
+ * Models' list, with the line between what is used automatically and what is
+ * used only when picked. The rows and their places are the runtime's answer
+ * (`models.purposes`); a row whose provider was never connected is not drawn,
+ * and "Add a provider" sits under the list instead.
+ *
+ * A move writes the kind's ORDER or one model's SWITCH, never both lists whole
+ * (`kind-moves.ts`). Anything that can add to a bill asks once first. A bound
+ * kind (embeddings) may be refused until the operator confirms a rebuild:
+ * `confirmWrite` asks, and the same writes go again with the confirmation.
  */
-
-type Item = { id: string; row: PurposeListRow };
-
-const IGNORED_CHIP = availabilityPresentation(
-  { state: "unavailable", level: "model", reason: "model_ignored", source: "operator" },
-  0,
-)?.chip;
-
-function toItems(rows: PurposeListRow[]): Item[] {
-  return rows.map((row) => ({ id: row.key, row }));
-}
 
 type Props = {
   kind: ListedKind;
   lists: PurposeLists | undefined;
+  /** True until the runtime has answered: the list holds its space, then a skeleton after 300 ms. */
+  loading?: boolean;
   /** Ask `models.purposes` again, as after a write. */
   refresh: () => Promise<void>;
   /** What the rows are, for the toast on a failed save: "the decision models". */
   what: string;
-  routableHint: ReactNode;
-  notRoutableHint: ReactNode;
-  routableEmpty?: ReactNode;
-  /** Something under a row, such as a Test button and its result. */
+  /** What the kind is used for, in the dialog that asks before a row can bill: "Making images". */
+  use: string;
+  /** Names the lists for assistive technology: "Image generation models". */
+  label: string;
+  automaticHint?: ReactNode;
+  pickedHint?: ReactNode;
+  automaticEmpty?: ReactNode;
+  /** Draws "Right now" above the list. Default true. */
+  rightNow?: boolean;
+  /** What "Right now" says when no row used automatically can serve. */
+  rightNowEmpty?: ReactNode;
+  /** What a page adds in a row, before its billing chip (a voice model, "Built on this"). */
+  renderControls?: (row: PurposeListRow) => ReactNode;
+  /** What a page adds under a row (a Test line). */
   renderFooter?: (row: PurposeListRow) => ReactNode;
-  /**
-   * A write the runtime refuses until the operator confirms (embeddings: a new first model rebuilds the memory index).
-   * Answer whether they did; the same write is then sent again with the confirmation, and a no leaves the lists as they were.
-   */
+  /** A write the runtime refuses until the operator confirms (embeddings). Answer whether they did. */
   confirmWrite?: (need: KindListsNeedConfirmation) => Promise<boolean>;
 };
 
-export function KindLists({
-  kind,
-  lists,
-  refresh,
-  what,
-  routableHint,
-  notRoutableHint,
-  routableEmpty,
-  renderFooter,
-  confirmWrite,
-}: Props) {
+type Asking = { row: PurposeListRow; resolve: (yes: boolean) => void };
+
+export function KindLists(props: Props) {
+  const { kind, lists, refresh, what, confirmWrite } = props;
   const gateway = useGateway();
-  // The lists as the operator left them, held until the runtime's answer has caught up.
-  const [pending, setPending] = useState<RoutableListsValue<Item> | null>(null);
+  // The rows as the operator left them, held until the runtime's answer has caught up.
+  const [pending, setPending] = useState<RoutingRow[] | null>(null);
   const [busy, setBusy] = useState(false);
-  const shown = useMemo<RoutableListsValue<Item>>(
-    () => pending ?? { routable: toItems(lists?.routable ?? []), notRoutable: toItems(lists?.notRoutable ?? []) },
-    [pending, lists],
+  const [asking, setAsking] = useState<Asking | null>(null);
+
+  const shown = useMemo(() => shownListRows(lists), [lists]);
+  const byKey = useMemo(() => new Map(shown.map((entry) => [entry.row.key, entry.row] as const)), [shown]);
+  const rows = useMemo(() => pending ?? shown.map((entry) => toRoutingRow(entry.row, entry.place)), [pending, shown]);
+  const anyHidden = useMemo(
+    () => [...(lists?.routable ?? []), ...(lists?.notRoutable ?? [])].some((row) => !hasAccount(row)),
+    [lists],
   );
 
   const write = useCallback(
@@ -83,7 +87,7 @@ export function KindLists({
           await run();
         } catch (err) {
           if (!(err instanceof KindListsNeedConfirmation) || !confirmWrite) throw err;
-          // The runtime wants the operator's say first: ask, and send the same write again only on a yes.
+          // The runtime wants the operator's say first: ask, and send the same writes again only on a yes.
           if (!(await confirmWrite(err))) return;
           await run(true);
         }
@@ -98,83 +102,88 @@ export function KindLists({
     [confirmWrite, refresh, what],
   );
 
-  const onChange = useCallback(
-    (next: RoutableListsValue<Item>) => {
-      setPending(next);
-      void write((confirmRebuild) =>
-        setKindLists(
-          gateway,
-          kind,
-          {
-            routable: next.routable.map((item) => item.id),
-            notRoutable: next.notRoutable.map((item) => item.id),
-          },
-          { confirmRebuild },
-        ),
-      );
-    },
-    [gateway, kind, write],
-  );
+  const askBilling = useCallback((row: PurposeListRow) => new Promise<boolean>((resolve) => setAsking({ row, resolve })), []);
+  const answer = (yes: boolean) => {
+    asking?.resolve(yes);
+    setAsking(null);
+  };
 
-  return (
-    <div className="space-y-3">
-      {lists?.customised ? (
-        <div className="flex justify-end">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={busy}
-            onClick={() => void write((confirmRebuild) => resetKindLists(gateway, kind, { confirmRebuild }))}
-          >
-            Reset to the default order
-          </Button>
-        </div>
-      ) : null}
-      <RoutableLists
-        routable={shown.routable}
-        notRoutable={shown.notRoutable}
-        onChange={onChange}
-        getLabel={(item) => `${item.row.name}, ${listRowProviderTitle(item.row)}`}
-        disabled={busy}
-        routableHint={routableHint}
-        notRoutableHint={notRoutableHint}
-        routableEmpty={routableEmpty}
-        rowClassName={(item) => (item.row.usable ? undefined : UNAVAILABLE_CONFIG_ROW_CLASSES)}
-        renderFooter={renderFooter ? (item) => renderFooter(item.row) : undefined}
-        renderRow={(item) => <ListRow row={item.row} />}
-      />
-    </div>
-  );
-}
+  const onChange = async (next: RoutingRow[], move: RoutingMove) => {
+    const row = byKey.get(move.id);
+    if (!row) return;
+    const planned = writeForMove(move, next, row);
+    if (planned.write === "none") return;
+    if (planned.write === "switch" && planned.asks && !(await askBilling(row))) return;
+    setPending(next);
+    const options = (confirmRebuild?: true) => (confirmRebuild ? { confirmRebuild } : {});
+    await write(async (confirmRebuild) => {
+      if (planned.write === "switch") {
+        await setModelSwitch(gateway, kind, planned.key, planned.modelSwitch, options(confirmRebuild));
+      }
+      if (planned.order) await setKindOrder(gateway, kind, planned.order, options(confirmRebuild));
+    });
+  };
 
-function ListRow({ row }: { row: PurposeListRow }) {
-  const family = resolveProviderFamily(row.provider);
-  const title = listRowProviderTitle(row);
-  return (
-    <div className="flex min-w-0 flex-col gap-0.5" data-list-row={row.key}>
-      <div className="flex flex-wrap items-center gap-1.5 text-sm">
-        {family.logo ? <img src={family.logo} alt="" className="h-4 w-4 shrink-0 rounded-sm" /> : null}
-        <span className="font-medium">{row.name}</span>
-        {title !== row.name ? <span className="text-xs text-muted-foreground">{title}</span> : null}
-        <AccountKindLabel kind={row.accountKind} />
-        {row.ignored && IGNORED_CHIP ? (
-          <span
-            title={IGNORED_CHIP.title}
-            className={cn("rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none", availabilityToneClasses(IGNORED_CHIP.tone))}
-          >
-            {IGNORED_CHIP.text}
-          </span>
-        ) : null}
+  const resetAction = lists?.customised ? (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      disabled={busy}
+      onClick={() => void write((confirmRebuild) => resetKindLists(gateway, kind, confirmRebuild ? { confirmRebuild } : {}))}
+    >
+      Reset the order
+    </Button>
+  ) : undefined;
+
+  const footer =
+    anyHidden || shown.length === 0 ? (
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm text-muted-foreground" data-add-provider>
+        <p>More models come with providers you have not connected.</p>
+        <Button asChild variant="secondary" size="sm">
+          <Link to={PROVIDERS_PATH}>Add a provider</Link>
+        </Button>
       </div>
-      {row.usable || row.ignored ? null : (
-        <p className="text-xs text-muted-foreground">
-          {unusableText(row.reason)}{" "}
-          <Link to="/admin/providers" className="underline underline-offset-2 hover:text-foreground">
-            Providers
-          </Link>
-        </p>
-      )}
+    ) : undefined;
+
+  // A page draws its additions from the runtime's row, not the list's.
+  const withSource = (render: ((row: PurposeListRow) => ReactNode) | undefined) =>
+    render
+      ? (row: RoutingRow) => {
+          const source = byKey.get(row.id);
+          return source ? render(source) : null;
+        }
+      : undefined;
+
+  const asked = asking?.row;
+  const askedPhrase = asked ? rowBilling(asked) : undefined;
+  return (
+    <div className="space-y-6" data-kind-lists={kind}>
+      {props.rightNow === false || props.loading ? null : <RightNow serving={servingRows(lists)} empty={props.rightNowEmpty} />}
+      <RoutingList
+        rows={rows}
+        onChange={(next, move) => void onChange(next, move)}
+        loading={props.loading}
+        disabled={busy}
+        label={props.label}
+        automaticHint={props.automaticHint}
+        pickedHint={props.pickedHint}
+        automaticEmpty={props.automaticEmpty}
+        automaticAction={resetAction}
+        renderControls={withSource(props.renderControls)}
+        renderFooter={withSource(props.renderFooter)}
+        footer={footer}
+      />
+      {asked && (askedPhrase === "per_use" || askedPhrase === "plan_extra") ? (
+        <BillingConfirmDialog
+          open
+          onOpenChange={(open) => (open ? undefined : answer(false))}
+          biller={listRowProviderTitle(asked)}
+          phrase={askedPhrase}
+          uses={[{ label: `${asked.name}, for ${props.use.toLowerCase()}` }]}
+          onConfirm={() => answer(true)}
+        />
+      ) : null}
     </div>
   );
 }

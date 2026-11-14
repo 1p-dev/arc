@@ -202,12 +202,12 @@ const PAGE_HEADERS: Record<SettingsTab, { icon: typeof Globe; title: string; des
   Memory: {
     icon: Binary,
     title: "Embedding Models",
-    description: "The model that turns text into embeddings, lists of numbers that let text be compared by meaning. This installation's default for anything that embeds.",
+    description: "The models that turn text into embeddings, lists of numbers that let text be compared by meaning, in the order they are tried for a new search index.",
   },
   Decision: {
     icon: Scale,
     title: "Decision Models",
-    description: "The model the decide tool asks typed questions with, answered with probabilities, when a call names none.",
+    description: "The models the decide tool asks typed questions with, answered with probabilities, in the order they are tried when a call names none.",
   },
   Search: {
     icon: Globe,

@@ -82,7 +82,7 @@ Generated from commit `28ac56937` by `scripts/docs/generate-ui-routes.py`, which
 | `/admin/decision-models` | Admin > Models > Decision Models | none | The model the decide tool answers typed questions with when a call names none. |
 | `/admin/models` | Admin > Models > Agent Models | none | The model chain agents use when no routing rule matches. |
 | `/admin/providers` | Admin > Models > Providers | none | Connected AI services, signed-in accounts, and the order they are tried in. |
-| `/admin/voice` | Admin > Models > Voice Models | none | The installation's voice models: spoken replies, narration, file and live-call transcription, and Fast voice. |
+| `/admin/voice` | Admin > Models > Voice Models | none | Speech: the voice providers spoken replies and narration are tried in, each with the model it speaks with. |
 
 ### Communications
 
@@ -125,7 +125,7 @@ The Admin menu, the Admin overview page and the Admin search box are all rendere
 
 ## Routes with no menu row
 
-53 routes. A tab below a page is a route of its own, with its own history entry, so every one of these can be linked, bookmarked and shared. Sorted by route.
+55 routes. A tab below a page is a route of its own, with its own history entry, so every one of these can be linked, bookmarked and shared. Sorted by route.
 
 | Route | How it is reached | Page |
 |---|---|---|
@@ -148,7 +148,9 @@ The Admin menu, the Admin overview page and the Admin search box are all rendere
 | `/admin/search/runs` | A tab on Admin > Memory > Chat Index. | The last fifty indexing runs with outcome, duration and counts. |
 | `/admin/usage/calls` | A tab on Admin > Installation > Usage. | One row per call external apps made through the LLM endpoints. |
 | `/admin/vault/*` | Tabs on Admin > Security > Vault, and an item card there. | The Vault tabs `items`, `requests` and `activity`, and one item at `/admin/vault/<itemId>` with `overview`, `requests` and `activity` under it. |
+| `/admin/voice/calls` | A tab on Admin > Models > Voice Models. | Live calls: the providers a call starts on, in order, with the models each listens and speaks with, and Fast voice. |
 | `/admin/voice/health` | A tab on Admin > Models > Voice Models. | Health and agents: the voice checks and each agent's voice, which is set on the agent's page. |
+| `/admin/voice/transcription` | A tab on Admin > Models > Voice Models. | Transcription: the models voice notes, recordings and audio attachments are transcribed with, in order. |
 | `/agents/:name/*` | An agent card in the gallery. | One agent. Tabs are `info` (the bare route, labelled with the agent's name), `workspace`, `skills`, `settings`, `projects` and `advanced`; Info, Skills, Settings and Advanced take a second segment: Info `role` (the bare tab), `instructions` or `strengths`; Skills `select` (the bare tab) or `import`; Settings `permissions` (the bare tab, except for the reserved Engram agent, whose Settings tab is Models alone), `models`, `voice` or `memory`; Advanced `tools` (the bare tab), `prompt` or `dangerous`. A deep link opens the tab and section it names; older links (`/advanced/permissions`, `/advanced/models`, `/advanced/voice`, `/advanced/memory`, `/skills/strengths`, `/info/agents`) are rewritten to their new place. |
 | `/agents/all` | **All agents** in the agent gallery's **...** menu. | `ALL-AGENTS.md`, the instructions loaded for every agent on the site. |
 | `/agents/tag/:tag` | A tag tab on the agent gallery. | The agent gallery filtered to one tag. |

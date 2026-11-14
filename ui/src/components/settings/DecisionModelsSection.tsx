@@ -1,5 +1,4 @@
 import { useCallback, useState } from "react";
-import { Loader2 } from "lucide-react";
 import { useGateway } from "@/gateway/hooks";
 import { type PurposeListRow, useModelPurposes } from "@/gateway/modelPurposesApi";
 import { KindLists } from "@/components/settings/model-lists/KindLists";
@@ -8,22 +7,18 @@ import { ModelTestLine, type ModelTestState } from "@/components/settings/model-
 import { listRowProviderTitle, unusableText } from "@/components/settings/model-lists/purposes";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
-import { Notice, NoticeText } from "@/components/ui/notice";
 
 // Admin > Decision Models: the models the decide tool answers with when a call
-// names none, as two lists (routable model lists plan, phase 4). The upper list
-// is the order the judge tries them in: the first model that can serve answers,
-// and the next takes over when it fails. The lower list is never picked by
-// itself, and still answers a call that names its model. Rows and the order are
-// the runtime's (`models.purposes`, `judgement`: `lists`); a move writes both
-// lists (`routing.kind.set`), and Reset returns the catalogue's order. A switched
-// off provider or an ignored model is passed over, and says so.
+// names none, on the routing list (the routing experience, section 05, frame 3):
+// "Right now", then the models used automatically in the order the judge tries
+// them, the line, and the models used only when a call names them. Rows, places
+// and order are the runtime's (`models.purposes`, `judgement`: `lists`); a drag
+// writes the order and a move across the line one model's switch (`KindLists`).
+// A provider that was never connected has no row.
 //
-// Each row carries a Test button: one real yes-or-no question to that model
+// Each row carries a Test line: one real yes-or-no question to that model
 // through the judge's own path (`judge.probe`), answered with the reply and the
 // time, or the reason it could not answer. A test writes nothing.
-
-const NEEDS_PROVIDER = "Needs a decision model provider connected under Admin > Providers.";
 
 const DECISION_ASSIST_DEF = defineAssist({
   id: "settings-decision-models",
@@ -36,11 +31,12 @@ const DECISION_ASSIST_DEF = defineAssist({
   },
   summary:
     "Admin → Decision Models: the models the decide tool answers typed questions with when a call names " +
-    "none, in two lists. The routable list is the order the judge tries them in: the first model that can " +
-    "serve answers, and the next takes over when it fails. The Not routable list is never picked by itself. " +
-    "Rows whose provider cannot serve are greyed with the reason. A call that pins a model still wins. Each " +
-    "model has a Test button that sends it one real question and shows the reply and the time, or why it " +
-    "could not answer.",
+    "none. Right now names the model that would answer now and the one that takes over. Used automatically " +
+    "is the order the judge tries them in: the first model that can serve answers, and the next takes over " +
+    "when it fails. Only when you pick it is never used by itself. A provider that was never connected has " +
+    "no row; a row whose account cannot serve is greyed with the fix. A call that pins a model still wins. " +
+    "Each model has a Test button that sends it one real question and shows the reply and the time, or why " +
+    "it could not answer.",
   skills: ["ui-decision-models"],
   panel: {
     autoOpen: true,
@@ -65,9 +61,6 @@ export function DecisionModelsSection() {
   const { purposes, loading, error, refresh } = useModelPurposes();
   // Each row's last Test, by `provider/model`.
   const [tests, setTests] = useState<Record<string, ModelTestState>>({});
-  const lists = purposes?.purposes.judgement.lists;
-  const anyRow = (lists?.routable.length ?? 0) + (lists?.notRoutable.length ?? 0) > 0;
-  const serves = lists?.routable.some((row) => row.usable) ?? false;
 
   const test = useCallback(
     async (row: PurposeListRow) => {
@@ -78,47 +71,26 @@ export function DecisionModelsSection() {
     [gw],
   );
 
-  if (loading && !purposes) {
-    return (
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Loader2 className="h-4 w-4 animate-spin" /> Loading models…
-      </div>
-    );
-  }
   if (error && !purposes) {
     return <p className="text-sm text-destructive">{error}</p>;
   }
 
   return (
-    <section className="space-y-4" aria-labelledby="decision-models-heading">
-      <div>
-        <h2 id="decision-models-heading" className="text-lg font-semibold">
-          Decision models
-        </h2>
-        <p className="text-sm text-muted-foreground mt-1">
-          The models your agents and automations ask typed questions about a piece of text (which option fits, where
-          it sits on a scale, whether a statement is true), answered with probabilities in well under a second. The
-          first model in the routable list that can serve answers, and the next one does when it fails. A call that
-          names its own model still uses that one.
-        </p>
-      </div>
-      {!anyRow || !serves ? (
-        <Notice>
-          <NoticeText>{NEEDS_PROVIDER}</NoticeText>
-        </Notice>
-      ) : null}
+    <section className="space-y-6" aria-label="Decision models">
       <KindLists
         kind="judgement"
-        lists={lists}
+        lists={purposes?.purposes.judgement.lists}
+        loading={loading && !purposes}
         refresh={refresh}
         what="the decision models"
-        routableHint="Tried first to last. The first model that can serve answers, and the next one takes over when it fails."
-        notRoutableHint="Never picked by itself or as a failover. Still answers a call that names it."
+        use="Decisions"
+        label="Decision models"
+        rightNowEmpty="Nothing answers right now. Connect a provider that answers decisions on the Providers page, or move a model up."
         renderFooter={(row) => (
           <ModelTestLine
             label={`Test ${row.name}, ${listRowProviderTitle(row)}`}
             state={tests[row.key]}
-            disabledReason={row.usable ? undefined : row.ignored ? undefined : unusableText(row.reason)}
+            disabledReason={row.usable || row.ignored ? undefined : unusableText(row.reason)}
             onTest={() => void test(row)}
           />
         )}

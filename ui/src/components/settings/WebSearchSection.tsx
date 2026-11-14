@@ -1,19 +1,18 @@
-import { Loader2 } from "lucide-react";
 import { useModelPurposes } from "@/gateway/modelPurposesApi";
 import { KindLists } from "@/components/settings/model-lists/KindLists";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
-// Agent Models > Web Search: the search providers the web_search tool uses, as
-// two lists (routable model lists plan, phase 4). The upper list is the order
-// they are tried in: the first that can serve searches, and when it fails the
-// next does and the answer says so. The lower list is never picked by itself.
-// Rows and the order are the runtime's (`models.purposes`, `web-search`:
-// `lists`); a move writes both lists (`routing.kind.set`), and Reset returns the
-// default order. Every search provider runs on its provider's one connection
-// from the Providers page, so a provider that cannot serve says why in that
-// connection's words. A provider that needs no key (DuckDuckGo) is a row like
-// the others, last by default.
+// Agent Models > Web Search: the search providers the web_search tool uses, on
+// the routing list (the routing experience, section 05, frame 3): "Right now",
+// then the providers used automatically in the order they are tried (the first
+// that can serve searches, and when it fails the next does and the answer says
+// so), the line, and the providers used only when a call names them. Rows,
+// places and order are the runtime's (`models.purposes`, `web-search`: `lists`);
+// a drag writes the order and a move across the line one switch (`KindLists`).
+// Every search provider runs on its provider's one connection from the Providers
+// page; a provider that was never connected has no row. A provider that needs
+// no key (DuckDuckGo) is a row like the others, last by default.
 
 const WEB_SEARCH_ASSIST_DEF = defineAssist({
   id: "settings-models-web-search",
@@ -25,11 +24,12 @@ const WEB_SEARCH_ASSIST_DEF = defineAssist({
       "the operator's choice.",
   },
   summary:
-    "Admin → Agent Models → Web Search: the search providers the web_search tool uses, in two lists. The " +
-    "routable list is the order they are tried in: the first that can serve searches, and when it fails the " +
-    "next does and the answer says so. The Not routable list is never picked by itself. Each search provider " +
-    "runs on its provider's connection from the Providers page; one that cannot serve (not connected, " +
-    "switched off, connected only by a sign-in) is greyed out with the reason.",
+    "Admin → Agent Models → Web Search: the search providers the web_search tool uses. Right now names the " +
+    "one that would search now. Used automatically is the order they are tried in: the first that can serve " +
+    "searches, and when it fails the next does and the answer says so. Only when you pick it is never used by " +
+    "itself. Each search provider runs on its provider's connection from the Providers page; a provider that " +
+    "was never connected has no row, and one that cannot serve (switched off, connected only by a sign-in) " +
+    "is greyed with the fix.",
   skills: ["ui-models"],
   panel: {
     autoOpen: true,
@@ -51,37 +51,22 @@ const WEB_SEARCH_ASSIST_DEF = defineAssist({
 export function WebSearchSection() {
   useAssistDefinition(WEB_SEARCH_ASSIST_DEF, "tab");
   const { purposes, loading, error, refresh } = useModelPurposes();
-  const lists = purposes?.purposes["web-search"].lists;
 
+  if (error && !purposes) {
+    return <p className="text-sm text-destructive">{error}</p>;
+  }
   return (
-    <section className="space-y-4" aria-labelledby="web-search-heading">
-      <div>
-        <h2 id="web-search-heading" className="text-lg font-semibold">
-          Web search
-        </h2>
-        <p className="text-sm text-muted-foreground mt-1">
-          The search providers your agents search the web with. The first one in the routable list that can serve
-          searches, and when it fails the next one does and the answer says so. Each search provider runs on the
-          connection of the provider behind it: connect that provider once on the Providers page and its search
-          comes with it.
-        </p>
-      </div>
-      {loading && !purposes ? (
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" /> Loading models…
-        </div>
-      ) : error && !purposes ? (
-        <p className="text-sm text-destructive">{error}</p>
-      ) : (
-        <KindLists
-          kind="web-search"
-          lists={lists}
-          refresh={refresh}
-          what="the web search providers"
-          routableHint="Tried first to last. The first that can serve searches, and the next takes over when it fails."
-          notRoutableHint="Never picked by itself or as a failover."
-        />
-      )}
+    <section className="space-y-6" aria-label="Web search providers">
+      <KindLists
+        kind="web-search"
+        lists={purposes?.purposes["web-search"].lists}
+        loading={loading && !purposes}
+        refresh={refresh}
+        what="the web search providers"
+        use="Web search"
+        label="Web search providers"
+        rightNowEmpty="Nothing searches right now. Connect a search provider on the Providers page, or move one up."
+      />
     </section>
   );
 }

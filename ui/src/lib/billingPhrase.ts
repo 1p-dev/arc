@@ -41,3 +41,26 @@ export function billingCanCost(phrase: BillingPhrase | undefined): boolean {
 export function billingTitle(phrase: BillingPhrase): string {
   return `${BILLING_LABELS[phrase]}: ${BILLING_MEANINGS[phrase]}`;
 }
+
+/**
+ * The runtime's ids for the five phrases (its canon `billing-phrase.ts`), as
+ * `models.purposes` and the other answers carry them, to this copy's. A page
+ * reads a row's phrase through `billingPhraseFromWire` once, where the row
+ * becomes a list row. Pinned by `test/billing-phrase-wire.test.ts`.
+ */
+export const BILLING_PHRASE_FROM_WIRE = {
+  in_your_plan: "in_plan",
+  included: "included",
+  free: "free",
+  pay_per_use: "per_use",
+  plan_can_cost_extra: "plan_extra",
+} as const satisfies Readonly<Record<string, BillingPhrase>>;
+
+export type WireBillingPhrase = keyof typeof BILLING_PHRASE_FROM_WIRE;
+
+/** A phrase as the runtime sent it, in this copy's ids; undefined for none, or for one this build does not know. */
+export function billingPhraseFromWire(value: string | undefined): BillingPhrase | undefined {
+  return value !== undefined && Object.hasOwn(BILLING_PHRASE_FROM_WIRE, value)
+    ? BILLING_PHRASE_FROM_WIRE[value as WireBillingPhrase]
+    : undefined;
+}
