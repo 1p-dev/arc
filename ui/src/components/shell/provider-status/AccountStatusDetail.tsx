@@ -18,7 +18,7 @@ import type { ProviderAlertMuteMode } from "@/lib/provider-alert-mutes";
 import { cn } from "@/lib/utils";
 import { ShellTouchReach } from "../corner-segments";
 import { headerChipProviderId, type HeaderChip, type HeaderStatusTab } from "./header-chips";
-import { detailFlag, detailString, planTierLabel } from "./account-plan";
+import { accountHasDetails, detailFlag, detailString, planTierLabel } from "./account-plan";
 import { AccountAlertLine } from "./AccountAlertLine";
 import { ProviderUsagePanel, TokenUsagePanel } from "./AccountUsagePanels";
 import { QUIET_ACTION_CLASS } from "./panel-classes";
@@ -41,11 +41,6 @@ function providerStatusId(chip: HeaderChip): string | undefined {
               ? "xai"
               : undefined)
   );
-}
-
-/** An account the details window can say something about: one with a name, an email or a plan. */
-export function accountHasDetails(account: ProviderAccount | null): account is ProviderAccount {
-  return Boolean(account && (account.customName || account.email || account.planLabel));
 }
 
 /**
@@ -96,16 +91,32 @@ function ProviderAlertMuteControl({
   );
 }
 
-/** Subscription status and extra usage, from a Claude account's `details`; nothing for providers without them. */
-function AccountStatusLine({ account }: { account: ProviderAccount }) {
-  const status = detailString(account, "subscriptionStatus");
-  const extraUsage = detailFlag(account, "hasExtraUsageEnabled");
-  if (!status && !extraUsage) return null;
+/**
+ * The account's tags in one wrapping row under its name: the plan tag, how it bills (the routing list's billing
+ * chips, from the account's Used for answer) and, for a Claude account, its subscription's status and extra usage.
+ */
+function AccountTags({
+  plan,
+  uses,
+  account,
+}: {
+  plan: string | undefined;
+  uses: ReadonlyArray<Pick<UsedForRow, "kind" | "phrase">> | undefined;
+  account: ProviderAccount | null;
+}) {
+  const lines = billingLines(uses);
+  const status = account ? detailString(account, "subscriptionStatus") : undefined;
+  const extraUsage = account ? detailFlag(account, "hasExtraUsageEnabled") : false;
+  if (!plan && lines.length === 0 && !status && !extraUsage) return null;
   const active = status === "active";
   return (
-    <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
-      {status && (
-        <span className="inline-flex items-center gap-1">
+    <span className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
+      <PlanTag plan={plan} />
+      {lines.map((line) => (
+        <BillingChip key={line.phrase} phrase={line.phrase} />
+      ))}
+      {status ? (
+        <span className="inline-flex items-center gap-1 pl-0.5">
           <span
             aria-hidden
             className={cn(
@@ -115,15 +126,15 @@ function AccountStatusLine({ account }: { account: ProviderAccount }) {
           />
           {active ? "Active" : status.replace(/_/g, " ")}
         </span>
-      )}
-      {status && extraUsage && <span aria-hidden>·</span>}
-      {extraUsage && <span>Extra usage on</span>}
-    </div>
+      ) : null}
+      {status && extraUsage ? <span aria-hidden>·</span> : null}
+      {extraUsage ? <span>Extra usage on</span> : null}
+    </span>
   );
 }
 
 /**
- * The header: the logo, the name, and under it who the account is, its plan and how it bills, then its status. The
+ * The header: the logo, the name, and under it who the account is, then its plan, how it bills and its status. The
  * provider leads the line under the name only when the name is the operator's own or an email, so it never repeats
  * the title (the account window's rule). With an account to show, the block opens the account window.
  */
@@ -145,7 +156,6 @@ function AccountHeader({
     named ? account?.email : undefined,
     account?.orgName,
   ].filter((part): part is string => Boolean(part));
-  const lines = billingLines(uses);
   const verified = Boolean(account?.email) && account !== null && detailFlag(account, "emailVerified");
 
   const body = (
@@ -164,21 +174,13 @@ function AccountHeader({
             />
           ) : null}
         </span>
-        {subtitle.length > 0 || (account && planTierLabel(account)) || lines.length > 0 ? (
-          <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
-            {subtitle.map((part, index) => (
-              <span key={index} className="flex min-w-0 items-center gap-1.5">
-                {index > 0 ? <span aria-hidden>·</span> : null}
-                <span className="min-w-0 truncate">{part}</span>
-              </span>
-            ))}
-            <PlanTag plan={account ? planTierLabel(account) : undefined} />
-            {lines.map((line) => (
-              <BillingChip key={line.phrase} phrase={line.phrase} />
-            ))}
+        {subtitle.length > 0 ? (
+          // One run of text, each dot held to the word before it, so a wrapped line never starts with a dot.
+          <span className="mt-0.5 block text-xs leading-[18px] text-muted-foreground [overflow-wrap:anywhere]">
+            {subtitle.join("\u00a0· ")}
           </span>
         ) : null}
-        {account ? <AccountStatusLine account={account} /> : null}
+        <AccountTags plan={account ? planTierLabel(account) : undefined} uses={uses} account={account} />
       </span>
     </span>
   );

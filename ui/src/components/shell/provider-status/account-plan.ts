@@ -12,6 +12,11 @@ export function providerPanelLabel(displayName: string): string {
   return displayName;
 }
 
+/** An account the details window can say something about: one with a name, an email or a plan. */
+export function accountHasDetails(account: ProviderAccount | null): account is ProviderAccount {
+  return Boolean(account && (account.customName || account.email || account.planLabel));
+}
+
 /** Safe readers for the provider-specific `account.details` bag. The anthropic
  *  and openai-codex shapes differ (different offer models), so callers pull only
  *  the keys they expect for that provider. See the onboard.status account spec. */

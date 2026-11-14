@@ -124,6 +124,8 @@ const segment = () => document.querySelector<HTMLButtonElement>("[data-shell-cor
 
 beforeEach(() => {
   localStorage.clear();
+  // jsdom lays nothing out and has no scrollIntoView; opening the panel brings the first alerting tile into view.
+  Element.prototype.scrollIntoView = vi.fn();
 });
 
 /** Hand the hooks their fixtures as stable objects for this test. */

@@ -74,7 +74,7 @@ export function AccountAlertLine({
         <span className="font-semibold">Paused</span>, over its usage limit. Back{" "}
         {until > now ? (
           <>
-            in <span className="font-semibold tabular-nums">{formatRemaining(until - now)}</span>
+            in <span className="whitespace-nowrap font-semibold tabular-nums">{formatRemaining(until - now)}</span>
           </>
         ) : (
           "any moment"

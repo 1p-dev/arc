@@ -97,8 +97,8 @@ import {
 } from "./header-chips";
 import { headerChipTileState, tileStateWords, tileValueText, type HeaderTileState } from "./tile-state";
 import { ProviderStatusGlyph, ProviderStatusTileFace } from "./StatusTileFace";
-import { AccountStatusDetail, accountHasDetails } from "./AccountStatusDetail";
-import { planTierLabel, providerPanelLabel } from "./account-plan";
+import { AccountStatusDetail } from "./AccountStatusDetail";
+import { accountHasDetails, planTierLabel, providerPanelLabel } from "./account-plan";
 import { useSessionTokenUsage } from "./useSessionTokenUsage";
 import { useAccountUses } from "./useAccountUses";
 
