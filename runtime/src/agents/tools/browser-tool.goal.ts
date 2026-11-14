@@ -206,6 +206,7 @@ export async function executeGoalAct(
     click: browser.click,
     probe: browser.probe,
     settle: browser.settle,
+    settleFill: browser.settleFill,
     cover: browser.cover,
     ask: judge.ask,
     fits: judge.fits,

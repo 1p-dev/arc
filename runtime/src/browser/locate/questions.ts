@@ -26,7 +26,8 @@ export const NONE_OPTION = "none";
 const VERB: Record<LocateKind, string> = { click: "clicked", type: "typed into", select: "chosen from" };
 
 export type LocateJudgeRequest = {
-  state: { page: { title: string; url: string } };
+  /** Locate's is the page's title and address; the goal loop's adds its task state. */
+  state: { [key: string]: unknown };
   questions: JudgementQuestions;
 };
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { JudgementQuestions } from "../canon/judgement-contract.js";
 import { curatedJudgementLimits } from "../catalog/curated-models.js";
 import {
   budgetFromLimits,
@@ -7,6 +8,7 @@ import {
   JUDGE_TOTAL_BUDGET_TOKENS,
   judgeBudgetFor,
 } from "./budget.js";
+import { fitsJudgeBudget } from "./budget.js";
 import { judgementChain } from "./judgement-providers.js";
 
 /**
@@ -49,5 +51,20 @@ describe("the judge's budget for one call", () => {
       maxQuestionInputTokens: 32_000,
       maxRequestInputTokens: 64_000,
     });
+  });
+});
+
+describe("whether a request fits one call", () => {
+  const choiceOf = (options: number): JudgementQuestions => ({
+    next: {
+      type: "choice",
+      instructions: "Which?",
+      criteria: Object.fromEntries(Array.from({ length: options }, (_, index) => [`e${index}`, "link"])),
+    },
+  });
+
+  it("allows the contract's 255 options and no more, however few tokens they take", () => {
+    expect(fitsJudgeBudget({ state: { page: "x" }, questions: choiceOf(255) }, "typesafe")).toBe(true);
+    expect(fitsJudgeBudget({ state: { page: "x" }, questions: choiceOf(256) }, "typesafe")).toBe(false);
   });
 });

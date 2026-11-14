@@ -3,7 +3,7 @@
  * facts it keeps about a page. Pure.
  */
 
-import { parseSnapshotValueLine } from "../secret-fields.js";
+import { findSnapshotValueLines, MASKED_VALUE, parseSnapshotValueLine } from "../secret-fields.js";
 
 const TYPING_ROLES = new Set(["textbox", "searchbox", "spinbutton"]);
 /** Roles that can also hold what was typed (an editable combobox); their options, when they print some, are the page's own. */
@@ -35,6 +35,26 @@ export function structuralValues(snapshot: string): string {
       return `${parsed.indent}- ${parsed.key}: ${parsed.value !== null && parsed.value.trim() !== "" ? "(filled)" : "(empty)"}`;
     })
     .join("\n");
+}
+
+/** A value Playwright quoted for YAML, as the text it holds. */
+const unquoted = (value: string): string =>
+  /^(["']).*\1$/s.test(value) && value.length >= 2 ? value.slice(1, -1) : value;
+
+/**
+ * Whether the field a ref names already holds exactly this text, on the snapshot's raw value. A secret
+ * field's value is `[masked]` there, so it never equals the text and is typed again. Never true for an
+ * empty text.
+ */
+export function fieldHolds(snapshot: string, ref: string, text: string): boolean {
+  const wanted = text.trim();
+  if (wanted === "") {
+    return false;
+  }
+  const value = findSnapshotValueLines(snapshot)
+    .find((line) => line.ref === ref)
+    ?.value?.trim();
+  return value !== undefined && value !== MASKED_VALUE && (value === wanted || unquoted(value) === wanted);
 }
 
 const REF_IN_LINE = /\[ref=((?:f\d+)?e\d+)\]/g;

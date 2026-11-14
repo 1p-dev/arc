@@ -30,6 +30,12 @@ export const GOAL_CAPS = {
   rounds: 40,
   /** Cut-offs by the browser, and stale refs, the loop recovers from before it stops. */
   recoveries: 2,
+  /**
+   * Controls offered to the next-click question. One request carries 254 and the rest go in parts
+   * (locate's split, never a cut), so this is the page past which the words of the goal choose what is
+   * offered, as locate's shortlist does: three requests' worth, which keeps a call to a handful of parts.
+   */
+  options: 762,
 } as const;
 
 /**

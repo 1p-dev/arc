@@ -222,6 +222,10 @@ describe("the loop's hands", () => {
           asked.push(opts);
           return { ok: true, targetId: "tab-1", covered: true, dialog: true, snapshot: '- button "OK" [ref=e9]' };
         }) as never,
+        browserQuiet: (async (_base: unknown, opts: unknown) => {
+          asked.push(opts);
+          return { ok: true, targetId: "tab-1", quiet: true, waitedMs: 320 };
+        }) as never,
         pause: async () => {},
         ...over,
       },
@@ -264,6 +268,7 @@ describe("the loop's hands", () => {
           executeActAction: (async () => ({})) as never,
           browserSecretFields: (async () => ({})) as never,
           browserCover: (async () => ({})) as never,
+          browserQuiet: (async () => ({})) as never,
           pause: async () => {},
         },
       );
@@ -307,6 +312,7 @@ describe("the loop's hands", () => {
           executeActAction: (async () => ({})) as never,
           browserSecretFields: (async () => ({})) as never,
           browserCover: (async () => ({})) as never,
+          browserQuiet: (async () => ({})) as never,
           pause: async () => {},
         },
       );
@@ -348,6 +354,7 @@ describe("the loop's hands", () => {
           executeActAction: (async () => ({})) as never,
           browserSecretFields: (async () => ({})) as never,
           browserCover: (async () => ({})) as never,
+          browserQuiet: (async () => ({})) as never,
           pause: async () => {},
         },
       );
@@ -384,6 +391,87 @@ describe("the loop's hands", () => {
     });
   });
 
+  describe("after typing: the page's DOM quiet, with the fixed wait as the fallback", () => {
+    it("asks the managed browser to wait for 300 ms of quiet, at most 2 s, instead of pausing", async () => {
+      const pause = vi.fn(async () => {});
+      const { goalBrowser, asked } = browser(false, { pause });
+      await goalBrowser.settleFill?.();
+      expect(asked).toEqual([{ targetId: undefined, quietMs: 300, maxMs: 2000, profile: "player-one" }]);
+      expect(pause).not.toHaveBeenCalled();
+    });
+
+    it("asks a node host or the person's browser through the proxy, held to the extension's own routes", async () => {
+      const sent: Array<Record<string, unknown>> = [];
+      const pause = vi.fn(async () => {});
+      const node = createGoalBrowser(
+        {
+          profile: "player-one",
+          nodeId: "node-q0",
+          proxyRequest: async (request) => {
+            sent.push(request);
+            return { ok: true, quiet: true, waitedMs: 310 };
+          },
+        },
+        {
+          takeSnapshot: (async () => snapshotOf("")) as never,
+          executeActAction: (async () => ({})) as never,
+          browserSecretFields: (async () => ({})) as never,
+          browserCover: (async () => ({})) as never,
+          browserQuiet: (async () => ({})) as never,
+          pause,
+        },
+      );
+      await node.settleFill?.();
+      expect(sent).toMatchObject([
+        { method: "POST", path: "/quiet", holdToProxy: true, body: { quietMs: 300, maxMs: 2000 } },
+      ]);
+      expect(pause).not.toHaveBeenCalled();
+    });
+
+    const unknown = Object.assign(new Error("SIDEKICK_UNKNOWN_COMMAND: no such command"), {
+      code: "SIDEKICK_UNKNOWN_COMMAND",
+    });
+    const make = (nodeId: string, sent: unknown[], pause: () => Promise<void>, error: unknown) =>
+      createGoalBrowser(
+        {
+          profile: "player-one",
+          nodeId,
+          isUnknownCommand: (e) => (e instanceof Error ? e.message : "").startsWith("SIDEKICK_UNKNOWN_COMMAND"),
+          proxyRequest: async (request) => {
+            sent.push(request);
+            throw error;
+          },
+        },
+        {
+          takeSnapshot: (async () => snapshotOf("")) as never,
+          executeActAction: (async () => ({})) as never,
+          browserSecretFields: (async () => ({})) as never,
+          browserCover: (async () => ({})) as never,
+          browserQuiet: (async () => ({})) as never,
+          pause,
+        },
+      );
+
+    it("waits the fixed 250 ms when the extension serves no /quiet, and does not ask that node again", async () => {
+      const sent: unknown[] = [];
+      const pause = vi.fn(async () => {});
+      await make("node-q1", sent, pause, unknown).settleFill?.();
+      await make("node-q1", sent, pause, unknown).settleFill?.();
+      expect(sent).toHaveLength(1);
+      expect(pause).toHaveBeenCalledTimes(2);
+      expect(pause).toHaveBeenCalledWith(250);
+    });
+
+    it("waits the fixed time on any other failure too, and asks again next time", async () => {
+      const sent: unknown[] = [];
+      const pause = vi.fn(async () => {});
+      await make("node-q2", sent, pause, new Error("the computer is asleep")).settleFill?.();
+      await make("node-q2", sent, pause, new Error("the computer is asleep")).settleFill?.();
+      expect(sent).toHaveLength(2);
+      expect(pause).toHaveBeenCalledTimes(2);
+    });
+  });
+
   it("fails closed when a node host does not answer the question", async () => {
     const node = createGoalBrowser(
       { proxyRequest: async () => ({ ok: true }), maskedByExtension: () => false },
@@ -392,6 +480,7 @@ describe("the loop's hands", () => {
         executeActAction: (async () => ({})) as never,
         browserSecretFields: (async () => ({})) as never,
         browserCover: (async () => ({})) as never,
+        browserQuiet: (async () => ({})) as never,
         pause: async () => {},
       },
     );

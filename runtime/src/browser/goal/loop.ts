@@ -25,7 +25,17 @@ import {
 } from "./questions.js";
 import { GoalBrowserError, type GoalRefusalKind } from "./refusal.js";
 import { type SecretProbe, secretFieldsHeld } from "./secret-gate.js";
-import { fingerprint, hostAllowed, hostOf, isWebAddress, labelOf, refSignatures, structuralValues } from "./view.js";
+import { askRound } from "./split.js";
+import {
+  fieldHolds,
+  fingerprint,
+  hostAllowed,
+  hostOf,
+  isWebAddress,
+  labelOf,
+  refSignatures,
+  structuralValues,
+} from "./view.js";
 
 export type GoalRequest = {
   goal: string;
@@ -59,6 +69,11 @@ export type GoalDeps = {
   dialogScoping?: boolean;
   /** Wait for the page to settle after an action. */
   settle: () => Promise<void>;
+  /**
+   * Wait for the page to settle after typing, where the page may re-render under what was typed (a live
+   * search): until its DOM is quiet, where the browser can say. Falls back to `settle`.
+   */
+  settleFill?: () => Promise<void>;
   now: () => number;
 };
 
@@ -91,7 +106,7 @@ export type GoalOutcome = {
   /** One line per action, by value key and never value. */
   steps: string[];
   rounds: number;
-  /** Requests to the decision model (a retried one counts once). */
+  /** Requests to the decision model (a retried one counts once; a round asked in parts counts each part and the final round). */
   calls: number;
   actions: number;
   pageChanges: number;
@@ -321,10 +336,11 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
       return finish({ stop: "too-large", detail: "the page is too large for the decision model to read" });
     }
     out.partial ||= round.partial;
-    let result: Awaited<ReturnType<GoalDeps["ask"]>>;
+    let result: Awaited<ReturnType<typeof askRound>>;
     try {
       out.calls += 1;
-      result = await ask(round.request);
+      result = await askRound(round, { ask, fits: deps.fits });
+      out.calls += result.calls - 1;
     } catch (error) {
       return finish({ stop: "decision-failed", detail: message(error) });
     }
@@ -334,11 +350,28 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
     const raw = readRound(result, keys);
     const here = typedKeys.get(page.url) ?? new Set<string>();
     const typed = typedNow(page.snapshot);
-    const decision = decideRound(raw, { typed: here, typedRefs: typed, keys });
     const labelFor = (ref: string): string => {
       const found = round.all.find((candidate) => candidate.ref === ref);
       return found ? labelOf(found) : ref;
     };
+    let decision = decideRound(raw, { typed: here, typedRefs: typed, keys });
+    if (decision.action === "fill") {
+      // A field that already holds the text is not typed into again: a live search re-renders its results
+      // under a second fill, and the click that follows hits an element being replaced (GOV.UK, 2026-11-14).
+      // Compared here, on the page's own value; the model sees only filled or empty. It counts as given, and
+      // as taken, so no other key is typed over it.
+      const snapshot = page.snapshot;
+      const held = decision.fills.filter((fill) => fieldHolds(snapshot, fill.ref, request.inputs[fill.key].text));
+      if (held.length > 0) {
+        for (const fill of held) {
+          note(`value "${fill.key}" already filled in ${labelFor(fill.ref)}`);
+          here.add(fill.key);
+          typed.add(fill.ref);
+        }
+        typedKeys.set(page.url, here);
+        decision = decideRound(raw, { typed: here, typedRefs: typed, keys });
+      }
+    }
 
     if (decision.action === "stop") {
       if (decision.cause === "done") {
@@ -415,7 +448,7 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
       typedKeys.set(page.url, here);
       staleInARow = 0;
       try {
-        await deps.settle();
+        await (deps.settleFill ?? deps.settle)();
         page = await deps.look();
       } catch (error) {
         const stopped = await recover(error, "looking");

@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { fingerprint, hostAllowed, hostOf, isWebAddress, labelOf, refSignatures, structuralValues } from "./view.js";
+import {
+  fieldHolds,
+  fingerprint,
+  hostAllowed,
+  hostOf,
+  isWebAddress,
+  labelOf,
+  refSignatures,
+  structuralValues,
+} from "./view.js";
 
 const LOGIN = [
   "- main [ref=e1]:",
@@ -84,5 +93,37 @@ describe("which line a ref names", () => {
     expect(after.get("e3")).toBe(before.get("e3"));
     expect(renumbered.get("e3")).not.toBe(before.get("e3"));
     expect(before.get("e4")).toBe('button "Weiter"');
+  });
+});
+
+describe("whether a field already holds the text", () => {
+  const PAGE = [
+    "- main [ref=e1]:",
+    '  - searchbox "Search" [ref=e2]: renew passport',
+    '  - textbox "Other" [ref=e3]: renew passports',
+    '  - textbox "Empty" [ref=e4]',
+    "  - textbox \"Quoted\" [ref=e5]: 'a: b'",
+    '  - textbox "Password" [ref=e6]: [masked]',
+  ].join("\n");
+
+  it("is true when the page's own value is exactly the text", () => {
+    expect(fieldHolds(PAGE, "e2", "renew passport")).toBe(true);
+    expect(fieldHolds(PAGE, "e2", "  renew passport ")).toBe(true);
+  });
+
+  it("is false for a different value, a longer one, an empty field or a ref the page does not have", () => {
+    expect(fieldHolds(PAGE, "e2", "renew")).toBe(false);
+    expect(fieldHolds(PAGE, "e3", "renew passport")).toBe(false);
+    expect(fieldHolds(PAGE, "e4", "renew passport")).toBe(false);
+    expect(fieldHolds(PAGE, "e9", "renew passport")).toBe(false);
+  });
+
+  it("reads a value the browser quoted as the text it holds", () => {
+    expect(fieldHolds(PAGE, "e5", "a: b")).toBe(true);
+  });
+
+  it("never counts a masked value, or an empty text, as held", () => {
+    expect(fieldHolds(PAGE, "e6", "[masked]")).toBe(false);
+    expect(fieldHolds(PAGE, "e4", "")).toBe(false);
   });
 });

@@ -3,6 +3,7 @@ export * from "./pw-tools-core.cover.js";
 export * from "./pw-tools-core.downloads.js";
 export * from "./pw-tools-core.interactions.js";
 export * from "./pw-tools-core.responses.js";
+export * from "./pw-tools-core.quiet.js";
 export * from "./pw-tools-core.secret-fields.js";
 export * from "./pw-tools-core.snapshot.js";
 export * from "./pw-tools-core.state.js";

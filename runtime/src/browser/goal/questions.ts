@@ -15,7 +15,9 @@ import type { JudgementQuestions, JudgementResult, NoulQuestion } from "../../ca
 import { buildLocateCandidates, fitsKind, type LocateCandidate, optionLine } from "../locate/candidates.js";
 import { EXPECT_INJECTED_QUESTION, pageTextForCheck } from "../locate/expect.js";
 import { NONE_OPTION } from "../locate/questions.js";
-import { LOCATE_MAX_OPTIONS, shortlist } from "../locate/shortlist.js";
+import { planFirstRound, type RoundShape } from "../locate/rounds.js";
+import { shortlist } from "../locate/shortlist.js";
+import { GOAL_CAPS } from "./limits.js";
 
 export type GoalPageInfo = { title?: string; url?: string };
 export type GoalValueKey = { describe?: string };
@@ -36,7 +38,7 @@ function optionsFor(candidates: readonly LocateCandidate[], none: string): Recor
   return criteria;
 }
 
-function nextQuestion(goal: string, clicks: readonly LocateCandidate[]): JudgementQuestions[string] {
+export function nextQuestion(goal: string, clicks: readonly LocateCandidate[]): JudgementQuestions[string] {
   return {
     type: "choice",
     instructions: `The task is: "${goal}". Given the steps already taken (see history), which listed element should be clicked next to move the task forward? Choose none if no listed element should be clicked yet, for example because the task is done or a field must be filled first.`,
@@ -130,14 +132,30 @@ export type GoalRound = {
   fields: LocateCandidate[];
   /** Every candidate, for naming an element in a step line. */
   all: LocateCandidate[];
+  /** How the next-click question is asked in parts, when the request does not fit one call (./split.ts). */
+  shape: RoundShape;
   /** Only part of the page text fitted the request. */
   partial: boolean;
-  /** Nothing cut the request to fit. */
+  /** Not even a split fits: the page text alone is too large. */
   tooLarge: boolean;
 };
 
-const MIN_OPTIONS = 8;
 const MIN_TEXT_CHARS = 2000;
+
+/** The next-click question as a split asks it: the task state and that one question, offered some of the options. */
+export function nextShape(goal: string, state: Record<string, unknown>, fits: GoalRoundInput["fits"]): RoundShape {
+  return {
+    steps: 1,
+    build: (options) => ({ state, questions: { step0: nextQuestion(goal, options[0] ?? []) } }),
+    fits,
+  };
+}
+
+/** The request without its next-click question: the state questions and the value questions, asked on their own in a split. */
+export function restOfRound(request: GoalRound["request"]): GoalRound["request"] {
+  const { next: _next, ...questions } = request.questions;
+  return { state: request.state, questions };
+}
 
 export function buildRound(input: GoalRoundInput): GoalRound {
   const { page, goal, doneWhen, keys, history, view, fits } = input;
@@ -165,19 +183,25 @@ export function buildRound(input: GoalRoundInput): GoalRound {
     };
   };
   let text = pageTextForCheck(view);
-  let shown = clicks;
-  // The options are cut to what fits, keeping the closest to the goal; then the text.
-  for (let limit = Math.min(clicks.length, LOCATE_MAX_OPTIONS); !fits(assemble(shown, text)) && limit > MIN_OPTIONS; ) {
-    limit = Math.floor(limit * 0.75);
-    shown = shortlist(clicks, goal, limit);
-  }
+  // Options are cut only past what a split can carry (as locate cuts past 254); fewer are split, never cut.
+  const shown = shortlist(clicks, goal, GOAL_CAPS.options);
+  const shapeFor = (body: string) => nextShape(goal, assemble(shown, body).state, fits);
+  // Whole when it fits one call; otherwise the next-click question in parts that each fit, with the rest on its own.
+  const askable = (body: string): boolean => {
+    const whole = assemble(shown, body);
+    return (
+      fits(whole) ||
+      (fits(restOfRound(whole)) && planFirstRound(shapeFor(body), [shown]).every((part) => fits(part.request)))
+    );
+  };
+  // The text is what is cut to fit, never the options.
   let partial = false;
-  while (!fits(assemble(shown, text)) && text.length > MIN_TEXT_CHARS) {
+  while (!askable(text) && text.length > MIN_TEXT_CHARS) {
     text = text.slice(0, Math.floor(text.length * 0.75));
     partial = true;
   }
   const request = assemble(shown, text);
-  return { request, clicks: shown, fields, all, partial, tooLarge: !fits(request) };
+  return { request, clicks: shown, fields, all, shape: shapeFor(text), partial, tooLarge: !askable(text) };
 }
 
 export type GoalChoice = {

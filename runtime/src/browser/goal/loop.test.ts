@@ -5,7 +5,8 @@ import { describe, expect, it, vi } from "vitest";
  * keeps, what it does when the browser drops the connection, and that no typed
  * value ever reaches the model or the report.
  */
-import type { JudgementResult } from "../../canon/judgement-contract.js";
+import { type JudgementResult, validateJudgementRequest } from "../../canon/judgement-contract.js";
+import { fitsJudgeBudget } from "../../judge/budget.js";
 import type { GoalCover } from "./cover.js";
 import { GOAL_CAPS } from "./limits.js";
 import { type GoalDeps, type GoalRequest, runGoalLoop } from "./loop.js";
@@ -1092,5 +1093,166 @@ describe("an overlay on top of the control it chose", () => {
       expect(await run(false, true)).toEqual(expect.arrayContaining(["e22", "e4"]));
       expect(await run(true, false)).toEqual(expect.arrayContaining(["e22", "e4"]));
     });
+  });
+});
+
+describe("a field that already holds the text", () => {
+  const searchPage = (value?: string): Page => ({
+    url: "https://gov.example/search",
+    snapshot: ["- main [ref=e1]:", `  - searchbox "Search" [ref=e2]${val(value)}`, '  - button "Search" [ref=e3]'].join(
+      "\n",
+    ),
+  });
+  const resultsPage: Page = {
+    url: "https://gov.example/results",
+    snapshot: ["- main [ref=e1]:", '  - heading "Results" [ref=e2]'].join("\n"),
+  };
+  const request = { inputs: { query: { text: "renew passport", describe: "the search words" } } };
+
+  it("is not typed into again: the step says it was already filled, and the press goes ahead", async () => {
+    // GOV.UK's live search re-rendered its results under a second fill, and the click hit a node being replaced.
+    const h = harness({
+      start: searchPage("renew passport"),
+      request,
+      rounds: [{ vals: { query: "e2" }, next: { ref: "e3", p: 0.9 } }, { done: 0.95 }],
+      onClick: () => resultsPage,
+    });
+    const out = await h.run();
+    expect(h.calls.fill).toEqual([]);
+    expect(h.calls.click).toEqual(["e3"]);
+    expect(out.steps[0]).toBe('value "query" already filled in searchbox "Search"');
+    expect(out.stop).toBe("done");
+    // Nothing was sent, so nothing was counted as an action but the press, and the model was asked once before it.
+    expect(out.actions).toBe(1);
+    expect(out.rounds).toBe(2);
+  });
+
+  it("is typed when the field holds something else, or nothing", async () => {
+    for (const value of ["renew", undefined]) {
+      const h = harness({
+        start: searchPage(value),
+        request,
+        rounds: [{ vals: { query: "e2" } }, { next: { ref: "none", p: 0.9 } }],
+        onFill: (typed) => searchPage(typed.e2),
+      });
+      await h.run();
+      expect(h.calls.fill).toEqual([[{ ref: "e2", value: "renew passport" }]]);
+    }
+  });
+
+  it("is not compared on the model's view: the value never reaches it", async () => {
+    const h = harness({
+      start: searchPage("renew passport"),
+      request,
+      rounds: [{ vals: { query: "e2" }, next: { ref: "none", p: 0.9 } }],
+    });
+    await h.run();
+    expect(JSON.stringify(h.calls.ask)).not.toContain("renew passport");
+  });
+
+  it("is not typed over by another key that named the same field", async () => {
+    const h = harness({
+      start: loginPage({ e2: "ada@example.com" }),
+      rounds: [{ vals: { email: "e2", password: "e2" } }, { next: { ref: "none", p: 0.9 } }],
+    });
+    const out = await h.run();
+    expect(h.calls.fill).toEqual([]);
+    expect(out.steps[0]).toBe('value "email" already filled in textbox "E-Mail"');
+  });
+
+  it("is typed again when the page prints a secret field's value as masked", async () => {
+    const h = harness({
+      start: loginPage({ e3: "[masked]" }),
+      request: { inputs: { password: { text: "[masked]" } } },
+      rounds: [{ vals: { password: "e3" } }, { next: { ref: "none", p: 0.9 } }],
+      probe: async () => null,
+    });
+    await h.run();
+    expect(h.calls.fill).toEqual([[{ ref: "e3", value: "[masked]" }]]);
+  });
+});
+
+describe("the wait after typing", () => {
+  it("is the DOM-quiet settle where the browser offers one, and the plain settle after a press", async () => {
+    const h = harness({
+      start: loginPage(),
+      rounds: [{ vals: { email: "e2", password: "e3" } }, { next: { ref: "e4", p: 0.9 } }, { done: 0.95 }],
+      onClick: () => accountPage,
+    });
+    const order: string[] = [];
+    h.deps.settle = async () => {
+      order.push("settle");
+    };
+    h.deps.settleFill = async () => {
+      order.push("quiet");
+    };
+    await h.run();
+    expect(order).toEqual(["quiet", "settle"]);
+  });
+
+  it("is the plain settle where it does not", async () => {
+    const h = harness({
+      start: loginPage(),
+      rounds: [{ vals: { email: "e2", password: "e3" } }, { next: { ref: "e4", p: 0.9 } }, { done: 0.95 }],
+      onClick: () => accountPage,
+    });
+    const settle = vi.fn(async () => {});
+    h.deps.settle = settle;
+    await h.run();
+    expect(settle).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("a page of 266 clickable elements", () => {
+  const wikipedia = (): Page => ({
+    url: "https://en.wikipedia.org/wiki/Main_Page",
+    snapshot: [
+      "- main [ref=e1]:",
+      ...Array.from({ length: 266 }, (_, i) => `  - link "Article ${i}" [ref=e${10 + i}]:\n    - /url: /a${i}`),
+    ].join("\n"),
+  });
+
+  it("picks the right one through the split, where one request was refused for its 255-option limit", async () => {
+    const h = harness({
+      start: wikipedia(),
+      request: { goal: "open Article 250", inputs: {} },
+      rounds: [],
+      onClick: (ref) => (ref === "e260" ? accountPage : undefined),
+    });
+    h.deps.fits = (request) => fitsJudgeBudget(request as never, "typesafe");
+    const seen: string[][] = [];
+    h.deps.ask = vi.fn(async (request) => {
+      const problems = validateJudgementRequest(request.state, request.questions);
+      if (problems.length > 0) {
+        throw new Error(problems.join("; "));
+      }
+      seen.push(Object.keys(request.questions));
+      if ("commit" in request.questions) {
+        return { answers: { commit: { type: "noul" as const, noul: 0.02 } } };
+      }
+      const answers: Answers = {};
+      for (const [id, question] of Object.entries(request.questions)) {
+        if (question.type === "noul") {
+          const url = (request.state as { page: { url: string } }).page.url;
+          answers[id] = { type: "noul", noul: id === "done" && url.endsWith("/account") ? 0.95 : 0.02 };
+        } else if (question.type === "choice") {
+          const offered = Object.keys(question.criteria);
+          const choice = offered.includes("e260") ? "e260" : "none";
+          answers[id] = {
+            type: "choice",
+            choice,
+            probabilities: choice === "none" ? { none: 1 } : { e260: 0.93, none: 0.07 },
+            confidence: 0.9,
+          };
+        }
+      }
+      return { answers };
+    });
+    const out = await h.run();
+    expect(h.calls.click).toEqual(["e260"]);
+    expect(out.stop).toBe("done");
+    // Round one: the state questions on their own and two parts of the options, then the commit check; round two fits whole.
+    expect(seen.filter((ids) => ids.includes("step0")).length).toBeGreaterThanOrEqual(2);
+    expect(out.calls).toBeGreaterThanOrEqual(5);
   });
 });

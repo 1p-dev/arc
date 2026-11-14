@@ -42,6 +42,7 @@ export {
   resizeViewportViaPlaywright,
   responseBodyViaPlaywright,
   scrollIntoViewViaPlaywright,
+  quietViaPlaywright,
   secretFieldsViaPlaywright,
   selectOptionViaPlaywright,
   setDeviceViaPlaywright,

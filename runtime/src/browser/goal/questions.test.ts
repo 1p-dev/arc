@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { JudgementResult } from "../../canon/judgement-contract.js";
-import { buildCommitRequest, buildRound, COMMIT_QUESTION, readCommit, readRound } from "./questions.js";
+import { fitsJudgeBudget } from "../../judge/budget.js";
+import { GOAL_CAPS } from "./limits.js";
+import { buildCommitRequest, buildRound, COMMIT_QUESTION, readCommit, readRound, restOfRound } from "./questions.js";
 import { structuralValues } from "./view.js";
 
 const PAGE = [
@@ -78,15 +80,44 @@ describe("a page the decision model cannot take whole", () => {
   const big = `${PAGE}\n${Array.from({ length: 400 }, (_, i) => `  - link "Product ${i}" [ref=e${100 + i}]`).join("\n")}\n${"  - paragraph [ref=e9]: filler text\n".repeat(400)}`;
   const smallOnly = (request: { state: unknown; questions: object }) => JSON.stringify(request).length < 9000;
 
-  it("cuts the options, then the text, and says the page was read in part", () => {
+  it("cuts the text and never the options: they are asked in parts", () => {
     const result = round({ view: structuralValues(big), fits: smallOnly });
     expect(result.tooLarge).toBe(false);
     expect(result.partial).toBe(true);
-    expect(result.clicks.length).toBeLessThan(400);
+    // 401 links and the page's own button, each still offered to the next-click question.
+    expect(result.clicks.length).toBe(402);
   });
 
   it("gives up rather than send a request that does not fit", () => {
     expect(round({ view: structuralValues(big), fits: () => false }).tooLarge).toBe(true);
+  });
+});
+
+describe("a page with more options than one call may carry", () => {
+  const links = (count: number) =>
+    `${PAGE}\n${Array.from({ length: count }, (_, i) => `  - link "Article ${i}" [ref=e${100 + i}]:\n    - /url: /a${i}`).join("\n")}`;
+  const real = (request: { state: unknown; questions: object }) => fitsJudgeBudget(request as never, "typesafe");
+
+  it("offers all 267 and says the whole request does not fit, while the rest and each part do", () => {
+    // Wikipedia's Main Page: 267 options, far under the token budget, refused whole by the contract's 255.
+    const result = round({ view: structuralValues(links(265)), fits: real });
+    expect(result.clicks).toHaveLength(267);
+    expect(real(result.request)).toBe(false);
+    expect(result.tooLarge).toBe(false);
+    expect(result.partial).toBe(false);
+    expect(real(restOfRound(result.request))).toBe(true);
+    expect(Object.keys(restOfRound(result.request).questions)).not.toContain("next");
+  });
+
+  it("is one request when the options fit", () => {
+    const result = round({ view: structuralValues(links(100)), fits: real });
+    expect(real(result.request)).toBe(true);
+  });
+
+  it(`shortlists by the goal's words only past ${GOAL_CAPS.options} options`, () => {
+    const result = round({ view: structuralValues(links(GOAL_CAPS.options + 100)), fits: real });
+    expect(result.clicks).toHaveLength(GOAL_CAPS.options);
+    expect(result.tooLarge).toBe(false);
   });
 });
 

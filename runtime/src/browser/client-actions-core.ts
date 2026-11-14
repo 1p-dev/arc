@@ -212,6 +212,22 @@ export async function browserCover(
   });
 }
 
+export type BrowserQuiet = { ok: true; targetId: string; quiet: boolean; waitedMs: number };
+
+/** Waits until the page's DOM is quiet, or the cap (quiet.ts); `quiet` is false when the cap ended it. */
+export async function browserQuiet(
+  baseUrl: string | undefined,
+  opts: { targetId?: string; profile?: string; quietMs?: number; maxMs?: number },
+): Promise<BrowserQuiet> {
+  const q = buildProfileQuery(opts.profile);
+  return await fetchBrowserJson<BrowserQuiet>(withBaseUrl(baseUrl, `/quiet${q}`), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ targetId: opts.targetId, quietMs: opts.quietMs, maxMs: opts.maxMs }),
+    timeoutMs: (opts.maxMs ?? 2000) + DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS,
+  });
+}
+
 export async function browserArmFileChooser(
   baseUrl: string | undefined,
   opts: {

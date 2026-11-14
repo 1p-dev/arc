@@ -16,7 +16,7 @@
  * own rate.
  */
 
-import type { JudgementQuestions } from "../canon/judgement-contract.js";
+import { JUDGEMENT_LIMITS, type JudgementQuestions } from "../canon/judgement-contract.js";
 // A type only: browser locate and the hydrated search read this module, and need no catalogue.
 import type { JudgementLimits } from "../catalog/catalogue-format.js";
 import { estimateTokensFromText } from "../sessions/tokenizer-calibration.js";
@@ -55,7 +55,19 @@ export function judgeBudgetFor(limits: JudgementLimits | undefined): JudgeBudget
   return budgetFromLimits(limits ?? TIGHTEST_KNOWN_LIMITS);
 }
 
-/** Whether a request is inside a decision model's budgets, counted in the model's tokenizer family. */
+/** Whether every choice question takes no more options than one call may carry (the contract's 255). */
+function optionsWithinCap(questions: JudgementQuestions): boolean {
+  return Object.values(questions).every(
+    (question) =>
+      question.type !== "choice" || Object.keys(question.criteria).length <= JUDGEMENT_LIMITS.maxChoiceOptions,
+  );
+}
+
+/**
+ * Whether a request is inside a decision model's budgets, counted in the model's tokenizer family, and
+ * within the contract's option cap: a page of 267 options is under the token budget and is still refused
+ * whole, so a request that is not both is split.
+ */
 export function fitsJudgeBudget(
   request: { state: unknown; questions: JudgementQuestions },
   tokenizerFamily: string,
@@ -66,5 +78,7 @@ export function fitsJudgeBudget(
   const questionSizes = Object.values(request.questions).map(sizeOf);
   const longest = Math.max(0, ...questionSizes);
   const total = questionSizes.reduce((sum, size) => sum + size, 0);
-  return stateSize + longest <= budget.question && stateSize + total <= budget.total;
+  return (
+    stateSize + longest <= budget.question && stateSize + total <= budget.total && optionsWithinCap(request.questions)
+  );
 }
