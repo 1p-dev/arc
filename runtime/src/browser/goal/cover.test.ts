@@ -81,8 +81,9 @@ describe("the question about an overlay", () => {
     expect(readInjected({ answers: {} })).toBeNull();
   });
 
-  it("still prefers necessary only, or reject, when accepting is allowed", () => {
-    expect(DISMISS_ACCEPT_INSTRUCTIONS).toMatch(/only the necessary cookies, or one that rejects.*prefer it/);
+  it("lets the second question accept: it runs only when the consent order chose nothing", () => {
+    expect(DISMISS_ACCEPT_INSTRUCTIONS).toMatch(/by closing it, accepting it or rejecting it/);
+    expect(DISMISS_ACCEPT_INSTRUCTIONS).not.toMatch(/prefer/);
   });
 
   it("leaves out a control already pressed to get past it, so the next preference is offered", () => {

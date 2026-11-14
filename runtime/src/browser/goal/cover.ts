@@ -43,7 +43,7 @@ export const DISMISS_INSTRUCTIONS =
  * subscribes or signs in never gets past an overlay.
  */
 export const DISMISS_ACCEPT_INSTRUCTIONS =
-  "A pop-up, banner or dialog is open in front of the page. Which listed control gets past it, by closing it, accepting it or rejecting it? If a control that allows only the necessary cookies, or one that rejects, is listed and gets past it, prefer it to one that accepts everything. A control that pays, subscribes or signs in does not get past it: do not choose it. Choose none if none of them gets past it.";
+  "A pop-up, banner or dialog is open in front of the page. Which listed control gets past it, by closing it, accepting it or rejecting it? A control that pays, subscribes or signs in does not get past it: do not choose it. Choose none if none of them gets past it.";
 
 /** The order the questions are asked in: each only when the one before chose nothing. */
 export const DISMISS_QUESTIONS = [DISMISS_INSTRUCTIONS, DISMISS_ACCEPT_INSTRUCTIONS] as const;
