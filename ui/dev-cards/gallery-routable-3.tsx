@@ -21,7 +21,7 @@ import { AgentModelsDefault } from "../src/components/settings/AgentModelsDefaul
 import { DefaultEffortCard } from "../src/components/settings/DefaultEffortSection";
 import { TooltipProvider } from "../src/components/ui/tooltip";
 import { GatewayContext } from "../src/gateway/store";
-import { withSwitch, type ChatSwitches } from "../src/lib/chatModelSwitches";
+import { withProviderChat, withSwitch, type ChatSwitches } from "../src/lib/chatModelSwitches";
 import type { ModelChoice, ProviderMeta } from "../src/monitors/hooks";
 
 const params = new URLSearchParams(window.location.search);
@@ -81,15 +81,20 @@ const CODEX_MINI = model("openai-codex", "gpt-5-codex-mini", "GPT-5 Codex mini",
 const KEY_MINI = model("openai", "gpt-5-mini", "GPT-5 mini", "pay_per_use");
 const KEY_NANO = model("openai", "gpt-5-nano", "GPT-5 nano", "pay_per_use");
 const KEY_FULL = model("openai", "gpt-5-pro", "GPT-5 pro", "pay_per_use");
-const MODELS = [SONNET, OPUS, HAIKU, GPT, CODEX, CODEX_MINI, KEY_MINI, KEY_NANO, KEY_FULL];
+// A second key, kept out for chat with nothing allowed from it: one quiet row.
+const ROUTER_KIMI = model("openrouter", "moonshotai/kimi-k3", "Kimi K3", "pay_per_use");
+const ROUTER_QWEN = model("openrouter", "qwen/qwen-4", "Qwen 4", "pay_per_use");
+const MODELS = [SONNET, OPUS, HAIKU, GPT, CODEX, CODEX_MINI, KEY_MINI, KEY_NANO, KEY_FULL, ROUTER_KIMI, ROUTER_QWEN];
 const keyOf = (m: ModelChoice) => `${m.provider}/${m.id}`;
 
 const PLAN_BILLING = { perToken: false, plan: true };
 // onboard.status rows carry each account's verdict for chat.
+const KEY_BILLING = { perToken: true, plan: false };
 const ACCOUNTS: Array<ProviderMeta & { routable: boolean }> = [
-  { provider: "anthropic", source: "profile", type: "oauth", catalogueBilling: PLAN_BILLING, routable: true },
-  { provider: "openai-codex", source: "profile", type: "oauth", catalogueBilling: PLAN_BILLING, routable: true },
-  { provider: "openai", source: "profile", type: "api_key", catalogueBilling: { perToken: true, plan: false }, routable: false },
+  { id: "anthropic:claude", provider: "anthropic", source: "profile", type: "oauth", catalogueBilling: PLAN_BILLING, routable: true },
+  { id: "openai-codex:chatgpt", provider: "openai-codex", source: "profile", type: "oauth", catalogueBilling: PLAN_BILLING, routable: true },
+  { id: "openai:default", provider: "openai", source: "profile", type: "api_key", catalogueBilling: KEY_BILLING, routable: false },
+  { id: "openrouter:default", provider: "openrouter", source: "profile", type: "api_key", catalogueBilling: KEY_BILLING, routable: false },
 ];
 
 /** The tab as the page holds it: the chain and the switches in state, written by the callbacks. */
@@ -98,6 +103,7 @@ function DefaultTab() {
   const [auto, setAuto] = useState(false);
   const [note, setNote] = useState("");
   const [switches, setSwitches] = useState<ChatSwitches>({ allowed: new Set([keyOf(KEY_MINI)]), blocked: new Set([keyOf(OPUS)]) });
+  const [accounts, setAccounts] = useState<ProviderMeta[]>(ACCOUNTS);
   return (
     <AgentModelsDefault
       autoPick={auto}
@@ -107,10 +113,14 @@ function DefaultTab() {
       chain={chain}
       onChainChange={setChain}
       connectedModels={MODELS}
-      connectedProviders={ACCOUNTS}
+      connectedProviders={accounts}
       switches={switches}
       onSetSwitch={async (key, value) => {
         setSwitches((prev) => withSwitch(prev, key, value));
+        return true;
+      }}
+      onSetAccountChat={async (provider, on) => {
+        setAccounts((prev) => withProviderChat(prev, provider, on));
         return true;
       }}
     />

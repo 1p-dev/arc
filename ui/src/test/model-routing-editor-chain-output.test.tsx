@@ -104,6 +104,7 @@ describe("a chain on the routing list", () => {
   it("an empty chain still offers to add the first model", () => {
     render(<ModelRoutingEditor modelList={[]} onChange={vi.fn()} connectedModels={MODELS} label="Default order" addLabel="Add a model" />);
     expect(screen.getByText("No models yet.")).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "Add a model" })).toHaveLength(2);
+    // The list's one add button, under it.
+    expect(screen.getAllByRole("button", { name: "Add a model" })).toHaveLength(1);
   });
 });

@@ -9,7 +9,7 @@
 import { fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/gateway/jobsApi", () => ({
   useProviderAccounts: () => ({ data: null, loading: false, refetch: vi.fn() }),
@@ -46,10 +46,12 @@ const ALWAYS = { ...fixtureModel("always-default"), billing: "in_your_plan" } as
 const MODELS = [FLAGSHIP, MINI, THINKER, PLAN, ALWAYS];
 // onboard.status rows carry each account's verdict for chat.
 const ACCOUNTS: Array<ProviderMeta & { routable: boolean }> = [
-  { provider: FLAGSHIP.provider, source: "profile", routable: false },
-  { provider: PLAN.provider, source: "profile", routable: true },
-  { provider: ALWAYS.provider, source: "profile", routable: true },
+  { id: `${FLAGSHIP.provider}:default`, provider: FLAGSHIP.provider, source: "profile", routable: false },
+  { id: `${PLAN.provider}:default`, provider: PLAN.provider, source: "profile", routable: true },
+  { id: `${ALWAYS.provider}:default`, provider: ALWAYS.provider, source: "profile", routable: true },
 ];
+// The same, with the key used automatically for chat too.
+const KEY_ON = ACCOUNTS.map((row) => ({ ...row, routable: true }));
 const NONE: ChatSwitches = { allowed: new Set(), blocked: new Set() };
 
 // The older names the rule-chain tests use.
@@ -68,9 +70,10 @@ beforeEach(() => {
 });
 
 /** The Default tab as the page holds it: the chain and the switches in state, written by the callbacks. */
-function renderDefault(params: { chain?: string[]; switches?: ChatSwitches } = {}) {
+function renderDefault(params: { chain?: string[]; switches?: ChatSwitches; accounts?: ProviderMeta[]; models?: ModelChoice[] } = {}) {
   const onChainChange = vi.fn();
   const onSetSwitch = vi.fn(async (_key: string, _value: ChatModelSwitch) => true);
+  const onSetAccountChat = vi.fn(async (_provider: string, _on: boolean) => true);
   render(
     <AgentModelsDefault
       autoPick={false}
@@ -79,18 +82,44 @@ function renderDefault(params: { chain?: string[]; switches?: ChatSwitches } = {
       onAutoNote={vi.fn()}
       chain={params.chain ?? [keyOf(ALWAYS)]}
       onChainChange={onChainChange}
-      connectedModels={MODELS}
-      connectedProviders={ACCOUNTS}
+      connectedModels={params.models ?? MODELS}
+      connectedProviders={params.accounts ?? ACCOUNTS}
       switches={params.switches ?? NONE}
       onSetSwitch={onSetSwitch}
+      onSetAccountChat={onSetAccountChat}
     />,
   );
-  return { onChainChange, onSetSwitch };
+  return { onChainChange, onSetSwitch, onSetAccountChat };
 }
 
 const group = (provider: string) => document.querySelector(`[data-chat-group="${provider}"]`) as HTMLElement;
 const openGroup = (provider: string) => fireEvent.click(within(group(provider)).getAllByRole("button")[0]);
 const switchFor = (model: ModelChoice) => screen.getByRole("switch", { name: new RegExp(`^${model.name}`) });
+const accountSwitch = (provider: string) => within(group(provider)).getByRole("switch", { name: /for chat by itself$/ });
+
+// JSDOM has no layout: the order's rows are 40 px from y = 100, its list from y = 80, and the groups from y = 400.
+function layout() {
+  Element.prototype.setPointerCapture = vi.fn();
+  Element.prototype.releasePointerCapture = vi.fn();
+  Element.prototype.hasPointerCapture = vi.fn(() => true);
+  Element.prototype.getBoundingClientRect = function (this: Element) {
+    const rect = (top: number, bottom: number) =>
+      ({ top, bottom, left: 0, right: 500, width: 500, height: bottom - top, x: 0, y: top, toJSON() {} }) as DOMRect;
+    const rows = [...document.querySelectorAll("[data-routing-row]")];
+    if (this.matches("[data-routing-row]")) return rect(100 + 40 * rows.indexOf(this), 140 + 40 * rows.indexOf(this));
+    if (this.matches('[data-list="routable"]')) return rect(80, 140 + 40 * rows.length);
+    if (this.matches("[data-reorder-zone]")) return rect(100, 100 + 40 * Math.max(rows.length, 1));
+    if (this.matches("[data-also-automatic]")) return rect(400, 800);
+    return rect(0, 0);
+  };
+}
+
+function dragTo(handle: HTMLElement, from: number, to: number) {
+  fireEvent.pointerDown(handle, { pointerId: 1, clientX: 20, clientY: from, button: 0 });
+  fireEvent.pointerMove(handle, { pointerId: 1, clientX: 20, clientY: from + 20 });
+  fireEvent.pointerMove(handle, { pointerId: 1, clientX: 20, clientY: to });
+  fireEvent.pointerUp(handle, { pointerId: 1, clientX: 20, clientY: to });
+}
 
 describe("Agent Models' Default tab", () => {
   it("draws each model once: the order's models are not in the groups below", () => {
@@ -102,16 +131,51 @@ describe("Agent Models' Default tab", () => {
     expect(screen.queryByText("Not routable")).toBeNull();
   });
 
-  it("counts what may also be used automatically, in all and for each account, the kept-out one last", () => {
+  it("counts what may also be used automatically, in all and for each account, the account used only when picked last", () => {
     renderDefault({ switches: { allowed: new Set([keyOf(MINI)]), blocked: new Set() } });
-    expect(document.querySelector("[data-also-count]")).toHaveTextContent("2 of 4 models");
+    expect(document.querySelector("[data-also-count]")).toHaveTextContent("2 of 2 models");
     const groups = [...document.querySelectorAll("[data-chat-group]")].map((el) => el.getAttribute("data-chat-group"));
     expect(groups).toEqual([PLAN.provider, FLAGSHIP.provider]);
     expect(within(group(PLAN.provider)).getByText("1 of 1 model")).toBeTruthy();
     expect(group(FLAGSHIP.provider).querySelector("[data-group-count]")).toHaveTextContent(
-      `1 of 3 models, allowed by you: ${MINI.name}.`,
+      `Only when picked, but allowed by you: ${MINI.name}.`,
     );
     expect(within(group(FLAGSHIP.provider)).getByText("Pay per use")).toBeTruthy();
+  });
+
+  it("shows an account used only when picked as one row: its switch off, no count and no list of its models", () => {
+    renderDefault();
+    const kept = group(FLAGSHIP.provider);
+    expect(kept.querySelector("[data-group-count]")).toHaveTextContent(/^Only when picked$/);
+    expect(kept.textContent).not.toMatch(/of \d+ model/);
+    expect(kept.querySelector("[aria-expanded]")).toBeNull();
+    expect(kept.querySelector("[data-chat-model]")).toBeNull();
+    expect(accountSwitch(FLAGSHIP.provider)).toHaveAttribute("aria-checked", "false");
+    expect(accountSwitch(PLAN.provider)).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("the account's switch, on, asks first when it bills per use, then writes its place for chat; Cancel writes nothing", async () => {
+    const { onSetAccountChat, onSetSwitch } = renderDefault();
+    fireEvent.click(accountSwitch(FLAGSHIP.provider));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: /Keep it/ }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(onSetAccountChat).not.toHaveBeenCalled();
+
+    fireEvent.click(accountSwitch(FLAGSHIP.provider));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("3 models for chat");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Allow for chat" }));
+    await waitFor(() => expect(onSetAccountChat).toHaveBeenCalledWith(FLAGSHIP.provider, true));
+    expect(onSetSwitch).not.toHaveBeenCalled();
+    // Written, the account's group shows at once as used automatically, with its count.
+    await waitFor(() => expect(group(FLAGSHIP.provider).querySelector("[data-group-count]")).toHaveTextContent("3 of 3 models"));
+  });
+
+  it("switching an account off writes its place at once, without asking", async () => {
+    const { onSetAccountChat } = renderDefault();
+    fireEvent.click(accountSwitch(PLAN.provider));
+    await waitFor(() => expect(onSetAccountChat).toHaveBeenCalledWith(PLAN.provider, false));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
   it("switching a model off on an account used automatically writes its one switch, never", async () => {
@@ -129,31 +193,20 @@ describe("Agent Models' Default tab", () => {
     await waitFor(() => expect(onSetSwitch).toHaveBeenCalledWith(keyOf(PLAN), null));
   });
 
-  it("allowing a model of a kept-out account asks once, then writes always", async () => {
-    const { onSetSwitch } = renderDefault();
-    openGroup(FLAGSHIP.provider);
+  it("switching a blocked pay-per-use model back on asks once, then writes the switch away", async () => {
+    const { onSetSwitch } = renderDefault({ accounts: KEY_ON, switches: { allowed: new Set(), blocked: new Set([keyOf(MINI)]) } });
     fireEvent.click(switchFor(MINI));
     expect(onSetSwitch).not.toHaveBeenCalled();
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent(`${MINI.name} for chat`);
     fireEvent.click(within(dialog).getByRole("button", { name: "Allow for chat" }));
-    await waitFor(() => expect(onSetSwitch).toHaveBeenCalledWith(keyOf(MINI), "always"));
+    await waitFor(() => expect(onSetSwitch).toHaveBeenCalledWith(keyOf(MINI), null));
     expect(onSetSwitch).toHaveBeenCalledTimes(1);
   });
 
-  it("saying no to the question writes nothing", async () => {
-    const { onSetSwitch } = renderDefault();
-    openGroup(FLAGSHIP.provider);
-    fireEvent.click(switchFor(MINI));
-    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: /Keep it/ }));
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-    expect(onSetSwitch).not.toHaveBeenCalled();
-  });
-
   it("reads how a model bills as models.list sends it: a pay-per-use model wears its chip, asks before it is switched on, and Cancel writes nothing", async () => {
-    const { onSetSwitch } = renderDefault();
+    const { onSetSwitch } = renderDefault({ accounts: KEY_ON, switches: { allowed: new Set(), blocked: new Set([keyOf(THINKER)]) } });
     expect(within(group(FLAGSHIP.provider)).getByText("Pay per use")).toHaveAttribute("data-billing", "pay_per_use");
-    openGroup(FLAGSHIP.provider);
     fireEvent.click(switchFor(THINKER));
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent("Pay per use");
@@ -162,26 +215,15 @@ describe("Agent Models' Default tab", () => {
     expect(onSetSwitch).not.toHaveBeenCalled();
   });
 
-  it("asks before allowing a model whose phrase this build does not know, and reads no phrase from it", async () => {
+  it("asks before switching on a model whose phrase this build does not know, and reads no phrase from it", async () => {
     const odd = { ...MINI, billing: "per_use" } as ChatModelRow;
-    const onSetSwitch = vi.fn(async (_key: string, _value: ChatModelSwitch) => true);
-    render(
-      <AgentModelsDefault
-        autoPick={false}
-        onAutoPick={vi.fn()}
-        autoNote=""
-        onAutoNote={vi.fn()}
-        chain={[keyOf(ALWAYS)]}
-        onChainChange={vi.fn()}
-        connectedModels={MODELS.map((model) => (model === MINI ? odd : model))}
-        connectedProviders={ACCOUNTS}
-        switches={NONE}
-        onSetSwitch={onSetSwitch}
-      />,
-    );
+    const { onSetSwitch } = renderDefault({
+      accounts: KEY_ON,
+      models: MODELS.map((model) => (model === MINI ? odd : model)),
+      switches: { allowed: new Set(), blocked: new Set([keyOf(MINI)]) },
+    });
     // A phrase this build does not know is no phrase: no chip is drawn from it.
     expect(chatModelBilling(odd)).toBeUndefined();
-    openGroup(odd.provider);
     fireEvent.click(switchFor(odd));
     expect(await screen.findByRole("alertdialog")).toBeTruthy();
     expect(onSetSwitch).not.toHaveBeenCalled();
@@ -223,6 +265,63 @@ describe("Agent Models' Default tab", () => {
     fireEvent.click(screen.getByRole("button", { name: `Use ${PLAN.name}` }));
     expect(onChainChange).toHaveBeenCalledWith([keyOf(ALWAYS), keyOf(PLAN)]);
     expect(onSetSwitch).not.toHaveBeenCalled();
+  });
+
+  it("puts Add a model under the order, as its last action, and not in its heading", () => {
+    renderDefault();
+    const add = screen.getByRole("button", { name: "Add a model" });
+    const list = document.querySelector('[data-list="routable"]') as HTMLElement;
+    expect(list.contains(add)).toBe(false);
+    expect(list.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
+describe("dragging between the default order and the groups", () => {
+  const measure = Element.prototype.getBoundingClientRect;
+  beforeEach(() => layout());
+  afterEach(() => {
+    Element.prototype.getBoundingClientRect = measure;
+  });
+
+  it("a model dragged up from its group lands in the order where it is dropped", async () => {
+    const { onChainChange, onSetSwitch } = renderDefault();
+    dragTo(screen.getByRole("button", { name: `Move ${PLAN.name}` }), 500, 105);
+    await waitFor(() => expect(onChainChange).toHaveBeenCalledWith([keyOf(PLAN), keyOf(ALWAYS)]));
+    expect(onSetSwitch).not.toHaveBeenCalled();
+  });
+
+  it("a pay-per-use model dragged up asks once first, then writes its switch and then the chain", async () => {
+    const { onChainChange, onSetSwitch } = renderDefault({ accounts: KEY_ON, switches: { allowed: new Set(), blocked: new Set([keyOf(THINKER)]) } });
+    dragTo(screen.getByRole("button", { name: `Move ${THINKER.name}` }), 500, 150);
+    const dialog = await screen.findByRole("alertdialog");
+    expect(onChainChange).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Allow for chat" }));
+    await waitFor(() => expect(onChainChange).toHaveBeenCalledWith([keyOf(ALWAYS), keyOf(THINKER)]));
+    expect(onSetSwitch).toHaveBeenCalledWith(keyOf(THINKER), null);
+    expect(onSetSwitch.mock.invocationCallOrder[0]).toBeLessThan(onChainChange.mock.invocationCallOrder[0]);
+  });
+
+  it("a drop off the order adds nothing", () => {
+    const { onChainChange } = renderDefault();
+    dragTo(screen.getByRole("button", { name: `Move ${PLAN.name}` }), 500, 600);
+    expect(onChainChange).not.toHaveBeenCalled();
+  });
+
+  it("a row dragged out of the order onto the groups leaves the chain, and its switch is not written", async () => {
+    const { onChainChange, onSetSwitch } = renderDefault({ chain: [keyOf(ALWAYS), keyOf(PLAN)] });
+    dragTo(screen.getByLabelText(`Reorder ${PLAN.name}`), 145, 500);
+    await waitFor(() => expect(onChainChange).toHaveBeenCalledWith([keyOf(ALWAYS)]));
+    expect(onChainChange).toHaveBeenCalledTimes(1);
+    expect(onSetSwitch).not.toHaveBeenCalled();
+  });
+
+  it("a tap on a model's grip opens its menu, and Add to the default order adds it at the end", async () => {
+    const { onChainChange } = renderDefault();
+    const grip = screen.getByRole("button", { name: `Move ${PLAN.name}` });
+    fireEvent.pointerDown(grip, { pointerId: 1, clientX: 20, clientY: 500, button: 0 });
+    fireEvent.pointerUp(grip, { pointerId: 1, clientX: 20, clientY: 500 });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Add to the default order" }));
+    await waitFor(() => expect(onChainChange).toHaveBeenCalledWith([keyOf(ALWAYS), keyOf(PLAN)]));
   });
 });
 

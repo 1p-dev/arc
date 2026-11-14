@@ -51,7 +51,7 @@ for (const theme of ["light", "dark"]) {
     await page.screenshot({ path: path.join(out, `${tag}-1-default-tab.png`), fullPage: true });
 
     // Every group open: each model is drawn once on the tab, and nothing scrolls sideways.
-    const closed = page.locator("[data-chat-group] > button[aria-expanded=false]");
+    const closed = page.locator("[data-chat-group] button[aria-expanded=false]");
     while ((await closed.count()) > 0) await closed.first().click();
     await page.waitForTimeout(150);
     const facts = await page.evaluate(() => {
@@ -67,7 +67,9 @@ for (const theme of ["light", "dark"]) {
         if (box.height > 0 && box.height < 44) small.push(`${what} ${Math.round(box.height)}px`);
       };
       for (const el of document.querySelectorAll("[data-chat-model]")) check(el, `model row ${el.getAttribute("data-chat-model")}`);
-      for (const el of document.querySelectorAll("[data-chat-group] > button")) check(el, "group header");
+      for (const el of document.querySelectorAll("[data-chat-group] button[aria-expanded]")) check(el, "group header");
+      for (const el of document.querySelectorAll("[data-account-switch]")) check(el, "account switch");
+      for (const el of document.querySelectorAll("[data-order-grip]")) check(el, `grip ${el.getAttribute("data-order-grip")}`);
       for (const el of document.querySelectorAll("[data-routing-row] [role=button][aria-label^=Reorder], [data-effort-button], [data-routing-row] button[aria-label^=Remove]")) check(el, el.getAttribute("aria-label") ?? "control");
       return { models: names.length, twice, overflow, small, coarse: matchMedia("(pointer: coarse)").matches };
     });
@@ -78,14 +80,54 @@ for (const theme of ["light", "dark"]) {
     await page.waitForTimeout(400);
     await page.screenshot({ path: path.join(out, `${tag}-3-effort.png`), fullPage: !touch });
 
+    // The key kept out for chat with a model allowed from it opens to that model alone; the other key is one row.
     await open(page, theme, "default-tab");
-    await page.locator('[data-chat-group="openai"] > button').click();
-    await page.locator('[data-chat-group="openai"]').scrollIntoViewIfNeeded();
+    await page.locator('[data-chat-group="openai"] button[aria-expanded]').click();
+    await page.locator('[data-chat-group="openrouter"]').scrollIntoViewIfNeeded();
+    await page.waitForTimeout(200);
     await page.screenshot({ path: path.join(out, `${tag}-4-kept-out-key.png`), fullPage: true });
-    await page.getByRole("switch", { name: /^GPT-5 nano/ }).click();
+    // The account's own switch for chat: a key that bills per use asks first.
+    await page.locator('[data-chat-group="openrouter"]').getByRole("switch").click();
     await page.getByRole("alertdialog").waitFor();
     await page.waitForTimeout(300);
     await page.screenshot({ path: path.join(out, `${tag}-5-asks-once.png`) });
+
+    // A model dragged up from its group, held over the order between its two rows.
+    await open(page, theme, "default-tab");
+    const grip = await page.getByRole("button", { name: "Move Claude Haiku" }).boundingBox();
+    const second = await page.locator("[data-routing-row]").nth(1).boundingBox();
+    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(grip.x + 30, grip.y - 20, { steps: 4 });
+    await page.mouse.move(second.x + 120, second.y + 6, { steps: 12 });
+    await page.waitForTimeout(150);
+    const dragIn = await page.evaluate(() => ({ line: Boolean(document.querySelector("[data-drop-line]")), ghost: Boolean(document.querySelector("[data-drag-ghost]")) }));
+    await page.screenshot({ path: path.join(out, `${tag}-10-drag-into-order.png`), fullPage: true });
+    await page.mouse.up();
+    await page.waitForTimeout(150);
+    const landed = await page.evaluate(() => [...document.querySelectorAll("[data-routing-row]")].map((row) => row.querySelector("p")?.textContent));
+
+    // A row of the order dragged down onto the groups: the groups say a drop takes it out.
+    const orderGrip = await page.getByLabel("Reorder GPT-5", { exact: true }).boundingBox();
+    const groups = await page.locator("[data-also-automatic]").boundingBox();
+    await page.mouse.move(orderGrip.x + orderGrip.width / 2, orderGrip.y + orderGrip.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(orderGrip.x + 20, orderGrip.y + 30, { steps: 4 });
+    await page.mouse.move(orderGrip.x + 20, groups.y + 80, { steps: 12 });
+    await page.waitForTimeout(150);
+    const dropOut = await page.evaluate(() => Boolean(document.querySelector("[data-also-automatic][data-drop-target]")));
+    await page.screenshot({ path: path.join(out, `${tag}-11-drag-out.png`), fullPage: true });
+    await page.mouse.up();
+    await page.waitForTimeout(150);
+    const leftOrder = await page.evaluate(() => [...document.querySelectorAll("[data-routing-row]")].map((row) => row.querySelector("p")?.textContent));
+
+    // A tap on a model's grip: its menu, with Add to the default order.
+    await open(page, theme, "default-tab");
+    await page.getByRole("button", { name: "Move Claude Haiku" }).click();
+    await page.getByRole("menuitem", { name: "Add to the default order" }).waitFor();
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: path.join(out, `${tag}-12-grip-menu.png`), fullPage: !touch });
+    const moves = { dragIn, landed, dropOut, leftOrder };
 
     await open(page, theme, "rule");
     await page.getByRole("button", { name: "Add model" }).first().click();
@@ -126,9 +168,14 @@ for (const theme of ["light", "dark"]) {
       pickerWords.onlyWhenPicked !== 2 ||
       effortTab.dropdowns > 0 ||
       effortTab.overflow > 0 ||
-      (touch && effortTab.small.length > 0);
+      (touch && effortTab.small.length > 0) ||
+      !moves.dragIn.line ||
+      !moves.dragIn.ghost ||
+      moves.landed.join("|") !== "Claude Sonnet|Claude Haiku|GPT-5" ||
+      !moves.dropOut ||
+      moves.leftOrder.join("|") !== "Claude Sonnet|Claude Haiku";
     if (bad) failed = true;
-    console.log(JSON.stringify({ tag, ...facts, small: touch ? facts.small : undefined, pickerWords, effortTab, errors: fresh, known: errors.length - fresh.length }));
+    console.log(JSON.stringify({ tag, ...facts, small: touch ? facts.small : undefined, pickerWords, effortTab, moves, errors: fresh, known: errors.length - fresh.length }));
     await context.close();
   }
 }

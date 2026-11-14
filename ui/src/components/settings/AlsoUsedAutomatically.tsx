@@ -224,6 +224,7 @@ function GroupView({
   renderGrip?: (entry: ChatModelEntry) => ReactNode;
 }) {
   const panelId = useId();
+  const switchId = useId();
   const label = resolveProviderFamily(group.provider).label;
   const entries = shownEntries(group);
   // An account used only when picked lists nothing unless a model was allowed from it.
@@ -264,7 +265,7 @@ function GroupView({
       data-account-on={!group.keptOut}
       className={cn("first:rounded-t-2xl last:rounded-b-2xl", MODEL_ROW_DIVIDER)}
     >
-      <div className="flex items-center gap-2 pr-3">
+      <div className="flex items-center gap-2 pr-1.5">
         {expandable ? (
           <button
             type="button"
@@ -282,14 +283,17 @@ function GroupView({
           <div className="flex min-w-0 flex-1 items-center gap-2.5 py-2.5 pl-3">{heading}</div>
         )}
         <BillingChip phrase={group.billing} className="shrink-0" />
-        <Switch
-          checked={!group.keptOut}
-          disabled={!canSetAccount || disabled || writing === group.provider}
-          onCheckedChange={onFlipAccount}
-          aria-label={`Use ${label} for chat by itself`}
-          title={canSetAccount ? undefined : `Set ${label} on the Providers page`}
-          className="shrink-0"
-        />
+        {/* The switch's 44 px reach is the label round it. */}
+        <label htmlFor={switchId} data-account-switch className="flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center">
+          <Switch
+            id={switchId}
+            checked={!group.keptOut}
+            disabled={!canSetAccount || disabled || writing === group.provider}
+            onCheckedChange={onFlipAccount}
+            aria-label={`Use ${label} for chat by itself`}
+            title={canSetAccount ? undefined : `Set ${label} on the Providers page`}
+          />
+        </label>
       </div>
       {expanded ? (
         <div id={panelId} role="group" aria-label={`${label} models`} className="pb-1.5">
