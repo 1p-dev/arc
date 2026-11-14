@@ -310,6 +310,21 @@ export function markSidebarRowsReadInScope(
   return changed ? next : rows;
 }
 
+export function markSidebarFolderSeedsReadInScope(
+  pages: Record<string, SidebarFolderPageSeed>,
+  scope: { projectId?: string; agentId?: string; kinds?: string[] },
+): Record<string, SidebarFolderPageSeed> {
+  let changed = false;
+  const next = Object.fromEntries(
+    Object.entries(pages).map(([folderId, page]) => {
+      const sessions = markSidebarRowsReadInScope(page.sessions, scope);
+      if (sessions !== page.sessions) changed = true;
+      return [folderId, sessions === page.sessions ? page : { ...page, sessions }];
+    }),
+  );
+  return changed ? next : pages;
+}
+
 export function removeSidebarFolderSeedRows(
   pages: Record<string, SidebarFolderPageSeed>,
   removed: ReadonlySet<string>,

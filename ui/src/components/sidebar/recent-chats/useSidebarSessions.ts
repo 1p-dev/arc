@@ -6,7 +6,7 @@ import { GatewayContext } from "@/gateway/store";
 import { isUnreadOnlySidebarFilter, sidebarChatsListFilter, sidebarFilterScopeKey, type SidebarFilter } from "@/lib/sidebarFilter";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { chatFolderKey, type ChatFolderRef, type ChatFolderStats } from "@/hooks/useChatFolders";
-import { PINNED_FETCH_LIMIT, PINNED_FETCH_MAX, SIDEBAR_PAGE, SIDEBAR_POLL_INTERVAL, SIDEBAR_SCOPE_CACHE, type SessionIndexListRow, type SidebarChatCursor, type SidebarChatPagePayload, type SidebarFolderPageSeed, type SidebarSession, markSidebarFolderSeedsRead, markSidebarRowsRead, patchSidebarRowsTitle, patchSidebarScopeCacheTitles, removeSidebarFolderSeedRows, rowToSidebarSession, sidebarReadPatchFromIndexEvent, sidebarScopeSeed, sidebarTitlePatchFromIndexEvent } from "./session-rows";
+import { PINNED_FETCH_LIMIT, PINNED_FETCH_MAX, SIDEBAR_PAGE, SIDEBAR_POLL_INTERVAL, SIDEBAR_SCOPE_CACHE, type SessionIndexListRow, type SidebarChatCursor, type SidebarChatPagePayload, type SidebarFolderPageSeed, type SidebarSession, markSidebarFolderSeedsRead, markSidebarFolderSeedsReadInScope, markSidebarRowsRead, markSidebarRowsReadInScope, patchSidebarRowsTitle, patchSidebarScopeCacheTitles, removeSidebarFolderSeedRows, rowToSidebarSession, sidebarReadPatchFromIndexEvent, sidebarScopeSeed, sidebarTitlePatchFromIndexEvent } from "./session-rows";
 export function useSidebarSessions(
   agents: { id: string }[],
   filterAgentId: string | null | undefined,
@@ -413,6 +413,24 @@ export function useSidebarSessions(
     if (allScopeKey !== scopeKey) updateCache(allScopeKey, false);
   }, [allScopeKey, scopeKey, unreadOnly]);
 
+  // A Mark all read made elsewhere: clear the rows its scope covered in the
+  // live lists and in every cached scope, folder seeds included, so a refetch
+  // that reuses the cache does not bring the marks back.
+  const markReadScopeLocal = useCallback((scope: { projectId?: string; agentId?: string; kinds?: string[] }) => {
+    setSessions((rows) => markSidebarRowsReadInScope(rows, scope));
+    setPinned((rows) => markSidebarRowsReadInScope(rows, scope));
+    for (const cacheKey of new Set([scopeKey, allScopeKey])) {
+      const cached = SIDEBAR_SCOPE_CACHE.get(cacheKey);
+      if (!cached) continue;
+      SIDEBAR_SCOPE_CACHE.set(cacheKey, {
+        ...cached,
+        sessions: markSidebarRowsReadInScope(cached.sessions, scope),
+        pinned: markSidebarRowsReadInScope(cached.pinned, scope),
+        folderPages: markSidebarFolderSeedsReadInScope(cached.folderPages, scope),
+      });
+    }
+  }, [allScopeKey, scopeKey]);
+
   // Renames must reach folder rows too. Those come from cached folder pages
   // that doFetch deliberately reuses (only membership changes re-prefetch
   // them), so patch the title in place across live rows and every scope
@@ -466,13 +484,16 @@ export function useSidebarSessions(
     // A chat read anywhere (another window, a Sidekick panel) is read here at
     // once, including the cached folder rows a refetch does not reload.
     const readPatch = sidebarReadPatchFromIndexEvent(event);
-    if (readPatch && "sessionKey" in readPatch) markReadLocal(readPatch.sessionKey);
+    if (readPatch) {
+      if ("sessionKey" in readPatch) markReadLocal(readPatch.sessionKey);
+      else markReadScopeLocal(readPatch.scope);
+    }
     if (
       event.type === "session_index.updated"
       || event.type === "session_index.read"
       || event.type === "session_index.read_scope"
     ) doFetch();
-  }, [doFetch, patchTitleLocal, markReadLocal]));
+  }, [doFetch, patchTitleLocal, markReadLocal, markReadScopeLocal]));
 
   // Engram deliberately bypasses generic plugin hooks and their index events.
   // Its terminal runtime lifecycle event follows the native catalogue write.

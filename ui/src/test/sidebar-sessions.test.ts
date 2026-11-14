@@ -745,6 +745,21 @@ describe("a read made in another window reaches this sidebar live", () => {
     expect(folder.find((s) => s.key === "in-folder-b")?.unread).toBe(true);
   });
 
+  it("keeps a folder row read across the refetch after a Mark all read made elsewhere", async () => {
+    mockUnreadFolderedScope();
+    const { result } = renderHook(() => useScope(projectScope), { wrapper });
+    await waitFor(() => expect(result.current.prefetchedFolderPages["folder-a"]?.sessions.map((s) => s.unread)).toEqual([true, true]));
+
+    await refetchedAfter(() => orchestration.handler?.({
+      type: "session_index.read_scope",
+      entityId: "project:project-a|all-agents",
+      payload: { scope: { projectId: "project-a", count: 3 } },
+    }));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    expect(result.current.prefetchedFolderPages["folder-a"]?.sessions.map((s) => s.unread)).toEqual([false, false]);
+  });
+
   it("reads a read event and a Mark all read scope into what to clear", () => {
     expect(sidebarReadPatchFromIndexEvent({ type: "session_index.read", entityId: "k" })).toEqual({ sessionKey: "k" });
     expect(sidebarReadPatchFromIndexEvent({ type: "session_index.read", entityId: "*" })).toBeNull();
