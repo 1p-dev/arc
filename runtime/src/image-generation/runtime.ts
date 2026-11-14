@@ -510,6 +510,7 @@ export async function generateImage(params: GenerateImageParams): Promise<Genera
         agentDir: params.agentDir,
         authStore: params.authStore,
         ...(resolved.connection ? { connection: resolved.connection } : {}),
+        ...(onPurpose.has(imageModelKey(candidate)) ? { onPurpose: true } : {}),
         count: params.count,
         size: params.size,
         aspectRatio: params.aspectRatio,

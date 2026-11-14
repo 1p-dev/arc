@@ -348,6 +348,8 @@ export async function runProviderEntry(params: {
   agentDir?: string;
   providerRegistry: ProviderRegistry;
   config?: MediaUnderstandingConfig;
+  /** The operator wrote this entry, or allowed its model for the kind: an account kept out of the kind may serve it. */
+  onPurpose?: boolean;
 }): Promise<MediaUnderstandingOutput | null> {
   const { entry, capability, cfg } = params;
   const providerIdRaw = entry.provider?.trim();
@@ -389,6 +391,7 @@ export async function runProviderEntry(params: {
       timeoutMs,
       profile: entry.profile,
       preferredProfile: entry.preferredProfile,
+      ...(params.onPurpose ? { onPurpose: true } : {}),
       agentDir: params.agentDir,
       cfg: params.cfg,
     };
@@ -429,6 +432,7 @@ export async function runProviderEntry(params: {
       entry,
       agentDir: params.agentDir,
       kind: "transcription",
+      onPurpose: params.onPurpose === true,
     });
     const providerQuery = resolveProviderQuery({
       providerId,
@@ -487,6 +491,7 @@ export async function runProviderEntry(params: {
     entry,
     agentDir: params.agentDir,
     kind: "video-description",
+    onPurpose: params.onPurpose === true,
   });
   const requestedVideoModel = entry.model?.trim();
   const videoModel = requestedVideoModel ? curatedDispatchModelId(providerId, requestedVideoModel) : entry.model;

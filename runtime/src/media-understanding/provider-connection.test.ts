@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearRuntimeAuthProfileStoreSnapshots } from "../agents/auth-profiles/store.js";
 import { getKnownProvider } from "../agents/providers/known-providers.js";
 import type { PlayerOneConfig } from "../config/config.js";
+import { resolveMediaConnection } from "./provider-connection.js";
 import { buildProviderRegistry, runCapability as runCapabilityRaw } from "./runner.js";
 import { withAudioFixture, withPlacedRows } from "./runner.test-utils.js";
 import { allowsPrivateNetwork } from "./shared.js";
@@ -231,6 +232,59 @@ describe("transcription on the provider's connection, with the real seam", () =>
 
     expect(seen).toHaveLength(0);
     expect(result.decision.attachments[0]?.attempts[0]?.reason).toMatch(/^no-connection: Groq is not connected/);
+  });
+});
+
+describe("a media connection the kind's list chose by itself", () => {
+  let root: string;
+  let agentDir: string;
+  let savedSingleStore: string | undefined;
+
+  beforeEach(() => {
+    savedSingleStore = process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+    process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "media-connection-kept-out-"));
+    agentDir = path.join(root, "agent");
+    fs.mkdirSync(agentDir, { recursive: true });
+    // One OpenAI key, kept out of transcription: Player One never picks it by itself for it.
+    fs.writeFileSync(
+      path.join(agentDir, "auth-profiles.json"),
+      JSON.stringify({
+        version: 1,
+        profiles: { "openai:billed": { type: "api_key", provider: "openai", key: CONNECTION_KEY } },
+        accountKindPlaces: { "openai:billed": { places: { transcription: "not_routable" } } },
+      }),
+      "utf8",
+    );
+    clearRuntimeAuthProfileStoreSnapshots();
+  });
+
+  afterEach(() => {
+    clearRuntimeAuthProfileStoreSnapshots();
+    if (savedSingleStore === undefined) {
+      delete process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+    } else {
+      process.env.PLAYER_ONE_AUTH_SINGLE_STORE = savedSingleStore;
+    }
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  const connect = (onPurpose?: boolean) =>
+    resolveMediaConnection({
+      providerId: "openai",
+      cfg: {},
+      entry: { provider: "openai", model: "whisper-1" },
+      agentDir,
+      kind: "transcription",
+      ...(onPurpose ? { onPurpose } : {}),
+    });
+
+  it("is refused, never billed, when every key it could take is kept out of the kind", async () => {
+    await expect(connect()).rejects.toMatchObject({ reason: "no-connection", connectionReason: "kept-out" });
+  });
+
+  it("serves an entry the operator wrote or a model they allowed from the kept-out key", async () => {
+    await expect(connect(true)).resolves.toMatchObject({ apiKey: CONNECTION_KEY }); // secret-scan-ok: inert fixture
   });
 });
 

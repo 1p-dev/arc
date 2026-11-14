@@ -124,14 +124,50 @@ export function resolveProviderAccountRoutability(params: {
 }
 
 /**
+ * Who chose the account's provider (Frank, 2026-11-14: "any other part of the
+ * automatic system cannot use non-routable models by its own choice"):
+ * `automatic`, Player One by itself from a kind's list; `on-purpose`, a call
+ * that names the model or the account, or a model the operator allowed.
+ */
+export type AccountUse = "automatic" | "on-purpose";
+
+/**
+ * A key pick for a kind refused because Player One chose the provider by itself and every account it could take is
+ * kept out of the kind (`partitionRoutableProfiles`): the provider access seam's `kept-out`, as an error the walks
+ * record and pass over like any other provider that cannot serve.
+ */
+export class AccountKeptOutError extends Error {
+  readonly reason = "kept-out" as const;
+  readonly provider: string;
+  readonly kind: RoutableKind;
+  constructor(provider: string, kind: RoutableKind) {
+    super(
+      `${provider} is kept out of this use (${kind}), so it serves it only when chosen on purpose. Its account's uses are on the Providers page (Settings, Providers).`,
+    );
+    this.name = "AccountKeptOutError";
+    this.provider = provider;
+    this.kind = kind;
+  }
+}
+
+/**
  * The accounts of a provider that may be picked by themselves, plus the ones
  * kept out and why. `named` accounts (the user's own pin for a chat) are chosen
- * on purpose and always stay. When nothing is routable the order is returned
- * whole: this is the order of a provider a choice on purpose already named (a
- * pin on one of its models), which may use it. Keeping an automatic pick off a
- * provider with no routable account is the candidate list's job
- * (`providerRoutability`), so routing never falls back to such an account by
- * itself.
+ * on purpose and always stay. When nothing in the order is routable:
+ *
+ * 1. the provider's routable accounts that serve the kind and that the stored
+ *    order leaves out (a stale order) answer, in store order, so a kept-out
+ *    key never serves while a routable account could;
+ * 2. else an `automatic` use gets nothing, and `refused` says it was the
+ *    kept-out accounts that stopped it (the caller words it as the provider
+ *    access seam's `kept-out`);
+ * 3. else the order is returned whole: the order of a provider a choice on
+ *    purpose already named (a pin on one of its models), which may use it. A
+ *    caller that does not say who chose (chat's account picks, which sit
+ *    behind the router's and the walk's own judging) gets this too.
+ *
+ * `only` narrows the accounts step 1 may add to those the call can carry (an
+ * API-key-only call), as the order was narrowed before it came here.
  */
 export function partitionRoutableProfiles(params: {
   store: AuthProfileStore;
@@ -140,8 +176,14 @@ export function partitionRoutableProfiles(params: {
   /** The order to filter, as `resolveAuthProfileOrder` built it. */
   order: readonly string[];
   named?: readonly string[];
+  use?: AccountUse;
+  only?: (profileId: string) => boolean;
   now?: number;
-}): { routable: string[]; keptOut: Array<{ profileId: string; reason: NotRoutableReason }> } {
+}): {
+  routable: string[];
+  keptOut: Array<{ profileId: string; reason: NotRoutableReason }>;
+  refused?: true;
+} {
   const verdicts = resolveProviderAccountRoutability({
     store: params.store,
     provider: params.provider,
@@ -159,10 +201,26 @@ export function partitionRoutableProfiles(params: {
       keptOut.push({ profileId, reason: verdict.reason });
     }
   }
-  if (routable.length === 0) {
-    return { routable: [...params.order], keptOut: [] };
+  if (routable.length > 0) {
+    return { routable, keptOut };
   }
-  return { routable, keptOut };
+  const inOrder = new Set(params.order);
+  const outside = [...verdicts]
+    .filter(
+      ([profileId, verdict]) =>
+        verdict.routable &&
+        !inOrder.has(profileId) &&
+        (params.only?.(profileId) ?? true) &&
+        servedKindsOfStoredProfile(params.store, profileId).includes(params.kind),
+    )
+    .map(([profileId]) => profileId);
+  if (outside.length > 0) {
+    return { routable: outside, keptOut };
+  }
+  if (params.use === "automatic") {
+    return { routable: [], keptOut, refused: true };
+  }
+  return { routable: [...params.order], keptOut: [] };
 }
 
 /** A provider's answer for an automatic choice. */

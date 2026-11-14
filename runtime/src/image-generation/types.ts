@@ -40,6 +40,11 @@ export type ImageGenerationRequest = {
    * adapter on a sign-in or on no credential.
    */
   connection?: ImageGenerationConnection;
+  /**
+   * The call named the model, or the operator allowed it: an account kept out of making images may serve it. An
+   * adapter that picks its own account (a sign-in) passes it to that pick; absent, the list chose the model by itself.
+   */
+  onPurpose?: boolean;
   timeoutMs?: number;
   count?: number;
   size?: string;

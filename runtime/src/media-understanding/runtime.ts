@@ -101,6 +101,11 @@ export async function describeImageFileWithModel(params: {
   prompt: string;
   maxTokens?: number;
   timeoutMs?: number;
+  /**
+   * The caller named the model, or the operator allowed it for describing images: an account kept out of the kind may
+   * serve it. Absent: chosen by itself (a sticker's model from the Images list), so a kept-out account never does.
+   */
+  onPurpose?: boolean;
 }) {
   const timeoutMs = params.timeoutMs ?? 30_000;
   const providerRegistry = buildProviderRegistry(undefined, params.cfg);
@@ -118,6 +123,7 @@ export async function describeImageFileWithModel(params: {
     prompt: params.prompt,
     maxTokens: params.maxTokens,
     timeoutMs,
+    ...(params.onPurpose ? { onPurpose: true } : {}),
     cfg: params.cfg,
     agentDir: params.agentDir ?? "",
   });

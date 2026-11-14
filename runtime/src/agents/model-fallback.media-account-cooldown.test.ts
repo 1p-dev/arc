@@ -211,6 +211,29 @@ describe("runWithImageModelFallback and the account store", () => {
     expect(disk.usageStats?.[KEPT_OUT]).toMatchObject({ disabledReason: "auth_permanent" });
   });
 
+  it("passes over, without a call, a provider it chose by itself whose every account is kept out of the kind", async () => {
+    const disk = makeDisk();
+    disk.accountKindPlaces = { [ANTHROPIC_PROFILE]: { places: { "pdf-reading": "not_routable" } } };
+    mockedEnsureAuthProfileStore.mockReturnValue(disk);
+
+    const automatic = mediaRun();
+    const result = await runWithImageModelFallback({ cfg: mediaCfg(), agentDir: "/agent", kind: "pdf-reading", run: automatic });
+    expect(automatic.mock.calls.map(([provider]) => provider)).toEqual(["google"]);
+    expect(result.attempts[0]).toMatchObject({ provider: "anthropic", error: expect.stringContaining("kept out of this use") });
+    expect(result.attempts[0]?.dispatched).toBeUndefined();
+
+    // Named by the call, or allowed by the operator: the kept-out key serves it.
+    const onPurpose = mediaRun();
+    await runWithImageModelFallback({
+      cfg: mediaCfg(),
+      agentDir: "/agent",
+      kind: "pdf-reading",
+      onPurpose: (provider) => provider === "anthropic",
+      run: onPurpose,
+    });
+    expect(onPurpose.mock.calls.map(([provider]) => provider)).toEqual(["anthropic", "google"]);
+  });
+
   it("leaves the walk as it was without an account store", async () => {
     const run = mediaRun();
 

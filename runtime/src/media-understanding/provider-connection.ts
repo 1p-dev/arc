@@ -29,6 +29,11 @@ export async function resolveMediaConnection(params: {
   agentDir?: string;
   /** The kind the call serves: an account kept out of it is passed over while another of the provider's may serve. */
   kind: "transcription" | "video-description";
+  /**
+   * The operator wrote the entry, or allowed its model for the kind: a kept-out account may serve it. Absent or false:
+   * the kind's list chose it, and a provider with every account kept out is refused (`kept-out`), never billed.
+   */
+  onPurpose?: boolean;
 }): Promise<MediaConnection> {
   const pinned = params.entry.profile?.trim() || undefined;
   const access = await resolveProviderAccess({
@@ -39,8 +44,9 @@ export async function resolveMediaConnection(params: {
     // only when it is one of the provider's API-key accounts and can serve now (not switched off, not cooling down).
     preferredProfile: pinned ?? params.entry.preferredProfile,
     kind: params.kind,
-    // An account the entry pins is the operator's on purpose, whatever its place for the kind.
-    ...(pinned ? { onPurpose: true } : {}),
+    // An account the entry pins is the operator's on purpose, whatever its place for the kind; a row the list chose
+    // by itself is automatic.
+    ...(pinned || params.onPurpose ? { onPurpose: true } : { automatic: true }),
   });
   if (access.ok && pinned && access.profileId !== pinned) {
     // A pinned account that cannot serve is the entry's failure, never a sibling account billed in its place.

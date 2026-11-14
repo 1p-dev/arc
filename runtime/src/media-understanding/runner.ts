@@ -6,6 +6,7 @@ import { hasAvailableAuthForProvider } from "../agents/model-auth.js";
 import { findModelInCatalog, loadModelCatalog, modelSupportsVision } from "../agents/model-catalog.js";
 import { providerAccessStatus } from "../agents/providers/provider-access.js";
 import { splitKindKey } from "../agents/routing/kind-sources.js";
+import { readAllowedModelKeys } from "../agents/routing/store.js";
 import type { MsgContext } from "../auto-reply/templating.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { MediaUnderstandingConfig, MediaUnderstandingModelConfig } from "../config/types.tools.js";
@@ -336,7 +337,7 @@ export async function resolveAutoImageModel(params: {
   agentDir?: string;
   /** The Telegram sticker cache still names the chat model; the list alone decides (4.0.30 moves the cache). */
   activeModel?: ActiveMediaModel;
-}): Promise<ActiveMediaModel | null> {
+}): Promise<(ActiveMediaModel & { onPurpose?: true }) | null> {
   const providerRegistry = buildProviderRegistry(undefined, params.cfg);
   const [first] = await resolveAutoEntries({
     cfg: params.cfg,
@@ -344,9 +345,23 @@ export async function resolveAutoImageModel(params: {
     providerRegistry,
     capability: "image",
   });
-  return first?.type !== "cli" && first?.provider && first.model
-    ? { provider: first.provider, model: first.model }
-    : null;
+  if (first?.type === "cli" || !first?.provider || !first.model) {
+    return null;
+  }
+  // A row the operator allowed is chosen on purpose, so its account serves it whatever its place (the caller passes
+  // `onPurpose` on to the description).
+  const allowed = allowedKeysOf("image").has(`${normalizeMediaProviderId(first.provider)}/${first.model}`.toLowerCase());
+  return { provider: first.provider, model: first.model, ...(allowed ? { onPurpose: true as const } : {}) };
+}
+
+/** The models the operator allowed for the capability's kind, as lower-case `provider/model` keys; none when unreadable. */
+function allowedKeysOf(capability: MediaUnderstandingCapability): ReadonlySet<string> {
+  const kind = capability === "image" ? "image-description" : capability === "video" ? "video-description" : "transcription";
+  try {
+    return new Set([...readAllowedModelKeys(kind)].map((key) => key.toLowerCase()));
+  } catch {
+    return new Set();
+  }
 }
 
 async function runAttachmentEntries(params: {
@@ -358,6 +373,8 @@ async function runAttachmentEntries(params: {
   providerRegistry: ProviderRegistry;
   cache: MediaAttachmentCache;
   entries: MediaUnderstandingModelConfig[];
+  /** The entries chosen on purpose (the operator wrote them, or allowed their model for the kind). */
+  onPurposeEntries?: ReadonlySet<MediaUnderstandingModelConfig>;
   config?: MediaUnderstandingConfig;
 }): Promise<{
   output: MediaUnderstandingOutput | null;
@@ -389,6 +406,7 @@ async function runAttachmentEntries(params: {
               agentDir: params.agentDir,
               providerRegistry: params.providerRegistry,
               config: params.config,
+              onPurpose: params.onPurposeEntries?.has(entry) === true,
             });
       if (result) {
         const decision = buildModelDecision({ entry, entryType, outcome: "success" });
@@ -549,6 +567,13 @@ export async function runCapability(params: {
         !configuredProviders.has(normalizeMediaProviderId(entry.provider ?? "")),
     ),
   ];
+  // Who chose each entry: one the operator wrote, or a list row they allowed for the kind, is chosen on purpose and
+  // may run on an account kept out of the kind; the list's other rows never do (the account picks refuse).
+  const allowed = allowedKeysOf(capability);
+  const onPurposeEntries = new Set<MediaUnderstandingModelConfig>([
+    ...configured,
+    ...resolvedEntries.filter((entry) => allowed.has(entryKey(entry).toLowerCase())),
+  ]);
   if (resolvedEntries.length === 0) {
     return {
       outputs: [],
@@ -572,6 +597,7 @@ export async function runCapability(params: {
       providerRegistry: params.providerRegistry,
       cache: params.attachments,
       entries: resolvedEntries,
+      onPurposeEntries,
       config,
     });
     if (output) {

@@ -20,6 +20,7 @@ import {
   describeMediaToolLocalRoots,
   buildTextToolResult,
   createProtectedMediaSourceReadFile,
+  mediaToolOnPurpose,
   resolveMediaToolLocalRoots,
   resolvePromptAndModelOverride,
 } from "./media-tool-shared.js";
@@ -130,13 +131,18 @@ async function runImagePrompt(params: {
   const providerCfg: PlayerOneConfig = effectiveCfg ?? {};
   const providerRegistry = imageToolProviderDeps.buildProviderRegistry(undefined, providerCfg);
 
+  // A model the call named, or the operator allowed, is chosen on purpose; the list's other rows never run on a key
+  // kept out of describing images.
+  const onPurpose = mediaToolOnPurpose({ kind: "image-description", modelOverride: params.modelOverride });
   const result = await runWithImageModelFallback({
     cfg: effectiveCfg,
     modelOverride: params.modelOverride,
     agentDir: params.agentDir,
     // The kind the description provider's key pick names (media-understanding's image.ts).
     kind: "image-description",
+    onPurpose,
     run: async (provider, modelId) => {
+      const chosenOnPurpose = onPurpose(provider, modelId);
       const imageProvider = imageToolProviderDeps.getMediaUnderstandingProvider(
         provider,
         providerRegistry as Map<string, MediaUnderstandingProvider>,
@@ -158,6 +164,7 @@ async function runImagePrompt(params: {
           timeoutMs: 30_000,
           cfg: providerCfg,
           agentDir: params.agentDir,
+          ...(chosenOnPurpose ? { onPurpose: true } : {}),
         });
         return { text: described.text, provider, model: described.model ?? modelId };
       }
@@ -177,6 +184,7 @@ async function runImagePrompt(params: {
           timeoutMs: 30_000,
           cfg: providerCfg,
           agentDir: params.agentDir,
+          ...(chosenOnPurpose ? { onPurpose: true } : {}),
         });
         return { text: described.text, provider, model: described.model ?? modelId };
       }
@@ -194,6 +202,7 @@ async function runImagePrompt(params: {
           timeoutMs: 30_000,
           cfg: providerCfg,
           agentDir: params.agentDir,
+          ...(chosenOnPurpose ? { onPurpose: true } : {}),
         });
         parts.push(`Image ${index + 1}:\n${described.text.trim()}`);
       }

@@ -13,6 +13,8 @@ import {
 } from "../../media/local-roots.js";
 import { getDefaultLocalRoots, LocalMediaAccessError } from "../../media/web-media.js";
 import { chatAttachmentLocationHint } from "../chat-attachment-location.js";
+import { modelKey } from "../model-key.js";
+import { readAllowedModelKeys } from "../routing/store.js";
 import { errorResult } from "./common.js";
 import type { ImageModelConfig } from "./image-tool.helpers.js";
 import type { ToolModelConfig } from "./model-config.helpers.js";
@@ -310,6 +312,27 @@ export function resolveModelFromRegistry(params: {
   return model;
 }
 
+/**
+ * Whether a media tool's model was chosen on purpose: the call named it (`modelOverride`, the only model it then
+ * tries), or the operator allowed it for the kind (its "always" switch). Anything else the tool's list chose by itself.
+ * The switches are read once per call; an unreadable store allows nothing, so the safe answer, automatic, holds.
+ */
+export function mediaToolOnPurpose(params: {
+  kind: RoutableKind;
+  modelOverride?: string;
+}): (provider: string, model: string) => boolean {
+  if (params.modelOverride?.trim()) {
+    return () => true;
+  }
+  let allowed: ReadonlySet<string> = new Set();
+  try {
+    allowed = new Set([...readAllowedModelKeys(params.kind)].map((key) => key.toLowerCase()));
+  } catch {
+    // No switches readable: nothing is allowed, so every row stays automatic.
+  }
+  return (provider, model) => allowed.has(modelKey(provider, model).toLowerCase());
+}
+
 export async function resolveModelRuntimeApiKey(params: {
   model: Model<Api>;
   cfg: PlayerOneConfig | undefined;
@@ -319,12 +342,18 @@ export async function resolveModelRuntimeApiKey(params: {
   };
   /** The kind the tool serves: an account kept out of it is passed over while another of the provider's may serve. */
   kind: RoutableKind;
+  /**
+   * The call named the model, or the operator allowed it: a kept-out account may serve it. Absent: the tool's list
+   * chose it, and a provider with no account used automatically for the kind refuses (`AccountKeptOutError`).
+   */
+  onPurpose?: boolean;
 }): Promise<string | undefined> {
   const apiKeyInfo = await getApiKeyForModel({
     model: params.model,
     cfg: params.cfg,
     agentDir: params.agentDir,
     routableFor: params.kind,
+    use: params.onPurpose ? "on-purpose" : "automatic",
   });
   // Undefined only where the host's AWS credentials sign the call (Amazon
   // Bedrock in aws-sdk mode), which pi-ai does itself.

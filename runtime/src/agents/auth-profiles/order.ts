@@ -3,7 +3,7 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import { findNormalizedProviderValue, normalizeProviderId, normalizeProviderIdForAuth } from "../model-selection.js";
 import { evaluateStoredCredentialEligibility, type AuthCredentialReasonCode } from "./credential-state.js";
 import { dedupeProfileIds, listProfilesForProvider } from "./profiles.js";
-import { partitionRoutableProfiles } from "./routability.js";
+import { type AccountUse, partitionRoutableProfiles } from "./routability.js";
 import type { AuthProfileStore } from "./types.js";
 import { clearExpiredCooldowns, isProfileInCooldown, resolveProfileUnusableUntil } from "./usage.js";
 
@@ -78,21 +78,40 @@ export type AuthProfileOrderParams = {
    * key, rather than a sign-in the call then skips.
    */
   apiKeyOnly?: boolean;
+  /**
+   * Who chose the provider, with `routableFor` (`partitionRoutableProfiles`):
+   * an `automatic` use whose order holds no routable account, and whose
+   * provider has none outside it, gets no account. Unset: the order is
+   * returned whole then, as before.
+   */
+  use?: AccountUse;
 };
 
 export function resolveAuthProfileOrder(params: AuthProfileOrderParams): string[] {
+  return resolveAuthProfileOrderForUse(params).order;
+}
+
+/**
+ * The account order, and whether an automatic use was refused because every account it could take is kept out of
+ * the kind (`refused`), which the key pick words as the provider access seam's `kept-out`.
+ */
+export function resolveAuthProfileOrderForUse(params: AuthProfileOrderParams): { order: string[]; refused?: true } {
   const full = resolveFullAuthProfileOrder(params);
-  const order = params.apiKeyOnly ? full.filter((id) => params.store.profiles[id]?.type === "api_key") : full;
+  const isKey = (id: string) => params.store.profiles[id]?.type === "api_key";
+  const order = params.apiKeyOnly ? full.filter(isKey) : full;
   if (!params.routableFor || order.length === 0) {
-    return order;
+    return { order };
   }
-  return partitionRoutableProfiles({
+  const partition = partitionRoutableProfiles({
     store: params.store,
     provider: params.provider,
     kind: params.routableFor,
     order,
     named: params.named,
-  }).routable;
+    ...(params.use ? { use: params.use } : {}),
+    ...(params.apiKeyOnly ? { only: isKey } : {}),
+  });
+  return { order: partition.routable, ...(partition.refused ? { refused: true as const } : {}) };
 }
 
 function resolveFullAuthProfileOrder(params: AuthProfileOrderParams): string[] {

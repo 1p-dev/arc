@@ -24,8 +24,10 @@ import {
   listProfilesForProvider,
   resolveApiKeyForProfile,
   resolveAuthProfileOrder,
+  resolveAuthProfileOrderForUse,
   resolveAuthStorePathForDisplay,
 } from "./auth-profiles.js";
+import { AccountKeptOutError, type AccountUse } from "./auth-profiles/routability.js";
 import { bedrockHostCredentialsEnabled, detectAwsCredentialSource } from "./aws-credentials.js";
 import { resolveHostCloudCredential } from "./host-cloud-credentials.js";
 import { CUSTOM_LOCAL_AUTH_MARKER, isNonSecretApiKeyMarker, OLLAMA_LOCAL_AUTH_MARKER } from "./model-auth-markers.js";
@@ -37,6 +39,7 @@ import {
 } from "./test-harness/catalog.js";
 
 export { ensureAuthProfileStore, resolveAuthProfileOrder } from "./auth-profiles.js";
+export { AccountKeptOutError } from "./auth-profiles/routability.js";
 
 const log = createSubsystemLogger("model-auth");
 
@@ -269,12 +272,22 @@ export async function resolveApiKeyForProvider(params: {
   /** Resolve only actual API-key credentials; never OAuth, tokens, ambient auth, or markers. */
   apiKeyOnly?: boolean;
   /**
-   * The kind of use that is choosing the account by itself (chat): an account
-   * kept out of automatic use is not picked (canon/account-routability.ts).
-   * Unset for every other kind until its phase, which reads every account.
+   * The kind of use that is choosing the account by itself: an account kept
+   * out of automatic use for it is not picked (canon/account-routability.ts).
    * Ignored when `profileId` names the account.
    */
   routableFor?: RoutableKind;
+  /**
+   * Who chose the provider, with `routableFor` (`AccountUse`). Every kind but
+   * chat is `automatic` unless the caller says otherwise, the safe answer:
+   * with no account the kind may use by itself it throws
+   * `AccountKeptOutError` rather than hand over a kept-out key (Frank,
+   * 2026-11-14). A call that names the model, or runs one the operator
+   * allowed, passes `on-purpose`. Chat's picks leave it unset: each sits behind
+   * the router's and the walk's own judging, and a pin or an allowed model on
+   * a kept-out account must still find its key there.
+   */
+  use?: AccountUse;
 }): Promise<ResolvedProviderAuth> {
   const { provider, cfg, profileId, preferredProfile } = params;
   if (provider === TEST_HARNESS_PROVIDER_ID && isTestHarnessProviderEnabled()) {
@@ -319,14 +332,18 @@ export async function resolveApiKeyForProvider(params: {
 
   // With keys only, the order is narrowed to keys before the kind leaves out the kept-out accounts, so a call that
   // may use a kept-out key still finds it where the provider's routable account is a sign-in it cannot carry.
-  const order = resolveAuthProfileOrder({
+  const use = params.use ?? (params.routableFor && params.routableFor !== "chat" ? "automatic" : undefined);
+  const { order, refused } = resolveAuthProfileOrderForUse({
     cfg,
     store,
     provider,
     preferredProfile,
-    ...(params.routableFor ? { routableFor: params.routableFor } : {}),
+    ...(params.routableFor ? { routableFor: params.routableFor, ...(use ? { use } : {}) } : {}),
     ...(params.apiKeyOnly ? { apiKeyOnly: true } : {}),
   });
+  if (refused && params.routableFor) {
+    throw new AccountKeptOutError(provider, params.routableFor);
+  }
   for (const candidate of order) {
     try {
       const resolved = await resolveApiKeyForProfile({
@@ -539,6 +556,7 @@ export async function getApiKeyForModel(params: {
   allowProviderPlugins?: boolean;
   apiKeyOnly?: boolean;
   routableFor?: RoutableKind;
+  use?: AccountUse;
 }): Promise<ResolvedProviderAuth> {
   const auth = await resolveApiKeyForProvider({
     provider: params.model.provider,
@@ -550,6 +568,7 @@ export async function getApiKeyForModel(params: {
     allowProviderPlugins: params.allowProviderPlugins,
     apiKeyOnly: params.apiKeyOnly,
     routableFor: params.routableFor,
+    ...(params.use ? { use: params.use } : {}),
   });
   assertBedrockKeyDestination(params.model, auth);
   return auth;

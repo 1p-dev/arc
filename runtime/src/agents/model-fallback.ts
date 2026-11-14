@@ -38,7 +38,9 @@ import {
   listReconnectNeededAccounts,
   resolveProfilesUnavailableReason,
   resolveAuthProfileOrder,
+  resolveAuthProfileOrderForUse,
 } from "./auth-profiles.js";
+import { AccountKeptOutError } from "./auth-profiles/routability.js";
 import {
   evaluateStoredCredentialEligibility,
   isManagedInfrastructureCredential,
@@ -2077,6 +2079,12 @@ export async function runWithImageModelFallback<T>(params: {
   agentDir?: string;
   /** The kind the media call chooses an account for: the kind its own key pick names. */
   kind: Extract<RoutableKind, "image-description" | "pdf-reading">;
+  /**
+   * Whether a candidate was chosen on purpose (named by the call, or allowed by the operator), as the call's own key
+   * pick is told. Absent or false: chosen by itself, so a provider with no account used automatically for the kind is
+   * passed over without a call, never run on a kept-out key.
+   */
+  onPurpose?: (provider: string, model: string) => boolean;
   run: (provider: string, model: string) => Promise<T>;
   onError?: ModelFallbackErrorHandler;
 }): Promise<ModelFallbackRunResult<T>> {
@@ -2096,14 +2104,25 @@ export async function runWithImageModelFallback<T>(params: {
 
   for (let i = 0; i < candidates.length; i += 1) {
     const candidate = candidates[i];
-    const profileIds = authStore
-      ? resolveAuthProfileOrder({
+    const ordered = authStore
+      ? resolveAuthProfileOrderForUse({
           cfg: params.cfg,
           store: authStore,
           provider: candidate.provider,
           routableFor: params.kind,
+          use: params.onPurpose?.(candidate.provider, candidate.model) ? "on-purpose" : "automatic",
         })
-      : [];
+      : { order: [] };
+    if (ordered.refused) {
+      // Chosen by itself, and every account it could take is kept out of the kind: not called at all.
+      attempts.push({
+        provider: candidate.provider,
+        model: candidate.model,
+        error: new AccountKeptOutError(candidate.provider, params.kind).message,
+      });
+      continue;
+    }
+    const profileIds = ordered.order;
     const availableProfileIds = authStore ? profileIds.filter((id) => !isProfileInCooldown(authStore, id)) : [];
     if (authStore && profileIds.length > 0 && availableProfileIds.length === 0 && i < candidates.length - 1) {
       const unavailable = describeUnavailableMediaProvider({

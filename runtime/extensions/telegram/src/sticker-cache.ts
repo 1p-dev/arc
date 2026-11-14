@@ -176,7 +176,7 @@ export async function describeStickerImage(params: DescribeStickerParams): Promi
   };
 
   // A chat model that sees images describes the sticker itself; otherwise the Vision tab's Images list decides.
-  let resolved = null as { provider: string; model?: string } | null;
+  let resolved = null as { provider: string; model?: string; onPurpose?: true } | null;
   if (activeModel && (await hasProviderKey(activeModel.provider))) {
     resolved = activeModel;
   }
@@ -203,6 +203,9 @@ export async function describeStickerImage(params: DescribeStickerParams): Promi
       prompt: STICKER_DESCRIPTION_PROMPT,
       maxTokens: 150,
       timeoutMs: 30_000,
+      // A model the operator allowed for describing images may run on a kept-out account; any other the cache chose
+      // by itself never does.
+      ...(resolved.onPurpose ? { onPurpose: true } : {}),
     });
     return result.text ?? null;
   } catch (err) {
