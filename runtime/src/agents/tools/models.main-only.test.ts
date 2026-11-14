@@ -56,6 +56,22 @@ vi.mock("../../sessions/context-usage.js", async (importOriginal) => ({
 
 const { createModelsTool } = await import("./models.js");
 
+/**
+ * The next `sessions.patch` answers with `answer`. A switch to a named model reads the catalogue first (to judge it
+ * against routing), so a once-only mock would be spent on that read.
+ */
+function answerNextPatch(answer: () => Promise<unknown>): void {
+  const usual = loopbackRequest.getMockImplementation();
+  let spent = false;
+  loopbackRequest.mockImplementation(async (method: string, params: Record<string, unknown>) => {
+    if (method === "sessions.patch" && !spent) {
+      spent = true;
+      return (await answer()) as never;
+    }
+    return usual ? await usual(method, params) : {};
+  });
+}
+
 type ToolResult = Record<string, unknown>;
 
 function run(sessionKey: string, params: Record<string, unknown>): Promise<ToolResult> {
@@ -109,7 +125,7 @@ describe("models — the instance-wide actions are the main agent's", () => {
     // rules a FAULT -- so the most obvious way an agent meets this release's
     // strictness, naming a model the catalogue does not carry, still raised the
     // failure banner and the save-a-memory nudge. Both halves answer alike now.
-    loopbackRequest.mockImplementationOnce(async () => {
+    answerNextPatch(async () => {
       throw new Error("model not allowed: player-one-dev-fake/echo-imaginary");
     });
     const result = await run(WORKER, { action: "switch", model: "player-one-dev-fake/echo-imaginary" });

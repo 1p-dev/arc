@@ -1953,10 +1953,16 @@ async function executeSwitch(
   if (!sessionKey || !rawModel || rawModel.toLowerCase() === "default") {
     return await executeSwitchChecked(sessionKey, params);
   }
-  const catalog = await withLoopbackGateway(async (client) => {
-    const list = await client.request<{ models?: CatalogModel[] }>("models.list", {});
-    return Array.isArray(list?.models) ? list.models : [];
-  });
+  let catalog: CatalogModel[];
+  try {
+    catalog = await withLoopbackGateway(async (client) => {
+      const list = await client.request<{ models?: CatalogModel[] }>("models.list", {});
+      return Array.isArray(list?.models) ? list.models : [];
+    });
+  } catch {
+    // No catalogue to judge by: the switch goes to sessions.patch, which judges an agent's pin by the same rule.
+    return await executeSwitchChecked(sessionKey, params);
+  }
   const resolved = resolveCatalogModel(catalog, splitTrailingThinkingLevel(rawModel).ref);
   if ("error" in resolved) {
     // The runtime's own refusal of a model it cannot resolve, word for word, below.
