@@ -138,7 +138,15 @@ describe("what each connected provider offers", () => {
     render(<ProvidersSection />);
     await waitFor(() => expect(screen.getAllByTitle("View provider details")).toHaveLength(5));
     const lines = [...document.querySelectorAll("[data-provider-offers]")].map((line) => line.textContent);
-    // Anthropic's two accounts share one line, at the provider's header.
-    expect(lines).toEqual(["Offers: Chat", "Offers: Embeddings", "Offers: Chat"]);
+    // Anthropic's two accounts share one line, at the provider's header; a single account says
+    // what it serves in the row's own line, which is not repeated as an offer.
+    expect(lines).toEqual(["Offers: Chat"]);
+    expect(screen.getAllByText(/^Serves /).map((line) => line.textContent)).toEqual([
+      "Serves chat.",
+      "Serves chat.",
+      "Serves embeddings.",
+      "Serves chat.",
+      "Serves chat.",
+    ]);
   });
 });

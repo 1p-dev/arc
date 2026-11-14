@@ -1,6 +1,6 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { GripVertical, Info, Link2, Loader2, Plus, Shield, Trash2, Key, Globe, Zap, Check, X, RefreshCw, ChevronRight, ChevronLeft, Snowflake, Image as ImageIcon, Scale, UserX, Ban, Power, PowerOff, LogIn, MoreVertical, type LucideIcon } from "lucide-react";
+import { Info, Loader2, Plus, Shield, Trash2, Key, Globe, Zap, Check, X, RefreshCw, ChevronRight, ChevronLeft, Snowflake, Image as ImageIcon, Scale, UserX, Ban, Power, PowerOff, LogIn, MoreVertical, type LucideIcon } from "lucide-react";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
@@ -31,13 +31,11 @@ import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { UpdateRoutingButton } from "@/components/settings/UpdateRoutingButton";
 import { MigrateConsentDialog } from "@/components/settings/MigrateConsentDialog";
-import { useReorderDrag } from "@/hooks/useReorderDrag";
+import { RoutableLists, type RoutableListItem, type RoutableListsChange, type RoutableRowContext } from "@/components/RoutableLists";
+import type { RoutableListsValue } from "@/lib/routableListMove";
+import { accountServes, isAccountRoutable, planMove, type OrderWrite } from "@/lib/providerAccountLists";
 import { Notice, NoticeText } from "@/components/ui/notice";
 import { useRegisterProviderAddTrigger } from "@/components/settings/provider-add-trigger";
-import {
-  MODEL_ROW_DRAGGING_FILL,
-  MODEL_ROW_DRAG_OVER_FILL,
-} from "@/components/model-row-surface";
 // The choosing surfaces' shared presentation module owns availability copy and
 // tones (ruling 23). This row states an ACCOUNT-scoped sentence the module's
 // model-scoped one cannot, but the deadline FORMAT is the same fact on every
@@ -122,11 +120,19 @@ type ProviderInfo = {
    *  credential and its provider's catalogue facts, read before the account
    *  block is cut down to its notes. */
   accountKind?: AccountKind;
+  /** Where the account was placed (routable or not) and what chat does with it
+   *  (onboard.status). Absent on a row with no stored profile, which is routable. */
+  place?: "routable" | "not_routable";
+  routable?: boolean;
+  notRoutableReason?: string;
   /** Its last sign-in attempt, when that failed or never finished within the
    *  last day and nothing has signed it in since (onboard.status, from the
    *  runtime's durable sign-in record). `summary` is the runtime's words. */
   lastSignIn?: LastSignIn;
 };
+
+/** One account in the two lists. */
+type AccountItem = RoutableListItem & { info: ProviderInfo };
 
 type LastSignIn = { at: string; status: "failed" | "unfinished"; summary: string };
 
@@ -807,59 +813,94 @@ export function ProvidersSection({
     });
   })();
 
-  const handleProviderReorder = useCallback(
-    async (srcIdx: number, targetIdx: number) => {
-      const src = orderedProviders[srcIdx];
-      const tgt = orderedProviders[targetIdx];
-      if (!src || !tgt) return;
+  // The two lists. Every account is in one: the routable list's order is the
+  // automatic order, and the lower list holds the accounts kept from it.
+  const routableRows = orderedProviders.filter(isAccountRoutable);
+  const notRoutableRows = orderedProviders.filter((row) => !isAccountRoutable(row));
+  const toItem = (row: ProviderInfo): AccountItem => ({ id: row.id, info: row, ...accountServes(row) });
+  const routableItems = routableRows.map(toItem);
+  const notRoutableItems = notRoutableRows.map(toItem);
 
-      // Same provider, different account cards -> reorder ACCOUNTS within that
-      // provider (auth-profile failover order). This is what the engine reads
-      // first, so dragging account A above account B makes A the first try.
-      if (src.provider === tgt.provider) {
-        const provider = src.provider;
-        const ids = orderedProviders.filter((p) => p.provider === provider).map((p) => p.id);
-        const from = ids.indexOf(src.id);
-        const to = ids.indexOf(tgt.id);
-        if (from === -1 || to === -1 || from === to) return;
-        const next = ids.filter((id) => id !== src.id);
-        next.splice(next.indexOf(tgt.id) + (from < to ? 1 : 0), 0, src.id);
-        setAccountOrder((prev) => ({ ...prev, [provider]: next }));
-        try {
-          const res = await gw.request("providers.setAccountOrder", { provider, order: next });
-          if (!res.ok) throw new Error(res.error?.message ?? "request failed");
-          toast.success("Account order saved.");
-        } catch (err) {
-          toast.error(
-            `Couldn't save account order: ${err instanceof Error ? err.message : String(err)}`,
-          );
-        }
+  // A move writes through the operator's own RPCs: the place
+  // (providers.setAccountPlace, which an agent cannot use to move an account
+  // up), the accounts' order (the credential store) and the providers' order
+  // (the routing store, read-modify-write so rules and lists are preserved).
+  const [movingAccount, setMovingAccount] = useState(false);
+  const writeOrder = useCallback(
+    async (order: OrderWrite) => {
+      if (order.kind === "accounts") {
+        const res = await gw.request("providers.setAccountOrder", { provider: order.provider, order: order.order });
+        if (!res.ok) throw new Error(res.error?.message ?? "request failed");
         return;
       }
-
-      // Different providers -> reorder by unique provider id (provider priority).
-      const uniqueIds = [...new Set(orderedProviders.map((p) => p.provider))];
-      const fromId = src.provider;
-      const toId = tgt.provider;
-      const next = uniqueIds.filter((id) => id !== fromId);
-      next.splice(next.indexOf(toId) + (srcIdx < targetIdx ? 1 : 0), 0, fromId);
-      setProviderOrder(next);
-      try {
-        const table = await routingApi.getTable();
-        await routingApi.setTable({ ...table, providerOrder: next });
-        toast.success("Provider order saved.");
-      } catch (err) {
+      const table = await routingApi.getTable();
+      await routingApi.setTable({ ...table, providerOrder: order.order });
+    },
+    [gw, routingApi],
+  );
+  const handleListsChange = useCallback(
+    async (next: RoutableListsValue<AccountItem>, change: RoutableListsChange) => {
+      const flat = orderedProviders;
+      const plan = planMove(
+        flat,
+        { routable: routableRows, notRoutable: notRoutableRows },
+        change.from,
+        change.to,
+      );
+      const moved = (change.from.list === "routable" ? routableRows : notRoutableRows)[change.from.index];
+      if (plan.place && moved && moved.source !== "profile") {
         toast.error(
-          `Couldn't save provider order: ${err instanceof Error ? err.message : String(err)}`,
+          `${providerDisplayName(moved.provider)} is not stored in Player One yet, so it has no place to move. Migrate it first.`,
+        );
+        return;
+      }
+      // Show the move at once; the runtime's answer replaces it below.
+      if (plan.place) {
+        const { profileId, place } = plan.place;
+        setProviders((prev) =>
+          prev.map((row) =>
+            row.id === profileId
+              ? { ...row, place, routable: place === "routable", ...(place === "routable" ? { notRoutableReason: undefined } : {}) }
+              : row,
+          ),
         );
       }
+      if (plan.order?.kind === "accounts") {
+        const { provider, order } = plan.order;
+        setAccountOrder((prev) => ({ ...prev, [provider]: order }));
+      } else if (plan.order?.kind === "providers") {
+        setProviderOrder(plan.order.order);
+      }
+      setMovingAccount(true);
+      try {
+        if (plan.place) {
+          const res = await gw.request("providers.setAccountPlace", plan.place);
+          if (!res.ok) throw new Error(res.error?.message ?? "request failed");
+        }
+        if (plan.order) await writeOrder(plan.order);
+        if (plan.place) {
+          toast.success(
+            plan.place.place === "routable"
+              ? `${providerDisplayName(moved.provider)} is routable: Player One may pick it by itself${
+                  moved.accountKind === "api" ? " and fall over to it, which bills per token" : ""
+                }.`
+              : `${providerDisplayName(moved.provider)} is not routable: it is used only when chosen on purpose.`,
+          );
+        } else if (plan.order?.kind === "accounts") {
+          toast.success("Account order saved.");
+        } else if (plan.order) {
+          toast.success("Provider order saved.");
+        }
+      } catch (err) {
+        toast.error(`Couldn't save that move: ${err instanceof Error ? err.message : String(err)}`);
+        // Put back what the runtime holds.
+        void loadProviders();
+      } finally {
+        setMovingAccount(false);
+      }
     },
-    [orderedProviders, routingApi, gw],
+    [orderedProviders, routableRows, notRoutableRows, gw, writeOrder, loadProviders],
   );
-
-  // Pointer-driven reorder: one path for mouse, finger and pen. Only the grip
-  // is wired, so the rest of the card stays scrollable on touch.
-  const reorder = useReorderDrag((from, to) => void handleProviderReorder(from, to));
 
   useEffect(() => {
     if (status !== "connected") return;
@@ -1358,180 +1399,103 @@ export function ProvidersSection({
     return () => clearTimeout(timer);
   }, [providers, disableExpiryTick]);
 
-  return (
-    // No card wrapper: this section IS the Providers page body, so a card here
-    // was a container inside the page container. `embedded` now only marks the
-    // in-modal use, which already sits on its own surface.
-    <div className="space-y-4">
-      {/* The actions are a fixed ~250px (the nowrap "Watch: adding a provider"
-          pill plus the tip button) and never shrink, so on a narrow row the
-          title column absorbed the whole deficit and wrapped one word per
-          line. `flex-wrap` plus a text basis drops the actions onto a second
-          ROW as soon as both no longer fit.
+  /**
+   * One account's row for the two lists: the provider's own band above it
+   * (header), the row's body (logo, identity, status, actions) and what sits
+   * under the line (refresh, sign-in and test results).
+   */
+  const accountRowParts = (p: ProviderInfo, ctx: RoutableRowContext) => {
+    const listRows = ctx.list === "routable" ? routableRows : notRoutableRows;
+    const providerName = providerDisplayName(p.provider);
+    const test = testResults[p.id] ?? { status: "idle" as const };
+    // Operator intent outranks every failure state for what the row
+    // REPORTS (canon availability precedence): while you have this
+    // account off, "you turned it off" is the honest reason it is not
+    // serving, not whatever the failure bookkeeping also noticed.
+    const operatorDisabled = standingOperatorDisable(p);
+    // Accounts of one provider move as ONE unit on cross-provider drags
+    // (provider priority); within the group a drag still reorders accounts.
+    // The group head, in each list, carries the provider's own row.
+    const groupedWithPrev = listRows[ctx.index - 1]?.provider === p.provider;
+    // The provider-level switch belongs to the GROUP, and the group has no
+    // element of its own, so it renders as a band above the group's first
+    // account.
+    const isGroupHead = !groupedWithPrev;
+    // Consumed, never derived: my earlier local read matched ids by a
+    // plain lowercase compare and would have shown an ALIASED
+    // switched-off provider as on -- the exact defeat 25743a4e2's
+    // comment warns about. The runtime normalises once instead.
+    const providerSwitchedOff = p.providerSwitchedOff === true;
+    // A rate limit reaches this row by TWO routes: providers.health
+    // reports it as an account ISSUE (which carries no `until`), and
+    // cooldowns.list carries the real cooldown ROW (which does). When
+    // both arrive the row says the same thing twice -- once with a
+    // time, once without -- so the cooldown tag wins, because it is
+    // the one that can answer "for how long". Suppression is scoped to
+    // the reasons a cooldown actually covers: an auth or billing issue
+    // sitting alongside a cooldown is a DIFFERENT fact and still gets
+    // said. Do not paper over the missing time by copying the
+    // cooldown's `until` onto the issue line -- the issue path genuinely
+    // does not know it, and a surface must not invent what it was not told.
+    // The precedence noted above, applied: operator intent outranks the
+    // failure bookkeeping, so a row the operator switched off says only
+    // that. A limit it hit before being turned off is stale the moment
+    // it stops serving, and reporting both invites the reading that the
+    // switch failed to take.
+    const accountIssue =
+      signedOutAccounts[p.id] || operatorDisabled || providerSwitchedOff
+        ? undefined
+        : accountIssues[p.id];
+    const cooldownSaysIt =
+      !!cooldowns[p.id] &&
+      !operatorDisabled &&
+      (accountIssue?.reason === "rate_limit" || accountIssue?.reason === "overloaded");
+    const accountsInGroup = orderedProviders.filter(
+      (entry) => entry.provider === p.provider,
+    ).length;
+    // Most groups are one kind straight through (every Claude account
+    // here is a Subscription), so the badge says it ONCE, at the
+    // header, instead of on every row. It drops back to the row only
+    // where it is actually informative: two accounts of one provider
+    // CAN differ (an API key beside a sign-in), and stating one kind
+    // for the whole group there would just be wrong.
+    // What the provider's accounts serve together: an API key beside a sign-in brings every kind.
+    const groupKinds = parseProviderOfferKinds(
+      orderedProviders
+        .filter((entry) => entry.provider === p.provider)
+        .flatMap((entry) => entry.catalogueKinds ?? []),
+    );
+    const kindVariesInGroup =
+      new Set(
+        orderedProviders.filter((entry) => entry.provider === p.provider).map((entry) => entry.accountKind),
+      ).size > 1;
+    // Short weekly-quota bar, for whichever providers report one
+    // (Anthropic's Max/Pro plans; a plain API key reports none). The
+    // label area it follows is a fixed width precisely so this bar
+    // lands in the same spot on every row, "Claude Pro" or "Claude
+    // Max 20x" alike.
+    const weekWindow = providerUsage?.providers
+      ?.find((snap) => snap.profileId === p.id)
+      ?.windows?.find((w) => w.label === "Week");
+    // Shown when the provider/account distinction is real (more than
+    // one account) OR when it is already off -- the second half is a
+    // RECOVERY guarantee, not a nicety: a provider switched off by RPC
+    // or CLI, or one that drops to a single account while off, must
+    // stay reachable from the UI or the state is unrecoverable here.
+    const showProviderHeader = isGroupHead && (accountsInGroup > 1 || providerSwitchedOff);
+    // A provider whose accounts sit in both lists has one switch, on its
+    // routable group; the lower group carries it only when nothing of the
+    // provider is routable.
+    const showProviderSwitch =
+      showProviderHeader &&
+      (ctx.list === "routable" || !routableRows.some((row) => row.provider === p.provider));
 
-          This keys off the CONTAINER, not the viewport: a `sm:` breakpoint
-          missed the case that actually bit us, since this card is also narrow
-          on a wide screen (embedded in the gate + provider modals). */}
-      {/* Two notes side by side: how linked accounts fail over, and what the
-          order means. They answer the same question from two angles, so they
-          read better as a pair than stacked. The failover note only appears
-          when some provider actually has several accounts, in which case the
-          guidance takes the full width on its own. */}
-      <div className={`grid gap-3 ${hasAccountGroups ? "lg:grid-cols-2" : "grid-cols-1"}`}>
-        {hasAccountGroups && (
-          <Notice tone="info" accent>
-            <Info aria-hidden="true" />
-            <NoticeText>
-              Linked accounts back each other up, top to bottom. When one hits its limit, the next
-              takes over, so your model keeps working as long as any account has capacity.
-            </NoticeText>
-          </Notice>
-        )}
-        <Notice>
-          <Info aria-hidden="true" />
-          <NoticeText>
-            Providers may expire; use refresh if one gives trouble. Drag to reorder: with no model
-            selected, this order decides.
-          </NoticeText>
-        </Notice>
-      </div>
-
-      {/* Current providers list */}
-      {loading ? (
-        <div className="space-y-1.5">
-          {[0, 1, 2].map((i) => (
-            <div key={i} className="flex min-h-[4.5rem] items-center gap-3 pr-3 rounded-lg bg-card shadow-surface animate-pulse overflow-hidden">
-              <div className="shrink-0 h-[4.5rem] w-[4.5rem] bg-muted" />
-              <div className="flex-1 min-w-0 space-y-2">
-                <div className="h-4 w-24 rounded bg-muted" />
-                <div className="h-3 w-16 rounded bg-muted" />
-              </div>
-            </div>
-          ))}
-        </div>
-      ) : providers.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-border bg-gradient-to-b from-muted/40 to-transparent px-6 py-10 text-center">
-          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 ring-1 ring-primary/15">
-            <Zap className="h-7 w-7 text-primary" />
-          </div>
-          <h3 className="text-sm font-semibold text-foreground">Connect your first provider</h3>
-          <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-muted-foreground">
-            Agents need a model provider to think. Subscriptions cost 5-10x less than
-            API keys, so start with one of these:
-          </p>
-          <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
-            {QUICK_ADD_PROVIDERS.map((q) => (
-              <button
-                key={q.setupId}
-                onClick={() => openModal(q.setupId)}
-                className="flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-sm font-medium text-foreground shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md"
-              >
-                <ProviderLogo providerId={q.logo} name={q.name} className="h-5 w-5 rounded" />
-                {q.name}
-              </button>
-            ))}
-          </div>
-          <button
-            onClick={() => openModal()}
-            className="mt-5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
-          >
-            Or browse all providers →
-          </button>
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {/* The gap separates GROUPS (linked account segments zero it with
-              !mt-0), so it can be generous -- it is the visual group boundary. */}
-          {orderedProviders.map((p, i) => {
-            const providerName = providerDisplayName(p.provider);
-            const test = testResults[p.id] ?? { status: "idle" as const };
-            // Operator intent outranks every failure state for what the row
-            // REPORTS (canon availability precedence): while you have this
-            // account off, "you turned it off" is the honest reason it is not
-            // serving, not whatever the failure bookkeeping also noticed.
-            const operatorDisabled = standingOperatorDisable(p);
-            // Accounts of one provider move as ONE unit on cross-provider drags
-            // (provider priority), so render them as one segmented surface:
-            // no gap, matching rounded corners only at the group's own ends,
-            // the chain-link divider marking the seam between segments.
-            // Within the group a drag still reorders accounts.
-            const groupedWithPrev = orderedProviders[i - 1]?.provider === p.provider;
-            const groupedWithNext = orderedProviders[i + 1]?.provider === p.provider;
-            // The provider-level switch belongs to the GROUP, and the group has
-            // no element of its own -- it is merged borders across sibling
-            // cards. So it renders on the group's first card, which is its top
-            // edge. (A true overhang is not available: the card sets
-            // overflow-hidden to clip the segmented rounded corners.)
-            const isGroupHead = !groupedWithPrev;
-            // Consumed, never derived: my earlier local read matched ids by a
-            // plain lowercase compare and would have shown an ALIASED
-            // switched-off provider as on -- the exact defeat 25743a4e2's
-            // comment warns about. The runtime normalises once instead.
-            const providerSwitchedOff = p.providerSwitchedOff === true;
-            // A rate limit reaches this row by TWO routes: providers.health
-            // reports it as an account ISSUE (which carries no `until`), and
-            // cooldowns.list carries the real cooldown ROW (which does). When
-            // both arrive the row says the same thing twice -- once with a
-            // time, once without -- so the cooldown tag wins, because it is
-            // the one that can answer "for how long". Suppression is scoped to
-            // the reasons a cooldown actually covers: an auth or billing issue
-            // sitting alongside a cooldown is a DIFFERENT fact and still gets
-            // said. Do not paper over the missing time by copying the
-            // cooldown's `until` onto the issue line -- the issue path genuinely
-            // does not know it, and a surface must not invent what it was not told.
-            // The precedence noted above, applied: operator intent outranks the
-            // failure bookkeeping, so a row the operator switched off says only
-            // that. A limit it hit before being turned off is stale the moment
-            // it stops serving, and reporting both invites the reading that the
-            // switch failed to take.
-            const accountIssue =
-              signedOutAccounts[p.id] || operatorDisabled || providerSwitchedOff
-                ? undefined
-                : accountIssues[p.id];
-            const cooldownSaysIt =
-              !!cooldowns[p.id] &&
-              !operatorDisabled &&
-              (accountIssue?.reason === "rate_limit" || accountIssue?.reason === "overloaded");
-            const accountsInGroup = orderedProviders.filter(
-              (entry) => entry.provider === p.provider,
-            ).length;
-            // Most groups are one kind straight through (every Claude account
-            // here is a Subscription), so the badge says it ONCE, at the
-            // header, instead of on every row. It drops back to the row only
-            // where it is actually informative: two accounts of one provider
-            // CAN differ (an API key beside a sign-in), and stating one kind
-            // for the whole group there would just be wrong.
-            // What the provider's accounts serve together: an API key beside a sign-in brings every kind.
-            const groupKinds = parseProviderOfferKinds(
-              orderedProviders
-                .filter((entry) => entry.provider === p.provider)
-                .flatMap((entry) => entry.catalogueKinds ?? []),
-            );
-            const kindVariesInGroup =
-              new Set(
-                orderedProviders.filter((entry) => entry.provider === p.provider).map((entry) => entry.accountKind),
-              ).size > 1;
-            // Short weekly-quota bar, for whichever providers report one
-            // (Anthropic's Max/Pro plans; a plain API key reports none). The
-            // label area it follows is a fixed width precisely so this bar
-            // lands in the same spot on every row, "Claude Pro" or "Claude
-            // Max 20x" alike.
-            const weekWindow = providerUsage?.providers
-              ?.find((snap) => snap.profileId === p.id)
-              ?.windows?.find((w) => w.label === "Week");
-            // Shown when the provider/account distinction is real (more than
-            // one account) OR when it is already off -- the second half is a
-            // RECOVERY guarantee, not a nicety: a provider switched off by RPC
-            // or CLI, or one that drops to a single account while off, must
-            // stay reachable from the UI or the state is unrecoverable here.
-            const showProviderSwitch = isGroupHead && (accountsInGroup > 1 || providerSwitchedOff);
-            return (
-              <Fragment key={p.id}>
-              {showProviderSwitch && (
+    const header = (
+              showProviderHeader ? (
                 /* The provider's own row, above its account cards: the group
                    finally has an element of its own. Deliberately NOT a
                    wrapper -- it is a sibling, so per-account drag hit-testing
-                   (reorder.itemProps lives on the cards) is untouched, and it
+                   (the lists' own drag lives on the rows) is untouched, and it
                    carries no itemProps of its own so it can never become a
                    drop target.
 
@@ -1544,7 +1508,7 @@ export function ProvidersSection({
                    true, so turning the provider back on cannot reveal an
                    account state that was quietly suppressed. */
                 <div
-                  className={`flex items-center justify-between gap-3 rounded-t-xl bg-card px-3 pb-2 pt-2.5 ${
+                  className={`flex items-center justify-between gap-3 px-3 pb-1 pt-2.5 ${
                     providerSwitchedOff ? GROUP_SWITCHED_OFF_ROW_CLASSES : ""
                   }`}
                 >
@@ -1608,6 +1572,7 @@ export function ProvidersSection({
                         Off
                       </span>
                     )}
+                  {showProviderSwitch && (
                   <Switch
                     checked={!providerSwitchedOff}
                     disabled={switchingProvider === p.provider.toLowerCase()}
@@ -1619,92 +1584,17 @@ export function ProvidersSection({
                         : `Switch ${providerName} off. Its models stay listed but nothing will run on them.`
                     }
                   />
+                  )}
                   </div>
                 </div>
-              )}
+              ) : null
+    );
+    const body = (
               <div
-                {...reorder.itemProps(i)}
-                style={
-                  reorder.activeIndex === i
-                    ? { transform: `translateY(${reorder.dragOffsetY}px)`, transition: "none" }
-                    : undefined
-                }
-                className={`relative bg-card ${
-                  // pointer-events-none so this floating row stops winning its
-                  // OWN hit-test: elementFromPoint (indexAtPoint) would
-                  // otherwise always find the row under the pointer to BE the
-                  // dragged row itself, since it is now rendered right there,
-                  // and overIndex could never resolve to anything else. The
-                  // handle still gets pointermove/pointerup -- those ride the
-                  // pointer CAPTURE it took on pointerdown, which bypasses
-                  // hit-testing entirely and is unaffected by this.
-                  reorder.activeIndex === i
-                    ? "z-10 scale-[1.02] rounded-xl shadow-raised pointer-events-none"
-                    : "overflow-hidden transition-all"
-                } ${
-                  // A provider row directly above owns the spacing.
-                  showProviderSwitch ? "!mt-0" : ""
-                } ${
-                  // The whole group greys while the provider is switched off --
-                  // muted tokens, never opacity, so the red state labels inside
-                  // stay legible (the cascade lesson: a child cannot be more
-                  // opaque than its parent). Grey informs here and blocks
-                  // nothing: every control below stays clickable. An opaque
-                  // fill carries the state at the group's own edge; the chain
-                  // divider below already marks the account boundary, so no
-                  // border is needed to read the group as one unit.
-                  providerSwitchedOff ? GROUP_SWITCHED_OFF_ROW_CLASSES : ""
-                } ${
-                  // The group header, not this row, owns the top rounding
-                  // once it is shown -- it is the same bg-card container now.
-                  // A lifted, dragged row floats free of the group shape
-                  // (rounded-xl above), so this is skipped for it.
-                  reorder.activeIndex === i
-                    ? ""
-                    : showProviderSwitch || groupedWithPrev
-                      ? "!mt-0 rounded-t-none"
-                      : "rounded-t-xl"
-                } ${
-                  reorder.activeIndex === i ? "" : groupedWithNext ? "rounded-b-none" : "rounded-b-xl"
-                } ${
-                  reorder.overIndex === i && reorder.activeIndex !== null && reorder.activeIndex !== i
-                    ? MODEL_ROW_DRAG_OVER_FILL
-                    : ""
-                } ${p.migratable ? "opacity-70" : ""}`}
+                className={`flex flex-1 min-w-0 items-center gap-2 sm:gap-3 ${
+                  accountsInGroup > 1 ? "min-h-[2.75rem]" : "min-h-[3.5rem]"
+                }`}
               >
-                  {/* Internal divider between linked accounts of one provider:
-                      a hairline with a chain link, so the group visibly reads
-                      as accounts chained to the same provider. Hidden while
-                      THIS row is the one lifted and floating -- it is a child
-                      of the row, so it would otherwise float away with it
-                      instead of marking the seam it actually belongs to. */}
-                  {groupedWithPrev && reorder.activeIndex !== i && (
-                    <div aria-hidden className="flex items-center px-3 pt-0.5 text-muted-foreground/50">
-                      <div className="h-px flex-1 bg-border" />
-                      <Link2 className="mx-2 h-3 w-3 shrink-0" />
-                      <div className="h-px flex-1 bg-border" />
-                    </div>
-                  )}
-                  <div
-                    className={`flex items-center gap-2 sm:gap-3 pl-1 pr-2 sm:pr-3 ${
-                      accountsInGroup > 1 ? "min-h-[2.75rem] py-1.5" : "min-h-[4rem] py-2.5"
-                    }`}
-                  >
-                    {/* The GRIP is the drag source, not the whole card. A
-                        `draggable` card covers the entire list, and on iOS
-                        Safari touching one starts a drag lift instead of
-                        scrolling -- which left the list, and the buttons below
-                        it, unreachable on a phone. Confining the gesture to the
-                        handle leaves the rest of the card scrollable.
-                        Wide enough to be a real touch target. */}
-                    <div
-                      {...reorder.handleProps(i)}
-                      title="Drag to reorder"
-                      aria-label={`Reorder ${providerName}`}
-                      className="shrink-0 self-stretch flex items-center justify-center w-8 -mr-1.5 cursor-grab active:cursor-grabbing text-muted-foreground/40 hover:text-muted-foreground"
-                    >
-                      <GripVertical className="w-4 h-4" />
-                    </div>
                     {/* Logo + identity open the full-detail modal; the action
                         buttons stay separate so they aren't nested in a button. */}
                     <button
@@ -1819,8 +1709,10 @@ export function ProvidersSection({
                           )}
                         </div>
                       )}
-                      {/* A single account's offers sit under its own name. */}
-                      {accountsInGroup === 1 && <ProviderOffersLine kinds={p.catalogueKinds} />}
+                      {/* What this account serves, and what it is kept from, is the
+                          row's own "Serves ... Kept from ..." line under the row,
+                          from the same kinds; a provider's several accounts
+                          share its offers at the group's band. */}
                       {accountIssue && !cooldownSaysIt && (
                         /* THIS is the "ChatGPT is busy" line the operator could
                            not see: a 10px red string with no ground, tucked
@@ -2169,6 +2061,11 @@ export function ProvidersSection({
                     </div>
                   </div>
 
+
+              </div>
+    );
+    const footer = (
+      <>
                   {/* Refresh message row -- animates into view. A failure
                       stays until dismissed, so its reason can be read. */}
                   {refreshMsg[p.id] && (
@@ -2332,10 +2229,137 @@ export function ProvidersSection({
                       </div>
                     </div>
                   </div>
+
+      </>
+    );
+    return { header, body, footer };
+  };
+
+  return (
+    // No card wrapper: this section IS the Providers page body, so a card here
+    // was a container inside the page container. `embedded` now only marks the
+    // in-modal use, which already sits on its own surface.
+    <div className="space-y-4">
+      {/* The actions are a fixed ~250px (the nowrap "Watch: adding a provider"
+          pill plus the tip button) and never shrink, so on a narrow row the
+          title column absorbed the whole deficit and wrapped one word per
+          line. `flex-wrap` plus a text basis drops the actions onto a second
+          ROW as soon as both no longer fit.
+
+          This keys off the CONTAINER, not the viewport: a `sm:` breakpoint
+          missed the case that actually bit us, since this card is also narrow
+          on a wide screen (embedded in the gate + provider modals). */}
+      {/* Two notes side by side: how linked accounts fail over, and what the
+          order means. They answer the same question from two angles, so they
+          read better as a pair than stacked. The failover note only appears
+          when some provider actually has several accounts, in which case the
+          guidance takes the full width on its own. */}
+      <div className={`grid gap-3 ${hasAccountGroups ? "lg:grid-cols-2" : "grid-cols-1"}`}>
+        {hasAccountGroups && (
+          <Notice tone="info" accent>
+            <Info aria-hidden="true" />
+            <NoticeText>
+              Linked accounts back each other up, top to bottom. When one hits its limit, the next
+              takes over, so your model keeps working as long as any account has capacity.
+            </NoticeText>
+          </Notice>
+        )}
+        <Notice>
+          <Info aria-hidden="true" />
+          <NoticeText>
+            Providers may expire; use refresh if one gives trouble. Drag to reorder: with no model
+            selected, the routable order decides. Drag an account into the lower list to keep Player One
+            from picking it by itself.
+          </NoticeText>
+        </Notice>
+      </div>
+
+      {/* Current providers list */}
+      {loading ? (
+        // The lists' own loader: the space is held and the skeleton joins after
+        // 300 ms, so a fast load never flashes one.
+        <RoutableLists<AccountItem>
+          routable={[]}
+          notRoutable={[]}
+          loading
+          onChange={() => {}}
+          getLabel={() => ""}
+          renderRow={() => null}
+        />
+      ) : providers.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-border bg-gradient-to-b from-muted/40 to-transparent px-6 py-10 text-center">
+          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 ring-1 ring-primary/15">
+            <Zap className="h-7 w-7 text-primary" />
+          </div>
+          <h3 className="text-sm font-semibold text-foreground">Connect your first provider</h3>
+          <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-muted-foreground">
+            Agents need a model provider to think. Subscriptions cost 5-10x less than
+            API keys, so start with one of these:
+          </p>
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+            {QUICK_ADD_PROVIDERS.map((q) => (
+              <button
+                key={q.setupId}
+                onClick={() => openModal(q.setupId)}
+                className="flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-sm font-medium text-foreground shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md"
+              >
+                <ProviderLogo providerId={q.logo} name={q.name} className="h-5 w-5 rounded" />
+                {q.name}
+              </button>
+            ))}
+          </div>
+          <button
+            onClick={() => openModal()}
+            className="mt-5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+          >
+            Or browse all providers →
+          </button>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          <RoutableLists<AccountItem>
+            routable={routableItems}
+            notRoutable={notRoutableItems}
+            loading={false}
+            onChange={handleListsChange}
+            getLabel={(item) =>
+              [
+                providerDisplayName(item.info.provider),
+                item.info.customName ??
+                  (item.info.account?.email ? maskAccountIdentity(item.info.account.email) : undefined),
+              ]
+                .filter(Boolean)
+                .join(" ")
+            }
+            disabled={movingAccount}
+            renderHeader={(item, ctx) => accountRowParts(item.info, ctx).header}
+            renderRow={(item, ctx) => accountRowParts(item.info, ctx).body}
+            renderFooter={(item, ctx) => accountRowParts(item.info, ctx).footer}
+            rowClassName={(item) =>
+              cn(
+                item.info.providerSwitchedOff && GROUP_SWITCHED_OFF_ROW_CLASSES,
+                item.info.migratable && "opacity-70",
+              )
+            }
+            routableHeading="Routable"
+            routableHint="Player One picks from these by itself, first to last, and moves on to the next when one is at its limit. The order here is that order."
+            notRoutableHeading="Not routable"
+            notRoutableHint="Never picked by itself and never a failover. Still works when chosen on purpose, for instance a model you pick in a chat."
+            routableEmpty={
+              <div className="rounded-lg border border-dashed border-border px-4 py-5 text-center">
+                <p className="text-sm text-muted-foreground">
+                  Nothing is routable. Player One has no account to pick by itself, so the chat reads Select a model.
+                </p>
               </div>
-              </Fragment>
-            );
-          })}
+            }
+            notRoutableEmpty={
+              <div className="rounded-lg border border-dashed border-border px-4 py-5 text-center">
+                <p className="text-sm text-muted-foreground">
+                  Nothing here. Drag an account down to keep it from automatic choices.
+                </p>
+              </div>
+            }
+          />
         </div>
       )}
 

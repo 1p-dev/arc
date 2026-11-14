@@ -20,7 +20,10 @@ vi.mock("../../agents/providers/events.js", () => ({ emitCatalogChanged: vi.fn()
 const { providersHandlers } = await import("./providers.js");
 
 function client(id: string, displayName?: string, internal?: GatewayClient["internal"]): GatewayClient {
-  return { connect: { client: { id, displayName, version: "1", platform: "test", mode: "ui" } }, internal } as GatewayClient;
+  return {
+    connect: { client: { id, displayName, version: "1", platform: "test", mode: "ui" } },
+    internal,
+  } as GatewayClient;
 }
 
 const operatorUi = client("player-one-control-ui", "Player One");

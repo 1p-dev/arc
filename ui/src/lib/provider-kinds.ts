@@ -21,6 +21,14 @@ export const PROVIDER_OFFER_KINDS = [
 ] as const;
 export type ProviderOfferKind = (typeof PROVIDER_OFFER_KINDS)[number];
 
+/**
+ * The kinds whose automatic choice reads an account's place (routable or not).
+ * A copy of the runtime's ROUTABLE_KINDS (runtime/src/canon/account-routability.ts),
+ * pinned by its ui-parity test. A kind joins it with its phase of the routable
+ * model lists plan; chat is the first.
+ */
+export const ROUTABLE_KINDS = ["chat"] as const;
+
 /** Each kind as the card names it, in the words the admin model pages use. */
 export const PROVIDER_OFFER_KIND_LABELS: Record<ProviderOfferKind, string> = {
   chat: "Chat",
