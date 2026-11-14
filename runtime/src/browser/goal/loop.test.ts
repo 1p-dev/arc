@@ -789,8 +789,16 @@ describe("an overlay on top of the control it chose", () => {
   it("counts a press that failed as tried, and goes on to the next round rather than pressing twice in one", async () => {
     let failed = false;
     const h = withBanner({
-      rounds: [{ next: { ref: "e4", p: 0.9 } }, { next: { ref: "e4", p: 0.9 } }, { next: { ref: "e4", p: 0.9 } }, { done: 0.9 }],
-      dismiss: [{ e23: 0.7, none: 0.3 }, { e24: 0.7, none: 0.3 }],
+      rounds: [
+        { next: { ref: "e4", p: 0.9 } },
+        { next: { ref: "e4", p: 0.9 } },
+        { next: { ref: "e4", p: 0.9 } },
+        { done: 0.9 },
+      ],
+      dismiss: [
+        { e23: 0.7, none: 0.3 },
+        { e24: 0.7, none: 0.3 },
+      ],
       failClick: (ref) => {
         if (ref === "e23" && !failed) {
           failed = true;
@@ -809,8 +817,16 @@ describe("an overlay on top of the control it chose", () => {
     let up = true;
     const h = harness({
       start: loginPage(),
-      rounds: [{ next: { ref: "e4", p: 0.9 } }, { next: { ref: "e4", p: 0.9 } }, { next: { ref: "e4", p: 0.9 } }, { done: 0.9 }],
-      dismiss: [{ e23: 0.8, none: 0.2 }, { e23: 0.8, none: 0.2 }],
+      rounds: [
+        { next: { ref: "e4", p: 0.9 } },
+        { next: { ref: "e4", p: 0.9 } },
+        { next: { ref: "e4", p: 0.9 } },
+        { done: 0.9 },
+      ],
+      dismiss: [
+        { e23: 0.8, none: 0.2 },
+        { e23: 0.8, none: 0.2 },
+      ],
       cover: () => (up ? BANNER() : { covered: false }),
       onClick: (ref) => {
         if (ref === "e23") {

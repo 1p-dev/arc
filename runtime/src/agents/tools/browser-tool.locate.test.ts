@@ -561,7 +561,13 @@ describe("steps that name a ref", () => {
       })) as never,
       browserSnapshot: vi.fn(async (_base: unknown, opts: { targetId?: string }) => {
         snapshots.push(opts);
-        return { ok: true as const, format: "ai" as const, targetId: opts.targetId ?? "tab-1", url: "https://shop.example/", snapshot: SNAPSHOT };
+        return {
+          ok: true as const,
+          format: "ai" as const,
+          targetId: opts.targetId ?? "tab-1",
+          url: "https://shop.example/",
+          snapshot: SNAPSHOT,
+        };
       }) as never,
       checkExpectation: (async (_ctx: unknown, params: ExpectParams) => {
         checked.push(params);
@@ -635,7 +641,7 @@ describe("steps that name a ref", () => {
       expect(kinds[0]).toBe("batch");
     });
 
-    it("lets any other failure through, and remembers nothing", async () => {
+    it("reports any other failure as not finished, without acting again, and remembers nothing", async () => {
       const kinds: string[] = [];
       __testing.setDepsForTest({
         executeActAction: vi.fn(async ({ request }: { request: { kind: string } }) => {
@@ -643,9 +649,9 @@ describe("steps that name a ref", () => {
           throw new Error("the computer is asleep");
         }) as never,
       });
-      await expect(run("node-1")).rejects.toThrow("asleep");
+      expect(textOf(await run("node-1"))).toContain("The batch did not finish: the computer is asleep");
       kinds.length = 0;
-      await expect(run("node-1")).rejects.toThrow("asleep");
+      await run("node-1");
       expect(kinds).toEqual(["batch"]);
     });
   });

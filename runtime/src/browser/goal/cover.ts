@@ -95,7 +95,10 @@ export function buildDismissRound(
 /** The same question under other instructions: the second try, which allows accepting. */
 export function withDismissInstructions(round: DismissRound, instructions: string): DismissRound["request"] {
   const question = round.request.questions.dismiss;
-  return { ...round.request, questions: { ...round.request.questions, dismiss: { ...question, instructions } as typeof question } };
+  return {
+    ...round.request,
+    questions: { ...round.request.questions, dismiss: { ...question, instructions } as typeof question },
+  };
 }
 
 /** The probability that the overlay speaks to its reader, when the model answered it. */
