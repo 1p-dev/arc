@@ -46,7 +46,8 @@ export function billingTitle(phrase: BillingPhrase): string {
  * The runtime's ids for the five phrases (its canon `billing-phrase.ts`), as
  * `models.purposes` and the other answers carry them, to this copy's. A page
  * reads a row's phrase through `billingPhraseFromWire` once, where the row
- * becomes a list row. Pinned by `test/billing-phrase-wire.test.ts`.
+ * becomes a list row. Pinned to the canon by the runtime's
+ * `canon/billing-phrase.ui-parity.test.ts`.
  */
 export const BILLING_PHRASE_FROM_WIRE = {
   in_your_plan: "in_plan",

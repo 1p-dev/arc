@@ -1,4 +1,4 @@
-import type { BillingPhrase } from "../lib/billingPhrase";
+import { billingPhraseFromWire, type BillingPhrase } from "../lib/billingPhrase";
 import { isRoutingKind, type RoutingKind } from "../lib/provider-kinds";
 
 /**
@@ -12,24 +12,12 @@ import { isRoutingKind, type RoutingKind } from "../lib/provider-kinds";
  * bill are the runtime's facts. This module only reads them off the wire and
  * says what the person's switches write.
  *
- * Imports no value but the import-free kinds module, so the runtime's parity
- * test can load it (`runtime/src/canon/billing-phrase.ui-parity.test.ts`).
+ * Imports no value but the import-free kinds and billing phrase modules, which
+ * read the wire's phrase ids into the UI's (`billingPhraseFromWire`, pinned to
+ * the canon by `runtime/src/canon/billing-phrase.ui-parity.test.ts`).
  */
 
 export type AccountPlace = "routable" | "not_routable";
-
-/**
- * The canon's billing phrase ids, as the wire sends them, to the UI's
- * (`lib/billingPhrase.ts`, whose ids were set before the canon's). Pinned by the
- * parity test: every canon phrase maps, and to the same words.
- */
-export const BILLING_PHRASE_FROM_WIRE: Readonly<Record<string, BillingPhrase>> = {
-  in_your_plan: "in_plan",
-  included: "included",
-  free: "free",
-  pay_per_use: "per_use",
-  plan_can_cost_extra: "plan_extra",
-};
 
 /** One row of an account's Used for answer: a kind it serves, where it is placed, and how the use bills. */
 export interface UsedForRow {
@@ -66,7 +54,7 @@ function isPlace(value: unknown): value is AccountPlace {
 function parseRow(value: unknown): UsedForRow | undefined {
   if (!value || typeof value !== "object") return undefined;
   const row = value as Record<string, unknown>;
-  const phrase = typeof row.phrase === "string" ? BILLING_PHRASE_FROM_WIRE[row.phrase] : undefined;
+  const phrase = typeof row.phrase === "string" ? billingPhraseFromWire(row.phrase) : undefined;
   if (!isRoutingKind(row.kind) || !isPlace(row.place) || !phrase || typeof row.routable !== "boolean") {
     return undefined;
   }
