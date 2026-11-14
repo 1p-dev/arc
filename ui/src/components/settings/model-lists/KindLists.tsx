@@ -11,7 +11,7 @@ import type { PurposeListRow, PurposeLists } from "@/gateway/modelPurposesApi";
 import { availabilityPresentation, availabilityToneClasses, UNAVAILABLE_CONFIG_ROW_CLASSES } from "@/lib/modelAvailability";
 import type { RoutableListsValue } from "@/lib/routableListMove";
 import { cn } from "@/lib/utils";
-import { saveErrorText, unusableText } from "./purposes";
+import { listRowProviderTitle, saveErrorText, unusableText } from "./purposes";
 
 /**
  * The two lists of a kind that is not chat, drawn once for the Decision Models
@@ -34,11 +34,6 @@ const IGNORED_CHIP = availabilityPresentation(
 
 function toItems(rows: PurposeListRow[]): Item[] {
   return rows.map((row) => ({ id: row.key, row }));
-}
-
-/** The provider's name beside a row: the catalogue's label for it. */
-export function listRowProviderTitle(row: PurposeListRow): string {
-  return row.label ?? resolveProviderFamily(row.provider).label;
 }
 
 type Props = {

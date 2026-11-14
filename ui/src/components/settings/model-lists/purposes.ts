@@ -1,5 +1,12 @@
 import type { GatewayClient } from "@/gateway/client";
-import type { PurposeAnswer, PurposeProvider, PurposeRow, PurposeUnusableReason } from "@/gateway/modelPurposesApi";
+import { resolveProviderFamily } from "@/components/modelProviders";
+import type {
+  PurposeAnswer,
+  PurposeListRow,
+  PurposeProvider,
+  PurposeRow,
+  PurposeUnusableReason,
+} from "@/gateway/modelPurposesApi";
 import type { ModelChoiceGroup, ModelChoiceRow } from "./ModelChoiceList";
 
 /**
@@ -25,6 +32,11 @@ export function unusableText(reason: PurposeUnusableReason | undefined): string 
     default:
       return "Not connected.";
   }
+}
+
+/** The provider's name beside a row of a kind's list: the catalogue's label for it. */
+export function listRowProviderTitle(row: PurposeListRow): string {
+  return row.label ?? resolveProviderFamily(row.provider).label;
 }
 
 export function purposeGroups(
