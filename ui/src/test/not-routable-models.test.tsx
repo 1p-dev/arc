@@ -1,9 +1,10 @@
 /** @vitest-environment jsdom */
 
-// Models kept out of automatic use (routable model lists plan, phase 3): the
-// lower list on the Default tab and what moving a row writes, the chain
-// editor's refusal, the marks in both pickers, the model-pin card and
-// Simulate's wording. Fixture providers and models only.
+// What Player One may use by itself on Agent Models (the routing experience,
+// section 05): the Default tab's order and "Also used automatically" beside it,
+// each model in one place with its one switch, the yes asked once for a model
+// that can bill, a rule chain's refusal, the marks in both pickers, the
+// model-pin card and Simulate's wording. Fixture providers and models only.
 
 import { fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -25,16 +26,33 @@ import { ModelRoutingEditor } from "@/components/ModelRoutingEditor";
 import { ModelRow } from "@/components/chat/model-picker/ModelRow";
 import { modelRowFacts } from "@/components/chat/model-picker/pickerRows";
 import { SystemNoticeCard } from "@/components/assistant-ui/thread/cards";
+import { AgentModelsDefault } from "@/components/settings/AgentModelsDefault";
 import { SimulateBox } from "@/components/settings/RoutingSection";
 import { useRoutingApi } from "@/gateway/routing";
 import { GatewayContext } from "@/gateway/store";
+import type { ChatModelSwitch, ChatSwitches } from "@/lib/chatModelSwitches";
+import type { ModelChoice, ProviderMeta } from "@/monitors/hooks";
 import { fixtureModel } from "@/test/helpers/models";
 
-const FIRST = fixtureModel("api-flagship");
-const SECOND = fixtureModel("always-default");
-const KEPT = fixtureModel("api-mini");
 const keyOf = (m: { provider: string; id: string }) => `${m.provider}/${m.id}`;
-const MODELS = [FIRST, SECOND, KEPT];
+// A key whose account is kept out for chat: it bills per use.
+const FLAGSHIP = { ...fixtureModel("api-flagship"), billing: "per_use" } as ModelChoice;
+const MINI = { ...fixtureModel("api-mini"), billing: "per_use" } as ModelChoice;
+const THINKER = { ...fixtureModel("api-thinker"), billing: "per_use" } as ModelChoice;
+// Plans, used automatically.
+const PLAN = { ...fixtureModel("plan-default"), billing: "in_plan" } as ModelChoice;
+const ALWAYS = { ...fixtureModel("always-default"), billing: "in_plan" } as ModelChoice;
+const MODELS = [FLAGSHIP, MINI, THINKER, PLAN, ALWAYS];
+const ACCOUNTS = [
+  { provider: FLAGSHIP.provider, source: "profile", routable: false },
+  { provider: PLAN.provider, source: "profile", routable: true },
+  { provider: ALWAYS.provider, source: "profile", routable: true },
+] as ProviderMeta[];
+const NONE: ChatSwitches = { allowed: new Set(), blocked: new Set() };
+
+// The older names the rule-chain tests use.
+const FIRST = FLAGSHIP;
+const KEPT = MINI;
 
 class TestPointerEvent extends MouseEvent {
   readonly pointerId = 1;
@@ -47,109 +65,140 @@ beforeEach(() => {
   gateway.request.mockImplementation(async () => ({ ok: true, payload: { request: {} } }));
 });
 
-function renderDefault(params: {
-  list?: string[];
-  kept?: string[];
-  onChange?: ReturnType<typeof vi.fn>;
-  onSetNotRoutable?: (key: string, notRoutable: boolean) => Promise<boolean>;
-}) {
-  const onChange = params.onChange ?? vi.fn();
-  const onSetNotRoutable = vi.fn(params.onSetNotRoutable ?? (async () => true));
+/** The Default tab as the page holds it: the chain and the switches in state, written by the callbacks. */
+function renderDefault(params: { chain?: string[]; switches?: ChatSwitches } = {}) {
+  const onChainChange = vi.fn();
+  const onSetSwitch = vi.fn(async (_key: string, _value: ChatModelSwitch) => true);
   render(
-    <ModelRoutingEditor
-      label=""
-      subtitle=""
-      modelList={params.list ?? [keyOf(FIRST), keyOf(SECOND)]}
-      onChange={onChange}
+    <AgentModelsDefault
+      autoPick={false}
+      onAutoPick={vi.fn()}
+      autoNote=""
+      onAutoNote={vi.fn()}
+      chain={params.chain ?? [keyOf(ALWAYS)]}
+      onChainChange={onChainChange}
       connectedModels={MODELS}
-      chainKind="default"
-      notRoutableModels={params.kept ?? [keyOf(KEPT)]}
-      onSetNotRoutable={onSetNotRoutable}
+      connectedProviders={ACCOUNTS}
+      switches={params.switches ?? NONE}
+      onSetSwitch={onSetSwitch}
     />,
   );
-  return { onChange, onSetNotRoutable };
+  return { onChainChange, onSetSwitch };
 }
 
-describe("the lower Not routable list on the default chain", () => {
-  it("draws the models the operator keeps out, with a plain note, under the chain", () => {
-    renderDefault({});
-    expect(screen.getByRole("heading", { name: "Not routable" })).toBeTruthy();
-    const lower = document.querySelector('[data-list="notRoutable"]') as HTMLElement;
-    expect(within(lower).getByText(KEPT.name)).toBeTruthy();
-    expect(within(lower).getByText("Kept out of automatic use")).toBeTruthy();
-    // The chain itself keeps its own two rows.
-    expect(within(document.querySelector('[data-list="routable"]') as HTMLElement).getAllByRole("listitem")).toHaveLength(2);
+const group = (provider: string) => document.querySelector(`[data-chat-group="${provider}"]`) as HTMLElement;
+const openGroup = (provider: string) => fireEvent.click(within(group(provider)).getAllByRole("button")[0]);
+const switchFor = (model: ModelChoice) => screen.getByRole("switch", { name: new RegExp(`^${model.name}`) });
+
+describe("Agent Models' Default tab", () => {
+  it("draws each model once: the order's models are not in the groups below", () => {
+    renderDefault();
+    expect(screen.getAllByText(ALWAYS.name)).toHaveLength(1);
+    expect(document.querySelector(`[data-chat-model="${keyOf(ALWAYS)}"]`)).toBeNull();
+    expect(document.querySelector(`[data-routing-row="${keyOf(ALWAYS)}"]`)).toBeTruthy();
+    expect(document.querySelector('[data-list="notRoutable"]')).toBeNull();
+    expect(screen.queryByText("Not routable")).toBeNull();
   });
 
-  it("says so when nothing is kept out", () => {
-    renderDefault({ kept: [] });
-    expect(screen.getByText(/Drag a model down to keep it from automatic choices/)).toBeTruthy();
+  it("counts what may also be used automatically, in all and for each account, the kept-out one last", () => {
+    renderDefault({ switches: { allowed: new Set([keyOf(MINI)]), blocked: new Set() } });
+    expect(document.querySelector("[data-also-count]")).toHaveTextContent("2 of 4 models");
+    const groups = [...document.querySelectorAll("[data-chat-group]")].map((el) => el.getAttribute("data-chat-group"));
+    expect(groups).toEqual([PLAN.provider, FLAGSHIP.provider]);
+    expect(within(group(PLAN.provider)).getByText("1 of 1 model")).toBeTruthy();
+    expect(group(FLAGSHIP.provider).querySelector("[data-group-count]")).toHaveTextContent(
+      `1 of 3 models, allowed by you: ${MINI.name}.`,
+    );
+    expect(within(group(FLAGSHIP.provider)).getByText("Pay per use")).toBeTruthy();
   });
 
-  it("moving a row down writes the list first, then the chain without it", async () => {
-    const { onChange, onSetNotRoutable } = renderDefault({});
-    fireEvent.click(screen.getByRole("button", { name: `Make not routable: ${SECOND.name}` }));
-    await waitFor(() => expect(onChange).toHaveBeenCalledWith([keyOf(FIRST)]));
-    expect(onSetNotRoutable).toHaveBeenCalledWith(keyOf(SECOND), true);
-    expect(onSetNotRoutable.mock.invocationCallOrder[0]).toBeLessThan(onChange.mock.invocationCallOrder[0]);
+  it("switching a model off on an account used automatically writes its one switch, never", async () => {
+    const { onSetSwitch } = renderDefault();
+    fireEvent.click(switchFor(PLAN));
+    await waitFor(() => expect(onSetSwitch).toHaveBeenCalledWith(keyOf(PLAN), "never"));
+    expect(onSetSwitch).toHaveBeenCalledTimes(1);
   });
 
-  it("moving a row up clears it from the list first, then appends it to the chain", async () => {
-    const { onChange, onSetNotRoutable } = renderDefault({});
-    fireEvent.click(screen.getByRole("button", { name: `Make routable: ${KEPT.name}` }));
-    await waitFor(() => expect(onChange).toHaveBeenCalledWith([keyOf(FIRST), keyOf(SECOND), keyOf(KEPT)]));
-    expect(onSetNotRoutable).toHaveBeenCalledWith(keyOf(KEPT), false);
-    expect(onSetNotRoutable.mock.invocationCallOrder[0]).toBeLessThan(onChange.mock.invocationCallOrder[0]);
+  it("a blocked model says so, and switching it on writes the one switch away", async () => {
+    const { onSetSwitch } = renderDefault({ switches: { allowed: new Set(), blocked: new Set([keyOf(PLAN)]) } });
+    expect(within(group(PLAN.provider)).getByText("Switched off by you")).toBeTruthy();
+    expect(switchFor(PLAN)).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(switchFor(PLAN));
+    await waitFor(() => expect(onSetSwitch).toHaveBeenCalledWith(keyOf(PLAN), null));
   });
 
-  it("a write that fails leaves the chain as it was", async () => {
-    const { onChange, onSetNotRoutable } = renderDefault({ onSetNotRoutable: async () => false });
-    fireEvent.click(screen.getByRole("button", { name: `Make not routable: ${SECOND.name}` }));
-    await waitFor(() => expect(onSetNotRoutable).toHaveBeenCalled());
-    expect(onChange).not.toHaveBeenCalled();
+  it("allowing a model of a kept-out account asks once, then writes always", async () => {
+    const { onSetSwitch } = renderDefault();
+    openGroup(FLAGSHIP.provider);
+    fireEvent.click(switchFor(MINI));
+    expect(onSetSwitch).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent(`${MINI.name} for chat`);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Allow for chat" }));
+    await waitFor(() => expect(onSetSwitch).toHaveBeenCalledWith(keyOf(MINI), "always"));
+    expect(onSetSwitch).toHaveBeenCalledTimes(1);
   });
 
-  it("removing a row from the lower list takes it out of the list and touches no chain", async () => {
-    const { onChange, onSetNotRoutable } = renderDefault({});
-    const lower = document.querySelector('[data-list="notRoutable"]') as HTMLElement;
-    fireEvent.click(within(lower).getByRole("button", { name: `Remove model: ${KEPT.name}` }));
-    await waitFor(() => expect(onSetNotRoutable).toHaveBeenCalledWith(keyOf(KEPT), false));
-    expect(onChange).not.toHaveBeenCalled();
+  it("saying no to the question writes nothing", async () => {
+    const { onSetSwitch } = renderDefault();
+    openGroup(FLAGSHIP.provider);
+    fireEvent.click(switchFor(MINI));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: /Keep it/ }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(onSetSwitch).not.toHaveBeenCalled();
+  });
+
+  it("taking an allow away writes no switch, without asking", async () => {
+    const { onSetSwitch } = renderDefault({ switches: { allowed: new Set([keyOf(MINI)]), blocked: new Set() } });
+    openGroup(FLAGSHIP.provider);
+    expect(within(group(FLAGSHIP.provider)).getByText("Allowed by you")).toBeTruthy();
+    fireEvent.click(switchFor(MINI));
+    await waitFor(() => expect(onSetSwitch).toHaveBeenCalledWith(keyOf(MINI), null));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("adding a kept-out account's model to the order asks once, then writes the switch and then the chain", async () => {
+    const { onChainChange, onSetSwitch } = renderDefault();
+    fireEvent.click(screen.getAllByRole("button", { name: "Add a model" })[0]);
+    fireEvent.click(screen.getByRole("button", { name: `Use ${MINI.name}` }));
+    expect(onChainChange).not.toHaveBeenCalled();
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Allow for chat" }));
+    await waitFor(() => expect(onChainChange).toHaveBeenCalledWith([keyOf(ALWAYS), keyOf(MINI)]));
+    expect(onSetSwitch).toHaveBeenCalledTimes(1);
+    expect(onSetSwitch).toHaveBeenCalledWith(keyOf(MINI), "always");
+    expect(onSetSwitch.mock.invocationCallOrder[0]).toBeLessThan(onChainChange.mock.invocationCallOrder[0]);
+  });
+
+  it("adding a blocked model to the order takes the block away first, without asking", async () => {
+    const { onChainChange, onSetSwitch } = renderDefault({ switches: { allowed: new Set(), blocked: new Set([keyOf(PLAN)]) } });
+    fireEvent.click(screen.getAllByRole("button", { name: "Add a model" })[0]);
+    fireEvent.click(screen.getByRole("button", { name: `Use ${PLAN.name}` }));
+    await waitFor(() => expect(onChainChange).toHaveBeenCalledWith([keyOf(ALWAYS), keyOf(PLAN)]));
+    expect(onSetSwitch).toHaveBeenCalledWith(keyOf(PLAN), null);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("adding a model used automatically already writes the chain alone", () => {
+    const { onChainChange, onSetSwitch } = renderDefault();
+    fireEvent.click(screen.getAllByRole("button", { name: "Add a model" })[0]);
+    fireEvent.click(screen.getByRole("button", { name: `Use ${PLAN.name}` }));
+    expect(onChainChange).toHaveBeenCalledWith([keyOf(ALWAYS), keyOf(PLAN)]);
+    expect(onSetSwitch).not.toHaveBeenCalled();
   });
 });
 
-describe("the chain editor's refusal of a not-routable model", () => {
+describe("the chain editor's refusal of a blocked model", () => {
   function add(name: string) {
-    fireEvent.click(screen.getByRole("button", { name: /add model/i }));
+    fireEvent.click(screen.getAllByRole("button", { name: /add model/i })[0]);
     fireEvent.click(screen.getByRole("button", { name: `Use ${name}` }));
   }
+  const blocked = { ...KEPT, notRoutable: { level: "model" as const, reason: "model_placed_not_routable" } };
 
-  it("the default chain refuses it as a row, says so, and offers to make it routable", async () => {
-    const { onChange, onSetNotRoutable } = renderDefault({ list: [] });
-    add(KEPT.name);
-    expect(onChange).not.toHaveBeenCalled();
-    const notice = (await waitFor(() => {
-      const found = document.querySelector("[data-chain-refusal]");
-      expect(found).toBeTruthy();
-      return found;
-    })) as HTMLElement;
-    expect(notice.textContent).toContain(`${KEPT.name} can't go here.`);
-    fireEvent.click(within(notice).getByRole("button", { name: "Make it routable" }));
-    await waitFor(() => expect(onChange).toHaveBeenCalledWith([keyOf(KEPT)]));
-    expect(onSetNotRoutable).toHaveBeenCalledWith(keyOf(KEPT), false);
-  });
-
-  it("a rule's chain lets it lead and refuses it as a fallback", async () => {
+  it("a rule's chain lets it lead and refuses it as a fallback, offering to use it automatically", async () => {
     const onChange = vi.fn();
+    const onSetSwitch = vi.fn(async () => true);
     const { rerender } = render(
-      <ModelRoutingEditor
-        label=""
-        subtitle=""
-        modelList={[]}
-        onChange={onChange}
-        connectedModels={[FIRST, KEPT]}
-        notRoutableModels={[keyOf(KEPT)]}
-      />,
+      <ModelRoutingEditor label="" subtitle="" modelList={[]} onChange={onChange} connectedModels={[FIRST, blocked]} onSetSwitch={onSetSwitch} />,
     );
     add(KEPT.name);
     expect(onChange).toHaveBeenLastCalledWith([keyOf(KEPT)]);
@@ -160,30 +209,29 @@ describe("the chain editor's refusal of a not-routable model", () => {
         subtitle=""
         modelList={[keyOf(FIRST)]}
         onChange={onChange}
-        connectedModels={[FIRST, KEPT]}
-        notRoutableModels={[keyOf(KEPT)]}
+        connectedModels={[FIRST, blocked]}
+        onSetSwitch={onSetSwitch}
       />,
     );
     add(KEPT.name);
     expect(onChange).not.toHaveBeenCalled();
-    // One alert is the refusal; with a single model the route also warns it has no failover.
-    await waitFor(() =>
-      expect(document.querySelector("[data-chain-refusal]")?.textContent).toContain("lead a rule but not follow it"),
-    );
+    const notice = (await waitFor(() => {
+      const found = document.querySelector("[data-chain-refusal]");
+      expect(found).toBeTruthy();
+      return found;
+    })) as HTMLElement;
+    expect(notice.textContent).toContain("lead a rule but not follow it");
+    fireEvent.click(within(notice).getByRole("button", { name: "Use it automatically" }));
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith([keyOf(FIRST), keyOf(KEPT)]));
+    expect(onSetSwitch).toHaveBeenCalledWith(keyOf(KEPT), null);
   });
 
-  it("a rule's chain refuses a reorder that would make a not-routable lead a fallback, from the models.list mark alone", async () => {
+  it("a rule's chain refuses a keyboard move that would make a blocked lead a fallback, from the models.list mark alone", async () => {
     const onChange = vi.fn();
     render(
-      <ModelRoutingEditor
-        label=""
-        subtitle=""
-        modelList={[keyOf(KEPT), keyOf(FIRST)]}
-        onChange={onChange}
-        connectedModels={[FIRST, { ...KEPT, notRoutable: { level: "model", reason: "model_placed_not_routable" } }]}
-      />,
+      <ModelRoutingEditor label="" subtitle="" modelList={[keyOf(KEPT), keyOf(FIRST)]} onChange={onChange} connectedModels={[FIRST, blocked]} />,
     );
-    fireEvent.click(screen.getAllByTitle("Move down (lower priority)")[0]);
+    fireEvent.keyDown(screen.getByLabelText(`Reorder ${KEPT.name}`), { key: "ArrowDown", altKey: true });
     expect(onChange).not.toHaveBeenCalled();
     await waitFor(() => expect(document.querySelector("[data-chain-refusal]")).toBeTruthy());
   });
@@ -196,18 +244,18 @@ describe("the marks in the pickers", () => {
       <ModelPickerModal
         models={[
           { ...FIRST, notRoutable: { level: "model", reason: "model_placed_not_routable" } },
-          { ...SECOND, notRoutable: { level: "account", reason: "placed_not_routable" } },
+          { ...PLAN, notRoutable: { level: "account", reason: "placed_not_routable" } },
           KEPT,
         ]}
         onSelect={onSelect}
         onClose={vi.fn()}
       />,
     );
-    const chips = screen.getAllByText("Not routable");
+    const chips = screen.getAllByText("Only when picked");
     expect(chips).toHaveLength(2);
     expect(chips.map((chip) => chip.getAttribute("title")).slice().sort()).toEqual([
-      "Its accounts are kept out of automatic use. Works when you pick it.",
-      "Never chosen automatically. Works when you pick it.",
+      "Player One does not use it by itself: its account is used for chat only when you pick it.",
+      "Player One does not use it by itself: you switched it off for automatic use. It still works when you pick it.",
     ]);
     fireEvent.click(screen.getByRole("button", { name: `Use ${FIRST.name}` }));
     expect(onSelect).toHaveBeenCalledWith(keyOf(FIRST));
@@ -237,10 +285,12 @@ describe("the marks in the pickers", () => {
         />,
       );
     const { unmount } = row({ ...FIRST, notRoutable: { level: "model", reason: "model_placed_not_routable" } });
-    expect(screen.getByText("Not routable").getAttribute("title")).toBe("Never chosen automatically. Works when you pick it.");
+    expect(screen.getByText("Only when picked").getAttribute("title")).toBe(
+      "Player One does not use it by itself: you switched it off for automatic use. It still works when you pick it.",
+    );
     unmount();
     row(FIRST);
-    expect(screen.queryByText("Not routable")).toBeNull();
+    expect(screen.queryByText("Only when picked")).toBeNull();
   });
 });
 
@@ -309,7 +359,7 @@ describe("Simulate", () => {
   });
 });
 
-describe("the routing client's Not routable list", () => {
+describe("the routing client's switches", () => {
   const apiWith = (request: ReturnType<typeof vi.fn>) =>
     renderHook(() => useRoutingApi(), {
       wrapper: ({ children }: { children: ReactNode }) => (
@@ -317,24 +367,27 @@ describe("the routing client's Not routable list", () => {
       ),
     }).result.current;
 
-  it("reads the list from routing.get, and an older runtime's answer without it as empty", async () => {
+  it("reads the blocked and the allowed models from routing.get, and an answer without them as none", async () => {
     const request = vi
       .fn()
-      .mockResolvedValueOnce({ ok: true, payload: { table: {}, notRoutableModels: [keyOf(KEPT)] } })
+      .mockResolvedValueOnce({ ok: true, payload: { table: {}, notRoutableModels: [keyOf(KEPT)], allowedModels: [keyOf(FIRST)] } })
       .mockResolvedValueOnce({ ok: true, payload: { table: {} } });
     const api = apiWith(request);
-    await expect(api.getRouting()).resolves.toMatchObject({ notRoutableModels: [keyOf(KEPT)] });
-    await expect(api.getRouting()).resolves.toMatchObject({ notRoutableModels: [] });
+    await expect(api.getRouting()).resolves.toMatchObject({ notRoutableModels: [keyOf(KEPT)], allowedModels: [keyOf(FIRST)] });
+    await expect(api.getRouting()).resolves.toMatchObject({ notRoutableModels: [], allowedModels: [] });
   });
 
-  it("writes through routing.model.setNotRoutable and throws the runtime's refusal", async () => {
+  it("writes one model's switch for chat through routing.model.setSwitch and throws the runtime's refusal", async () => {
     const request = vi
       .fn()
       .mockResolvedValueOnce({ ok: true, payload: { ok: true } })
+      .mockResolvedValueOnce({ ok: true, payload: { ok: true } })
       .mockResolvedValueOnce({ ok: false, error: { message: "routing store unavailable" } });
     const api = apiWith(request);
-    await api.setModelNotRoutable(keyOf(KEPT), true);
-    expect(request).toHaveBeenCalledWith("routing.model.setNotRoutable", { modelKey: keyOf(KEPT), notRoutable: true });
-    await expect(api.setModelNotRoutable(keyOf(KEPT), false)).rejects.toThrow("routing store unavailable");
+    await api.setModelSwitch(keyOf(KEPT), "never");
+    expect(request).toHaveBeenLastCalledWith("routing.model.setSwitch", { kind: "chat", modelKey: keyOf(KEPT), switch: "never" });
+    await api.setModelSwitch(keyOf(KEPT), null);
+    expect(request).toHaveBeenLastCalledWith("routing.model.setSwitch", { kind: "chat", modelKey: keyOf(KEPT), switch: null });
+    await expect(api.setModelSwitch(keyOf(KEPT), "always")).rejects.toThrow("routing store unavailable");
   });
 });

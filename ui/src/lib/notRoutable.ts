@@ -5,8 +5,8 @@
  * serves when chosen on purpose, so no surface treats it as "can't use".
  *
  * `models.list` carries the verdict as `notRoutable`: level "model" means the
- * operator put the model in the Not routable list on Agent Models; level
- * "account" means every account of its provider is kept out (phase 1).
+ * operator switched the model off on Agent Models; level "account" means every
+ * account of its provider is kept out for chat (phase 1).
  */
 
 export interface ModelNotRoutable {
@@ -21,7 +21,8 @@ export interface NotRoutablePresentation {
   title: string;
 }
 
-export const NOT_ROUTABLE_CHIP = "Not routable";
+/** The pages say "used automatically" and "only when you pick it" (the routing experience, section 05, "The words"). */
+export const NOT_ROUTABLE_CHIP = "Only when picked";
 
 export function notRoutablePresentation(notRoutable: ModelNotRoutable | undefined): NotRoutablePresentation | undefined {
   if (!notRoutable) return undefined;
@@ -29,10 +30,7 @@ export function notRoutablePresentation(notRoutable: ModelNotRoutable | undefine
     chip: NOT_ROUTABLE_CHIP,
     title:
       notRoutable.level === "account"
-        ? "Its accounts are kept out of automatic use. Works when you pick it."
-        : "Never chosen automatically. Works when you pick it.",
+        ? "Player One does not use it by itself: its account is used for chat only when you pick it."
+        : "Player One does not use it by itself: you switched it off for automatic use. It still works when you pick it.",
   };
 }
-
-/** The plain line under a model in the lower list on Agent Models. */
-export const KEPT_OUT_NOTE = "Kept out of automatic use";

@@ -1,0 +1,158 @@
+/**
+ * Which chat models Player One may use by itself, as Agent Models' Default tab
+ * draws them (the routing experience, section 05, "Agent Models"): every chat
+ * model grouped by its provider's accounts, each with its one switch.
+ *
+ * The rule is the runtime's (canon/model-routability.ts), asked in its order:
+ * off, allowed, the account's place, blocked, nothing above. The page reads
+ * the verdict's inputs from the runtime (`models.list`'s `decidedBy` and
+ * availability, `onboard.status`'s account verdicts, `routing.get`'s switches)
+ * and keeps the switches it has just written, so a switch answers at once
+ * without waiting for the catalogue to be read again.
+ */
+import { billingCanCost, type BillingPhrase } from "@/lib/billingPhrase";
+import { modelKey } from "@/lib/modelKey";
+import type { ModelChoice, ProviderMeta } from "@/monitors/hooks";
+
+/** The level that decided a row (the runtime's `DecidingLevel`). */
+export type DecidingLevel = "off" | "allowed" | "account" | "blocked" | "nothing";
+
+/** A model's own switch for chat: "always" allows it, "never" blocks it, null follows its account. */
+export type ChatModelSwitch = "always" | "never" | null;
+
+/** A `models.list` row with what the routing experience added to it: how it bills and the level that decided it. */
+export type ChatModelRow = ModelChoice & { billing?: BillingPhrase; decidedBy?: DecidingLevel };
+
+/** An `onboard.status` row with the account's verdict for chat. */
+type AccountRow = ProviderMeta & { routable?: boolean; billing?: BillingPhrase };
+
+export interface ChatSwitches {
+  allowed: ReadonlySet<string>;
+  blocked: ReadonlySet<string>;
+}
+
+export function chatModelKey(model: { provider: string; id: string }): string {
+  return modelKey(model.provider, model.id);
+}
+
+/**
+ * Whether a provider's accounts are kept out of chat: every account row the
+ * runtime reported says so. Without a row, a model's own account-level mark.
+ */
+export function providerKeptOut(
+  provider: string,
+  models: readonly ChatModelRow[],
+  accounts: readonly ProviderMeta[] | undefined,
+): boolean {
+  const rows = (accounts ?? []).filter((row) => row.provider === provider) as AccountRow[];
+  const judged = rows.filter((row) => typeof row.routable === "boolean");
+  if (judged.length > 0) return judged.every((row) => row.routable === false);
+  return models.some((m) => m.provider === provider && (m.notRoutable?.level === "account" || m.decidedBy === "account"));
+}
+
+/** Switched off or ignored: it serves nothing, picked or not, so its switch cannot change it. */
+export function chatModelOff(model: ChatModelRow, ignored?: ReadonlySet<string>): boolean {
+  if (model.decidedBy === "off") return true;
+  if (ignored?.has(chatModelKey(model))) return true;
+  const availability = model.availability;
+  return availability?.state === "unavailable" && availability.source === "operator";
+}
+
+/** The rule, in its order, on what the page knows now. */
+export function chatModelLevel(
+  model: ChatModelRow,
+  context: { keptOut: boolean; switches: ChatSwitches; ignored?: ReadonlySet<string> },
+): DecidingLevel {
+  const key = chatModelKey(model);
+  if (chatModelOff(model, context.ignored)) return "off";
+  if (context.switches.allowed.has(key)) return "allowed";
+  if (context.keptOut) return "account";
+  if (context.switches.blocked.has(key)) return "blocked";
+  return "nothing";
+}
+
+export function usedAutomatically(level: DecidingLevel): boolean {
+  return level === "allowed" || level === "nothing";
+}
+
+/**
+ * What turning a model on or off writes: the one switch. On an account used
+ * automatically, off blocks it and on takes the block away; on a kept-out
+ * account, on allows it and off takes the allow away. Undefined when the model
+ * already is where it is asked to be.
+ */
+export function switchWrite(level: DecidingLevel, on: boolean, keptOut: boolean): ChatModelSwitch | undefined {
+  if (level === "off" || usedAutomatically(level) === on) return undefined;
+  if (on) return keptOut ? "always" : null;
+  return keptOut ? null : "never";
+}
+
+/** A write that lets Player One use a model that can add to a bill by itself: it asks once first. */
+export function switchAsks(write: ChatModelSwitch | undefined, billing: BillingPhrase | undefined): boolean {
+  return write === "always" && billingCanCost(billing);
+}
+
+/** The switches after one write, as the runtime will hold them. */
+export function withSwitch(switches: ChatSwitches, key: string, write: ChatModelSwitch): ChatSwitches {
+  const allowed = new Set(switches.allowed);
+  const blocked = new Set(switches.blocked);
+  allowed.delete(key);
+  blocked.delete(key);
+  if (write === "always") allowed.add(key);
+  if (write === "never") blocked.add(key);
+  return { allowed, blocked };
+}
+
+export interface ChatModelEntry {
+  model: ChatModelRow;
+  key: string;
+  level: DecidingLevel;
+  on: boolean;
+}
+
+export interface ChatModelGroup {
+  provider: string;
+  keptOut: boolean;
+  billing?: BillingPhrase;
+  entries: ChatModelEntry[];
+  onCount: number;
+}
+
+/**
+ * Every chat model in groups by provider, with the models of `exclude` (the
+ * default order's) left out so a model is on the page once. Groups used
+ * automatically come first, in the catalogue's order; kept-out ones last.
+ */
+export function chatModelGroups(
+  models: readonly ChatModelRow[],
+  context: {
+    accounts?: readonly ProviderMeta[];
+    switches: ChatSwitches;
+    exclude?: ReadonlySet<string>;
+    ignored?: ReadonlySet<string>;
+  },
+): ChatModelGroup[] {
+  const byProvider = new Map<string, ChatModelRow[]>();
+  for (const model of models) {
+    if (context.exclude?.has(chatModelKey(model))) continue;
+    const list = byProvider.get(model.provider) ?? [];
+    list.push(model);
+    byProvider.set(model.provider, list);
+  }
+  const groups: ChatModelGroup[] = [];
+  for (const [provider, list] of byProvider) {
+    const keptOut = providerKeptOut(provider, models, context.accounts);
+    const entries = list.map((model) => {
+      const level = chatModelLevel(model, { keptOut, switches: context.switches, ignored: context.ignored });
+      return { model, key: chatModelKey(model), level, on: usedAutomatically(level) };
+    });
+    groups.push({
+      provider,
+      keptOut,
+      billing: list.find((model) => model.billing)?.billing,
+      entries,
+      onCount: entries.filter((entry) => entry.on).length,
+    });
+  }
+  return [...groups.filter((group) => !group.keptOut), ...groups.filter((group) => group.keptOut)];
+}

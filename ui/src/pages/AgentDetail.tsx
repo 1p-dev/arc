@@ -736,12 +736,12 @@ function AgentDetailContent({
                   // An Auto pick chooses among its models, so each is an automatic pick;
                   // otherwise the first model is a choice on purpose and the rest are fallbacks.
                   chainKind={agentAuto ? "default" : "rule"}
-                  onSetNotRoutable={async (modelKey, notRoutable) => {
+                  onSetSwitch={async (modelKey, value) => {
                     try {
-                      await routingApi.setModelNotRoutable(modelKey, notRoutable);
+                      await routingApi.setModelSwitch(modelKey, value);
                       return true;
                     } catch (err) {
-                      toast.error(`Couldn't change the Not routable list: ${err instanceof Error ? err.message : String(err)}`);
+                      toast.error(`Couldn't change the model's switch: ${err instanceof Error ? err.message : String(err)}`);
                       return false;
                     }
                   }}

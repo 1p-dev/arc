@@ -212,7 +212,7 @@ describe("the Default list and fallback chain (the routing editor)", () => {
         connectedProviders={[gatewayRow(ALWAYS.provider), gatewayRow(METERED.provider)]}
       />,
     );
-    const row = (name: string) => screen.getByRole("button", { name: `${name} — model information` });
+    const row = (name: string) => screen.getByRole("button", { name: `${name}: details` });
     expect(kindIn(row(ALWAYS.name))).toBe("Subscription");
     expect(kindIn(row(METERED.name))).toBe("API");
     expect(within(row(METERED.name)).getByText(resolveProviderFamily(METERED.provider).label)).toBeTruthy();

@@ -362,11 +362,11 @@ describe("chain row opens model info (operator: remove the ⓘ, click the row)",
 
     // The ⓘ is gone -- the operator asked for it removed, not hidden. Its
     // accessible name was exactly "Model information"; the row's is
-    // "<model> — model information", so match the old one exactly rather than
-    // by suffix (a loose pattern matches the row and asserts nothing).
+    // "<model>: details", so match the old one exactly rather than by suffix
+    // (a loose pattern matches the row and asserts nothing).
     expect(screen.queryByRole("button", { name: "Model information" })).toBeNull();
 
-    const row = screen.getByRole("button", { name: /Claude Fable — model information/ });
+    const row = screen.getByRole("button", { name: "Claude Fable: details" });
     fireEvent.click(row);
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
@@ -380,7 +380,7 @@ describe("chain row opens model info (operator: remove the ⓘ, click the row)",
       />,
     );
 
-    const row = screen.getByRole("button", { name: /Claude Fable — model information/ });
+    const row = screen.getByRole("button", { name: "Claude Fable: details" });
     // Focusable, and Enter activates it -- the ⓘ used to be the only way in
     // without a mouse, so losing this would be a silent accessibility loss.
     expect(row).toHaveAttribute("tabIndex", "0");
@@ -404,7 +404,7 @@ describe("chain row opens model info (operator: remove the ⓘ, click the row)",
     expect(screen.queryByRole("dialog")).toBeNull();
 
     // A trailing action still does its own job rather than opening info.
-    fireEvent.click(screen.getAllByTitle("Move down (lower priority)")[0]);
+    fireEvent.click(screen.getByRole("button", { name: "Remove model: Claude Fable" }));
     expect(onChange).toHaveBeenCalled();
     expect(screen.queryByRole("dialog")).toBeNull();
   });
@@ -492,7 +492,7 @@ describe("config surfaces grey an unavailable entry but keep it usable", () => {
 
     // Still fully editable -- the row's own controls are untouched.
     expect(screen.getByLabelText(/^Reorder /)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Claude Fable — model information/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Claude Fable: details" })).toBeInTheDocument();
   });
 });
 
@@ -535,7 +535,7 @@ describe("availability tags come first in a tag list", () => {
     expect(tagOrder()).toEqual(["Off", "Recommended"]);
   });
 
-  it("puts Off before Primary on a routes row", () => {
+  it("puts Off first on a routes row, where the rank says which model leads", () => {
     render(
       <ModelRoutingEditor
         modelList={["anthropic/claude-opus-5"]}
@@ -545,8 +545,8 @@ describe("availability tags come first in a tag list", () => {
         ]}
       />,
     );
-    // "Primary" is the chain position; it still describes rather than decides.
-    expect(tagOrder()).toEqual(["Off", "Primary"]);
+    // The routing list numbers its rows, so no "Primary" tag repeats the first place.
+    expect(tagOrder()).toEqual(["Off"]);
   });
 });
 

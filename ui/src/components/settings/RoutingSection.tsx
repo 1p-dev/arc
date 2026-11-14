@@ -22,8 +22,9 @@ import { ModelCapabilityBadges } from "@/components/ModelCapabilityBadges";
 import { ModelRoutingEditor } from "@/components/ModelRoutingEditor";
 import { DefaultEffortCard } from "@/components/settings/DefaultEffortSection";
 import { RoutingDiagnostics } from "@/components/settings/RoutingDiagnostics";
-import { AutoNoteField } from "@/components/settings/AutoNoteField";
 import { AutoPickToggle } from "@/components/settings/AutoPickToggle";
+import { AgentModelsDefault } from "@/components/settings/AgentModelsDefault";
+import { withSwitch, type ChatModelSwitch, type ChatSwitches } from "@/lib/chatModelSwitches";
 import {
   MODEL_LIST_CONTAINER,
   MODEL_ROW_DIVIDER,
@@ -117,6 +118,12 @@ const DROPPED_REASON_LABELS: Record<RouteDroppedModel["reason"], string> = {
 // supports them but nothing creates them yet, so an empty management panel
 // only confuses. Flip to re-enable.
 const SHOW_NAMED_LISTS = false;
+
+const NO_SWITCHES: ChatSwitches = { allowed: new Set(), blocked: new Set() };
+
+function switchesFrom(blocked: readonly string[], allowed: readonly string[]): ChatSwitches {
+  return { allowed: new Set(allowed), blocked: new Set(blocked) };
+}
 
 function predicateValueText(value: string | string[]): string {
   return Array.isArray(value) ? value.join(", ") : value;
@@ -358,8 +365,9 @@ function RuleEditModal(props: {
   agents: { id: string }[];
   /** routing_unavailable flags -- rows the router skips get an "Ignored" pill. */
   unavailableModels?: RoutingUnavailableModel[];
-  /** Takes a refused model out of the Not routable list ("Make it routable"). */
-  onSetNotRoutable?: (modelKey: string, notRoutable: boolean) => Promise<boolean>;
+  /** The chat switches the page holds, and the write of one ("Use it automatically" on a refused fallback). */
+  switches?: ChatSwitches;
+  onSetSwitch?: (modelKey: string, value: ChatModelSwitch) => Promise<boolean>;
   onSave: (next: RoutingRule) => void;
   onClose: () => void;
   /** Header label — "Add Rule" for a brand-new rule, "Edit Rule" otherwise. */
@@ -589,7 +597,8 @@ function RuleEditModal(props: {
               unavailableModels={props.unavailableModels}
               // An Auto pick chooses among its models, so every one is an automatic pick.
               chainKind={isAutoPick(draft.use) ? "default" : "rule"}
-              onSetNotRoutable={props.onSetNotRoutable}
+              switches={props.switches}
+              onSetSwitch={props.onSetSwitch}
             />
             </>
           )}
@@ -1075,10 +1084,10 @@ export function RoutingSection() {
   // routing_unavailable flags: models the compiler skips wherever a chain
   // names them. Drives the per-row "Ignored" pills.
   const [unavailable, setUnavailable] = useState<RoutingUnavailableModel[]>([]);
-  // The models the operator keeps out of automatic use (the lower list on the
-  // Default tab). Display state like the flags above, not part of the draft:
-  // it is written by its own call and never by the table's autosave.
-  const [notRoutableModels, setNotRoutableModels] = useState<string[]>([]);
+  // Each chat model's own switch (the models blocked and those allowed one by
+  // one). Display state like the flags above, not part of the draft: it is
+  // written by its own call and never by the table's autosave.
+  const [switches, setSwitches] = useState<ChatSwitches>(NO_SWITCHES);
   // The built-in default rules (runtime routing/needs.ts), from routing.get.
   const [defaultRules, setDefaultRules] = useState<DefaultRoutingRule[]>([]);
   const [editingRuleIdx, setEditingRuleIdx] = useState<number | null>(null);
@@ -1109,10 +1118,10 @@ export function RoutingSection() {
     setLoading(true);
     try {
       const [
-        { table, unavailable: flags, diagnostics: findings, defaultRules: defaults, notRoutableModels: notRoutable },
+        { table, unavailable: flags, diagnostics: findings, defaultRules: defaults, notRoutableModels: blocked, allowedModels: allowed },
         info,
       ] = await Promise.all([routing.getRouting(), routing.providers()]);
-      setNotRoutableModels(notRoutable ?? []);
+      setSwitches(switchesFrom(blocked, allowed));
       setServerTable(table);
       setDraft(clone(table));
       setUnavailable(flags);
@@ -1195,18 +1204,18 @@ export function RoutingSection() {
       if (type !== "route.table_updated") return;
       const guard = externalRefetchGuard.current;
       if (guard.dirty || guard.saving || guard.modalOpen) {
-        // The Not routable list is display state with its own write: follow it
+        // The switches are display state with their own write: follow them
         // even while an edit of the table is in flight.
         routing
           .getRouting()
-          .then(({ notRoutableModels: notRoutable }) => setNotRoutableModels(notRoutable ?? []))
+          .then(({ notRoutableModels: blocked, allowedModels: allowed }) => setSwitches(switchesFrom(blocked, allowed)))
           .catch(() => {});
         return;
       }
       routing
         .getRouting()
-        .then(({ table, unavailable: flags, diagnostics: findings, defaultRules: defaults, notRoutableModels: notRoutable }) => {
-          setNotRoutableModels(notRoutable ?? []);
+        .then(({ table, unavailable: flags, diagnostics: findings, defaultRules: defaults, notRoutableModels: blocked, allowedModels: allowed }) => {
+          setSwitches(switchesFrom(blocked, allowed));
           setUnavailable(flags);
           setDiagnostics(findings);
           setDefaultRules(defaults);
@@ -1222,19 +1231,16 @@ export function RoutingSection() {
     return () => unsub();
   }, [status, gw, routing]);
 
-  // Put a model in, or take it out of, the Not routable list. True when it was
-  // written; the failure is told here, once, and the lists stay as they were.
-  const setModelNotRoutable = useCallback(
-    async (modelKey: string, notRoutable: boolean): Promise<boolean> => {
+  // Write one chat model's switch. True when it was written; the failure is
+  // told here, once, and the switches stay as they were.
+  const setModelSwitch = useCallback(
+    async (modelKey: string, value: ChatModelSwitch): Promise<boolean> => {
       try {
-        await routing.setModelNotRoutable(modelKey, notRoutable);
-        setNotRoutableModels((prev) => {
-          const without = prev.filter((key) => key !== modelKey);
-          return notRoutable ? [...without, modelKey].sort() : without;
-        });
+        await routing.setModelSwitch(modelKey, value);
+        setSwitches((prev) => withSwitch(prev, modelKey, value));
         return true;
       } catch (err) {
-        toast.error(`Couldn't change the Not routable list: ${err instanceof Error ? err.message : String(err)}`);
+        toast.error(`Couldn't change the model's switch: ${err instanceof Error ? err.message : String(err)}`);
         return false;
       }
     },
@@ -1436,31 +1442,19 @@ export function RoutingSection() {
               </NoticeText>
             </Notice>
           )}
-          <AutoPickToggle
-            on={isAutoPick(draft.default)}
-            onChange={(on) => setDraft((prev) => withDefaultAutoPick(prev, on))}
-            disabled={saving}
-          >
-            {/* Never disabled while saving: the autosave lands mid-typing. */}
-            <AutoNoteField
-              note={draft.autoNote ?? ""}
-              onChange={(note) => setDraft((prev) => withAutoNote(prev, note))}
-            />
-          </AutoPickToggle>
-          <ModelRoutingEditor
-            label=""
-            subtitle=""
-            modelList={defaultChain}
-            onChange={(models) => setDraft((prev) => withDefaultChain(prev, models))}
+          <AgentModelsDefault
+            autoPick={isAutoPick(draft.default)}
+            onAutoPick={(on) => setDraft((prev) => withDefaultAutoPick(prev, on))}
+            autoNote={draft.autoNote ?? ""}
+            onAutoNote={(note) => setDraft((prev) => withAutoNote(prev, note))}
+            chain={defaultChain}
+            onChainChange={(models) => setDraft((prev) => withDefaultChain(prev, models))}
             connectedModels={connectedModels}
             connectedProviders={connectedProviders}
             saving={saving}
             unavailableModels={unavailable}
-            // Every row of the default chain is picked automatically; the lower
-            // list holds the models kept out of automatic use.
-            chainKind="default"
-            notRoutableModels={notRoutableModels}
-            onSetNotRoutable={setModelNotRoutable}
+            switches={switches}
+            onSetSwitch={setModelSwitch}
           />
         </div>
       )}
@@ -1763,7 +1757,8 @@ export function RoutingSection() {
           roles={roles}
           agents={agents}
           unavailableModels={unavailable}
-          onSetNotRoutable={setModelNotRoutable}
+          switches={switches}
+          onSetSwitch={setModelSwitch}
           onSave={(next) => updateRule(editingRuleIdx, next)}
           onClose={() => setEditingRuleIdx(null)}
         />
@@ -1777,7 +1772,8 @@ export function RoutingSection() {
           roles={roles}
           agents={agents}
           unavailableModels={unavailable}
-          onSetNotRoutable={setModelNotRoutable}
+          switches={switches}
+          onSetSwitch={setModelSwitch}
           title="Add Rule"
           // Commit only on Done; closing (Cancel or X) discards the rule.
           onSave={(next) =>

@@ -148,6 +148,9 @@ export type RoutingProvidersInfo = {
   roles: readonly string[];
 };
 
+/** A model's own switch for a kind: "always" (allowed) or "never" (blocked); null is no switch. */
+export type ModelSwitch = "always" | "never";
+
 export type RoutingTestContext = {
   agentId?: string;
   sessionId?: string;
@@ -202,8 +205,10 @@ export function useRoutingApi() {
     unavailable: RoutingUnavailableModel[];
     diagnostics: RoutingDiagnostic[];
     defaultRules: DefaultRoutingRule[];
-    /** The models the operator keeps out of automatic use (`provider/model` keys). */
+    /** The chat models the operator blocked, switch "never" (`provider/model` keys). */
     notRoutableModels: string[];
+    /** The chat models the operator allowed one by one, switch "always": used by themselves although their account is kept out. */
+    allowedModels: string[];
   }> => {
     const res = await gw.request("routing.get", {});
     if (!res.ok) throw new Error(errMessage(res.error, "routing.get failed"));
@@ -213,6 +218,7 @@ export function useRoutingApi() {
       diagnostics?: RoutingDiagnostic[];
       defaultRules?: DefaultRoutingRule[];
       notRoutableModels?: string[];
+      allowedModels?: string[];
     };
     return {
       table: payload.table ?? {},
@@ -220,8 +226,8 @@ export function useRoutingApi() {
       diagnostics: payload.diagnostics ?? [],
       // Older runtimes send none: the page then lists no default rules.
       defaultRules: payload.defaultRules ?? [],
-      // Older runtimes send none: the lower list is then empty.
       notRoutableModels: payload.notRoutableModels ?? [],
+      allowedModels: payload.allowedModels ?? [],
     };
   }, [gw]);
 
@@ -249,12 +255,17 @@ export function useRoutingApi() {
     [gw],
   );
 
-  /** Put a model in, or take it out of, the Not routable list. Does not touch the chains. */
-  const setModelNotRoutable = useCallback(
-    async (modelKey: string, notRoutable: boolean): Promise<void> => {
-      const res = await gw.request("routing.model.setNotRoutable", { modelKey, notRoutable });
+  /**
+   * A model's one switch for a kind (the routing experience, section 05):
+   * "always" lets Player One use it by itself although its account is kept
+   * out, "never" keeps it for when it is picked, and null takes the switch
+   * away so it follows its account again. Touches no chain and no order.
+   */
+  const setModelSwitch = useCallback(
+    async (modelKey: string, modelSwitch: ModelSwitch | null, kind: string = "chat"): Promise<void> => {
+      const res = await gw.request("routing.model.setSwitch", { kind, modelKey, switch: modelSwitch });
       if (!res.ok) {
-        throw new Error(errMessage(res.error, "routing.model.setNotRoutable failed"));
+        throw new Error(errMessage(res.error, "routing.model.setSwitch failed"));
       }
     },
     [gw],
@@ -302,7 +313,7 @@ export function useRoutingApi() {
       getRouting,
       setTable,
       setModelIgnored,
-      setModelNotRoutable,
+      setModelSwitch,
       test,
       providers,
       getSessionRoute,
@@ -313,7 +324,7 @@ export function useRoutingApi() {
       getRouting,
       setTable,
       setModelIgnored,
-      setModelNotRoutable,
+      setModelSwitch,
       test,
       providers,
       getSessionRoute,

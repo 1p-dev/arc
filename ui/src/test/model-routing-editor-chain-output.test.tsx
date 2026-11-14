@@ -7,10 +7,10 @@ import { ModelRoutingEditor } from "@/components/ModelRoutingEditor";
 import type { ModelChoice } from "@/monitors/hooks";
 
 /**
- * The default chain on Agent Models rides on the two-list component
- * (RoutableLists) with the lower list left out. What it hands to `onChange` --
- * and so what Agent Models saves -- is the same flat list of entries as before:
- * the same order after every move, each entry's own level carried with it.
+ * Agent Models' default order, a rule's chain and an agent's chain are drawn
+ * with the routing list (no line). What the editor hands to `onChange`, and so
+ * what Agent Models saves, is the same flat list of entries as before: the same
+ * order after every move, each entry's own level carried with it.
  */
 const MODELS: ModelChoice[] = [
   { id: "claude-fable-5", name: "Claude Fable", provider: "anthropic" },
@@ -35,7 +35,7 @@ function renderChain(onChange = vi.fn(), modelList = CHAIN) {
   return onChange;
 }
 
-describe("ModelRoutingEditor on the two-list component", () => {
+describe("a chain on the routing list", () => {
   beforeEach(() => {
     window.PointerEvent = TestPointerEvent as unknown as typeof PointerEvent;
     Element.prototype.setPointerCapture = vi.fn();
@@ -43,46 +43,41 @@ describe("ModelRoutingEditor on the two-list component", () => {
     Element.prototype.hasPointerCapture = vi.fn(() => true);
     Element.prototype.getBoundingClientRect = function (this: Element) {
       const raw = this.getAttribute("data-reorder-item");
-      const top = (raw === null ? 0 : Number(raw)) * 40;
-      return { top, bottom: top + 40, left: 0, right: 100, width: 100, height: 40, x: 0, y: top, toJSON() {} } as DOMRect;
+      if (raw !== null) {
+        const top = Number(raw) * 40;
+        return { top, bottom: top + 40, left: 0, right: 100, width: 100, height: 40, x: 0, y: top, toJSON() {} } as DOMRect;
+      }
+      const slots = [...this.querySelectorAll("[data-reorder-item]")].map((el) => Number(el.getAttribute("data-reorder-item")));
+      const top = slots.length ? Math.min(...slots) * 40 : 0;
+      const bottom = slots.length ? Math.max(...slots) * 40 + 40 : 0;
+      return { top, bottom, left: 0, right: 100, width: 100, height: bottom - top, x: 0, y: top, toJSON() {} } as DOMRect;
     };
   });
 
-  it("shows one list: no not-routable list and no move between lists yet", () => {
+  it("is one list with no line, no lower list and no button across", () => {
     renderChain();
-    expect(screen.queryByText("Routable")).toBeNull();
-    expect(screen.queryByText("Not routable")).toBeNull();
-    expect(screen.queryByTitle(/Make not routable/)).toBeNull();
+    expect(document.querySelector('[data-list="notRoutable"]')).toBeNull();
+    expect(screen.queryByRole("button", { name: /Only when I pick it|Use automatically/ })).toBeNull();
     expect(screen.getAllByRole("listitem")).toHaveLength(3);
+  });
+
+  it("has no arrow buttons", () => {
+    renderChain();
+    expect(screen.queryByTitle(/Move (up|down)/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /arrow|move up|move down/i })).toBeNull();
   });
 
   it("a drag writes the order the splice always wrote, each entry's level riding with it", () => {
     const onChange = renderChain();
     const handle = screen.getByLabelText("Reorder Claude Fable");
     fireEvent.pointerDown(handle, { pointerId: 1, clientY: 5, pointerType: "touch" });
-    fireEvent.pointerMove(handle, { pointerId: 1, clientY: 85, pointerType: "touch" });
-    fireEvent.pointerUp(handle, { pointerId: 1, clientY: 85, pointerType: "touch" });
+    fireEvent.pointerMove(handle, { pointerId: 1, clientY: 115, pointerType: "touch" });
+    fireEvent.pointerUp(handle, { pointerId: 1, clientY: 115, pointerType: "touch" });
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange).toHaveBeenLastCalledWith([
       "openai-codex/gpt-5.6-terra",
       "openai/gpt-x",
       "anthropic/claude-fable-5[low]",
-    ]);
-  });
-
-  it("the arrows swap neighbours and write the whole chain", () => {
-    const onChange = renderChain();
-    fireEvent.click(screen.getAllByTitle("Move down (lower priority)")[0]);
-    expect(onChange).toHaveBeenLastCalledWith([
-      "openai-codex/gpt-5.6-terra",
-      "anthropic/claude-fable-5[low]",
-      "openai/gpt-x",
-    ]);
-    fireEvent.click(screen.getAllByTitle("Move up (higher priority)")[2]);
-    expect(onChange).toHaveBeenLastCalledWith([
-      "anthropic/claude-fable-5[low]",
-      "openai/gpt-x",
-      "openai-codex/gpt-5.6-terra",
     ]);
   });
 
@@ -100,15 +95,15 @@ describe("ModelRoutingEditor on the two-list component", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it("remove drops one entry and keeps the rest in order", () => {
+  it("remove drops one entry and keeps the rest in order, levels and all", () => {
     const onChange = renderChain();
-    fireEvent.click(screen.getAllByTitle("Remove model")[1]);
+    fireEvent.click(screen.getByRole("button", { name: "Remove model: GPT Terra" }));
     expect(onChange).toHaveBeenLastCalledWith(["anthropic/claude-fable-5[low]", "openai/gpt-x"]);
   });
 
   it("an empty chain still offers to add the first model", () => {
-    renderChain(vi.fn(), []);
-    expect(screen.getByText("No models configured.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Add your first model" })).toBeInTheDocument();
+    render(<ModelRoutingEditor modelList={[]} onChange={vi.fn()} connectedModels={MODELS} label="Default order" addLabel="Add a model" />);
+    expect(screen.getByText("No models yet.")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Add a model" })).toHaveLength(2);
   });
 });

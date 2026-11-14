@@ -1,9 +1,11 @@
 /**
- * The routable-models gallery (routable model lists plan, phase 3): the lower Not routable list under the default
- * chain on Agent Models, the chain editor refusing a not-routable model (the shoot script clicks Add model and picks
- * it), the two pickers' "Not routable" marks, and the model-pin approval card. The real components, with invented
- * models and a gateway that answers everything. `?theme=dark`, `?only=<section>,<section>`. Served by `vite` from
- * `ui/` at `/dev-cards/gallery-routable-3.html`; `gallery-routable-3.shoot.mjs` shoots it. Nothing here ships.
+ * Agent Models' Default tab (the routing experience, section 05, frame 6 of the mockups): the default order on the
+ * routing list with no line, each row's effort button and billing, and "Also used automatically" under it, every chat
+ * model grouped by account with its own switch, the kept-out key last with the model allowed from it. Then a rule's
+ * chain refusing a blocked fallback, the two pickers' marks in the new words, and the model-pin approval card. The
+ * real components, with invented models and a gateway that answers everything. `?theme=dark`,
+ * `?only=<section>,<section>`. Served by `vite` from `ui/` at `/dev-cards/gallery-routable-3.html`;
+ * `gallery-routable-3.shoot.mjs` shoots it. Nothing here ships.
  */
 /* eslint-disable react-refresh/only-export-components */
 import { StrictMode, useEffect, useState } from "react";
@@ -11,11 +13,15 @@ import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import "../src/index.css";
 import { SystemNoticeCard } from "../src/components/assistant-ui/thread/cards";
+import { ModelPickerModal } from "../src/components/ModelPickerModal";
 import { ModelRoutingEditor } from "../src/components/ModelRoutingEditor";
 import { ModelRow } from "../src/components/chat/model-picker/ModelRow";
 import { modelRowFacts } from "../src/components/chat/model-picker/pickerRows";
+import { AgentModelsDefault } from "../src/components/settings/AgentModelsDefault";
+import { TooltipProvider } from "../src/components/ui/tooltip";
 import { GatewayContext } from "../src/gateway/store";
-import type { ModelChoice } from "../src/monitors/hooks";
+import { withSwitch, type ChatSwitches } from "../src/lib/chatModelSwitches";
+import type { ModelChoice, ProviderMeta } from "../src/monitors/hooks";
 
 const params = new URLSearchParams(window.location.search);
 const theme = params.get("theme") === "dark" ? "dark" : "light";
@@ -30,41 +36,80 @@ const gateway = {
   request: async () => ({ ok: true, payload: {} }),
 };
 
-const model = (provider: string, id: string, name: string, extra: Partial<ModelChoice> = {}): ModelChoice => ({
-  provider,
-  id,
-  name,
-  contextWindow: 400_000,
-  reasoning: true,
-  capabilities: { agentic: "native" },
-  ...extra,
-});
+const BAR = { levels: ["low", "medium", "high"], native: "medium", default: "medium" };
+const model = (provider: string, id: string, name: string, billing: string, extra: Partial<ModelChoice> = {}): ModelChoice =>
+  ({
+    provider,
+    id,
+    name,
+    contextWindow: 400_000,
+    reasoning: true,
+    capabilities: { agentic: "native" },
+    effort: BAR,
+    connected: true,
+    billing,
+    ...extra,
+  }) as ModelChoice;
 
-const FABLE = model("anthropic", "claude-fable-5", "Claude Fable 5");
-const SONNET = model("anthropic", "claude-sonnet-5", "Claude Sonnet 5");
-const TERRA = model("openai-codex", "gpt-terra", "GPT Terra");
-const MINI = model("openai", "gpt-mini", "GPT Mini");
-const LUNA = model("openai", "gpt-luna", "GPT Luna");
-const MODELS = [FABLE, SONNET, TERRA, MINI, LUNA];
+const SONNET = model("anthropic", "claude-sonnet-5", "Claude Sonnet", "in_plan");
+const OPUS = model("anthropic", "claude-opus-5", "Claude Opus", "in_plan");
+const HAIKU = model("anthropic", "claude-haiku-5", "Claude Haiku", "in_plan");
+const GPT = model("openai-codex", "gpt-5", "GPT-5", "in_plan", { effort: { levels: ["low", "medium", "high", "xhigh"], native: "medium", default: "medium" } });
+const CODEX = model("openai-codex", "gpt-5-codex", "GPT-5 Codex", "in_plan");
+const CODEX_MINI = model("openai-codex", "gpt-5-codex-mini", "GPT-5 Codex mini", "in_plan");
+const KEY_MINI = model("openai", "gpt-5-mini", "GPT-5 mini", "per_use");
+const KEY_NANO = model("openai", "gpt-5-nano", "GPT-5 nano", "per_use");
+const KEY_FULL = model("openai", "gpt-5-pro", "GPT-5 pro", "per_use");
+const MODELS = [SONNET, OPUS, HAIKU, GPT, CODEX, CODEX_MINI, KEY_MINI, KEY_NANO, KEY_FULL];
 const keyOf = (m: ModelChoice) => `${m.provider}/${m.id}`;
 
-/** The editor with its two lists kept as a page keeps them: in state, written by the callbacks. */
-function Lists({ chain, kept }: { chain: string[]; kept: string[] }) {
-  const [list, setList] = useState(chain);
-  const [notRoutable, setNotRoutable] = useState(kept);
+const PLAN_BILLING = { perToken: false, plan: true };
+const ACCOUNTS = [
+  { provider: "anthropic", source: "profile", type: "oauth", catalogueBilling: PLAN_BILLING, routable: true },
+  { provider: "openai-codex", source: "profile", type: "oauth", catalogueBilling: PLAN_BILLING, routable: true },
+  { provider: "openai", source: "profile", type: "api_key", catalogueBilling: { perToken: true, plan: false }, routable: false },
+] as ProviderMeta[];
+
+/** The tab as the page holds it: the chain and the switches in state, written by the callbacks. */
+function DefaultTab() {
+  const [chain, setChain] = useState([`${keyOf(SONNET)}[medium]`, keyOf(GPT)]);
+  const [auto, setAuto] = useState(false);
+  const [note, setNote] = useState("");
+  const [switches, setSwitches] = useState<ChatSwitches>({ allowed: new Set([keyOf(KEY_MINI)]), blocked: new Set([keyOf(OPUS)]) });
+  return (
+    <AgentModelsDefault
+      autoPick={auto}
+      onAutoPick={setAuto}
+      autoNote={note}
+      onAutoNote={setNote}
+      chain={chain}
+      onChainChange={setChain}
+      connectedModels={MODELS}
+      connectedProviders={ACCOUNTS}
+      switches={switches}
+      onSetSwitch={async (key, value) => {
+        setSwitches((prev) => withSwitch(prev, key, value));
+        return true;
+      }}
+    />
+  );
+}
+
+/** A rule's chain, with the shooter adding a blocked model as a fallback. */
+function RuleChain() {
+  const [list, setList] = useState([keyOf(SONNET)]);
+  const blocked: ChatSwitches = { allowed: new Set(), blocked: new Set([keyOf(OPUS)]) };
   return (
     <ModelRoutingEditor
-      label=""
-      subtitle=""
+      compact
+      label="Models"
+      subtitle="Primary first, then fallbacks in order."
       modelList={list}
       onChange={setList}
       connectedModels={MODELS}
-      chainKind="default"
-      notRoutableModels={notRoutable}
-      onSetNotRoutable={async (key, value) => {
-        setNotRoutable((prev) => (value ? [...prev.filter((k) => k !== key), key] : prev.filter((k) => k !== key)));
-        return true;
-      }}
+      connectedProviders={ACCOUNTS}
+      switches={blocked}
+      onSetSwitch={async () => true}
     />
   );
 }
@@ -72,22 +117,16 @@ function Lists({ chain, kept }: { chain: string[]; kept: string[] }) {
 function Rows() {
   const rows: ModelChoice[] = [
     SONNET,
-    { ...FABLE, notRoutable: { level: "model", reason: "model_placed_not_routable" } },
-    { ...MINI, notRoutable: { level: "account", reason: "placed_not_routable" } },
+    { ...OPUS, notRoutable: { level: "model", reason: "model_placed_not_routable" } },
+    { ...KEY_NANO, notRoutable: { level: "account", reason: "placed_not_routable" } },
   ];
   return (
-    <div className="w-[360px] max-w-full space-y-1 rounded-xl border border-border bg-popover p-2">
+    <div className="w-[360px] max-w-full space-y-1 rounded-xl bg-popover p-2 shadow-floating">
       {rows.map((row) => (
         <ModelRow
           key={keyOf(row)}
           model={row}
-          facts={modelRowFacts(row, {
-            effectiveModel: null,
-            activeModel: null,
-            routingModel: null,
-            currentRow: null,
-            now: Date.now(),
-          })}
+          facts={modelRowFacts(row, { effectiveModel: null, activeModel: null, routingModel: null, currentRow: null, now: Date.now() })}
           accountKind={row.provider === "openai" ? "api" : "subscription"}
           expanded={false}
           onToggleExpanded={() => {}}
@@ -103,21 +142,32 @@ function Rows() {
   );
 }
 
+function AdminPicker() {
+  const [open, setOpen] = useState(params.get("picker") === "open");
+  return open ? (
+    <ModelPickerModal
+      models={MODELS.map((m) =>
+        m.provider === "openai" && m.id !== KEY_MINI.id ? { ...m, notRoutable: { level: "account" as const, reason: "placed_not_routable" } } : m,
+      )}
+      connectedProviders={ACCOUNTS}
+      onSelect={() => setOpen(false)}
+      onClose={() => setOpen(false)}
+    />
+  ) : (
+    <button type="button" className="text-sm underline" onClick={() => setOpen(true)}>
+      Open the admin picker
+    </button>
+  );
+}
+
 const SECTIONS: { id: string; note: string; body: JSX.Element }[] = [
-  {
-    id: "default-tab",
-    note: "Agent Models, Default: the chain above, the Not routable list below",
-    body: <Lists chain={[keyOf(FABLE), keyOf(TERRA)]} kept={[keyOf(MINI), keyOf(LUNA)]} />,
-  },
-  {
-    id: "refusal",
-    note: "Add model, then pick a model kept out: the chain refuses it",
-    body: <Lists chain={[keyOf(SONNET), keyOf(TERRA)]} kept={[keyOf(MINI)]} />,
-  },
+  { id: "default-tab", note: "Agent Models, Default: the default order, then what may also be used automatically", body: <DefaultTab /> },
+  { id: "rule", note: "A rule's chain: add Claude Opus, which is switched off, as a fallback", body: <RuleChain /> },
   { id: "chat-picker", note: "The chat input's model picker: a plain row, then the two marks", body: <Rows /> },
+  { id: "admin-picker", note: "The admin picker, for Add a model", body: <AdminPicker /> },
   {
     id: "pin-card",
-    note: "An agent asks to pin itself to a model kept out of automatic use",
+    note: "An agent asks to pin itself to a model it may not use by itself",
     body: (
       <MemoryRouter>
         <SystemNoticeCard
@@ -132,14 +182,14 @@ const SECTIONS: { id: string; note: string; body: JSX.Element }[] = [
               requesterName: "Helper",
               targetId: "helper",
               targetName: "Helper",
-              question: "Helper asks to use GPT Mini, which is kept out of automatic use",
-              asked: "use GPT Mini",
-              change: { kind: "model-pin", provider: "openai", model: "gpt-mini", label: "GPT Mini", accountKind: "api" },
+              question: "Helper asks to use GPT-5 nano, which is only used when picked",
+              asked: "use GPT-5 nano",
+              change: { kind: "model-pin", provider: "openai", model: "gpt-5-nano", label: "GPT-5 nano", accountKind: "api" },
               reason: "A bulk renaming job does not need a stronger model",
               expiresAtMs: Date.now() + 30 * 60 * 1000,
             },
           }}
-          text="Helper asks to use GPT Mini."
+          text="Helper asks to use GPT-5 nano."
         />
       </MemoryRouter>
     ),
@@ -153,14 +203,16 @@ function Gallery() {
   }, []);
   return (
     <GatewayContext.Provider value={gateway as never}>
-      <div className="mx-auto min-h-screen max-w-3xl space-y-8 bg-background p-4 text-foreground">
-        {SECTIONS.filter((s) => !only || only.includes(s.id)).map((section) => (
-          <section key={section.id} data-section={section.id} className="space-y-2">
-            <p className="text-xs text-muted-foreground">{section.note}</p>
-            {section.body}
-          </section>
-        ))}
-      </div>
+      <TooltipProvider>
+        <div className="mx-auto min-h-screen max-w-3xl space-y-10 bg-background px-4 py-6 text-foreground">
+          {SECTIONS.filter((s) => !only || only.includes(s.id)).map((section) => (
+            <section key={section.id} data-section={section.id} className="space-y-3">
+              <p className="text-xs uppercase tracking-wide text-muted-foreground">{section.note}</p>
+              {section.body}
+            </section>
+          ))}
+        </div>
+      </TooltipProvider>
     </GatewayContext.Provider>
   );
 }
