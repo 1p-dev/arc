@@ -1,6 +1,10 @@
+import { createServer, type Server as NodeHttpServer } from "node:http";
+import net from "node:net";
 import { describe, expect, it, vi } from "vitest";
+import { WebSocketServer } from "ws";
 import { createTaggedLogger } from "../logging/tagged-log.js";
 import { createBootJobs } from "./boot-jobs.js";
+import { describeOpenCloseStep } from "./close-steps.js";
 import { createGatewayCloseHandler } from "./server-close.js";
 
 let channelPlugins: Array<{ id: string }> = [];
@@ -278,5 +282,121 @@ describe("createGatewayCloseHandler", () => {
     await expect(secondClose({ reason: "test shutdown" })).resolves.toBeUndefined();
     expect(throwingStop).toHaveBeenCalledTimes(1);
     expect(secondHttpClose).toHaveBeenCalledTimes(1);
+  });
+
+  // Roll 44 on mai: a stop ended at the 25 s force-exit ("shutdown timed out",
+  // status 1) with every logged step finished. The unlogged tail is the config
+  // watcher, the browser stops and the two listeners, and a listener waits for
+  // its peers: `wss.close` for every client's close handshake, `http.close`
+  // for every open request. A step that cannot finish must cost its own budget.
+  describe("a stop does not wait for what cannot finish", () => {
+    const quick = { stepBudgetMs: 60, browserStepBudgetMs: 60, wsGraceMs: 80, httpGraceMs: 80 };
+
+    it("ends the socket of a WebSocket peer that never answers the close frame", async () => {
+      channelPlugins = [];
+      const httpServer = createServer();
+      const wss = new WebSocketServer({ noServer: true });
+      const serverSockets = new Set<{ socket: { close: (code: number, reason: string) => void } }>();
+      httpServer.on("upgrade", (req, socket, head) => {
+        wss.handleUpgrade(req, socket, head, (ws) => {
+          serverSockets.add({ socket: ws });
+        });
+      });
+      await new Promise<void>((resolve) => httpServer.listen(0, "127.0.0.1", resolve));
+      const port = (httpServer.address() as net.AddressInfo).port;
+      // A raw peer: it completes the handshake and then never reads or answers.
+      const peer = net.connect(port, "127.0.0.1");
+      peer.on("error", () => undefined);
+      await new Promise<void>((resolve) => {
+        peer.once("data", () => resolve());
+        peer.write(
+          [
+            "GET / HTTP/1.1",
+            `Host: 127.0.0.1:${port}`,
+            "Upgrade: websocket",
+            "Connection: Upgrade",
+            "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==",
+            "Sec-WebSocket-Version: 13",
+            "",
+            "",
+          ].join("\r\n"),
+        );
+      });
+      peer.pause();
+      expect(wss.clients.size).toBe(1);
+
+      const close = createGatewayCloseHandler(
+        createCloseParams({
+          wss,
+          httpServer,
+          clients: serverSockets as never,
+          timing: { ...quick, wsGraceMs: 150 },
+        }),
+      );
+      const startedAt = Date.now();
+      await close({ reason: "test shutdown" });
+      peer.destroy();
+
+      expect(Date.now() - startedAt).toBeLessThan(2_000);
+      expect(wss.clients.size).toBe(0);
+      expect(httpServer.listening).toBe(false);
+    });
+
+    it("ends a request that is still open instead of waiting for it", async () => {
+      channelPlugins = [];
+      const httpServer: NodeHttpServer = createServer(() => {
+        // Never answers: a stream the caller is still reading.
+      });
+      await new Promise<void>((resolve) => httpServer.listen(0, "127.0.0.1", resolve));
+      const port = (httpServer.address() as net.AddressInfo).port;
+      const peer = net.connect(port, "127.0.0.1");
+      peer.on("error", () => undefined);
+      await new Promise<void>((resolve) => {
+        peer.once("connect", () => {
+          peer.write(`GET /stream HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`);
+          setTimeout(resolve, 50);
+        });
+      });
+
+      const close = createGatewayCloseHandler(
+        createCloseParams({ httpServer, timing: { ...quick, httpGraceMs: 150 } }),
+      );
+      const startedAt = Date.now();
+      await close({ reason: "test shutdown" });
+      peer.destroy();
+
+      expect(Date.now() - startedAt).toBeLessThan(2_000);
+      expect(httpServer.listening).toBe(false);
+    });
+
+    it("carries on past a config watcher and a browser stop that never return, naming the step", async () => {
+      channelPlugins = [];
+      const browserStop = vi.fn(() => new Promise<void>(() => undefined));
+      const configStop = vi.fn(() => new Promise<void>(() => undefined));
+      const httpClose = vi.fn((cb: (err?: Error | null) => void) => cb(null));
+      let stepWhileStuck: string | null = null;
+      configStop.mockImplementation(() => {
+        stepWhileStuck = describeOpenCloseStep();
+        return new Promise<void>(() => undefined);
+      });
+      const close = createGatewayCloseHandler(
+        createCloseParams({
+          configReloader: { stop: configStop },
+          browserControl: { stop: browserStop },
+          httpServer: { close: httpClose, closeIdleConnections: vi.fn() } as never,
+          timing: quick,
+        }),
+      );
+
+      await expect(close({ reason: "test shutdown" })).resolves.toBeUndefined();
+
+      expect(configStop).toHaveBeenCalledTimes(1);
+      expect(browserStop).toHaveBeenCalledTimes(1);
+      expect(httpClose).toHaveBeenCalledTimes(1);
+      // The watchdog's line names the step that is stuck while it is stuck, and
+      // nothing once close has returned.
+      expect(stepWhileStuck).toMatch(/^config watcher stop \(\d+ ms in\)$/);
+      expect(describeOpenCloseStep()).toBeNull();
+    });
   });
 });
