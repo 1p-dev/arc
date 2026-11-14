@@ -139,7 +139,7 @@ describe("runCapability video provider wiring", () => {
     expect(seenModel).toBe(successor?.id);
   });
 
-  it("auto-selects the catalogue's connected video provider, and the chat model's own provider first", async () => {
+  it("auto-selects the catalogue's connected video provider, and never the chat model's own provider outside the list", async () => {
     const isolatedAgentDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-video-agent-"));
     const registry = () =>
       new Map([
@@ -189,7 +189,8 @@ describe("runCapability video provider wiring", () => {
             });
             expect(google.outputs[0]?.provider).toBe("google");
 
-            // Google not connected, the chat model on a connected Moonshot: Moonshot describes it.
+            // Google not connected, the chat model on a connected Moonshot, which has no row in the Video list: the
+            // list alone decides, so nothing joins it from outside and the video is not described.
             access.state.set("google", "not-connected");
             access.state.set("moonshot", "ok");
             const moonshot = await runCapability({
@@ -201,9 +202,8 @@ describe("runCapability video provider wiring", () => {
               providerRegistry: registry(),
               activeModel: { provider: "moonshot", model: "kimi-k2.5" },
             });
-            expect(moonshot.decision.outcome).toBe("success");
-            expect(moonshot.outputs[0]?.provider).toBe("moonshot");
-            expect(moonshot.outputs[0]?.text).toBe("moonshot");
+            expect(moonshot.decision.outcome).toBe("skipped");
+            expect(moonshot.outputs).toEqual([]);
           });
         },
       );

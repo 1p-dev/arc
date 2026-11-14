@@ -75,9 +75,10 @@ export function resolvePdfModelConfigForTool(params: {
   cfg?: PlayerOneConfig;
   agentDir: string;
 }): ImageModelConfig | null {
-  const [primary, ...fallbacks] = pdfReadingKindOrder({ cfg: params.cfg ?? {}, agentDir: params.agentDir }).candidates.map(
-    (row) => row.key,
-  );
+  const [primary, ...fallbacks] = pdfReadingKindOrder({
+    cfg: params.cfg ?? {},
+    agentDir: params.agentDir,
+  }).candidates.map((row) => row.key);
   return primary ? { primary, ...(fallbacks.length > 0 ? { fallbacks } : {}) } : null;
 }
 

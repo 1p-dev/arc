@@ -108,6 +108,17 @@ describe("the placements of a new account, one for each kind it serves", () => {
     });
     expect(free[0]).toMatchObject({ place: "routable", held: false, phrase: "free" });
   });
+
+  it("never keeps a keyless endpoint out, even where a plan covers the kind: it bills nothing", () => {
+    const placements = placementsForNewAccount({
+      accountKind: "api",
+      keyless: true,
+      servedKinds: ["chat", "image-generation"],
+      planCoveredKinds: new Set<RoutableKind>(["chat", "image-generation"]),
+      holdBillingUses: false,
+    });
+    expect(placements.map((p) => p.place)).toEqual(["routable", "routable"]);
+  });
 });
 
 describe("the phase 1 upgrade places the keys already connected once, by the same rule (Frank's answers)", () => {

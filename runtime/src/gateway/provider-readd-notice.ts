@@ -7,6 +7,7 @@ import {
 import { formatErrorMessage } from "../infra/errors.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { retiredVoiceKeyStoreProviders } from "../voice/retired-key-store.js";
+import { KIND_PICK_SETTINGS } from "./kind-lists-seed.js";
 import {
   choiceFindings,
   decideProviderReadd,
@@ -18,7 +19,6 @@ import {
   type SavedDefault,
   savedDefaultFindings,
 } from "./provider-readd-check.js";
-import { KIND_PICK_SETTINGS } from "./kind-lists-seed.js";
 import { type ReaddRecordStore, readdRecordStore } from "./provider-readd-record.js";
 import { modelPurposesPayload } from "./server-methods/model-purposes.js";
 

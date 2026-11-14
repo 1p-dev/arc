@@ -154,7 +154,13 @@ export async function discoverCustomImageModels(params: {
 }> {
   // Listing the models is asked for on purpose, and bills nothing: any account of the connection may answer it.
   const access = await resolveProviderAccess(
-    { provider: params.providerId, cfg: params.cfg, agentDir: params.agentDir, kind: "image-generation", onPurpose: true },
+    {
+      provider: params.providerId,
+      cfg: params.cfg,
+      agentDir: params.agentDir,
+      kind: "image-generation",
+      onPurpose: true,
+    },
     params.authStore ? providerAccessDepsForStore(params.authStore) : productionProviderAccessDeps,
   );
   if (!access.ok) {

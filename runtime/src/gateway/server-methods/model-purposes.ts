@@ -3,7 +3,7 @@ import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { hasStaticProviderAuth } from "../../agents/model-auth.js";
 import { accountKindServed } from "../../agents/model-billing.js";
 import { getKnownProvider } from "../../agents/providers/known-providers.js";
-import { providerAccessStatus } from "../../agents/providers/provider-access.js";
+import { connectionReasonOf, providerAccessStatus } from "../../agents/providers/provider-access.js";
 import { getProvider } from "../../agents/providers/store.js";
 import type { KindOrder, ListedKind } from "../../agents/routing/kind-resolver.js";
 import type { KindSources } from "../../agents/routing/kind-sources.js";
@@ -61,6 +61,7 @@ import { listSpeechProviders } from "../../tts/provider-registry.js";
 import { speechKindOrder, speechProviderName, speechRowKey, speechRowProvider } from "../../tts/speech-kind.js";
 import { resolveTtsConfig } from "../../tts/tts.js";
 import { liveVoiceKindOrder } from "../../voice/live-voice-kind.js";
+import { pdfReadingKindOrder } from "../../agents/tools/pdf-kind.js";
 import { listWebSearchProviders, webSearchCandidates } from "../../web-search/runtime.js";
 import { purposeLists, type PurposeLists } from "./model-purpose-lists.js";
 import type { GatewayRequestHandlers } from "./types.js";
@@ -137,9 +138,7 @@ export type PurposeUnusableReason =
   /** Connected, but none of its accounts can serve right now (cooling down or failed). */
   | "unavailable"
   /** Connected only by a sign-in, and this use needs an API key on the same provider (the provider access seam's answer). */
-  | "needs-api-key"
-  /** Every account is kept out of the use, and the call chose by itself (the seam's answer to a call that names its kind). */
-  | "kept-out";
+  | "needs-api-key";
 
 /**
  * The instance's saved choice for a purpose on one provider, as the runtime
@@ -197,6 +196,11 @@ export type ModelPurposesPayload = {
    * start on, in order. Not a purpose of its own: the provider's models are chosen on the purposes above.
    */
   liveVoice?: { lists: PurposeLists };
+  /**
+   * Reading PDFs' lists (agents/tools/pdf-kind.ts): the chat models the `pdf` tool reads a document with, in order,
+   * for the PDFs list on the Vision tab. Not a purpose of its own: the rows are chat models, on chat's own dispatch.
+   */
+  pdfReading?: { lists: PurposeLists };
 };
 
 /** What the answer reads besides the catalogue; tests replace these. */
@@ -242,6 +246,7 @@ export type ModelPurposesDeps = {
   embeddingOrder?: (cfg: PlayerOneConfig) => KindOrder;
   /** The Voice Models Live voice list's order (kind resolver). Absent: read from the stores. */
   liveVoiceOrder?: (cfg: PlayerOneConfig) => KindOrder;
+  pdfReadingOrder?: (cfg: PlayerOneConfig) => KindOrder;
   /** The Voice Models Transcription list's order (kind resolver). Absent: read from the stores. */
   transcriptionOrder?: (cfg: PlayerOneConfig, registry: Map<string, MediaUnderstandingProvider>) => KindOrder;
 };
@@ -272,7 +277,7 @@ function productionDeps(): ModelPurposesDeps {
     memoryEmbeddingProviders: () => MEMORY_REMOTE_EMBEDDING_PROVIDERS,
     connectionAccess: (provider) => {
       const status = providerAccessStatus({ provider, cfg, agentDir });
-      return status.ok ? { usable: true } : { usable: false, reason: status.reason };
+      return status.ok ? { usable: true } : { usable: false, reason: connectionReasonOf(status.reason) };
     },
     judgementProviders: judgementAdapterProviders,
     accountKind: (provider) => {
@@ -568,7 +573,7 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
     transcriptionKindOrder(cfg, {
       ...productionRecordingTranscriberDeps,
       mediaProviders: () => [...mediaRegistryNormalised.values()],
-      managedProviders: deps.platformProviders,
+      managedProviders: () => [...deps.platformProviders()],
       blockOf: (provider) => {
         const answer = deps.connectionAccess(provider);
         return answer.usable ? undefined : answer.reason;
@@ -795,6 +800,28 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
     };
   });
 
+  // Reading PDFs: the pdf tool's list (agents/tools/pdf-kind.ts), on chat's own dispatch, so a sign-in serves it and
+  // the provider's switch holds, as for describing images.
+  const pdfOrder =
+    deps.pdfReadingOrder?.(cfg) ??
+    pdfReadingKindOrder({
+      cfg,
+      ...(deps.kindSources ? { sources: deps.kindSources("pdf-reading") } : {}),
+      blockOf: (provider) =>
+        deps.isSwitchedOff(provider) ? "switched-off" : deps.hasProviderAuth(provider) ? undefined : "not-connected",
+    });
+  const pdfProviders = [...new Set([...pdfOrder.routable, ...pdfOrder.notRoutable].map((state) => state.row.provider))].map(
+    (provider): PurposeProvider => {
+      const usable = deps.isSwitchedOff(provider) ? { usable: false, reason: "switched-off" as const } : accountFor(provider);
+      return {
+        provider,
+        rows: curatedRowsForProvider(provider).map(chatRow),
+        ...usable,
+        ...accountsKind(provider),
+      };
+    },
+  );
+
   // Web search: every search provider, each on its provider's connection (plan
   // one-provider-connection, phase 4), so it is usable exactly when the provider
   // access seam says that connection serves; those that run a model carry the
@@ -886,6 +913,7 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
       judgement,
     },
     liveVoice: { lists: purposeLists("live-voice", liveVoiceOrder, liveVoiceProviders) },
+    pdfReading: { lists: purposeLists("pdf-reading", pdfOrder, pdfProviders) },
   };
 }
 

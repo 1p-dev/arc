@@ -1,6 +1,6 @@
 import { loadAuthProfileStore } from "../agents/auth-profiles.js";
-import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import { isManagedInfrastructureCredential } from "../agents/auth-profiles/credential-state.js";
+import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import { resolveFailoverReasonFromError } from "../agents/failover-error.js";
 import { normalizeProviderId } from "../agents/model-selection.js";
 import { providerAccessStatus } from "../agents/providers/provider-access.js";

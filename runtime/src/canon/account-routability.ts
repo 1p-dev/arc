@@ -97,12 +97,14 @@ export function resolveAccountRoutability(params: { kind: RoutableKind; place?: 
 export function placementForNewAccount(facts: {
   kind: RoutableKind;
   accountKind: AccountKind | undefined;
+  /** The account is a local endpoint's stand-in key: it bills nothing. */
+  keyless?: boolean;
   /** The account serves this kind. */
   servesKind: boolean;
   /** A subscription or included account, other than this one, serves this kind. */
   planCoversKind: boolean;
 }): AccountPlace {
-  if (facts.accountKind !== "api" || !facts.servesKind) {
+  if (facts.accountKind !== "api" || facts.keyless || !facts.servesKind) {
     return "routable";
   }
   return facts.planCoversKind ? "not_routable" : "routable";
@@ -141,6 +143,7 @@ export function placementsForNewAccount(facts: {
     const proposed = placementForNewAccount({
       kind,
       accountKind: facts.accountKind,
+      keyless: facts.keyless,
       servesKind: true,
       planCoversKind: facts.planCoveredKinds.has(kind),
     });

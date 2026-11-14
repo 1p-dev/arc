@@ -366,10 +366,26 @@ describe("the provider access seam", () => {
       ).resolves.toMatchObject({ ok: true, profileId: "openai:images" });
     });
 
+    it("judges only the keys it can hand out: a sign-in that serves the kind never hides a key kept out of it", async () => {
+      // xAI's SuperGrok beside a key kept out of transcription.
+      writeAuthStore({
+        profiles: {
+          "xai:supergrok": { type: "token", provider: "xai", token: SIGN_IN_TOKEN }, // secret-scan-ok: inert fixture
+          "xai:key": apiKey("xai", CONNECTION_KEY),
+        },
+        accountKindPlaces: { "xai:key": { places: { transcription: "not_routable" } } },
+      });
+      await expect(
+        resolveProviderAccess({ provider: "xai", agentDir, kind: "transcription", automatic: true }, deps),
+      ).resolves.toEqual({ ok: false, provider: "xai", reason: "kept-out" });
+      await expect(
+        resolveProviderAccess({ provider: "xai", agentDir, kind: "transcription", onPurpose: true }, deps),
+      ).resolves.toMatchObject({ ok: true, profileId: "xai:key" });
+    });
+
     it("reads every account, as before, when the call names no kind", async () => {
       twoKeys(true);
       await expect(resolveProviderAccess({ provider: "openai", agentDir }, deps)).resolves.toMatchObject({ ok: true });
     });
   });
-
 });

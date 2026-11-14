@@ -21,10 +21,7 @@ import {
 import { isMediaUnderstandingSkipError } from "./errors.js";
 import { fileExists } from "./fs.js";
 import { mediaKindOrder } from "./media-kind.js";
-import {
-  buildMediaUnderstandingRegistry,
-  normalizeMediaProviderId,
-} from "./provider-registry.js";
+import { buildMediaUnderstandingRegistry, normalizeMediaProviderId } from "./provider-registry.js";
 import { resolveConfiguredEntries, resolveScopeDecision } from "./resolve.js";
 import { buildModelDecision, formatDecisionSummary, runCliEntry, runProviderEntry } from "./runner.entries.js";
 import type {

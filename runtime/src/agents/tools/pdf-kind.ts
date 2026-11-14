@@ -1,5 +1,9 @@
+import {
+  curatedMediaFallbackChain,
+  curatedRowsForProvider,
+  isCuratedChatUnsupported,
+} from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
-import { curatedMediaFallbackChain, curatedRowsForProvider, isCuratedChatUnsupported } from "../../catalog/curated-models.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { hasStaticProviderAuth } from "../model-auth.js";
 import { modelKey } from "../model-key.js";

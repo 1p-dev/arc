@@ -52,6 +52,7 @@ function unavailableParts(unavailable: EmbeddingUnavailable): { cause: string; f
       "switched-off": `${name} is switched off on the Providers page`,
       unavailable: `${name} has no account that can serve right now`,
       "needs-api-key": `${name} is connected by a sign-in, and embeddings need an API key`,
+      "kept-out": `${name}'s account is kept out of memory search`,
       "does-not-embed": `${name} offers no embedding models`,
       "model-changed": `${name} now serves it under another id`,
     };

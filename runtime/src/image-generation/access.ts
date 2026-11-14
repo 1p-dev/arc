@@ -1,8 +1,9 @@
 import type { AuthProfileStore } from "../agents/auth-profiles.js";
 import { hasStaticProviderAuth } from "../agents/model-auth.js";
 import {
+  connectionReasonOf,
   type ProviderAccessDeps,
-  type ProviderAccessReason,
+  type ProviderConnectionReason,
   isProviderSwitchedOff,
   productionProviderAccessDeps,
   providerAccessDepsForStore,
@@ -40,13 +41,13 @@ export type ImageGenerationAccessParams = {
  */
 export function imageGenerationProviderAccess(
   params: ImageGenerationAccessParams,
-): { ok: true } | { ok: false; reason: ProviderAccessReason } {
+): { ok: true } | { ok: false; reason: ProviderConnectionReason } {
   if ((params.provider.auth ?? "connection") === "connection") {
     const status = providerAccessStatus(
       { provider: params.provider.id, cfg: params.cfg, agentDir: params.agentDir },
       accessDeps(params.authStore),
     );
-    return status.ok ? { ok: true } : { ok: false, reason: status.reason };
+    return status.ok ? { ok: true } : { ok: false, reason: connectionReasonOf(status.reason) };
   }
   if (isProviderSwitchedOff(params.provider.id, accessDeps(params.authStore))) {
     return { ok: false, reason: "switched-off" };

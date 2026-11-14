@@ -32,10 +32,10 @@ import { getProvider, type ProviderRecord } from "./store.js";
  * `resolveApiKeyForProvider`, which never reaches its environment, inline or
  * synthetic steps.
  *
- * THE CALL NAMES ITS KIND (routing experience, lane 3). With `kind`, the
- * account is chosen as an automatic choice for that kind is (the selector's
- * `routableFor`): an account the operator kept out of the kind is passed over
- * while another of the provider's accounts may serve it, so a key that is on
+ * THE CALL NAMES ITS KIND (routing experience, lane 3). With `kind`, an
+ * account the operator kept out of the kind (its stored place, judged by the
+ * canon rule among the API keys the seam hands out) is passed over while
+ * another of the provider's accounts may serve it, so a key that is on
  * for chat and off for images never makes an image beside one that is on. When
  * every account is kept out, a call `onPurpose` (it names the provider or the
  * model, or the operator allowed the model) still takes one, and an
@@ -47,8 +47,25 @@ import { getProvider, type ProviderRecord } from "./store.js";
  */
 
 /** Why a provider cannot be used for a part: a closed set, read as a value, never as a sentence. */
-export const PROVIDER_ACCESS_REASONS = ["not-connected", "switched-off", "unavailable", "needs-api-key", "kept-out"] as const;
+export const PROVIDER_ACCESS_REASONS = [
+  "not-connected",
+  "switched-off",
+  "unavailable",
+  "needs-api-key",
+  "kept-out",
+] as const;
 export type ProviderAccessReason = (typeof PROVIDER_ACCESS_REASONS)[number];
+
+/** The reasons a call that names no automatic kind is answered with: `kept-out` is only an automatic call's. */
+export type ProviderConnectionReason = Exclude<ProviderAccessReason, "kept-out">;
+
+/**
+ * A refusal as a page reads it, which asks with no kind: never `kept-out`, read
+ * as `unavailable` should a caller ever pass an automatic kind through it.
+ */
+export function connectionReasonOf(reason: ProviderAccessReason): ProviderConnectionReason {
+  return reason === "kept-out" ? "unavailable" : reason;
+}
 
 export type ProviderAccess =
   | { ok: true; provider: string; apiKey: string; baseUrl?: string; profileId: string }
@@ -63,7 +80,7 @@ export type ProviderAccess =
  */
 export type ProviderAccount =
   | { usable: true; profileId?: string }
-  | { usable: false; reason: "accounts-off" | "accounts-unavailable" };
+  | { usable: false; reason: "accounts-off" | "accounts-unavailable" | "accounts-kept-out" };
 
 /** What a call asks the seam for, beside the provider: the kind it serves and whether it chose by itself. */
 export type ProviderAccessUse = {
@@ -157,16 +174,29 @@ function accountFromStore(
   provider: string,
   params: { exclude?: ReadonlySet<string>; preferredProfile?: string; now: number } & ProviderAccessUse,
 ): ProviderAccount {
-  const selection = selectAuthProfile({
-    store,
-    provider,
-    exclude: params.exclude,
-    preferredProfile: params.preferredProfile,
-    // A preference a call names on purpose is the user's own pick: it stays whatever its place for the kind.
-    ...(params.onPurpose && params.preferredProfile ? { preferredSource: "user" as const } : {}),
-    ...(params.kind ? { routableFor: params.kind } : {}),
-    now: params.now,
-  });
+  const select = (exclude: ReadonlySet<string> | undefined) =>
+    selectAuthProfile({
+      store,
+      provider,
+      exclude,
+      preferredProfile: params.preferredProfile,
+      now: params.now,
+    });
+  // The kind's place, judged among the accounts this call can be handed (API keys): one kept out of the kind is
+  // passed over while another may serve it, and a sign-in that serves the kind never hides a key the call can use.
+  const keptOut = params.kind ? keptOutOfKind(store, provider, params.kind, params.exclude) : undefined;
+  // An account a call names on purpose is its own: it stays a candidate whatever its place.
+  if (keptOut && params.onPurpose && params.preferredProfile) {
+    keptOut.delete(params.preferredProfile);
+  }
+  let selection = select(keptOut ? new Set([...(params.exclude ?? []), ...keptOut]) : params.exclude);
+  if (keptOut && keptOut.size > 0 && (!selection.profileId || selection.allInCooldown)) {
+    if (params.automatic && !params.onPurpose) {
+      return { usable: false, reason: "accounts-kept-out" };
+    }
+    // Chosen on purpose: an account kept out of the kind serves it when no other can.
+    selection = select(params.exclude);
+  }
   if (selection.order.length === 0) {
     return { usable: true };
   }
@@ -177,6 +207,22 @@ function accountFromStore(
     isOperatorDisableActive(store.operatorDisabled?.[profileId], params.now),
   );
   return { usable: false, reason: everyOff ? "accounts-off" : "accounts-unavailable" };
+}
+
+/** The provider's accounts, outside `exclude`, whose place for `kind` keeps them out of automatic use (canon rule). */
+function keptOutOfKind(
+  store: AuthProfileStore,
+  provider: string,
+  kind: RoutableKind,
+  exclude: ReadonlySet<string> | undefined,
+): Set<string> {
+  return new Set(
+    listProfilesForProvider(store, provider).filter(
+      (profileId) =>
+        !exclude?.has(profileId) &&
+        !resolveAccountRoutability({ kind, place: readAccountPlace(store, profileId, kind) }).routable,
+    ),
+  );
 }
 
 /** Which account would serve, or why none can: the access decision without reading a key. */
@@ -223,8 +269,13 @@ export function providerAccessStatus(
     now: deps.now(),
     kind: params.kind,
     onPurpose: params.onPurpose,
+    automatic: params.automatic,
   });
   if (!account.usable) {
+    if (account.reason === "accounts-kept-out") {
+      log.debug(`evt=provider_access_kept_out provider=${provider} kind=${params.kind}`);
+      return refuse("kept-out");
+    }
     return refuse(account.reason === "accounts-off" ? "switched-off" : "unavailable");
   }
   if (!account.profileId) {
@@ -234,17 +285,6 @@ export function providerAccessStatus(
     // Debug: the model pages ask on every read, and the state persists.
     log.debug(`evt=provider_access_no_candidate provider=${provider} accounts=${accounts.length}`);
     return refuse("unavailable");
-  }
-  if (params.kind && params.automatic && !params.onPurpose) {
-    // The selector takes a kept-out account only when no account of the provider may serve the kind by itself.
-    const verdict = resolveAccountRoutability({
-      kind: params.kind,
-      place: readAccountPlace(store, account.profileId, params.kind),
-    });
-    if (!verdict.routable) {
-      log.debug(`evt=provider_access_kept_out provider=${provider} kind=${params.kind}`);
-      return refuse("kept-out");
-    }
   }
   return { ok: true, provider, profileId: account.profileId };
 }

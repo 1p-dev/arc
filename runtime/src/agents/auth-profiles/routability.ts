@@ -172,7 +172,9 @@ export type ProviderRoutability =
 /**
  * Whether Player One may pick this provider by itself: it has no account the
  * rule can judge (a keyless or local endpoint, one with no stored account), or
- * at least one of its accounts is routable.
+ * at least one of its accounts is routable. Only an account that serves the
+ * kind has a say: a sign-in is no answer for a kind only a key serves (xAI's
+ * SuperGrok beside a key kept out of transcription keeps the provider out).
  */
 export function providerRoutability(params: {
   store: AuthProfileStore;
@@ -181,6 +183,11 @@ export function providerRoutability(params: {
   now?: number;
 }): ProviderRoutability {
   const verdicts = resolveProviderAccountRoutability(params);
+  for (const profileId of [...verdicts.keys()]) {
+    if (!servedKindsOfStoredProfile(params.store, profileId).includes(params.kind)) {
+      verdicts.delete(profileId);
+    }
+  }
   if (verdicts.size === 0) {
     return { routable: true };
   }

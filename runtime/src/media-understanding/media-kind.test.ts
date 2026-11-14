@@ -160,6 +160,22 @@ describe("image description's list, a key beside a plan account", () => {
   });
 });
 
+describe("a sign-in beside a key placed out of transcription", () => {
+  it("does not keep the provider automatic: only an account that serves the kind has a say", () => {
+    const store = {
+      version: 1,
+      profiles: {
+        "openai:sign-in": { type: "token", provider: "openai", token: "fixture-token" }, // secret-scan-ok: inert fixture
+        "openai:default": { type: "api_key", provider: "openai", key: "fixture-key" }, // secret-scan-ok: inert fixture
+      },
+      accountKindPlaces: { "openai:default": { places: { transcription: "not_routable" } } },
+    } as unknown as AuthProfileStore;
+    expect(providers(order("transcription", { connected: ["openai", "groq"], authStore: store }).candidates)).toEqual([
+      "groq",
+    ]);
+  });
+});
+
 describe("a key placed out of transcription or video description", () => {
   it("is in the lower list of that kind, and only that kind", () => {
     const store = {
