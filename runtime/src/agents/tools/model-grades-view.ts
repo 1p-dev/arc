@@ -180,7 +180,7 @@ export function gradesField(grades: ProjectedGrades | undefined):
 export const GRADES_LEGEND =
   `Grades, each 0 to ${GRADE_MAX} on ONE scale across every provider (${GRADE_MAX} = most capable, dearest, fastest), ` +
   "in two groups. This model on this provider: P C S rc = power (at its default effort), cost (from its list price, " +
-  "each point about double the one below, 0 = free; C- = no price; a sub row costs this instance nothing per token " +
+  "each point about double the one below, 0 = free; C- = no price; a bill:plan row costs this instance nothing per token " +
   "whatever its cost grade), speed (at its quickest setting) and relative cost against this provider's other models " +
   "(0 = its cheapest, one point per doubling; on a plan, from the maker's list price, how fast it draws the quota). " +
   "The model itself across every provider: ov re cd ag sp = overall, reasoning, coding, agent and its reference " +

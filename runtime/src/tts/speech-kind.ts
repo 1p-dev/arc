@@ -123,7 +123,7 @@ const BLOCK_WORDS: Readonly<Record<ProviderAccessReason, string>> = {
   "switched-off": "switched off",
   unavailable: "no account that can serve right now",
   "needs-api-key": "connected by a sign-in, and speech needs an API key",
-  "kept-out": "its account is kept out of spoken replies",
+  "kept-out": "its account is not used automatically for spoken replies",
 };
 
 /** Why a row was passed over, in the few words a notice carries. */

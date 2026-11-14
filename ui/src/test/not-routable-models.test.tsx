@@ -493,7 +493,7 @@ describe("Simulate", () => {
       </GatewayContext.Provider>,
     );
     fireEvent.click(screen.getByRole("button", { name: /run simulation/i }));
-    await waitFor(() => expect(screen.getByText(`${keyOf(KEPT)} (Kept out of automatic use by you)`)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(`${keyOf(KEPT)} (Switched off for chat by you)`)).toBeTruthy());
   });
 });
 

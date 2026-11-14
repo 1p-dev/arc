@@ -1,9 +1,13 @@
 /**
  * The host's side of a `model-pin` request: the card is raised only for a model
- * that is still in the Not routable list, and approving stores one grant that
- * the pin writer spends.
+ * the pin gate would refuse (blocked for chat, or on an account kept out of
+ * chat), and approving stores one grant that the pin writer spends.
  */
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { saveAuthProfileStore } from "../agents/auth-profiles.js";
 import { MODEL_PIN_GRANT_TTL_MS } from "../agents/model-pin-approval.js";
 import {
   closeRoutingStore,
@@ -68,5 +72,45 @@ describe("the host and a model-pin request", () => {
     expect(redeemModelPinGrant(key)).toBe(false);
     await host.apply(record());
     expect(redeemModelPinGrant(key, Date.now() + MODEL_PIN_GRANT_TTL_MS + 1_000)).toBe(false);
+  });
+});
+
+// The routing experience: the gate refuses a pin to a model on an account kept
+// out of chat, so the host must raise the card for it too, or the agent could
+// never get the operator's yes.
+describe("the host and a model-pin request on an account kept out of chat", () => {
+  let restoreEnv: (() => void) | undefined;
+  const keptOut: PermissionRequestChange = { kind: "model-pin", provider: "openai", model: "gpt-6", label: "GPT-6" };
+
+  beforeEach(() => {
+    setRoutingDbPathForTests(":memory:");
+    const previous = process.env.PLAYER_ONE_STATE_DIR;
+    process.env.PLAYER_ONE_STATE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "host-model-pin-account-"));
+    restoreEnv = () => {
+      if (previous === undefined) {
+        delete process.env.PLAYER_ONE_STATE_DIR;
+      } else {
+        process.env.PLAYER_ONE_STATE_DIR = previous;
+      }
+    };
+    saveAuthProfileStore({
+      version: 1,
+      profiles: {
+        "openai:key": { type: "api_key", provider: "openai", key: "sk-o" }, // secret-scan-ok
+        "anthropic:key": { type: "api_key", provider: "anthropic", key: "sk-a" }, // secret-scan-ok
+      },
+      accountPlace: { "openai:key": "not_routable" },
+    });
+  });
+  afterEach(() => {
+    restoreEnv?.();
+    closeRoutingStore();
+    setRoutingDbPathForTests(null);
+  });
+
+  it("raises the card for a model whose account is kept out, and not for one whose account is used automatically", async () => {
+    expect(await host.checkChange?.(helper, keptOut)).toBeNull();
+    const served: PermissionRequestChange = { ...keptOut, provider: "anthropic", model: "opus" };
+    expect(await host.checkChange?.(helper, served)).toContain("needs no approval");
   });
 });

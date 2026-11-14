@@ -537,7 +537,7 @@ export function describePermissionChangeAsked(change: PermissionRequestChange): 
           : ""
       }`;
     case "model-pin":
-      return `use ${change.label}, which is kept out of automatic use, for itself or for what it starts`;
+      return `use ${change.label}, which is used only when picked, for itself or for what it starts`;
     case "share":
       return describeShareChangeAsked(change);
   }
@@ -651,7 +651,7 @@ export function describePermissionRequestOutcome(
           "Do it now, with models(action=switch) or the call that starts the work on it. Continue the task."
         );
       case "denied":
-        return `The operator said no to using ${change.label}, which is kept out of automatic use. Nothing changed. Continue the task without it.`;
+        return `The operator said no to using ${change.label}, which is used only when picked. Nothing changed. Continue the task without it.`;
       case "expired":
         return (
           `Nobody answered the request to use ${change.label} in time, so nothing changed. ` +

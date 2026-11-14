@@ -86,9 +86,9 @@ describe("a subscription at its limit with an API key beside it", () => {
     expect(failure?.presentation.reason).toBe("rate_limit");
     const message = failure?.presentation.message ?? "";
     expect(message).toContain("Claude (work)");
-    expect(message).toContain("kept out of automatic use");
+    expect(message).toContain("used for chat only when you pick it");
     expect(message).toContain(`/model anthropic/claude-opus-5@${KEY}`);
-    expect(message).toContain("routable under Settings");
+    expect(message).toContain("switch Chat on in its Used for panel under Settings → Providers");
   });
 
   it("is served by the key once the operator makes it routable", async () => {
@@ -209,12 +209,13 @@ describe("the key a limit card names", () => {
       { provider: "anthropic", profileId: KEY, subject: "Anthropic (work)", ref: "anthropic/claude-opus-5" },
     ]);
     expect(one).toContain("Anthropic (work) is connected and could answer now");
-    expect(one).toContain("bills per token");
+    expect(one).toContain("bills per use");
     const many = formatKeyThatCouldServeSentence([
       { provider: "anthropic", profileId: KEY, subject: "Anthropic (work)", ref: "anthropic/claude-opus-5" },
       { provider: "openai", profileId: "openai:key", subject: "OpenAI", ref: "openai/gpt-6-sol" },
     ]);
     expect(many).toContain("Anthropic (work) and OpenAI are connected");
+    expect(many).toContain("switch Chat on in their Used for panels");
     expect(formatKeyThatCouldServeSentence([])).toBeUndefined();
   });
 

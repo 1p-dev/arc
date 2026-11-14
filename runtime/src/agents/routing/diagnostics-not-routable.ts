@@ -36,7 +36,7 @@ function refusal(label: string, key: string, where: string, rule?: { id: string;
   return {
     severity: "error",
     code: "model_not_routable_in_chain",
-    message: `${label} lists ${key} ${where}, but ${key} is in the Not routable list on Agent Models, so it would never be picked there. Make it routable first, or leave it out.`,
+    message: `${label} lists ${key} ${where}, but ${key} is switched off for chat on Agent Models, so it would never be picked there. Switch it on under Also used automatically first, or leave it out.`,
     ...(rule ? { ruleId: rule.id, ruleIndex: rule.index } : {}),
   };
 }

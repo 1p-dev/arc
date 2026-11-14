@@ -20,7 +20,8 @@
 import { agentNameFrom } from "../agents/agent-name.js";
 import { modelKey } from "../agents/model-key.js";
 import { MODEL_PIN_GRANT_TTL_MS } from "../agents/model-pin-approval.js";
-import { grantModelPin, readNotRoutableModelKeys } from "../agents/routing/store.js";
+import { readChatRowJudge } from "../agents/routing/chat-row-routability.js";
+import { grantModelPin } from "../agents/routing/store.js";
 import { setSandboxAdminRights } from "../agents/sandbox/admin-rights.js";
 import { getAgentOwner } from "../agents/sandbox/ownership.js";
 import { isActiveSandboxMode } from "../agents/sandbox/sandboxed-agents.js";
@@ -87,10 +88,12 @@ async function checkChange(_target: PermissionRequestAgent, change: PermissionRe
     return resolved.ok ? null : resolved.reason;
   }
   if (change.kind === "model-pin") {
-    // Asked again, so the card never offers a pin nobody needs: a model that is routable now is pinned without asking.
-    return readNotRoutableModelKeys().has(modelKey(change.provider, change.model))
-      ? null
-      : `${change.provider}/${change.model} is not in the Not routable list, so it needs no approval to pin`;
+    // Asked again of the pin gate's own rule (the model's switch and its account's place for chat), so the card
+    // never offers a pin nobody needs, and never turns one away that the gate would refuse: a model on an account
+    // kept out of chat needs the card as much as a blocked one does.
+    return readChatRowJudge()({ provider: change.provider, model: change.model }).routable
+      ? `${modelKey(change.provider, change.model)} is used automatically for chat, so it needs no approval to pin`
+      : null;
   }
   return null;
 }

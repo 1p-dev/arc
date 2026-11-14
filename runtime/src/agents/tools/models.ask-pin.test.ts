@@ -91,7 +91,7 @@ describe("models ask_pin", () => {
       pending: true,
       model: FLAGSHIP,
       question:
-        "Helper asks to use Fixture Pin Flagship, which is kept out of automatic use, for itself or for what it starts",
+        "Helper asks to use Fixture Pin Flagship, which is used only when picked, for itself or for what it starts",
     });
     const [request] = listPermissionRequests();
     expect(request).toMatchObject({ requesterId: "helper", change: { kind: "model-pin", model: "pin-flagship" } });

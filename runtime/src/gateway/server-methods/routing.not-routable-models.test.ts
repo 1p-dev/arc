@@ -113,7 +113,7 @@ describe("the Not routable model list over the routing RPCs", () => {
     };
     expect(`${body.route.primary.provider}/${body.route.primary.model}`).toBe(B);
     expect(body.passedOver).toEqual([
-      { ref: A, reason: "model_not_routable", why: "kept out of automatic use by you" },
+      { ref: A, reason: "model_not_routable", why: "switched off for chat by you" },
     ]);
   });
 

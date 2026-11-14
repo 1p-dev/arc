@@ -73,7 +73,7 @@ describe("routing simulate: the deciding level", () => {
       {
         model: "fx-route/beta[high]",
         decidedBy: "allowed",
-        decided: "used automatically: the operator allowed this model",
+        decided: "used automatically: the operator switched this one model on for the kind",
         billing: "Pay per use",
       },
     ]);

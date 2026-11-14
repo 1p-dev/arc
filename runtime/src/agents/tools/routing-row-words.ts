@@ -13,9 +13,9 @@ import type { DecidingLevel } from "../../canon/model-routability.js";
 /** What each level means for the row it decided, in the pages' words. */
 export const DECIDING_LEVEL_WORDS: Readonly<Record<DecidingLevel, string>> = {
   off: "off: its provider or account is switched off, or the model is ignored",
-  allowed: "used automatically: the operator allowed this model",
-  account: "only when picked: its account is kept out of this kind",
-  blocked: "only when picked: the operator blocked this model",
+  allowed: "used automatically: the operator switched this one model on for the kind",
+  account: "only when picked: its account's switch for this kind is off (its Used for panel on Providers)",
+  blocked: "only when picked: the operator switched this model off for the kind (on the kind's page)",
   nothing: "used automatically: it follows its account",
 };
 
@@ -32,9 +32,10 @@ export const BILLING_FLAGS: Readonly<Record<BillingPhrase, string>> = {
 export const ROW_DECISION_LEGEND =
   "bill:plan / bill:included / bill:free / bill:per-use / bill:plan+extra = how the row bills (In your plan, Included, " +
   "Free, Pay per use, Plan, can cost extra); per-use and plan+extra can add to a bill. not-routable:account = only " +
-  "when picked, because its account is kept out of this kind; not-routable:blocked = only when picked, because the " +
-  "operator blocked the model; allowed = used automatically because the operator allowed this model, even where its " +
-  "account is kept out. A row with none of these and no off: flag follows its account and is used automatically.";
+  "when picked, because its account's switch for this kind is off (its Used for panel on Providers); " +
+  "not-routable:blocked = only when picked, because the operator switched the model off for this kind; allowed = " +
+  "used automatically because the operator switched this one model on for the kind, even where its account is " +
+  "off for it. A row with none of these and no off: flag follows its account and is used automatically.";
 
 /** The page's words for a billing phrase the runtime sent, or undefined when it sent none. */
 export function billingWords(phrase: unknown): string | undefined {

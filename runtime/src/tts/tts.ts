@@ -497,7 +497,7 @@ export async function placeSpeechProviderFirst(
     const name = registered ? speechProviderName(registered) : key;
     return {
       ok: false,
-      reason: `${name} is in the Not routable list of Spoken replies (${below.kept ? speechDropWords(below.kept) : "kept out"}), so it is never picked by itself. Only the operator moves it up, on the Voice Models page.`,
+      reason: `${name} is used for spoken replies only when it is picked (${below.kept ? speechDropWords(below.kept) : "kept out"}), so it is never chosen by itself. Only the operator moves it above the line, on Voice Models > Speech.`,
     };
   }
   const placed = readKindLists("spoken-replies");

@@ -287,8 +287,9 @@ const LIMIT_CARD_REASONS = new Set<FailoverReason>(["billing", "rate_limit", "ov
 
 /**
  * The sentence a limit card adds when a key could have answered: it names the
- * key, says why it was not used, and gives both ways on. A choice on purpose
- * lasts for that chat; routable lasts for every chat.
+ * key, says why it was not used, and gives both ways on, in the pages' words
+ * (routing experience, section 05). A choice on purpose lasts for that chat;
+ * the account's Chat switch in its Used for panel lasts for every chat.
  */
 export function formatKeyThatCouldServeSentence(keys: readonly KeyThatCouldServe[]): string | undefined {
   const first = keys[0];
@@ -298,12 +299,13 @@ export function formatKeyThatCouldServeSentence(keys: readonly KeyThatCouldServe
   const names = keys.map((key) => key.subject);
   const subject = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
   const verb = keys.length === 1 ? "is" : "are";
+  const one = keys.length === 1;
   return (
-    `${subject} ${verb} connected and could answer now, but ${keys.length === 1 ? "it bills" : "they bill"} per token ` +
-    `and ${keys.length === 1 ? "is" : "are"} kept out of automatic use. ` +
-    `To use ${keys.length === 1 ? "it" : "one"} for this chat, pick it with /model ${first.ref}@${first.profileId}. ` +
-    `To let Player One use ${keys.length === 1 ? "it" : "them"} whenever a subscription is at its limit, ` +
-    `make ${keys.length === 1 ? "it" : "them"} routable under Settings → Providers.`
+    `${subject} ${verb} connected and could answer now, but ${one ? "it bills" : "they bill"} per use ` +
+    `and ${one ? "is" : "are"} used for chat only when you pick ${one ? "it" : "them"}. ` +
+    `To use ${one ? "it" : "one"} for this chat, pick it with /model ${first.ref}@${first.profileId}. ` +
+    `To let Player One use ${one ? "it" : "them"} automatically when a subscription is at its limit, ` +
+    `switch Chat on in ${one ? "its" : "their"} Used for ${one ? "panel" : "panels"} under Settings → Providers.`
   );
 }
 
@@ -337,7 +339,7 @@ function presentTerminalModelFailureBase(params: {
   /**
    * Keys that could answer now but are kept out of automatic use. A limit that
    * ends the turn names them, with the two ways on: use one for this chat, or
-   * make it routable (routable model lists plan, phase 1).
+   * switch Chat on for it in its Used for panel (routable model lists plan, phase 1).
    */
   keysThatCouldServe?: readonly KeyThatCouldServe[];
   now?: number;
@@ -750,10 +752,11 @@ export function noConnectedProviderFailure(): ModelFallbackFailureError {
   });
 }
 
-/** What the card says when every connected account is kept out of automatic use. */
+/** What the card says when every connected account is kept out of automatic use, in the pages' words. */
 export const NO_ROUTABLE_MODEL_TITLE = "No model is selected";
-export const NO_ROUTABLE_MODEL_MESSAGE =
-  "Every connected account, or every model it serves, is kept out of automatic use, so there is no model to run on by itself. Select a model for this chat, or make an account routable under Settings → Providers or a model routable under Settings → Agent Models.";
+export const NO_ROUTABLE_MODEL_REMEDY =
+  "select a model for this chat, or switch Chat on for an account in its Used for panel under Settings → Providers, or for one model under Also used automatically on Settings → Agent Models.";
+export const NO_ROUTABLE_MODEL_MESSAGE = `Nothing connected is used automatically for chat: every account, or every model it serves, is used only when you pick it. To go on, ${NO_ROUTABLE_MODEL_REMEDY}`;
 
 /**
  * The refusal for a turn with no model to run on because every connected
@@ -772,8 +775,7 @@ export function noRoutableModelFailure(): ModelFallbackFailureError {
       message: NO_ROUTABLE_MODEL_MESSAGE,
       action: { label: "Review accounts", path: "/admin/providers" },
       why: NO_ROUTABLE_MODEL_MESSAGE,
-      remedy:
-        "What you can do: select a model for this chat, or make an account routable under Settings → Providers or a model routable under Settings → Agent Models.",
+      remedy: `What you can do: ${NO_ROUTABLE_MODEL_REMEDY}`,
     },
   });
 }

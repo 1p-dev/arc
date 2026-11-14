@@ -231,7 +231,7 @@ describe("what running it does and says", () => {
     expect(asked).toEqual(["anthropic/claude-sonnet-5-5"]);
     expect(outcome).toEqual({
       notice:
-        "Model not changed: anthropic/claude-sonnet-5-5 is kept out of automatic use, so only the operator can pin it, from the model picker.",
+        "Model not changed: anthropic/claude-sonnet-5-5 is used only when the operator picks it, so only the operator can pin it, from the model picker.",
       changed: false,
       lineDrawn: false,
       inChat: true,

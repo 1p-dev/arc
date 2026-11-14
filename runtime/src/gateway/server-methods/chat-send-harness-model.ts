@@ -234,7 +234,7 @@ export async function runHarnessModelCommand(params: {
     }
     if (!deps.routable(found.provider, found.id)) {
       return refused(
-        `Model not changed: ${ref} is kept out of automatic use, so only the operator can pin it, from the model picker.`,
+        `Model not changed: ${ref} is used only when the operator picks it, so only the operator can pin it, from the model picker.`,
       );
     }
     const patched = await deps.patchModel(chat.sessionKey, ref);

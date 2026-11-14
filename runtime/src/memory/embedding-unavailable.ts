@@ -52,7 +52,7 @@ function unavailableParts(unavailable: EmbeddingUnavailable): { cause: string; f
       "switched-off": `${name} is switched off on the Providers page`,
       unavailable: `${name} has no account that can serve right now`,
       "needs-api-key": `${name} is connected by a sign-in, and embeddings need an API key`,
-      "kept-out": `${name}'s account is kept out of memory search`,
+      "kept-out": `${name}'s account is not used automatically for memory search`,
       "does-not-embed": `${name} offers no embedding models`,
       "model-changed": `${name} now serves it under another id`,
     };
@@ -90,8 +90,8 @@ function unavailableParts(unavailable: EmbeddingUnavailable): { cause: string; f
       };
     case "kept-out":
       return {
-        cause: `${name}'s account is kept out of memory search`,
-        fix: "Choose another embedding model, or move the account up for memory search on the Providers page.",
+        cause: `${name}'s account is not used automatically for memory search`,
+        fix: "Choose another embedding model, or switch Memory search on in the account's Used for panel on the Providers page.",
       };
   }
 }

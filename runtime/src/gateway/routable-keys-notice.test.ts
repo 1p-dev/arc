@@ -115,7 +115,7 @@ describe("the upgrade places the API keys already connected, once", () => {
     expect(prompt).toContain("action=set_place");
     expect(prompt).toContain("profileId anthropic:work");
     expect(prompt).toContain(`grant: ${GRANT}`);
-    expect(routableKeysMessage([WORK, OPENAI])).toContain("Claude (work) and OpenAI bill per token");
+    expect(routableKeysMessage([WORK, OPENAI])).toContain("Claude (work) and OpenAI bill per use");
   });
 
   it("swallows a failure, so a diagnostic never costs a boot", async () => {

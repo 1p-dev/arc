@@ -697,7 +697,7 @@ describe("tts", () => {
       await writeKindLists("spoken-replies", { routable: ["openai"], notRoutable: ["elevenlabs"] });
       const answer = await tts.placeSpeechProviderFirst("elevenlabs", baseCfg);
       expect(answer).toMatchObject({ ok: false });
-      expect(answer.ok ? "" : answer.reason).toContain("Voice Models page");
+      expect(answer.ok ? "" : answer.reason).toContain("Voice Models > Speech");
       expect(readKindLists("spoken-replies")).toMatchObject({ routable: ["openai"], notRoutable: ["elevenlabs"] });
       expect(getTtsProvider(baseCfg)).toBe("openai");
     });

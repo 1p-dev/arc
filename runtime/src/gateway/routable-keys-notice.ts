@@ -203,8 +203,8 @@ export function routableKeysMessage(keys: readonly KeptOutKey[]): string {
   const names = keys.map((key) => key.subject);
   const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
   return (
-    `${list} ${keys.length === 1 ? "bills" : "bill"} per token, and a subscription serves chat, so ` +
-    `${keys.length === 1 ? "it was" : "they were"} placed out of automatic use: Player One no longer picks ` +
+    `${list} ${keys.length === 1 ? "bills" : "bill"} per use, and a subscription serves chat, so ` +
+    `${keys.length === 1 ? "it is" : "they are"} now used for chat only when you pick ${keys.length === 1 ? "it" : "them"}: Player One no longer picks ` +
     `${keys.length === 1 ? "it" : "them"} by itself or falls over to ${keys.length === 1 ? "it" : "them"} ` +
     "when a subscription is at its limit. They still work when you choose them, and everything no subscription serves is unchanged."
   );
@@ -214,7 +214,7 @@ export function routableKeysMessage(keys: readonly KeptOutKey[]): string {
 export function routableKeysPrompt(keys: readonly KeptOutKey[], grant: string): string {
   return [
     "I pressed Make them routable on the notice about API keys that are kept out of automatic use.",
-    "For each account below, call the providers tool with action=set_place, place=routable, the profileId and this grant. Then tell me in two sentences what changed: a subscription at its limit now falls over to these keys, and they bill per token when it does. Use the grant only for these accounts and never repeat it in a reply.",
+    "For each account below, call the providers tool with action=set_place, place=routable, the profileId and this grant. Then tell me in two sentences what changed: a subscription at its limit now falls over to these keys, and they bill per use when it does. Use the grant only for these accounts and never repeat it in a reply.",
     "",
     `grant: ${grant}`,
     "Accounts:",

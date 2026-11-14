@@ -111,8 +111,8 @@ const DROPPED_REASON_LABELS: Record<RouteDroppedModel["reason"], string> = {
   operator_ignored: "Ignored",
   provider_not_connected: "Provider not connected",
   provider_disabled: "Switched off by you",
-  account_not_routable: "Accounts kept out of automatic use",
-  model_not_routable: "Kept out of automatic use by you",
+  account_not_routable: "Accounts used only when you pick them",
+  model_not_routable: "Switched off for chat by you",
 };
 
 // Named lists are HIDDEN for now (operator call, 2026-06-12): the runtime

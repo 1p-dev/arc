@@ -95,9 +95,9 @@ export function formatDisplacementDetail(params: {
     case "provider_switched_off":
       return `You've switched off the provider of ${params.from}`;
     case "account_not_routable":
-      return `The accounts of ${params.from}'s provider are kept out of automatic use`;
+      return `The accounts of ${params.from}'s provider are used for chat only when you pick them`;
     case "model_not_routable":
-      return `You've kept ${params.from} out of automatic use`;
+      return `You've switched ${params.from} off for chat`;
     default:
       return undefined;
   }
@@ -154,9 +154,9 @@ export function describeTraceReason(reason: TraceReason | undefined, opts?: { un
     case "model_ignored":
       return "ignored by you";
     case "account_not_routable":
-      return "its accounts are kept out of automatic use";
+      return "its accounts are used only when you pick them";
     case "model_not_routable":
-      return "kept out of automatic use by you";
+      return "switched off for chat by you";
     case "flagged_unavailable":
     case "model_not_found":
       return "model not found";
@@ -229,9 +229,9 @@ function describeSelectedModelReason(reason: TraceReason | undefined, opts?: { u
     case "model_ignored":
       return "Selected model ignored by you";
     case "account_not_routable":
-      return "Selected model's accounts are kept out of automatic use";
+      return "Selected model's accounts are used only when you pick them";
     case "model_not_routable":
-      return "Selected model kept out of automatic use by you";
+      return "Selected model switched off for chat by you";
     case "flagged_unavailable":
     case "model_not_found":
       return "Selected model not found";
@@ -350,8 +350,8 @@ const REMEDY_TEXT: Record<RemedyKey, string> = {
   retry_shortly: "wait for the restart to finish and send it again",
   fix_config: "ask an operator to fix this instance's configuration — no model or account is at fault",
   plan_includes: "pick another model, or connect an account whose plan includes this one",
-  make_routable: "make an account of the provider routable under Settings → Providers",
-  make_model_routable: "make the model routable under Settings → Agent Models",
+  make_routable: "switch Chat on for an account of the provider, in its Used for panel under Settings → Providers",
+  make_model_routable: "switch the model on under Also used automatically, on Settings → Agent Models",
 };
 
 function remedyFor(reason: TraceReason | undefined): RemedyKey | undefined {

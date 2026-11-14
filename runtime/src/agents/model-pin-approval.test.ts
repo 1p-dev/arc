@@ -117,7 +117,7 @@ describe("an agent's pin to a model of an account kept out of chat", () => {
     const refusal = resolveAgentNotRoutablePinRefusal({ provider: "openai", model: "gpt-6" });
     expect(refusal).toMatchObject({ kind: "MODEL_NOT_ROUTABLE", candidate: "openai/gpt-6" });
     expect(refusal?.message).toBe(formatNotRoutablePinRefusal("openai/gpt-6", "account"));
-    expect(refusal?.message).toContain("its account is kept out of automatic use for chat");
+    expect(refusal?.message).toContain("its account's Chat switch is off in its Used for panel on Providers");
     expect(refusal?.message).toContain("ask_pin");
     // A model of an account the rule lets serve meets no card.
     expect(resolveAgentNotRoutablePinRefusal({ provider: "anthropic", model: "opus" })).toBeNull();

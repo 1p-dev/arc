@@ -47,9 +47,9 @@ describe("a model-pin request", () => {
     expect(normalizePermissionRequestChange({ ...pin, label: "two\nlines" }).ok).toBe(false);
   });
 
-  it("asks in one line that names the model and says it is kept out of automatic use", () => {
+  it("asks in one line that names the model and says it is used only when picked", () => {
     expect(describePermissionRequest(nova, pin)).toBe(
-      "Nova asks to use Fixture Flagship, which is kept out of automatic use, for itself or for what it starts",
+      "Nova asks to use Fixture Flagship, which is used only when picked, for itself or for what it starts",
     );
   });
 

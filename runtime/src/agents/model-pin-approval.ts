@@ -44,10 +44,10 @@ export type AgentNotRoutablePinRefusal = {
 export function formatNotRoutablePinRefusal(candidate: string, level: NotRoutableLevel = "model"): string {
   const why =
     level === "account"
-      ? "its account is kept out of automatic use for chat on Providers"
-      : "it is in the Not routable list on Agent Models";
+      ? "its account's Chat switch is off in its Used for panel on Providers"
+      : "the operator switched it off for chat on Agent Models";
   return (
-    `Model "${candidate}" is kept out of automatic use (${why}), so an agent may pin ` +
+    `Model "${candidate}" is used only when picked (${why}), so an agent may pin ` +
     `it, or start something on it, only with the operator's yes. Ask with models(action=ask_pin, model="${candidate}", ` +
     `reason="<one sentence the operator reads on the card>"), and try again once they approve. Nothing was changed. ` +
     `A single call that names a model, such as one image, is not a pin and needs no approval.`

@@ -501,7 +501,7 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
         return fail(
           "no_supported_provider",
           list
-            ? "No provider in the Spoken replies list (Voice Models) that audio_say renders on can serve now: OpenAI or ElevenLabs must be connected and not moved to the Not routable list."
+            ? "No provider in the Spoken replies list (Voice Models > Speech) that audio_say renders on can serve now: OpenAI or ElevenLabs must be connected and used automatically, above the list's line."
             : "No connected voice provider can render speech.",
           { supportedProviders: SUPPORTED },
         );
