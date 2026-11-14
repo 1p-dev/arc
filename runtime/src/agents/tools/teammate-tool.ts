@@ -226,7 +226,7 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
         // Only a start makes a harness; an existing one is reached by its key or label.
         return jsonResult({
           status: "error",
-          error: `${action} does not accept harness or cwd: they start a harness, with action=start.`,
+          error: `${String(action)} does not accept harness or cwd: they start a harness, with action=start.`,
         });
       } else if (action === "wait" && !namesARemoteTeammate(input.agentId)) {
         // ONLY FOR AN AGENT ON ANOTHER INSTANCE. The runtime also has a wait for

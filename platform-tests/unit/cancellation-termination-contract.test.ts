@@ -196,10 +196,9 @@ describe("cancellation reports termination honestly", () => {
   });
 
   it.each([
-    ["aborted", { abortedRun: true, harnessSkipped: false, cascadeKilled: 0 }],
-    ["not_running", { abortedRun: false, harnessSkipped: false, cascadeKilled: 0 }],
-    // A coding-harness turn is left running by this path, so nothing stopped.
-    ["failed", { abortedRun: false, harnessSkipped: true, cascadeKilled: 0 }],
+    // A coding harness's turn is cut by this path too, so it reports as any worker does.
+    ["aborted", { abortedRun: true, cascadeKilled: 0 }],
+    ["not_running", { abortedRun: false, cascadeKilled: 0 }],
   ] as const)("reports the worker tool's hard stop as %s", async (termination, stopped) => {
     await seedJobWithLiveWorker();
     const told: Array<{ termination: string; cancelledBy: string; reason: string; taskId: string }> = [];
@@ -255,7 +254,6 @@ describe("cancellation reports termination honestly", () => {
     const tool = createWorkerCancelTool("agent:main:test", {
       stopWorker: async () => ({
         abortedRun: true,
-        harnessSkipped: false,
         cascadeKilled: 2,
         wakesRemoved: 1,
         commandsEnded: 3,
@@ -286,7 +284,7 @@ describe("cancellation reports termination honestly", () => {
 
     const workerPayload = await workerCancelPayload(
       createWorkerCancelTool("agent:main:test", {
-        stopWorker: async () => ({ abortedRun: true, harnessSkipped: false, cascadeKilled: 0 }),
+        stopWorker: async () => ({ abortedRun: true, cascadeKilled: 0 }),
         tellWorker: async () => "recorded",
       }),
     );
