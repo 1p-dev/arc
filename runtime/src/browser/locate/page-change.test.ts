@@ -5,7 +5,7 @@ const TODOS = [
   "- main [ref=e1]:",
   '  - textbox "What needs to be done?" [active] [ref=e2]',
   "  - list [ref=e3]:",
-  '    - listitem [ref=e4]: Buy milk',
+  "    - listitem [ref=e4]: Buy milk",
 ].join("\n");
 const fp = (snapshot: string, url = "http://todo.test/") => pageStructureFingerprint(url, snapshot);
 

@@ -149,7 +149,8 @@ describe("an act with steps", () => {
         };
       }),
     });
-    return Object.assign(calls, { looks: () => looks });
+    Object.defineProperty(calls, "looks", { value: () => looks, enumerable: false });
+    return calls as typeof calls & { looks: () => number };
   }
 
   it("locates a login in one call and runs it in order", async () => {
@@ -246,18 +247,20 @@ describe("an act with steps", () => {
         snapshot: clock > 300 ? `${SNAPSHOT}\n  - button "Pay later" [ref=e40]` : SNAPSHOT,
       })) as never,
       executeActAction: vi.fn(async () => ({ content: [], details: { ok: true } })) as never,
-      locateSteps: vi.fn(async (_ctx: unknown, params: LocateParams): Promise<LocateOutcome> => ({
-        decisions: params.steps.map(() => ({
-          kind: "act" as const,
-          candidate: candidate("e22", "x"),
-          p: 0.9,
-          via: "judgement" as const,
-        })),
-        route: "judgement",
-        model: "typesafe/jev-1.13.0",
-        candidateCount: 9,
-        calls: 1,
-      })),
+      locateSteps: vi.fn(
+        async (_ctx: unknown, params: LocateParams): Promise<LocateOutcome> => ({
+          decisions: params.steps.map(() => ({
+            kind: "act" as const,
+            candidate: candidate("e22", "x"),
+            p: 0.9,
+            via: "judgement" as const,
+          })),
+          route: "judgement",
+          model: "typesafe/jev-1.13.0",
+          candidateCount: 9,
+          calls: 1,
+        }),
+      ),
     });
     const result = await run({
       steps: [
@@ -272,7 +275,9 @@ describe("an act with steps", () => {
   });
 
   it("tells the agent when a chat model chose because the decision model did not answer", async () => {
-    scriptLocator([["e14"]], [SNAPSHOT], { note: "The decision model did not answer (timeout), so a chat model chose instead." });
+    scriptLocator([["e14"]], [SNAPSHOT], {
+      note: "The decision model did not answer (timeout), so a chat model chose instead.",
+    });
     const result = await run({ steps: [{ kind: "type", find: "full name", text: "Ada" }] });
     expect(textOf(result)).toContain("so a chat model chose instead");
   });
