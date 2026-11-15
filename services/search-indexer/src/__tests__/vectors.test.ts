@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { SearchIndexerConfig } from "../config.js";
 import { ensureSchema, openDatabase, type Database } from "../db.js";
 import { createServer } from "../server.js";
-import { countUnits, listPendingUnits, upsertVectors } from "../vectors.js";
+import { countUnits, deleteOrphanVectors, listPendingUnits, upsertVectors } from "../vectors.js";
 
 const tempDirs = new Set<string>();
 
@@ -36,6 +36,40 @@ describe("units for meaning search", () => {
       ["report:a", "We booked flights to Lisbon."],
       ["session:a", "Holiday planning"],
     ]);
+  });
+
+  it("never lists a public chat, and sweeps a chat's vectors once it turns public", () => {
+    const { db } = createFixture();
+    insertDoc(db, { docId: "session:pub", type: "session", sessionKey: "agent:support:visitor", title: "Refund please", publicChat: 1 });
+    insertDoc(db, { docId: "session:a", type: "session", sessionKey: "agent:main:a", title: "Holiday planning" });
+    expect(listPendingUnits(db, { model: MODEL, limit: 10 }).map((unit) => unit.docId)).toEqual(["session:a"]);
+    expect(countUnits(db, MODEL)).toEqual({ units: 1, embedded: 0 });
+    // A vector the gateway sends for a public chat is not stored.
+    expect(upsertVectors(db, { model: MODEL, items: [{ docId: "session:pub", vector: [1, 0] }] })).toEqual({ stored: 0 });
+
+    upsertVectors(db, { model: MODEL, items: [{ docId: "session:a", vector: [1, 0] }] });
+    db.prepare("UPDATE search_documents SET public_chat = 1 WHERE doc_id = 'session:a'").run();
+    expect(deleteOrphanVectors(db, MODEL)).toBe(1);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM search_vectors").get()?.n).toBe(0);
+  });
+
+  it("keeps the old model's vectors through a rebuild and sweeps them when it has finished", () => {
+    const { db } = createFixture();
+    insertDoc(db, { docId: "session:a", type: "session", sessionKey: "agent:main:a", title: "Holiday planning" });
+    insertDoc(db, { docId: "session:b", type: "session", sessionKey: "agent:main:b", title: "Taxes" });
+    upsertVectors(db, {
+      model: "old/model",
+      items: [
+        { docId: "session:a", vector: [1, 0] },
+        { docId: "session:b", vector: [0, 1] },
+      ],
+    });
+    // The rebuild replaces in place, one unit at a time.
+    upsertVectors(db, { model: MODEL, items: [{ docId: "session:a", vector: [1, 0, 0] }] });
+    expect(listPendingUnits(db, { model: MODEL, limit: 10 }).map((unit) => unit.docId)).toEqual(["session:b"]);
+    upsertVectors(db, { model: MODEL, items: [{ docId: "session:b", vector: [0, 1, 0] }] });
+    expect(deleteOrphanVectors(db, MODEL)).toBe(0);
+    expect(countUnits(db, MODEL)).toEqual({ units: 2, embedded: 2 });
   });
 
   it("is pending again when a chat's title changes, and on another model", () => {
@@ -142,12 +176,15 @@ async function post(base: string, route: string, body: Record<string, unknown>):
   return (await res.json()) as Record<string, unknown>;
 }
 
-function insertDoc(db: Database, params: { docId: string; type: string; sessionKey: string; title: string; body?: string }): void {
+function insertDoc(
+  db: Database,
+  params: { docId: string; type: string; sessionKey: string; title: string; body?: string; publicChat?: 0 | 1 },
+): void {
   db.prepare(`
     INSERT INTO search_documents
       (doc_id, type, source_id, title, body, scope_key, content_hash, session_key, session_title,
-       tags, updated_at_ts, indexed_at, status)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, '2026-11-15', 'indexed')
+       tags, updated_at_ts, indexed_at, status, public_chat)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, '2026-11-15', 'indexed', ?)
   `).run(
     params.docId,
     params.type,
@@ -159,6 +196,7 @@ function insertDoc(db: Database, params: { docId: string; type: string; sessionK
     params.sessionKey,
     params.title,
     JSON.stringify([params.type]),
+    params.publicChat ?? null,
   );
 }
 

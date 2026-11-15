@@ -39,9 +39,17 @@ const MAX_SEARCH_LIMIT = 100;
 
 const UNIT_TYPES_SQL = VECTOR_UNIT_TYPES.map((type) => `'${type}'`).join(",");
 
-/** Which documents are units: the unit types, outside passthrough chats. */
+/**
+ * Which documents are units: the unit types, outside passthrough chats and
+ * outside public chats. A public sandboxed agent's chats are strangers' words:
+ * keyword search still finds them, fenced and on request, but they are never
+ * sent to the embedding provider (operator decision, 2026-11-15, "Are public
+ * chats embedded?"). The flag is sticky, so a chat that turns public leaves
+ * the units, and its vectors are swept.
+ */
 const UNIT_WHERE = `d.type IN (${UNIT_TYPES_SQL})
-  AND (d.session_key IS NULL OR d.session_key NOT LIKE 'agent:passthrough:%')`;
+  AND (d.session_key IS NULL OR d.session_key NOT LIKE 'agent:passthrough:%')
+  AND COALESCE(d.public_chat, 0) = 0`;
 
 /**
  * What a unit's vector was made from, so a changed unit is embedded again. A
@@ -107,13 +115,22 @@ export function countUnits(db: Database, model: string): { units: number; embedd
   return { units: Number(row?.units ?? 0), embedded: Number(row?.embedded ?? 0) };
 }
 
-/** Vectors whose document has gone (a chat trashed or reaped). Run when nothing is pending. */
-export function deleteOrphanVectors(db: Database): number {
-  return db
+/**
+ * Vectors whose document has gone (a chat trashed or reaped) or is no longer a
+ * unit (a chat that turned public), and vectors of another model than `model`,
+ * left from before a rebuild. Run when nothing is pending on `model`, so a
+ * rebuild keeps the old model's vectors until the new one has replaced them.
+ */
+export function deleteOrphanVectors(db: Database, model?: string): number {
+  const gone = db
     .prepare(
-      "DELETE FROM search_vectors WHERE NOT EXISTS (SELECT 1 FROM search_documents d WHERE d.doc_id = search_vectors.doc_id)",
+      `DELETE FROM search_vectors WHERE NOT EXISTS (
+        SELECT 1 FROM search_documents d WHERE d.doc_id = search_vectors.doc_id AND ${UNIT_WHERE}
+      )`,
     )
     .run().changes;
+  const stale = model ? db.prepare("DELETE FROM search_vectors WHERE model != ?").run(model).changes : 0;
+  return gone + stale;
 }
 
 export type VectorItem = { docId: string; vector: number[] };

@@ -13,7 +13,8 @@ import {
  * The gateway's side of meaning search (vectors.ts), behind the indexer's API key:
  *
  * - `POST /vectors/pending` `{ model, limit }`: units to embed on `model`, the newest first.
- *   An empty answer sweeps out the vectors of documents that have gone.
+ *   An empty answer sweeps out the vectors of documents that have gone or are no longer units, and
+ *   any of another model, so the store holds one model once a rebuild has finished.
  * - `POST /vectors/upsert` `{ model, items: [{ docId, vector }] }`: store what the gateway embedded.
  * - `POST /vectors/status` `{ model }`: how many units there are and how many are embedded on `model`.
  */
@@ -28,7 +29,7 @@ export async function handleVectorRoute(
   try {
     if (pathname === "/vectors/pending") {
       const units = listPendingUnits(db, { model, limit: Number(input.limit ?? 32) });
-      const swept = units.length === 0 ? deleteOrphanVectors(db) : 0;
+      const swept = units.length === 0 && model ? deleteOrphanVectors(db, model) : 0;
       return send(res, 200, { ok: true, units, swept });
     }
     if (pathname === "/vectors/upsert") {
