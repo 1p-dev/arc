@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
-import { Copy, KeyRound } from "lucide-react";
+import { Copy, KeyRound, Plus } from "lucide-react";
+import { CopyablePrompt } from "@/components/CopyablePrompt";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { copyText } from "@/lib/copy-text";
@@ -12,7 +13,8 @@ import {
   harnessSetupPrompt,
   type HarnessId,
 } from "@/lib/harnessConnect";
-import { heldKeySecret, type HeldHarnessKey, type KeySecret } from "@/lib/harnessKeys";
+import { PasteKeyField } from "@/components/mcp/PasteKeyField";
+import { heldKeySecret, type HarnessKeyRecord, type HeldHarnessKey, type KeySecret } from "@/lib/harnessKeys";
 import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
 import { KEYS_ACTION_BUTTON_CLASS } from "@/components/api-keys/page-classes";
 import { cn } from "@/lib/utils";
@@ -66,14 +68,15 @@ export function CopyBlock({
           <Copy className="h-4 w-4" aria-hidden="true" /> Copy
         </Button>
       </div>
-      <pre
-        className={cn(
-          "overflow-x-auto rounded-lg bg-muted p-3 font-mono text-[11px] leading-relaxed text-foreground",
-          wrap ? "whitespace-pre-wrap break-words" : "whitespace-pre",
-        )}
-      >
-        {shown}
-      </pre>
+      <CopyablePrompt
+        text={text}
+        shown={shown}
+        copyWhat={copyWhat}
+        wrap={wrap}
+        onCopied={() => {
+          if (secret?.value && text.includes(secret.value)) secret.onCopied?.();
+        }}
+      />
     </figure>
   );
 }
@@ -103,12 +106,21 @@ export function HarnessConnect({
   revealed,
   onNeedKey,
   onKeyCopied,
+  chosen = null,
+  onPasted,
+  onNewKey,
 }: {
   origin: string;
   held: HeldHarnessKey | null;
   revealed: boolean;
   /** Takes the operator back to the key step; omitted where the key is chosen just above. */
   onNeedKey?: () => void;
+  /** An existing key the operator chose whose secret this page does not hold: said plainly, with a field for it. */
+  chosen?: HarnessKeyRecord | null;
+  /** Takes the secret pasted for `chosen`. */
+  onPasted?: (token: string) => void;
+  /** Goes to making a new key instead. */
+  onNewKey?: () => void;
   /** Told when a block carrying the key is copied. */
   onKeyCopied?: () => void;
 }) {
@@ -119,7 +131,22 @@ export function HarnessConnect({
 
   return (
     <div className="space-y-3" data-harness-connect>
-      {key ? null : (
+      {key ? null : chosen && onPasted ? (
+        <Notice tone="warning" accent className="space-y-3" data-harness-key-secret-missing={chosen.id}>
+          <NoticeText>
+            You chose <span className="font-medium text-foreground">{chosen.name}</span>. This key&rsquo;s secret was
+            shown only when it was made. Make a new key, or paste it in. Until then everything below says{" "}
+            <code className="font-mono text-foreground">{HARNESS_KEY_PLACEHOLDER}</code>.
+          </NoticeText>
+          <PasteKeyField record={chosen} onPasted={onPasted} />
+          {onNewKey ? (
+            <Button variant="outline" size="sm" className={KEYS_ACTION_BUTTON_CLASS} onClick={onNewKey}>
+              <Plus aria-hidden="true" />
+              Make a new key
+            </Button>
+          ) : null}
+        </Notice>
+      ) : (
         <Notice tone="warning" accent data-harness-no-key>
           <NoticeText>
             No key yet, so everything below says <code className="font-mono text-foreground">{HARNESS_KEY_PLACEHOLDER}</code>
@@ -185,7 +212,7 @@ export function HarnessConnect({
                   <SubStep n={2} title={`Then paste this into ${entry.called}`}>
                     <CopyBlock
                       label="Setup prompt"
-                      text={harnessSetupPrompt(origin, held?.record.name)}
+                      text={harnessSetupPrompt(origin, held?.record.name ?? chosen?.name)}
                       copyWhat="Setup prompt"
                       wrap
                     />

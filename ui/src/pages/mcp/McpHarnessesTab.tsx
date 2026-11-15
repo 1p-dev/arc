@@ -5,7 +5,7 @@ import { KEYS_ACTION_BUTTON_CLASS } from "@/components/api-keys/page-classes";
 import { CopyBlock, HarnessConnect } from "@/components/mcp/HarnessSetup";
 import { Button } from "@/components/ui/button";
 import { HARNESS_SKILL_FALLBACK, HARNESS_SKILL_LOCATIONS, harnessStdioConfig } from "@/lib/harnessConnect";
-import { heldKeySecret, type HeldHarnessKey } from "@/lib/harnessKeys";
+import { heldKeySecret, type HarnessKeyRecord, type HeldHarnessKey } from "@/lib/harnessKeys";
 import { HARNESS_SKILL_FILE_NAME, HARNESS_SKILL_TEXT, HARNESS_SKILL_VERSION } from "@/lib/harnessSkill";
 import { MCP_TAB_DESCRIPTIONS } from "@/lib/mcpTabs";
 import { cn } from "@/lib/utils";
@@ -21,15 +21,22 @@ const SURFACE_CLASS = "rounded-xl bg-card px-4 py-4 shadow-surface sm:px-5";
 export function McpHarnessesTab({
   origin,
   held,
+  chosen,
   revealed,
   onKeyCopied,
   onNeedKey,
+  onPasted,
+  onNewKey,
 }: {
   origin: string;
   held: HeldHarnessKey | null;
+  /** The existing key chosen on Access whose secret the page does not hold. */
+  chosen: HarnessKeyRecord | null;
   revealed: boolean;
   onKeyCopied: () => void;
   onNeedKey: () => void;
+  onPasted: (token: string) => void;
+  onNewKey: () => void;
 }) {
   const heldMask = heldKeySecret(held, revealed, onKeyCopied);
   // The skill runs to a few hundred lines; it opens on request, so the setup above stays the page.
@@ -46,7 +53,16 @@ export function McpHarnessesTab({
           description={MCP_TAB_DESCRIPTIONS.harnesses}
         />
         <div className={SURFACE_CLASS}>
-          <HarnessConnect origin={origin} held={held} revealed={revealed} onNeedKey={onNeedKey} onKeyCopied={onKeyCopied} />
+          <HarnessConnect
+            origin={origin}
+            held={held}
+            chosen={chosen}
+            revealed={revealed}
+            onNeedKey={onNeedKey}
+            onKeyCopied={onKeyCopied}
+            onPasted={onPasted}
+            onNewKey={onNewKey}
+          />
         </div>
       </section>
 

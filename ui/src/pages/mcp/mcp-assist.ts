@@ -20,7 +20,12 @@ export const MCP_ASSIST_DEF = defineAssist({
     "default), Codex, Cursor, VS Code and Other, each with Let the agent do it (one prompt to paste into the harness, which " +
     "adds Player One's server to its own settings, says what the operator must do for it to load, calls the setup tool, " +
     "saves the Player One skill and says what it can do) and Do it myself (the command or config, then a short setup " +
-    "prompt); with no key held a notice says <your key> and Choose a key goes back to Access. Under them, The Player One " +
+    "prompt); every prompt, line and the skill text copies in full when clicked anywhere on it (Click to copy on hover, " +
+    "Copied! where clicked, Enter or Space from the keyboard, nothing copied when part of it is selected by dragging), " +
+    "and each keeps its Copy button. The key chosen on Access is the one used here: with none chosen a notice says <your " +
+    "key> and Choose a key goes back to Access, and with an existing key chosen whose secret the page does not hold the " +
+    "notice names it, says its secret was shown only when it was made, and offers Paste the key and Make a new key. " +
+    "Under them, The Player One " +
     "skill (Download SKILL.md, where each harness keeps it, and the text with Copy) and Clients that run only local servers " +
     "(the mcp-remote config for a client such as Claude Desktop). Watch (/admin/mcp/watch): the optional line to paste " +
     "when the harness should watch its Player One inbox. Permissions (/admin/mcp/permissions): What a harness can do, the " +

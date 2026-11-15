@@ -9,7 +9,13 @@ import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-t
 import { useGateway } from "@/gateway/hooks";
 import { useUnsavedChangesWarning } from "@/hooks/useUnsavedChangesWarning";
 import { HARNESS_KEYS_PATH, MCP_PAGE_PATH, mcpEndpointUrl } from "@/lib/harnessConnect";
-import { UNSAVED_HARNESS_KEY_WARNING, useHarnessKeyChoice, useLiveHarnessKeys } from "@/lib/harnessKeys";
+import {
+  chosenKeyWithoutSecret,
+  NEW_KEY_CHOICE,
+  UNSAVED_HARNESS_KEY_WARNING,
+  useHarnessKeyChoice,
+  useLiveHarnessKeys,
+} from "@/lib/harnessKeys";
 import { MCP_DEFAULT_TAB, MCP_TAB_LABELS, MCP_TAB_SLUGS, MCP_TABS, mcpTabForHash, type McpTab } from "@/lib/mcpTabs";
 import { useTabRoute } from "@/lib/tab-routes";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
@@ -29,9 +35,11 @@ import { McpWatchTab } from "./mcp/McpWatchTab";
  * (private-repo/1p/plans/easy-mcp/PLAN.md).
  *
  * - Access: the server address and the key, created, or chosen and pasted or
- *   reissued. The page holds the secret in memory, never in browser storage,
- *   and keeps it while the operator moves between tabs, since this component
- *   stays mounted across them.
+ *   reissued. The page holds the choice and the secret in memory, never in
+ *   browser storage, and keeps both while the operator moves between tabs,
+ *   since this component stays mounted across them. A key chosen with no
+ *   secret held (an existing one) shows on Harnesses by name, saying so, with
+ *   a field to paste the secret and a way to make a new key.
  * - Harnesses: one prompt that has the harness do everything itself, or the
  *   lines to do it by hand, all with the key filled in; then the Player One
  *   skill and the config for clients that run only local servers.
@@ -130,9 +138,19 @@ export default function Mcp() {
           <McpHarnessesTab
             origin={origin}
             held={keyChoice.held}
+            chosen={chosenKeyWithoutSecret(keyChoice, keys)}
             revealed={keyChoice.revealed}
             onKeyCopied={keyChoice.markHeldCopied}
             onNeedKey={() => {
+              setFocusKey(true);
+              goTo("access");
+            }}
+            onPasted={(token) => {
+              const record = chosenKeyWithoutSecret(keyChoice, keys);
+              if (record) keyChoice.hold({ record, token, how: "pasted" });
+            }}
+            onNewKey={() => {
+              keyChoice.setChoice(NEW_KEY_CHOICE);
               setFocusKey(true);
               goTo("access");
             }}

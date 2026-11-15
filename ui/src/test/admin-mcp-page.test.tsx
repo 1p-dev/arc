@@ -2,7 +2,7 @@
 
 import { readFileSync } from "node:fs";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter, useLocation } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ADMIN_NAV } from "@/components/nav/nav-tree";
 import { searchAdminPages } from "@/lib/admin-search";
@@ -692,5 +692,154 @@ describe("leaving with a new key that was never copied", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Paste the key" }), { target: { value: SAVED } });
     await screen.findByText("Filled into every setup prompt and line, and kept on this page only.");
     expect(unloadIsHeld()).toBe(false);
+  });
+});
+
+/**
+ * The page as the app mounts it: its tabs are two route entries (`/admin/mcp` and `/admin/mcp/:tab`),
+ * so a tab switch moves between routes, and a key held in the page must survive that.
+ */
+function renderApp(path: string = MCP_PAGE_PATH) {
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/admin/mcp" element={<Mcp />} />
+        <Route path="/admin/mcp/:tab" element={<Mcp />} />
+      </Routes>
+      <PathProbe />
+    </MemoryRouter>,
+  );
+}
+
+/** The agent prompt block of the harness on show: the whole block, which copies on a click. */
+function promptBlock(label = "Claude Code agent prompt") {
+  return screen.getByRole("button", { name: `Click to copy ${label}` });
+}
+
+describe("the key chosen on Access is the one Harnesses uses", () => {
+  const SECRET_GONE = "This key\u2019s secret was shown only when it was made. Make a new key, or paste it in.";
+
+  it("carries a key made on Access to Harnesses, and keeps it through every tab and back", async () => {
+    renderApp();
+    await createKey();
+    goToTab("Harnesses");
+    expect(await copied("Claude Code agent prompt")).toContain(`Bearer ${CREATED}`);
+    goToTab("Watch");
+    goToTab("Harnesses");
+    expect(await copied("Claude Code agent prompt")).toContain(`Bearer ${CREATED}`);
+    goToTab("Access");
+    expect(screen.getByLabelText("Claude Code (laptop) key")).toBeTruthy();
+    expect(document.querySelector("[data-harness-key-held=created]")).not.toBeNull();
+  });
+
+  it("shows a key selected on Access on Harnesses by name, and says its secret is not there", async () => {
+    state.keys = [record()];
+    renderApp();
+    await chooseKey(/Claude Code \(laptop\)/);
+    goToTab("Harnesses");
+
+    const notice = document.querySelector("[data-harness-key-secret-missing]") as HTMLElement;
+    expect(notice).not.toBeNull();
+    expect(notice.textContent).toContain("Claude Code (laptop)");
+    expect(notice.textContent).toContain(SECRET_GONE);
+    // Not the "nothing chosen" nudge, and not a silent blank.
+    expect(document.querySelector("[data-harness-no-key]")).toBeNull();
+    expect(within(notice).getByRole("textbox", { name: "Paste the key" })).toBeTruthy();
+    expect(codeIn("Claude Code agent prompt")).toContain(HARNESS_KEY_PLACEHOLDER);
+  });
+
+  it("takes the secret pasted on Harnesses, checks it, and fills every prompt", async () => {
+    state.keys = [record()];
+    renderApp();
+    await chooseKey(/Claude Code \(laptop\)/);
+    goToTab("Harnesses");
+    const paste = screen.getByRole("textbox", { name: "Paste the key" });
+    fireEvent.change(paste, { target: { value: CREATED } });
+    expect(paste.getAttribute("aria-invalid")).toBe("true");
+    expect(document.querySelector("[data-harness-key-secret-missing]")).not.toBeNull();
+
+    fireEvent.change(paste, { target: { value: ` ${SAVED} ` } });
+    expect(document.querySelector("[data-harness-key-secret-missing]")).toBeNull();
+    expect(await copied("Claude Code agent prompt")).toContain(`Bearer ${SAVED}`);
+    // The setup prompt names the key, still.
+    openTab("Do it myself");
+    expect(codeIn("Setup prompt")).toContain("Claude Code (laptop)");
+    // And Access shows it held, as pasted.
+    goToTab("Access");
+    expect(document.querySelector("[data-harness-key-held=pasted]")).not.toBeNull();
+  });
+
+  it("keeps the selection through tab switches both ways, and follows a change of key", async () => {
+    state.keys = [record(), record({ id: "ak_desk", name: "Desktop", keyPrefix: "ek_desk00000" })];
+    renderApp();
+    await chooseKey(/Claude Code \(laptop\)/);
+    goToTab("Harnesses");
+    goToTab("Permissions");
+    goToTab("Harnesses");
+    expect(document.querySelector("[data-harness-key-secret-missing=ak_laptop]")).not.toBeNull();
+
+    goToTab("Access");
+    await chooseKey(/Desktop/);
+    goToTab("Harnesses");
+    const notice = document.querySelector("[data-harness-key-secret-missing]") as HTMLElement;
+    expect(notice.getAttribute("data-harness-key-secret-missing")).toBe("ak_desk");
+    expect(notice.textContent).toContain("Desktop");
+    goToTab("Access");
+    // The dropdown still shows the choice made, not a blank.
+    expect(screen.getByRole("combobox", { name: "Harness key" }).textContent).toContain("Desktop");
+  });
+
+  it("offers Make a new key on Harnesses, which opens the form on Access", async () => {
+    state.keys = [record()];
+    renderApp();
+    await chooseKey(/Claude Code \(laptop\)/);
+    goToTab("Harnesses");
+    fireEvent.click(screen.getByRole("button", { name: "Make a new key" }));
+    expect(screen.getByTestId("path").textContent).toBe(MCP_PAGE_PATH);
+    expect(await screen.findByRole("form", { name: "Create a harness key" })).toBeTruthy();
+  });
+
+  it("still nudges to choose a key when nothing, or a new key not yet made, is chosen", async () => {
+    state.keys = [record()];
+    renderApp();
+    goToTab("Harnesses");
+    expect(document.querySelector("[data-harness-no-key]")).not.toBeNull();
+    goToTab("Access");
+    fireEvent.click(screen.getByRole("combobox", { name: "Harness key" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Create new key" }));
+    goToTab("Harnesses");
+    expect(document.querySelector("[data-harness-no-key]")).not.toBeNull();
+    expect(document.querySelector("[data-harness-key-secret-missing]")).toBeNull();
+  });
+});
+
+describe("a prompt copies whole when it is clicked anywhere on it", () => {
+  it("copies the full agent prompt, key and all, though the key shows masked", async () => {
+    renderApp();
+    await createKey();
+    goToTab("Harnesses");
+    expect(codeIn("Claude Code agent prompt")).not.toContain(CREATED);
+    mocks.writeText.mockClear();
+    fireEvent.click(promptBlock());
+    await waitFor(() => expect(mocks.writeText).toHaveBeenCalledTimes(1));
+    expect(mocks.writeText.mock.calls[0][0]).toBe(harnessAgentPrompt(DEFAULT_HARNESS, window.location.origin, CREATED));
+    // Copying the prompt counts as having copied the key: no leave warning afterwards.
+    await waitFor(() => {
+      const event = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+    });
+  });
+
+  it("makes every prompt on the Harnesses, Watch and API keys surfaces a click-to-copy block", async () => {
+    renderApp(mcpTabPath("harnesses"));
+    openTab("Do it myself");
+    expect(promptBlock("Claude Code setup")).toBeTruthy();
+    expect(promptBlock("Setup prompt")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show the skill" }));
+    expect(promptBlock("Player One skill")).toBeTruthy();
+    expect(promptBlock("Stdio config")).toBeTruthy();
+    goToTab("Watch");
+    expect(promptBlock("Watch prompt")).toBeTruthy();
   });
 });

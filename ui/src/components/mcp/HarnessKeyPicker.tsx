@@ -37,12 +37,12 @@ import { copyText } from "@/lib/copy-text";
 import {
   maskHarnessKey,
   NEW_KEY_CHOICE,
-  pastedKeyMatches,
   type HarnessKeyChoice,
   type HarnessKeyIssued,
   type HarnessKeyRecord,
   type HeldHarnessKey,
 } from "@/lib/harnessKeys";
+import { PasteKeyField } from "@/components/mcp/PasteKeyField";
 import { relativeTime } from "@/lib/relativeTime";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
@@ -353,11 +353,8 @@ function ExistingKey({
   onReissued: (issued: { record: HarnessKeyRecord; token: string }) => void;
 }) {
   const gw = useGateway();
-  const ids = useId();
-  const [pasted, setPasted] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [reissuing, setReissuing] = useState(false);
-  const wrong = pasted.length >= record.keyPrefix.length && !pasted.startsWith(record.keyPrefix);
   useAssistDefinition(confirming ? REISSUE_ASSIST_DEF : null, "modal");
 
   const reissue = async () => {
@@ -380,37 +377,7 @@ function ExistingKey({
         {keySummary(record)}. Player One keeps only a fingerprint of a key, so it cannot show this one again: paste the key
         you saved, or reissue it.
       </p>
-      <div className="space-y-1 text-xs">
-        <label htmlFor={`${ids}-input`} className="block font-medium">
-          Paste the key
-        </label>
-        <Input
-          id={`${ids}-input`}
-          value={pasted}
-          onChange={(event) => {
-            const value = event.target.value.trim();
-            if (pastedKeyMatches(record, value)) {
-              setPasted("");
-              onPasted(value);
-              return;
-            }
-            setPasted(value);
-          }}
-          placeholder={`${record.keyPrefix}…`}
-          autoComplete="off"
-          spellCheck={false}
-          data-1p-ignore
-          data-lpignore="true"
-          aria-invalid={wrong || undefined}
-          aria-describedby={`${ids}-paste`}
-          className="h-11 font-mono text-xs sm:h-8 sm:max-w-md"
-        />
-        <p id={`${ids}-paste`} className={wrong ? "text-destructive" : "text-muted-foreground"}>
-          {wrong
-            ? `That is not this key: it starts with ${record.keyPrefix}.`
-            : "It stays on this page only, and fills in every setup prompt and line."}
-        </p>
-      </div>
+      <PasteKeyField record={record} onPasted={onPasted} />
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <span>Lost it?</span>
         <Button variant="outline" size="sm" className={KEYS_ACTION_BUTTON_CLASS} onClick={() => setConfirming(true)}>
