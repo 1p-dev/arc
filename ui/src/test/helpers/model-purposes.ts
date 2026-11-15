@@ -23,7 +23,12 @@ export function listRow(over: Partial<PurposeListRow> & Pick<PurposeListRow, "ke
   return { usable: true, placed: false, ...over };
 }
 
-/** A kind's two lists, in the answer's own shape. */
-export function kindLists(routable: PurposeListRow[], notRoutable: PurposeListRow[] = [], customised = false): PurposeLists {
-  return { routable, notRoutable, customised };
+/** A kind's two lists, in the answer's own shape, with the rows turned off for the kind when a test gives some. */
+export function kindLists(
+  routable: PurposeListRow[],
+  notRoutable: PurposeListRow[] = [],
+  customised = false,
+  off: PurposeListRow[] = [],
+): PurposeLists {
+  return { routable, notRoutable, off, customised };
 }

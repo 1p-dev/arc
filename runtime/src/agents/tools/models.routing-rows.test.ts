@@ -134,6 +134,7 @@ function listsWith(prefix: string) {
         placed: true,
       },
     ],
+    off: [],
     customised: true,
   };
 }
@@ -314,6 +315,7 @@ describe("models tool: block, and no way up", () => {
         },
       ],
       notRoutable: [],
+      off: [],
       customised: false,
     };
     state.purposes["image-generation"] = {

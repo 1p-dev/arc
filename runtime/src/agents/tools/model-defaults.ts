@@ -41,7 +41,7 @@ import type {
   PurposeUnusableReason,
 } from "../../gateway/server-methods/model-purposes.js";
 import { accountKindServed } from "../model-billing.js";
-import { isListedKind, type ListedKind } from "../routing/kind-resolver.js";
+import { isListedKind, type ListedKind, turnedOffRefusal } from "../routing/kind-resolver.js";
 import { setModelSwitch, setSessionRoute } from "../routing/store.js";
 import { billingRowsPutAhead, chainAt, type RoutingTable, withRouteAt } from "./routing-chain-order.js";
 
@@ -169,6 +169,10 @@ function notRoutableRefusal(
   key: string,
   job: string,
 ): ResolveResult | undefined {
+  // A row the operator turned off for the kind serves nothing there: no call makes it first, an agent's or theirs.
+  if (isListedKind(setting) && (answer?.lists?.off ?? []).some((candidate) => candidate.key === key)) {
+    return { ok: false, reason: turnedOffRefusal(setting, key) };
+  }
   const row = isListedKind(setting) ? answer?.lists?.notRoutable.find((candidate) => candidate.key === key) : undefined;
   if (!row) {
     return undefined;

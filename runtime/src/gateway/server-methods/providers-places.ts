@@ -7,6 +7,7 @@ import {
 import { accountUsedFor, type AccountUsedForRow } from "../../agents/auth-profiles/routability.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import { emitCatalogChanged } from "../../agents/providers/events.js";
+import { readTurnedOffModelsOfProvider } from "../../agents/routing/store.js";
 import type { AccountPlace, RoutableKind } from "../../canon/account-routability.js";
 import { providerFromProfileId } from "../../canon/provider-account-subject.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -55,22 +56,34 @@ function store() {
  * order, for a use that is on ("First choice"): the kind resolver's order, as
  * every kind's page reads it.
  */
-async function withPositions(
-  profileId: string,
-  rows: AccountUsedForRow[],
-): Promise<Array<AccountUsedForRow & { position?: number }>> {
+/**
+ * A Used for row with what the kind's page adds for this provider: its place in the kind's provider order, and the
+ * models of the provider the operator turned off for the kind (`turnedOff`), which serve nothing there while the
+ * account still serves the kind's other models.
+ */
+type UsedForRowWithList = AccountUsedForRow & { position?: number; turnedOff?: string[] };
+
+async function withPositions(profileId: string, rows: AccountUsedForRow[]): Promise<UsedForRowWithList[]> {
   const provider = store().profiles?.[profileId]?.provider ?? providerFromProfileId(profileId); // secret-scan-ok -- typed runtime value, not a literal secret
-  if (!provider || !rows.some((row) => row.routable)) {
+  if (!provider) {
     return rows;
   }
+  // Chat has no off of its own (a model the operator never wants there is ignored).
+  const marked: UsedForRowWithList[] = rows.map((row) => {
+    const turnedOff = row.kind === "chat" ? [] : readTurnedOffModelsOfProvider(row.kind, provider);
+    return turnedOff.length > 0 ? { ...row, turnedOff } : row;
+  });
+  if (!marked.some((row) => row.routable)) {
+    return marked;
+  }
   const orders = await currentProviderOrders();
-  return rows.map((row) => {
+  return marked.map((row) => {
     const position = row.routable ? providerPosition(orders, row.kind, provider) : undefined;
     return position ? { ...row, position } : row;
   });
 }
 
-async function usedForRows(profileId: string): Promise<Array<AccountUsedForRow & { position?: number }>> {
+async function usedForRows(profileId: string): Promise<UsedForRowWithList[]> {
   return await withPositions(profileId, accountUsedFor({ store: store(), profileId }) ?? []);
 }
 

@@ -73,7 +73,10 @@ single tool loads in the same turn.
     `gender` and `accent` filter on them. A kind with a list on its page also
     gives that list: `routable` (used automatically, in order) and
     `notRoutable` (only when picked), each row with how it bills and the level
-    that decided its place.
+    that decided its place, and `turnedOff`: the models the operator turned
+    off for that use on its page. They serve nothing there, by themselves or
+    named, and only the operator turns one back on, under Turned off on that
+    page; a call of yours that names one is refused saying so.
   - `action: "pick", need: "cheap" | "fast" | "default"`: what a background job
     asking for that need gets on this instance, the router's own answer. Each
     model comes with its effort and a line saying why it is there. `cheap` is
@@ -119,7 +122,7 @@ single tool loads in the same turn.
   - `action: "effort_defaults"` reads the instance-wide effort defaults; `action: "set_effort_default"` writes one, global or per model.
 
   - `action: "ask_pin", model: "provider/model-id", reason: "..."`: a model flagged `not-routable:blocked` (the operator switched it off for chat, under Also used automatically on Agent Models) or `not-routable:account` (its account is kept out of chat, on the Accounts page) is used only when picked. It still serves when chosen on purpose, but an agent that pins it for itself, or for what it starts (a switch, a spawn, a teammate, a job's model), needs the operator's switch "Agents can ask to use models outside routing" on. With it off you are refused and no card can ask. With it on, a `switch` the operator's recorded words name goes ahead with a billing warning (their message in this turn, a scheduled job they wrote, or inside an arc they approved your pinned brief), and so does a `teammate` start inside an arc they approved when your pinned brief names it; otherwise `ask_pin` puts a card in the chat and you are told the answer. A yes covers one pin within 30 minutes, and `switch` honours it; try the switch or the spawn again then. A single call that names a model, such as one image, needs no card.
-  - `action: "block", model: "provider/model-id", kind: "..."` (chat when left out): switches one model off for a kind, so it is used only when picked from then on. Moving down never bills, so no card is needed, but it changes the whole instance and is the main agent's alone.
+  - `action: "block", model: "provider/model-id", kind: "..."` (chat when left out): switches one model off for a kind, so it is used only when picked from then on. Moving down never bills, so no card is needed, but it changes the whole instance and is the main agent's alone. A model the operator turned off for the kind is more than blocked: `block` and `allow` answer that it is turned off and change nothing.
   - `action: "allow", model: "provider/model-id", kind: "...", reason: "..."`: asks the operator to let Player One use one model by itself for a kind, although it may bill per use (card `model-allow`; a yes sets the model's "always" switch). It goes ahead at once, with a billing warning, when the operator's own message in this turn names it, and is refused while their switch is off. Lifting a block is the same act. The operator can also do it on the kind's page (Agent Models for chat), which asks once.
 
 **Models outside routing.** Routing, Auto and fallbacks never choose a model used only when picked, and the operator's own picks always run. An agent chooses one only under the operator's switch "Agents can ask to use models outside routing", off by default: off, every agent is refused; on, the operator's recorded words let the change go ahead with a warning that it may bill per use: their message in this turn, the message of a scheduled job they made or saved themselves (in that job's run), and inside an arc they approved, the brief and directives your manager pinned to you. Anything else asks on a card, a job an agent made or changed and a file you pinned yourself included. Only the operator turns the switch on; you may turn it off with `routing(action=agents_may_ask, on=false)`. `config-routing` has the whole rule.

@@ -1,4 +1,6 @@
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
+import { turnedOffRefusal } from "../../agents/routing/kind-resolver.js";
+import { isTurnedOffForKind } from "../../agents/routing/kind-sources.js";
 import { loadConfig } from "../../config/config.js";
 import { embeddingAdapter } from "../../embeddings/catalogue.js";
 import { probeEmbeddingModel } from "../../embeddings/probe.js";
@@ -36,12 +38,19 @@ export const embeddingProbeHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "embedding.probe model is not a model id"));
       return;
     }
-    if (!embeddingAdapter(provider)) {
+    const adapter = embeddingAdapter(provider);
+    if (!adapter) {
       respond(
         false,
         undefined,
         errorShape(ErrorCodes.INVALID_REQUEST, "embedding.probe provider is not an embedding provider"),
       );
+      return;
+    }
+    // A model the operator turned off for embeddings is tried for nothing, a test included.
+    const key = `${adapter.id}/${model}`;
+    if (isTurnedOffForKind("embedding", key)) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, turnedOffRefusal("embedding", key)));
       return;
     }
     try {

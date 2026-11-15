@@ -325,7 +325,11 @@ export function createAccountPlacesMigration(
       const noEntry = Object.keys(after.profiles ?? {}).filter((profileId) => !after.accountKindPlaces?.[profileId]);
       const unconvertedSwitch = lists.switches.filter((entry) => {
         const stored = routing.readModelSwitches(entry.kind);
-        return !stored.allowed.includes(entry.rowKey) && !stored.blocked.includes(entry.rowKey);
+        return (
+          !stored.allowed.includes(entry.rowKey) &&
+          !stored.blocked.includes(entry.rowKey) &&
+          !stored.off.includes(entry.rowKey)
+        );
       });
       const unconvertedOrder = Object.entries(lists.order).filter(([kind]) => routing.readKindOrder(kind).length === 0);
       const prepared: Prepared = {

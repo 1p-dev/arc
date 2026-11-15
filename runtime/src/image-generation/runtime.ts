@@ -9,7 +9,7 @@ import {
   type ProviderAccessReason,
   resolveProviderAccess,
 } from "../agents/providers/provider-access.js";
-import { describeKindDrop, type KindOrder } from "../agents/routing/kind-resolver.js";
+import { describeKindDrop, isTurnedOff, turnedOffRefusal, type KindOrder } from "../agents/routing/kind-resolver.js";
 import { productionKindSources } from "../agents/routing/kind-sources.js";
 import { curatedImageGenerationChain, curatedImageModelIdsForProvider } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
@@ -464,8 +464,10 @@ export async function generateImage(params: GenerateImageParams): Promise<Genera
       return parsed ? [imageModelKey(parsed)] : [];
     }),
   );
-  // An ignored model is off, chosen on purpose or not.
-  const ignored = (params.kind?.sources ?? productionKindSources("image-generation")).ignored();
+  // An ignored model is off, chosen on purpose or not, and so is one the operator turned off for making images.
+  const sources = params.kind?.sources ?? productionKindSources("image-generation");
+  const ignored = sources.ignored();
+  const stored = sources.stored();
 
   for (let index = 0; index < candidates.length; index++) {
     const candidate = candidates[index];
@@ -483,6 +485,12 @@ export async function generateImage(params: GenerateImageParams): Promise<Genera
 
     if (ignored.has(modelKey(provider.id, candidate.model))) {
       const error = `${provider.id}/${candidate.model} is ignored on the Agent Models page, so it serves nothing`;
+      attempts.push({ provider: candidate.provider, model: candidate.model, error });
+      lastError = new Error(error);
+      continue;
+    }
+    if (isTurnedOff(stored, modelKey(provider.id, candidate.model))) {
+      const error = turnedOffRefusal("image-generation", modelKey(provider.id, candidate.model));
       attempts.push({ provider: candidate.provider, model: candidate.model, error });
       lastError = new Error(error);
       continue;

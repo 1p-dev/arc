@@ -35,6 +35,8 @@
  */
 
 import * as path from "node:path";
+import { turnedOffRefusal } from "../agents/routing/kind-resolver.js";
+import { isTurnedOffForKind } from "../agents/routing/kind-sources.js";
 import {
   ELEVENLABS_STABILITY_PRESETS,
   HOUSE_SPEECH_VOICES,
@@ -461,6 +463,11 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
           `audio_say renders on OpenAI or ElevenLabs only, not on ${explicit}. Name one of those, or leave the provider out to use the Spoken replies list.`,
           { provider: explicit, supportedProviders: SUPPORTED },
         );
+      }
+      // A provider the operator turned off for spoken replies renders nothing, named or the agent's own.
+      const offFor = explicit || own;
+      if (offFor && isTurnedOffForKind("spoken-replies", offFor)) {
+        return fail("provider_turned_off", turnedOffRefusal("spoken-replies", offFor), { provider: offFor });
       }
       if (explicit) {
         candidates = [explicit as SupportedProvider];

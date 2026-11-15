@@ -4,7 +4,8 @@ import path from "node:path";
 import { resolveSendableOutboundReplyParts } from "player-one/plugin-sdk/reply-payload";
 import { describeConnectionUnavailable } from "../agents/providers/provider-access-message.js";
 import { providerAccessStatus, providerEndpoint, resolveProviderAccess } from "../agents/providers/provider-access.js";
-import type { KindOrder } from "../agents/routing/kind-resolver.js";
+import { turnedOffRefusal, type KindOrder } from "../agents/routing/kind-resolver.js";
+import { isTurnedOffForKind } from "../agents/routing/kind-sources.js";
 import { readKindLists, writeKindLists } from "../agents/routing/store.js";
 import type { ReplyPayload } from "../auto-reply/types.js";
 import { curatedDefaultFor } from "../catalog/curated-models.js";
@@ -483,7 +484,9 @@ export function getTtsProvider(cfg: PlayerOneConfig): TtsProvider {
  * keep their order behind it. It refuses what `models set` refuses: a row in
  * the Not routable list (blocked, or on an account kept out of spoken replies)
  * is never made first this way, since that would make per-use billing
- * automatic; only the operator moves it up, on the Voice Models page.
+ * automatic; only the operator moves it up, on the Voice Models page. Nor is
+ * a provider turned off for spoken replies: it serves nothing there until the
+ * operator turns it back on.
  */
 export async function placeSpeechProviderFirst(
   provider: TtsProvider,
@@ -492,6 +495,9 @@ export async function placeSpeechProviderFirst(
   // The row's own id: a plugin's alias for a provider is not a row.
   const registered = getSpeechProvider(provider, cfg);
   const key = registered ? speechRowKey(registered) : (normalizeSpeechProviderId(provider) ?? provider);
+  if (isTurnedOffForKind("spoken-replies", key)) {
+    return { ok: false, reason: turnedOffRefusal("spoken-replies", key) };
+  }
   const below = readSpeechOrder(cfg ?? {}).order.notRoutable.find((state) => state.row.key === key);
   if (below) {
     const name = registered ? speechProviderName(registered) : key;
@@ -698,7 +704,9 @@ type SpeechPlan =
  * provider the call names speaks it or nothing does; so does the provider of
  * the agent's own voice (voice config `ttsProvider`: a voice belongs to its
  * provider, so another provider would be another voice). Anything else takes
- * the list's candidates in order, and the next row serves when one cannot.
+ * the list's candidates in order, and the next row serves when one cannot. A
+ * provider the operator turned off for spoken replies speaks nothing, named,
+ * the agent's own or the list's.
  */
 function planSpeech(params: {
   text: string;
@@ -711,13 +719,18 @@ function planSpeech(params: {
   if (params.text.length > config.maxTextLength) {
     return { error: `Text too long (${params.text.length} chars, max ${config.maxTextLength})` };
   }
+  const turnedOff = (provider: TtsProvider) => isTurnedOffForKind("spoken-replies", provider);
   const named = normalizeSpeechProviderId(params.providerOverride);
   if (named) {
-    return { config, providers: [named], bound: { why: "named", provider: named } };
+    return turnedOff(named)
+      ? { error: turnedOffRefusal("spoken-replies", named) }
+      : { config, providers: [named], bound: { why: "named", provider: named } };
   }
   const own = params.agentId ? normalizeSpeechProviderId(getAgentVoiceConfig(params.agentId)?.ttsProvider) : undefined;
   if (own) {
-    return { config, providers: [own], bound: { why: "agent-voice", provider: own } };
+    return turnedOff(own)
+      ? { error: turnedOffRefusal("spoken-replies", own) }
+      : { config, providers: [own], bound: { why: "agent-voice", provider: own } };
   }
   const list = readSpeechOrder(params.cfg);
   return { config, providers: params.disableFallback ? list.candidates.slice(0, 1) : list.candidates, list };

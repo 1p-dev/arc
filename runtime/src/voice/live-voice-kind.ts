@@ -1,6 +1,11 @@
 import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import { resolveKindOrder, type KindOrder, type KindRow } from "../agents/routing/kind-resolver.js";
-import { kindAccountReason, productionKindSources, type KindSources } from "../agents/routing/kind-sources.js";
+import {
+  isTurnedOffForKind,
+  kindAccountReason,
+  productionKindSources,
+  type KindSources,
+} from "../agents/routing/kind-sources.js";
 import { VOICE_CALL_PROVIDERS } from "../canon/voice-speech-models.js";
 import { curatedProviderIds } from "../catalog/curated-models.js";
 
@@ -19,7 +24,9 @@ import { curatedProviderIds } from "../catalog/curated-models.js";
  *
  * A provider whose every key the operator kept out of live calls is in the
  * lower list (`kindAccountReason`, the account's stored place), so a call never
- * starts on it by itself (routing experience; Frank, 2026-11-14).
+ * starts on it by itself (routing experience; Frank, 2026-11-14). One the
+ * operator turned off for live calls is in neither list, and no new call starts
+ * on it, the agent's own voice included ({@link liveVoiceTurnedOff}).
  */
 
 export type LiveVoiceDeps = {
@@ -64,6 +71,11 @@ export function liveVoiceKindOrder(deps: LiveVoiceDeps): KindOrder {
  */
 export function chooseLiveVoiceProvider(order: KindOrder): string | undefined {
   return (order.candidates[0] ?? order.routable[0]?.row)?.provider;
+}
+
+/** The operator turned `provider` off for live calls: no new call starts on it, whoever chose it. */
+export function liveVoiceTurnedOff(provider: string, sources?: KindSources): boolean {
+  return isTurnedOffForKind("live-voice", provider, sources);
 }
 
 /**

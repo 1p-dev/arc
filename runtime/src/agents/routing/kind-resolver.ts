@@ -20,6 +20,12 @@
  * answers account before model. Beyond the two lists, a row can serve nothing
  * at all ("off"): its provider is not connected or is switched off, or the
  * model is ignored. Off is reported before not routable, as the broader level.
+ *
+ * A row the operator TURNED OFF for the kind (its "off" switch; Frank,
+ * 2026-11-15) is in neither list: the third answer, `off`, holds it, with the
+ * way back on. It is never a candidate, and a call that names it is refused
+ * with {@link turnedOffRefusal}: each kind's path for a model named on purpose
+ * asks {@link isTurnedOff}. Its other kinds are untouched.
  */
 
 import type { NotRoutableReason } from "../../canon/account-routability.js";
@@ -28,7 +34,7 @@ import {
   resolveRowRoutability,
   type NotRoutableDropReason,
 } from "../../canon/model-routability.js";
-import type { RoutingKind } from "../../canon/routing-kinds.js";
+import { ROUTING_KIND_LABELS, type RoutingKind } from "../../canon/routing-kinds.js";
 
 /** The kinds that have two lists so far. A kind joins with its phase. */
 export const LISTED_KINDS = [
@@ -56,6 +62,20 @@ export function isListedKind(value: unknown): value is ListedKind {
   return typeof value === "string" && (LISTED_KINDS as readonly string[]).includes(value);
 }
 
+/** The page, and its tab where it has one, where each listed kind's lists are drawn, in the words the pages use. */
+export const LISTED_KIND_PAGES: Readonly<Record<ListedKind, string>> = {
+  judgement: "Decision Models",
+  "web-search": "Web Search",
+  "image-generation": "Image Models > Generation",
+  "image-description": "Image Models > Vision > Images",
+  "video-description": "Image Models > Vision > Video",
+  "pdf-reading": "Image Models > Vision > PDFs",
+  transcription: "Voice Models > Transcription",
+  "spoken-replies": "Voice Models > Speech",
+  "live-voice": "Voice Models > Live calls",
+  embedding: "Embedding Models",
+};
+
 export type KindRow = {
   /** The row's key in the lists: `provider/model` for a model kind, the search provider's id for web search. */
   key: string;
@@ -79,10 +99,14 @@ export type KindFacts = {
   accountReason?: (row: KindRow) => NotRoutableReason | undefined;
 };
 
-/** Why a row is not a candidate. `off` rows serve nothing; the others still serve when chosen on purpose. */
+/**
+ * Why a row is not a candidate. A provider that cannot serve, an ignored model and a model turned off for the kind
+ * serve nothing; the others still serve when chosen on purpose.
+ */
 export type KindDrop =
   | { drop: "provider_unavailable"; detail: string }
   | { drop: "model_ignored" }
+  | { drop: "model_off" }
   | { drop: NotRoutableDropReason };
 
 export type KindRowState = {
@@ -100,11 +124,13 @@ export type KindOrder = {
   routable: KindRowState[];
   /** The lower list: not picked by itself, and the rows whose account is not routable. */
   notRoutable: KindRowState[];
+  /** The rows the operator turned off for the kind, in neither list: they serve nothing here, named or not. */
+  off: KindRowState[];
   /** The operator placed at least one row. False is the kind's default order. */
   customised: boolean;
   /** The rows a call tries, first to last: routable, able to serve, not ignored. */
   candidates: KindRow[];
-  /** Every row that is not a candidate, with the level that kept it out, in list order. */
+  /** Every row that is not a candidate, with the level that kept it out, in list order, the rows turned off last. */
   passedOver: Array<{ row: KindRow } & KindDrop>;
   /** The first row the operator placed in the routable list, which is what an older one-pick setting was. */
   placedFirst?: KindRow;
@@ -114,14 +140,35 @@ export type KindOrder = {
  * What the operator set for a kind (`readKindLists`): `routable` is the kind's
  * ORDER, the rows the operator ordered; `notRoutable` the models blocked
  * ("never"); `allowed` the models allowed ("always"), which are used
- * automatically even when their account is kept out. The order and the
+ * automatically even when their account is kept out; `off` the models turned
+ * off for the kind ("off"), which serve nothing here. The order and the
  * switches are stored apart, so ordering a row sets no switch.
  */
 export type KindStoredLists = {
   routable: readonly string[];
   notRoutable: readonly string[];
   allowed?: readonly string[];
+  off?: readonly string[];
 };
+
+/** The operator turned this row off for the kind. Keys compare as the stores keep them, case aside. */
+export function isTurnedOff(stored: Pick<KindStoredLists, "off">, key: string): boolean {
+  const wanted = key.trim().toLowerCase();
+  return (stored.off ?? []).some((off) => off.toLowerCase() === wanted);
+}
+
+/**
+ * The refusal for a call, an agent or the operator that names a row turned off
+ * for its kind: what it is, and the way back on, which is the operator's.
+ */
+export function turnedOffRefusal(kind: ListedKind, key: string): string {
+  const use = ROUTING_KIND_LABELS[kind];
+  return (
+    `${key} is turned off for ${use.charAt(0).toLowerCase()}${use.slice(1)}, so it serves nothing there, even when named. ` +
+    `The operator turns it back on under "Turned off" at the foot of ${LISTED_KIND_PAGES[kind]} (Admin), which puts it ` +
+    "in the list used only when picked. Its other uses are not affected."
+  );
+}
 
 const NO_RANK = Number.MAX_SAFE_INTEGER;
 
@@ -167,12 +214,20 @@ export function resolveKindOrder(params: {
   const known = (keys: readonly string[]) =>
     [...new Set(keys)].flatMap((key) => (byKey.has(key) ? [byKey.get(key) as KindRow] : []));
 
-  const blockedRows = known(stored.notRoutable);
+  // A row turned off for the kind leaves both lists. The store keeps one switch for a model, so it is never also blocked
+  // or allowed; a key in both (a hand-written answer) is read as off, the broader level.
+  const offRows = known(stored.off ?? []);
+  const offKeys = new Set(offRows.map((row) => row.key));
+  const blockedRows = known(stored.notRoutable).filter((row) => !offKeys.has(row.key));
   const blockedKeys = new Set(blockedRows.map((row) => row.key));
-  const allowedKeys = new Set(known(stored.allowed ?? []).map((row) => row.key));
-  const ordered = known(stored.routable).filter((row) => !blockedKeys.has(row.key));
+  const allowedKeys = new Set(
+    known(stored.allowed ?? [])
+      .filter((row) => !offKeys.has(row.key))
+      .map((row) => row.key),
+  );
+  const ordered = known(stored.routable).filter((row) => !blockedKeys.has(row.key) && !offKeys.has(row.key));
   const orderedKeys = new Set(ordered.map((row) => row.key));
-  const rest = rows.filter((row) => !orderedKeys.has(row.key) && !blockedKeys.has(row.key));
+  const rest = rows.filter((row) => !orderedKeys.has(row.key) && !blockedKeys.has(row.key) && !offKeys.has(row.key));
   const defaults = defaultOrder(
     rest.filter((row) => !row.offeredOnly || allowedKeys.has(row.key)),
     facts.providerOrder,
@@ -181,7 +236,7 @@ export function resolveKindOrder(params: {
 
   const upper = [...ordered, ...defaults];
   const lower = [...blockedRows, ...offered];
-  const placedKeys = new Set([...orderedKeys, ...blockedKeys, ...allowedKeys]);
+  const placedKeys = new Set([...orderedKeys, ...blockedKeys, ...allowedKeys, ...offKeys]);
 
   // Off is reported first (the broadest level), then the canon's levels: allowed, the account, blocked. Which list a
   // row sits in is the account's and the model's verdict alone, so a key kept out of the kind is in the lower list
@@ -223,15 +278,22 @@ export function resolveKindOrder(params: {
   const accountKept = upperStates.filter((entry) => entry.accountOut).map((entry) => entry.state);
   const routable = upperStates.filter((entry) => !entry.accountOut).map((entry) => entry.state);
   const notRoutable = [...lowerStates, ...accountKept];
+  const off: KindRowState[] = offRows.map((row) => ({
+    row,
+    placed: true,
+    decidedBy: "off",
+    kept: { drop: "model_off" },
+  }));
 
   const candidates = routable.filter((state) => !state.kept).map((state) => state.row);
-  const passedOver = [...routable, ...notRoutable].flatMap((state) =>
+  const passedOver = [...routable, ...notRoutable, ...off].flatMap((state) =>
     state.kept ? [{ row: state.row, ...state.kept }] : [],
   );
   return {
     routable,
     notRoutable,
-    customised: ordered.length > 0 || blockedRows.length > 0 || allowedKeys.size > 0,
+    off,
+    customised: ordered.length > 0 || blockedRows.length > 0 || allowedKeys.size > 0 || offRows.length > 0,
     candidates,
     passedOver,
     ...(ordered[0] ? { placedFirst: ordered[0] } : {}),
@@ -245,6 +307,8 @@ export function describeKindDrop(drop: KindDrop): string {
       return `its provider cannot serve (${drop.detail})`;
     case "model_ignored":
       return "the model is ignored";
+    case "model_off":
+      return "the operator turned it off for this kind";
     case "account_not_routable":
       return "its account is not routable";
     case "model_not_routable":

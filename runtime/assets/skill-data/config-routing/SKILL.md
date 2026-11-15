@@ -539,8 +539,9 @@ verbatim and treat it as a stop unless confirmation already happened.
 Every row, a model on its provider for one kind, is decided by one rule. The
 first line that answers wins:
 
-1. Its provider or account is switched off, or the model is ignored: off, it
-   serves nothing (`decidedBy: off`).
+1. Its provider or account is switched off, the model is ignored, or the
+   operator turned the model off for this kind: off, it serves nothing,
+   picked, named or by itself (`decidedBy: off`).
 2. The operator allowed this model: used automatically, even where its
    account is kept out of the kind (`allowed`).
 3. Its account is kept out of the kind: only when picked (`account`).
@@ -593,6 +594,21 @@ automatically and can bill, so it is the operator's: on the kind's page, or by
 need to pin a model used only when picked for yourself or for what you start,
 `models(action=ask_pin)` asks the operator on a card first; never route work
 at a model they keep out.
+
+**Turned off for one kind.** Every kind's page but chat's has **Turn off for
+<use>** in a row's options, beside the move across the line: the model's
+third switch for that kind, `off`. It leaves both lists and serves nothing
+for that kind: never by itself, and a call, an agent, an agent's own voice or
+the operator's own pick that names it for that kind is refused with a line
+saying how it comes back. Its other kinds are untouched. It sits under
+**Turned off** at the foot of the page, where the operator's **Turn back on**
+puts it in the list used only when picked. Turning one back on, or resetting
+a kind that holds one, is the operator's alone; no tool of yours does either.
+`models(action=list, kind=...)` lists them as `turnedOff`, and
+`providers(action=used_for)` names a provider's on each kind's row as
+`turnedOff`. Chat has no off of its own: a chat model the operator never
+wants is ignored, which is off for every kind. An index already built on an
+embedding model turned off keeps it; no new index is built on it.
 
 **Agents and models outside routing.** A model used only when picked (its account's switch for the kind is off, or the operator switched the model off) is outside routing. Routing, Auto and fallbacks never choose it by themselves. The operator's own picks always run: a model they pin in the picker, a route they set, a card they approved. An agent may choose one only under the operator's switch "Agents can ask to use models outside routing" (`routing.get` answers `agentsMayAskOutsideRouting`):
 

@@ -80,6 +80,7 @@ import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 import { offerRunModelSwitch } from "../pi-embedded-runner/run/model-switch-seam.js";
 import { resolveProviderDisplay } from "../providers/provider-display.js";
 import { readChatRowJudge } from "../routing/chat-row-routability.js";
+import { turnedOffRefusal } from "../routing/kind-resolver.js";
 import { grantModelPin, hasModelPinGrant, redeemModelPinGrant, setModelSwitch } from "../routing/store.js";
 import { modelRefusalFromResolverError, resolveNamedEffortChoice } from "../session-model-authority.js";
 import { applyResolvedModelDefault, resolveModelDefault } from "./model-defaults.js";
@@ -1016,6 +1017,11 @@ async function executeAllow(
     }
     const lists = kindListsOf(await client.request<ModelPurposesPayload>("models.purposes", {}), kind);
     const wanted = requested.toLowerCase();
+    // A row turned off for the kind is in neither list: turning it back on is the operator's, on the kind's page.
+    const turnedOff = lists?.off.find((row) => row.key.toLowerCase() === wanted);
+    if (turnedOff) {
+      return { error: err("turned_off", turnedOffRefusal(kind, turnedOff.key)) };
+    }
     const outside = lists?.notRoutable.find((row) => row.key.toLowerCase() === wanted);
     const inside = lists?.routable.find((row) => row.key.toLowerCase() === wanted);
     const row = outside ?? inside;
@@ -1133,6 +1139,11 @@ async function executeBlock(params: Record<string, unknown>) {
         return { error: err("invalid_kind", `${kindWords} has no list of models to block yet.`) };
       }
       const wanted = requested.toLowerCase();
+      // Turned off is more than a block: it serves nothing for the kind, named or not. Nothing to write.
+      const turnedOff = lists.off.find((candidate) => candidate.key.toLowerCase() === wanted);
+      if (turnedOff) {
+        return { error: err("turned_off", turnedOffRefusal(kind, turnedOff.key)) };
+      }
       const rows = [...lists.routable, ...lists.notRoutable];
       const row = rows.find((candidate) => candidate.key.toLowerCase() === wanted);
       if (!row) {

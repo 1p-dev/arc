@@ -85,6 +85,8 @@ import { isLikelyContextOverflowError } from "./pi-embedded-helpers.js";
 import { isModelSwitchRequest } from "./pi-embedded-runner/run/model-switch-seam.js";
 import { providerDisplayName } from "./providers/provider-issue.js";
 import { type ChatRowJudge, readChatRowJudge } from "./routing/chat-row-routability.js";
+import { turnedOffRefusal } from "./routing/kind-resolver.js";
+import { isTurnedOffForKind } from "./routing/kind-sources.js";
 import {
   getPrimedCapabilities,
   getPrimedContextWindow,
@@ -2105,6 +2107,13 @@ export async function runWithImageModelFallback<T>(params: {
 
   for (let i = 0; i < candidates.length; i += 1) {
     const candidate = candidates[i];
+    // A model the operator turned off for the kind serves nothing there, the one the call names included.
+    if (isTurnedOffForKind(params.kind, modelKey(candidate.provider, candidate.model))) {
+      const error = turnedOffRefusal(params.kind, modelKey(candidate.provider, candidate.model));
+      attempts.push({ provider: candidate.provider, model: candidate.model, error });
+      lastError = new Error(error);
+      continue;
+    }
     const onPurpose =
       (i === 0 && Boolean(params.modelOverride?.trim())) ||
       params.onPurpose?.(candidate.provider, candidate.model) === true;

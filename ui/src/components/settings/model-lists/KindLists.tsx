@@ -2,17 +2,19 @@ import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { AddProviderButton } from "@/components/add-account/AddProviderButton";
 import { BillingConfirmDialog } from "@/components/routing-list/BillingConfirmDialog";
+import { purposeInSentence } from "@/components/routing-list/copy";
 import { RoutingList } from "@/components/routing-list/RoutingList";
 import type { RoutingMove, RoutingRow } from "@/components/routing-list/types";
 import { Button } from "@/components/ui/button";
 import { useGateway } from "@/gateway/hooks";
-import { resetKindLists, setKindOrder, setModelSwitch, type ListedKind } from "@/gateway/kindLists";
+import { resetKindLists, setKindOrder, setModelSwitch, type ListedKind, type ModelSwitch } from "@/gateway/kindLists";
 import type { PurposeListRow, PurposeLists } from "@/gateway/modelPurposesApi";
 import { writeForMove } from "./kind-moves";
 import { hasAccount, rowBilling, servingRows, shownListRows, toRoutingRow } from "./kind-rows";
 import { listRowProviderTitle, saveErrorText } from "./purposes";
 import { KindRowOptions } from "./KindRowOptions";
 import { RightNow } from "./RightNow";
+import { TurnedOffRows } from "./TurnedOffRows";
 
 /**
  * A kind's page body (the routing experience, section 05, "A kind's page"):
@@ -26,8 +28,17 @@ import { RightNow } from "./RightNow";
  * A move writes the kind's ORDER or one model's SWITCH, never both lists whole
  * (`kind-moves.ts`). Anything that can add to a bill asks once first. A row's
  * move across the line is in its options (`KindRowOptions`), with the way to
- * its account, in place of the button Agent Models' rows keep.
+ * its account and Turn off for this kind, in place of the button Agent Models'
+ * rows keep. The rows turned off sit at the foot, collapsed (`TurnedOffRows`),
+ * each with Turn back on.
  */
+
+/** The switch a row had before it was turned off, read from the level that decided it: what Undo puts back. */
+function switchBefore(row: PurposeListRow): ModelSwitch {
+  if (row.decidedBy === "allowed") return "always";
+  if (row.decidedBy === "blocked") return "never";
+  return null;
+}
 
 type Props = {
   kind: ListedKind;
@@ -110,6 +121,17 @@ export function KindLists(props: Props) {
     });
   };
 
+  // Turning a row off asks nothing (it can only stop a use, never start a bill) and says so, with an Undo that puts
+  // back the switch it had. Turning one back on puts it below the line ("never"), so it is never used by itself.
+  const turnOff = (row: PurposeListRow) =>
+    void write(async () => {
+      await setModelSwitch(gateway, kind, row.key, "off");
+      toast(`${row.name} is turned off for ${purposeInSentence(props.use)}`, {
+        action: { label: "Undo", onClick: () => void write(() => setModelSwitch(gateway, kind, row.key, switchBefore(row))) },
+      });
+    });
+  const turnBackOn = (row: PurposeListRow) => void write(() => setModelSwitch(gateway, kind, row.key, "never"));
+
   const resetAction = lists?.customised ? (
     <Button
       type="button"
@@ -159,10 +181,23 @@ export function KindLists(props: Props) {
         renderStatus={withSource(props.renderStatus)}
         renderOptions={(row, _context, moves) => {
           const source = byKey.get(row.id);
-          return source ? <KindRowOptions row={source} place={row.place} onAcross={moves.across} disabled={busy} /> : null;
+          return source ? (
+            <KindRowOptions
+              row={source}
+              place={row.place}
+              use={props.use}
+              onAcross={moves.across}
+              onTurnOff={() => turnOff(source)}
+              disabled={busy}
+            />
+          ) : null;
         }}
         footer={footer}
       />
+      {props.loading ? null : (
+        // Every row turned off is drawn, its provider connected or not, so none is out of reach of Turn back on.
+        <TurnedOffRows rows={lists?.off ?? []} use={props.use} onTurnBackOn={turnBackOn} disabled={busy} />
+      )}
       {asked && (askedPhrase === "pay_per_use" || askedPhrase === "plan_can_cost_extra") ? (
         <BillingConfirmDialog
           open

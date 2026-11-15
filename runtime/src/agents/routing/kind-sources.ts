@@ -4,7 +4,7 @@ import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
 import { providerRoutability } from "../auth-profiles/routability.js";
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
-import type { KindRow, ListedKind, KindStoredLists } from "./kind-resolver.js";
+import { isTurnedOff, type KindRow, type ListedKind, type KindStoredLists } from "./kind-resolver.js";
 import { readKindLists, readOperatorIgnoredModelKeys, readRoutingTable } from "./store.js";
 
 /**
@@ -33,6 +33,16 @@ export function productionKindSources(kind: ListedKind): KindSources {
     },
     ignored: readOperatorIgnoredModelKeys,
   };
+}
+
+/**
+ * Whether the operator turned `key` off for `kind` (its "off" switch): the one
+ * question every path that runs a row named on purpose asks before it runs it,
+ * so a call, an agent's own voice or the operator's pick is refused there with
+ * `turnedOffRefusal`. A store that cannot be read turns nothing off.
+ */
+export function isTurnedOffForKind(kind: ListedKind, key: string, sources?: Pick<KindSources, "stored">): boolean {
+  return isTurnedOff((sources ?? productionKindSources(kind)).stored(), key);
 }
 
 /** A stored key as `provider` and `model`, or undefined when it has no model part. */

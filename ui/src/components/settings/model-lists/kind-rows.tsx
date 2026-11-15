@@ -1,7 +1,6 @@
 import { Link } from "react-router-dom";
 import type { RoutingPlace, RoutingRow } from "@/components/routing-list/types";
 import type { PurposeListRow, PurposeLists } from "@/gateway/modelPurposesApi";
-import type { ProviderAccountsMap } from "@/gateway/providerAccounts";
 import { billingPhraseFromWire, type BillingPhrase } from "@/lib/billingPhrase";
 import { listRowProviderTitle, unusableText } from "./purposes";
 
@@ -68,12 +67,6 @@ export function rowBilling(row: PurposeListRow): BillingPhrase | undefined {
 /** A provider that needs no account (the free Microsoft voice, a keyless search, a local model): it has no Accounts entry. */
 export function needsNoAccount(row: PurposeListRow): boolean {
   return row.accountKind === undefined && rowBilling(row) === "free";
-}
-
-/** Where a row's account is on the Accounts page: its provider's first connection, opened and in view, or the page. */
-export function accountPath(accounts: ProviderAccountsMap | null | undefined, provider: string): string {
-  const id = accounts?.profileIdsByProvider?.[provider.toLowerCase()]?.[0];
-  return id ? `${PROVIDERS_PATH}?account=${encodeURIComponent(id)}` : PROVIDERS_PATH;
 }
 
 /** One row of the routing list for a row of a kind's list. */

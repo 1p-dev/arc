@@ -5,7 +5,7 @@ import {
   type ProviderAccessReason,
   type ProviderAccessUse,
 } from "../agents/providers/provider-access.js";
-import { describeKindDrop, type KindOrder } from "../agents/routing/kind-resolver.js";
+import { describeKindDrop, turnedOffRefusal, type KindOrder } from "../agents/routing/kind-resolver.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { logVerbose } from "../globals.js";
 import type { PluginWebSearchProviderEntry, WebSearchProviderToolDefinition } from "../plugins/types.js";
@@ -373,6 +373,19 @@ export function resolveWebSearchDefinition(
     };
   };
   const first = webSearchCandidates({ config: options?.config, providers });
+  // A provider the operator turned off for web search serves nothing, named or not: the call is refused, never
+  // moved to another provider.
+  if (named && first.order.off.some((state) => state.row.key === named.id)) {
+    const head = create(named) ?? (providers[0] ? create(providers[0]) : null);
+    if (!head) {
+      return null;
+    }
+    const message = turnedOffRefusal("web-search", named.id);
+    return {
+      provider: named,
+      definition: { ...head, execute: async () => ({ error: "provider_turned_off", provider: named.id, message }) },
+    };
+  }
   const chain = named ? [named] : first.candidates;
   if (chain.length > 0) {
     return walk(chain, first.order);

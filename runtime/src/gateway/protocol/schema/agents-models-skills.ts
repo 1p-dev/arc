@@ -369,15 +369,17 @@ export const RoutingKindOrderSetParamsSchema = Type.Object(
 
 /**
  * One model's switch for one kind: "always" allows it (used automatically even
- * when its account is kept out for the kind), "never" blocks it, null takes the
- * switch away so it follows its account. The operator's call to allow one that
- * can bill (the handler asks the caller to be the operator), free to block.
+ * when its account is kept out for the kind), "never" blocks it, "off" turns it
+ * off for the kind (it serves nothing there, named or not; every kind but
+ * chat), null takes the switch away so it follows its account. The operator's
+ * call to allow one that can bill or to turn one back on (the handler asks the
+ * caller to be the operator), free to block or turn off.
  */
 export const RoutingModelSetSwitchParamsSchema = Type.Object(
   {
     kind: RoutingKindSchema,
     modelKey: NonEmptyString,
-    switch: Type.Union([Type.Literal("always"), Type.Literal("never"), Type.Null()]),
+    switch: Type.Union([Type.Literal("always"), Type.Literal("never"), Type.Literal("off"), Type.Null()]),
   },
   { additionalProperties: false },
 );

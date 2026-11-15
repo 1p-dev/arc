@@ -9,7 +9,8 @@ import type { GatewayClient } from "@/gateway/client";
  *   operator left them. It sets no switch.
  * - `routing.model.setSwitch`: one row's switch for the kind, "always" (used
  *   automatically even when its account is kept out), "never" (only when
- *   picked), or null (it follows its account again).
+ *   picked), "off" (turned off for the kind: it serves nothing there, picked or
+ *   not), or null (it follows its account again).
  * - `routing.kind.reset`: the kind's default order, its switches cleared.
  *
  * The runtime owns the lists: a page writes, then reads the answer back from
@@ -29,7 +30,7 @@ export type ListedKind =
   | "live-voice";
 
 /** A model's switch for one kind, as `routing.model.setSwitch` takes it. */
-export type ModelSwitch = "always" | "never" | null;
+export type ModelSwitch = "always" | "never" | "off" | null;
 
 type GatewayResponse = {
   ok: boolean;

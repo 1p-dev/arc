@@ -41,7 +41,7 @@ export function openOptions(row: HTMLElement, name: string): HTMLElement {
   return screen.getByRole("group", { name: `Options: ${name}` });
 }
 
-/** Open a row's options and press one: "Use automatically", "Stop using automatically", "Open account". */
+/** Open a row's options and press one: "Use automatically", "Stop using automatically", "Turn off for <use>". */
 export function chooseOption(row: HTMLElement, name: string, option: string): void {
   fireEvent.click(within(openOptions(row, name)).getByRole("button", { name: option }));
 }
@@ -54,6 +54,24 @@ export function moveDown(key: string, name: string): void {
 /** Cross the line upwards: the options' "Use automatically". */
 export function moveUp(key: string, name: string): void {
   chooseOption(rowOf(key), name, "Use automatically");
+}
+
+/** The options' "Turn off for <use>": the kind's own words for its use, as the page passes them ("decisions"). */
+export function turnOff(key: string, name: string, use: string): void {
+  chooseOption(rowOf(key), name, `Turn off for ${use}`);
+}
+
+/** The collapsed "Turned off (N)" at the foot of a kind's page, or null when nothing is turned off. */
+export function turnedOffTrigger(): HTMLElement | null {
+  return screen.queryByRole("button", { name: /^Turned off \(\d+\)$/ });
+}
+
+/** Open "Turned off" and return its list. */
+export function openTurnedOff(use: string): HTMLElement {
+  const trigger = turnedOffTrigger();
+  if (!trigger) throw new Error("no Turned off section");
+  fireEvent.click(trigger);
+  return screen.getByRole("list", { name: `Turned off for ${use}` });
 }
 
 /** "Right now" at the top of a page. */

@@ -233,8 +233,8 @@ function migrate(db: DatabaseSync): void {
       position INTEGER NOT NULL,
       PRIMARY KEY (kind, row_key)
     );
-    -- A model's own switch for one kind (routing experience, section 05): "always" (the operator allowed it) or "never"
-    -- (blocked). Apart from the kind's order, so a drag sets no switch. The two tables above are what the 4.0.29
+    -- A model's own switch for one kind (routing experience, section 05): "always" (the operator allowed it), "never"
+    -- (blocked) or "off" (turned off for the kind, 2026-11-15). Apart from the kind's order, so a drag sets no switch. The two tables above are what the 4.0.29
     -- upgrade read these from; nothing writes them now, and the previous image still reads them after a rollback.
     CREATE TABLE IF NOT EXISTS routing_model_switches (
       kind TEXT NOT NULL,
@@ -1127,7 +1127,8 @@ export function setModelIgnored(modelKey: string, ignored: boolean): boolean {
 
 /**
  * A model's own switch for one kind (canon/model-routability.ts): "always" is
- * the operator allowing it, "never" is blocking it, null takes the switch away
+ * the operator allowing it, "never" is blocking it, "off" is turning it off for
+ * the kind (it serves nothing there, picked or not), null takes the switch away
  * so the model follows its account again. One switch per model and kind, kept
  * apart from the kind's order (`writeKindOrder`): a drag writes the order and
  * never a switch. Returns whether anything changed. Throws when the store is
@@ -1158,11 +1159,15 @@ export function setModelSwitch(kind: RoutingKind, rowKey: string, modelSwitch: M
   return true;
 }
 
-/** The switches the operator set for a kind: the keys allowed and the keys blocked, oldest first. Empty when the store cannot be read. */
-export function readModelSwitches(kind: RoutingKind): { allowed: string[]; blocked: string[] } {
+/**
+ * The switches the operator set for a kind: the keys allowed, blocked and
+ * turned off, oldest first. Empty when the store cannot be read. A value this
+ * build does not know is read as no switch, as an older build reads "off".
+ */
+export function readModelSwitches(kind: RoutingKind): { allowed: string[]; blocked: string[]; off: string[] } {
   const s = open();
   if (!s) {
-    return { allowed: [], blocked: [] };
+    return { allowed: [], blocked: [], off: [] };
   }
   const rows = s.db
     .prepare(`SELECT row_key, model_switch FROM routing_model_switches WHERE kind = ? ORDER BY created_at, rowid`)
@@ -1170,6 +1175,7 @@ export function readModelSwitches(kind: RoutingKind): { allowed: string[]; block
   return {
     allowed: rows.filter((row) => row.model_switch === "always").map((row) => row.row_key),
     blocked: rows.filter((row) => row.model_switch === "never").map((row) => row.row_key),
+    off: rows.filter((row) => row.model_switch === "off").map((row) => row.row_key),
   };
 }
 
@@ -1230,6 +1236,17 @@ export function readNotRoutableModelKeys(): Set<string> {
   return new Set(readModelSwitches("chat").blocked);
 }
 
+/** Whether a kind's row key is `provider` itself or `provider/<model>`. */
+function isKeyOfProvider(key: string, provider: string): boolean {
+  const slash = key.indexOf("/");
+  return (slash > 0 ? key.slice(0, slash) : key).toLowerCase() === provider.trim().toLowerCase();
+}
+
+/** The models of `provider` the operator turned off for a kind, as the kind's row keys. Empty when the store cannot be read. */
+export function readTurnedOffModelsOfProvider(kind: RoutingKind, provider: string): string[] {
+  return readModelSwitches(kind).off.filter((key) => isKeyOfProvider(key, provider));
+}
+
 /**
  * Switch off the models allowed one by one for a kind whose key is `provider`
  * itself or `provider/<model>`: what switching a provider's last account off
@@ -1240,11 +1257,7 @@ export function clearAllowedModelsOfProvider(kind: RoutingKind, provider: string
   if (!s) {
     return [];
   }
-  const target = provider.trim().toLowerCase();
-  const cleared = readModelSwitches(kind).allowed.filter((key) => {
-    const slash = key.indexOf("/");
-    return (slash > 0 ? key.slice(0, slash) : key).toLowerCase() === target;
-  });
+  const cleared = readModelSwitches(kind).allowed.filter((key) => isKeyOfProvider(key, provider));
   for (const key of cleared) {
     s.db.prepare(`DELETE FROM routing_model_switches WHERE kind = ? AND row_key = ?`).run(kind, key);
   }
@@ -1302,12 +1315,12 @@ export async function writeKindOrder(kind: string, keys: readonly string[]): Pro
 /**
  * What the operator set for a kind, in the shape the kind resolver reads:
  * `routable` is the kind's ORDER (the rows the operator ordered, first to
- * last), `notRoutable` the models blocked, `allowed` the models allowed (absent
- * when none are). The
+ * last), `notRoutable` the models blocked, `allowed` the models allowed and
+ * `off` the models turned off for the kind (each absent when none are). The
  * names are the older two lists': a caller that reads only `routable` and
  * `notRoutable` still gets the operator's order and blocks.
  */
-export type KindListsValue = { routable: string[]; notRoutable: string[]; allowed?: string[] };
+export type KindListsValue = { routable: string[]; notRoutable: string[]; allowed?: string[]; off?: string[] };
 
 /**
  * What the operator set for a kind (routable model lists plan, phase 4; the
@@ -1320,18 +1333,24 @@ export function readKindLists(kind: string): KindListsValue {
   if (!isRoutingKind(kind)) {
     return { routable: [], notRoutable: [] };
   }
-  const { allowed, blocked } = readModelSwitches(kind);
-  return { routable: readKindOrder(kind), notRoutable: blocked, ...(allowed.length > 0 ? { allowed } : {}) };
+  const { allowed, blocked, off } = readModelSwitches(kind);
+  return {
+    routable: readKindOrder(kind),
+    notRoutable: blocked,
+    ...(allowed.length > 0 ? { allowed } : {}),
+    ...(off.length > 0 ? { off } : {}),
+  };
 }
 
 /**
  * Replace a kind's order and its blocked models in one call, the older writer
  * the seed, `/tts provider` and the previous page used: `routable` becomes the
  * order, `notRoutable` the blocked models (a key in both is in the order and not
- * blocked), and models allowed one by one are left as they are. It sets no
+ * blocked), and models allowed one by one are left as they are, as are models
+ * turned off: only `setModelSwitch` and a reset turn one back on. It sets no
  * "always": a row put above the line by this call is allowed only by
- * `setModelSwitch`. Writing both lists empty clears the order and the blocks,
- * the same as `resetKindLists`. Throws when the store is unavailable.
+ * `setModelSwitch`. Writing both lists empty clears the order and the blocks.
+ * Throws when the store is unavailable.
  */
 export async function writeKindLists(kind: string, lists: KindListsValue): Promise<void> {
   const s = open();
@@ -1356,7 +1375,8 @@ export async function writeKindLists(kind: string, lists: KindListsValue): Promi
         const now = Date.now();
         const insertBlock = s.db.prepare(
           `INSERT INTO routing_model_switches (kind, row_key, model_switch, created_at) VALUES (?, ?, 'never', ?)
-           ON CONFLICT(kind, row_key) DO UPDATE SET model_switch = 'never', created_at = excluded.created_at`,
+           ON CONFLICT(kind, row_key) DO UPDATE SET model_switch = 'never', created_at = excluded.created_at
+           WHERE model_switch <> 'off'`,
         );
         for (const key of notRoutable) {
           insertBlock.run(kind, key, now);
@@ -1371,7 +1391,7 @@ export async function writeKindLists(kind: string, lists: KindListsValue): Promi
   bump(s);
 }
 
-/** Return a kind to its default order: the order and every switch of the kind are cleared. */
+/** Return a kind to its default order: the order and every switch of the kind, turned-off models included, are cleared. */
 export async function resetKindLists(kind: string): Promise<void> {
   const s = open();
   if (!s) {

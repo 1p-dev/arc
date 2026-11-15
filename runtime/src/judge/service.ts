@@ -10,7 +10,9 @@ import {
 import type { HelperModelContext } from "../agents/routing/helper-model.runtime.js";
 import {
   describeKindDrop,
+  isTurnedOff,
   resolveKindOrder,
+  turnedOffRefusal,
   type KindOrder,
   type KindRow,
   type KindStoredLists,
@@ -246,6 +248,16 @@ function isIgnored(target: JudgementTarget, deps: JudgeServiceDeps): boolean {
   return deps.ignored?.().has(modelKey(target.provider, target.model)) ?? false;
 }
 
+/** The operator turned the model off for decisions: it answers nothing, named or not. */
+function isOff(target: JudgementTarget, deps: JudgeServiceDeps): boolean {
+  return isTurnedOff(deps.kindLists?.() ?? {}, modelKey(target.provider, target.model));
+}
+
+/** A model a pin cannot reach: ignored, or turned off for decisions. */
+function servesNothing(target: JudgementTarget, deps: JudgeServiceDeps): boolean {
+  return isIgnored(target, deps) || isOff(target, deps);
+}
+
 /**
  * The targets a call that names its model may reach: every chain row whose
  * provider can serve, whatever its place in the lists. A pin is checked against
@@ -336,12 +348,20 @@ function pinNotUsable(pin: string | undefined, deps: JudgeServiceDeps): Judgemen
   if (!wanted) {
     return undefined;
   }
+  // A pin on a model the operator turned off for decisions is refused with the way back on, `provider/model` or a bare
+  // id alike. Asked only when the pin reached nothing, so a bare id another provider serves never lands here.
+  const lowered = wanted.toLowerCase();
+  const offKey = (deps.kindLists?.().off ?? []).find((key) =>
+    lowered.includes("/") ? key.toLowerCase() === lowered : splitRef(key).model.toLowerCase() === lowered,
+  );
+  if (offKey) {
+    return new JudgementError("invalid_request", turnedOffRefusal("judgement", offKey));
+  }
   // A model can be in both lists (the chain's fallback row for a provider is also one of its opt-ins): name it once.
-  const ignored = deps.ignored?.() ?? new Set<string>();
   const usable = [
     ...new Set(
       [...usableTargets(deps), ...usableOptIns(deps)]
-        .filter((target) => !ignored.has(modelKey(target.provider, target.model)))
+        .filter((target) => !servesNothing(target, deps))
         .map((target) => `${target.provider}/${target.model}`),
     ),
   ];
@@ -419,15 +439,16 @@ export function judgementCandidates(
       optIn().find((target) => target.model === wanted.model) ??
       // A bare id that names a `limited` model is never handed to another vendor, even when that model is unusable.
       (isOptInModel(wanted.model, deps) ? undefined : usable[0]));
-  // The pinned model itself is what the ignore is checked against: off for a pin as for the lists.
+  // The pinned model itself is what the ignore and the kind's off switch are checked against: off for a pin as for
+  // the lists.
   const named = host ? { provider: host.provider, model: wanted.model } : undefined;
   if (named) {
-    return isIgnored(named, deps) ? [] : [named];
+    return servesNothing(named, deps) ? [] : [named];
   }
   const exact = wanted.provider
     ? optIn().find((target) => target.provider === wanted.provider && target.model === wanted.model)
     : undefined;
-  return exact && !isIgnored(exact, deps) ? [exact] : [];
+  return exact && !servesNothing(exact, deps) ? [exact] : [];
 }
 
 /** Which decision model would answer first right now, or null when none can (judgementCandidates). */

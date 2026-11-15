@@ -133,6 +133,8 @@ export function speechDropWords(drop: KindDrop): string {
       return BLOCK_WORDS[drop.detail as ProviderAccessReason] ?? drop.detail;
     case "model_ignored":
       return "its model is ignored";
+    case "model_off":
+      return "it is turned off for spoken replies";
     case "account_not_routable":
       return "its account is not routable";
     case "model_not_routable":

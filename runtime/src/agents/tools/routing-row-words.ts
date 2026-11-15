@@ -12,7 +12,7 @@ import type { DecidingLevel } from "../../canon/model-routability.js";
 
 /** What each level means for the row it decided, in the pages' words. */
 export const DECIDING_LEVEL_WORDS: Readonly<Record<DecidingLevel, string>> = {
-  off: "off: its provider or account is switched off, or the model is ignored",
+  off: "off: its provider or account is switched off, the model is ignored, or the operator turned it off for the kind (on the kind's page)",
   allowed: "used automatically: the operator switched this one model on for the kind",
   account: "only when picked: its account's switch for this kind is off (its Used for panel on Accounts)",
   blocked: "only when picked: the operator switched this model off for the kind (on the kind's page)",

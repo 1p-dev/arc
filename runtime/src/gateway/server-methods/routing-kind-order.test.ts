@@ -99,7 +99,7 @@ describe("a kind's order and a model's switch, over the routing RPCs", () => {
       expect(allow[2]?.message).toMatch(/operator/);
       const lift = await call("routing.model.setSwitch", { kind, modelKey: "p/m", switch: null }, agentTool);
       expect(lift[0], `${kind} lift`).toBe(false);
-      expect(readModelSwitches(kind)).toEqual({ allowed: [], blocked: ["p/m"] });
+      expect(readModelSwitches(kind)).toEqual({ allowed: [], blocked: ["p/m"], off: [] });
     }
   });
 
@@ -108,7 +108,7 @@ describe("a kind's order and a model's switch, over the routing RPCs", () => {
     expect((await call("routing.model.setSwitch", { kind: "chat", modelKey: "p/m", switch: null }, agentTool))[0]).toBe(
       true,
     );
-    expect(readModelSwitches("chat")).toEqual({ allowed: [], blocked: [] });
+    expect(readModelSwitches("chat")).toEqual({ allowed: [], blocked: [], off: [] });
   });
 
   it("refuses a request with no connection on a move that makes a model automatic", async () => {
@@ -149,5 +149,65 @@ describe("a kind's order and a model's switch, over the routing RPCs", () => {
   it("lets an agent reset a kind that has no blocks", async () => {
     setModelSwitch("judgement", "p/allowed", "always");
     expect((await call("routing.kind.reset", { kind: "judgement" }, agentTool))[0]).toBe(true);
+  });
+
+  // Frank, 2026-11-15: a model turned off for one kind, the third switch.
+  describe("turning a model off for a kind", () => {
+    it("takes off for every kind but chat, from the operator or an agent, and leaves the model's other kinds alone", async () => {
+      for (const kind of ROUTING_KINDS.filter((candidate) => candidate !== "chat")) {
+        expect(
+          (await call("routing.model.setSwitch", { kind, modelKey: " p / m ", switch: "off" }, agentTool))[0],
+        ).toBe(true);
+        expect(readModelSwitches(kind).off).toEqual(["p/m"]);
+      }
+      setModelSwitch("judgement", "q/m", "never");
+      expect((await call("routing.model.setSwitch", { kind: "judgement", modelKey: "q/m", switch: "off" }))[0]).toBe(
+        true,
+      );
+      expect(readModelSwitches("judgement")).toEqual({ allowed: [], blocked: [], off: ["p/m", "q/m"] });
+      expect(readModelSwitches("chat").off).toEqual([]);
+    });
+
+    it("refuses off for chat and says what chat has instead", async () => {
+      const reply = await call("routing.model.setSwitch", { kind: "chat", modelKey: "p/m", switch: "off" });
+      expect(reply[0]).toBe(false);
+      expect(reply[2]?.message).toMatch(/ignored/);
+      expect(readModelSwitches("chat").off).toEqual([]);
+    });
+
+    it("lets only the operator turn one back on, by any switch, and by a reset", async () => {
+      setModelSwitch("image-generation", "p/m", "off");
+      for (const back of ["never", "always", null]) {
+        const reply = await call(
+          "routing.model.setSwitch",
+          { kind: "image-generation", modelKey: "p/m", switch: back },
+          agentTool,
+        );
+        expect(reply[0]).toBe(false);
+        expect(reply[2]?.message).toMatch(/operator/);
+      }
+      expect((await call("routing.kind.reset", { kind: "image-generation" }, agentTool))[0]).toBe(false);
+      expect(readModelSwitches("image-generation").off).toEqual(["p/m"]);
+      // The operator's Turn back on: below the line, never used by itself.
+      expect(
+        (await call("routing.model.setSwitch", { kind: "image-generation", modelKey: "p/m", switch: "never" }))[0],
+      ).toBe(true);
+      expect(readModelSwitches("image-generation")).toEqual({ allowed: [], blocked: ["p/m"], off: [] });
+    });
+
+    it("is not lifted by an agent's older two-list write", async () => {
+      setModelSwitch("judgement", "p/m", "off");
+      expect(
+        (
+          await call(
+            "routing.kind.set",
+            { kind: "judgement", routable: ["p/m"], notRoutable: ["p/m", "q/m"] },
+            agentTool,
+          )
+        )[0],
+      ).toBe(true);
+      expect(readModelSwitches("judgement")).toEqual({ allowed: [], blocked: ["q/m"], off: ["p/m"] });
+      expect(readKindLists("judgement").off).toEqual(["p/m"]);
+    });
   });
 });

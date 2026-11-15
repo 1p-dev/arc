@@ -1,3 +1,4 @@
+import { turnedOffRefusal } from "../../agents/routing/kind-resolver.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { VOICE_CALL_PROVIDERS, VOICE_TUNNEL_CAPABILITY_FAST_VOICE_TOOLS } from "../../canon/voice-speech-models.js";
 import type { VoiceDetail } from "../../catalog/catalogue-format.js";
@@ -59,7 +60,12 @@ import {
   voiceConnectionStatuses,
 } from "../../voice/connection.js";
 import { getSpeakBackMode, setSpeakBackMode, SPEAK_BACK_MODE } from "../../voice/conversation-modes.js";
-import { chooseLiveVoiceProvider, liveVoiceKindOrder, liveVoiceRowAllowed } from "../../voice/live-voice-kind.js";
+import {
+  chooseLiveVoiceProvider,
+  liveVoiceKindOrder,
+  liveVoiceRowAllowed,
+  liveVoiceTurnedOff,
+} from "../../voice/live-voice-kind.js";
 import { listProviderVoices } from "../../voice/provider-voices.js";
 import { resolveRealtimeVoiceSession } from "../../voice/realtime-mode.js";
 import {
@@ -520,6 +526,14 @@ export const voiceHandlers: GatewayRequestHandlers = {
         throw new Error(
           "Voice provider setup is incomplete. Choose OpenAI or ElevenLabs for this agent, then try again.",
         );
+      }
+      // A provider the operator turned off for live calls starts no new call: the request's, the agent's own voice or
+      // fast voice's alike. A reconnect stays on the providers its call started on.
+      const turnedOff = preexistingCall
+        ? undefined
+        : [resolvedTtsProvider, resolvedSttProvider].find((provider) => liveVoiceTurnedOff(provider));
+      if (turnedOff) {
+        throw new Error(turnedOffRefusal("live-voice", turnedOff));
       }
 
       // The models: the request's, else the agent's stored one on the same

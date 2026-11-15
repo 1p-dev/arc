@@ -859,5 +859,42 @@ describe("image-generation runtime helpers", () => {
       await expect(generateImage({ cfg, prompt: "a red circle" })).rejects.toThrow(/declined/);
       expect(calls).toEqual([lead]);
     });
+
+    // Frank, 2026-11-15: a model turned off for making images serves nothing there, named or not.
+    const turningOff = (off: string[], allowed: string[] = []) => ({
+      sources: {
+        stored: () => ({ routable: [], notRoutable: [], allowed, off }),
+        providerOrder: () => [],
+        ignored: () => new Set<string>(),
+      },
+    });
+
+    it("refuses a model turned off for making images when a call names it, and calls nothing", async () => {
+      const [lead] = curatedImageModelIdsForProvider("google");
+      const calls = googleRefusing(new Set());
+
+      await expect(
+        generateImage({
+          cfg: {} as PlayerOneConfig,
+          prompt: "a red circle",
+          modelOverride: `google/${lead}`,
+          kind: turningOff([`google/${lead}`]),
+        }),
+      ).rejects.toThrow(`google/${lead} is turned off for making images`);
+      expect(calls).toEqual([]);
+    });
+
+    it("never picks a model turned off for making images by itself: the next row draws", async () => {
+      const [lead, next] = curatedImageModelIdsForProvider("google");
+      const calls = googleRefusing(new Set());
+
+      const result = await generateImage({
+        cfg: {} as PlayerOneConfig,
+        prompt: "a red circle",
+        kind: turningOff([`google/${lead}`], [`google/${next}`]),
+      });
+      expect(calls).toEqual([next]);
+      expect(result).toMatchObject({ provider: "google", model: next });
+    });
   });
 });

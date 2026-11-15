@@ -110,7 +110,7 @@ export type PurposeListRow = {
   /** A display name for a provider the catalogue has no file for. */
   label?: string;
   accountKind?: AccountKind;
-  /** The provider can serve it now and its model is not ignored. A row that cannot is still in its list, marked. */
+  /** The provider can serve it now, and its model is neither ignored nor turned off for the kind. A row that cannot is still in its list, marked. */
   usable: boolean;
   reason?: PurposeUnusableReason;
   /** The operator ignored the model: off, whichever list it is in. */
@@ -126,10 +126,15 @@ export type PurposeListRow = {
 /** The levels of the routing rule, in the order they are asked (the runtime's canon `model-routability.ts`). */
 export type DecidingLevel = "off" | "allowed" | "account" | "blocked" | "nothing";
 
-/** A kind's two lists: the routable one in the order a call picks in, and the one never picked by itself. */
+/**
+ * A kind's two lists: the routable one in the order a call picks in, and the one never picked by itself; and the rows
+ * the operator turned off for the kind, in neither.
+ */
 export type PurposeLists = {
   routable: PurposeListRow[];
   notRoutable: PurposeListRow[];
+  /** The rows turned off for the kind: they serve nothing here, picked or not, until turned back on. */
+  off?: PurposeListRow[];
   /** The operator placed at least one row. False is the default order, with nothing to reset. */
   customised: boolean;
 };

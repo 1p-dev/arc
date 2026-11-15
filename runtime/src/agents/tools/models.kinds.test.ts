@@ -159,6 +159,7 @@ beforeEach(() => {
             placed: true,
           },
         ],
+        off: [],
         customised: true,
       },
     },
@@ -241,6 +242,7 @@ describe("models list by kind", () => {
           { key: "openai-codex/gpt-image-2", usable: true },
         ],
         notRoutable: [{ key: "openai/gpt-image-2", usable: true, billing: "pay_per_use", decidedBy: "account" }],
+        off: [],
         customised: true,
       },
     };

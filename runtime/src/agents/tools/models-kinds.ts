@@ -445,7 +445,12 @@ export async function executeListKind(params: KindListParams) {
   }
   if (kind === "embedding") {
     notes.push(
-      "The first routable row is the model a new vector index is built on. An index that exists stays on its model and never moves by itself, whatever the order says.",
+      "The first routable row is the model a new vector index is built on. An index that exists stays on its model and never moves by itself, whatever the order says, even when that model is turned off.",
+    );
+  }
+  if (answer.lists && answer.lists.off.length > 0) {
+    notes.push(
+      "turnedOff = models the operator turned off for this use on its page: they serve nothing here, picked, named or by themselves, and no call of yours can use or turn them back on; the operator does that under Turned off on the page. Their other uses are not affected.",
     );
   }
   if (providers.length === 0) {
@@ -459,11 +464,12 @@ export async function executeListKind(params: KindListParams) {
     providers,
     ...(answer.configured ? { configured: answer.configured } : {}),
     ...(answer.active ? { active: answer.active } : {}),
-    // A kind with two lists: the order a call picks in, and what is kept out of it.
+    // A kind with two lists: the order a call picks in, and what is kept out of it; and the rows turned off for it.
     ...(answer.lists
       ? {
           routable: answer.lists.routable.map(listRowText),
           notRoutable: answer.lists.notRoutable.map(listRowText),
+          ...(answer.lists.off.length > 0 ? { turnedOff: answer.lists.off.map(listRowText) } : {}),
         }
       : {}),
     ...(params.format === "compact" && providers.length > 0 ? { legend: KIND_LEGEND } : {}),

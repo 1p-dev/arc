@@ -273,6 +273,11 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // (`ask_refused`). Nothing was changed.
   "outside_routing_off",
   "ask_refused",
+  // `models` allow or block on a model the operator turned off for the kind
+  // (`turned_off`): it serves nothing there, named or not, and the sentence
+  // says only the operator turns it back on, under Turned off on the kind's
+  // page. Nothing was changed.
+  "turned_off",
   // `task_spawn_worker` with `auto`: no decision model can answer, so Auto
   // cannot choose the worker's model; the sentence says to spawn without it.
   "auto_unavailable",

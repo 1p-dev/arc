@@ -23,6 +23,7 @@ import {
   shouldPromoteFallback,
   formatFallbackAttemptReason,
 } from "./model-fallback.js";
+import { setModelSwitch } from "./routing/store.js";
 import {
   makeModelFallbackCfg,
   resetModelFallbackFixture,
@@ -2075,6 +2076,41 @@ describe("runWithImageModelFallback", () => {
       ["openai", "gpt-image-1", { onPurpose: false }],
       ["google", "gemini-2.5-flash-image-preview", { onPurpose: false }],
     ]);
+  });
+
+  // Frank, 2026-11-15: a model turned off for one kind serves nothing there, the one a call names included.
+  it("refuses a model turned off for the kind when the call names it, and runs nothing", async () => {
+    // makeCfg seeds a fresh routing store, so the switch is written after it.
+    const cfg = makeCfg();
+    setModelSwitch("image-description", "openai/gpt-image-1", "off");
+    const run = vi.fn().mockResolvedValue("ok");
+
+    await expect(
+      runWithImageModelFallback({ cfg, modelOverride: "openai/gpt-image-1", kind: "image-description", run }),
+    ).rejects.toThrow("openai/gpt-image-1 is turned off for describing images");
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("passes over a model turned off for its kind and no other kind's: the next model serves", async () => {
+    const cfg = makeCfg({
+      agents: {
+        defaults: {
+          imageModel: { primary: "openai/gpt-image-1", fallbacks: ["google/gemini-2.5-flash-image-preview"] },
+        },
+      },
+    });
+    setModelSwitch("image-description", "openai/gpt-image-1", "off");
+    const described = vi.fn().mockResolvedValue("ok");
+    const result = await runWithImageModelFallback({ cfg, kind: "image-description", run: described });
+    expect(result.result).toBe("ok");
+    expect(described.mock.calls.map(([provider, model]) => `${provider}/${model}`)).toEqual([
+      "google/gemini-2.5-flash-image-preview",
+    ]);
+
+    // Reading PDFs is another kind: the same model still serves it.
+    const read = vi.fn().mockResolvedValue("ok");
+    await runWithImageModelFallback({ cfg, modelOverride: "openai/gpt-image-1", kind: "pdf-reading", run: read });
+    expect(read.mock.calls.map(([provider, model]) => `${provider}/${model}`)).toEqual(["openai/gpt-image-1"]);
   });
 });
 

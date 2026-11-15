@@ -30,7 +30,7 @@ export type PurposeListRow = {
   billing: BillingPhrase;
   /** The level that decided the row, in the canon's order: off, allowed, the account, blocked, or nothing above. */
   decidedBy: DecidingLevel;
-  /** The provider can serve it now and its model is not ignored. A row that cannot is still in its list, marked. */
+  /** The provider can serve it now, and its model is neither ignored nor turned off for the kind. A row that cannot is still in its list, marked. */
   usable: boolean;
   /** Why not, when its provider cannot serve. */
   reason?: PurposeUnusableReason;
@@ -43,6 +43,8 @@ export type PurposeListRow = {
 export type PurposeLists = {
   routable: PurposeListRow[];
   notRoutable: PurposeListRow[];
+  /** The rows the operator turned off for the kind: in neither list, serving nothing here, each with Turn back on. */
+  off: PurposeListRow[];
   /** The operator placed at least one row. False is the default order, and nothing to reset. */
   customised: boolean;
 };
@@ -75,7 +77,10 @@ function rowOf(
     ...(entry.accountKind ? { accountKind: entry.accountKind } : {}),
     billing: billingPhraseOfRow({ accountKind: entry.accountKind, keyless: entry.accountKind === undefined }),
     decidedBy: state.decidedBy,
-    usable: state.kept?.drop !== "provider_unavailable" && state.kept?.drop !== "model_ignored",
+    usable:
+      state.kept?.drop !== "provider_unavailable" &&
+      state.kept?.drop !== "model_ignored" &&
+      state.kept?.drop !== "model_off",
     ...(blocked && entry.reason ? { reason: entry.reason } : {}),
     ...(state.kept?.drop === "model_ignored" ? { ignored: true as const } : {}),
     placed: state.placed,
@@ -88,5 +93,10 @@ export function purposeLists(kind: ListedKind, order: KindOrder, providers: read
       const row = rowOf(kind, state, providers);
       return row ? [row] : [];
     });
-  return { routable: rows(order.routable), notRoutable: rows(order.notRoutable), customised: order.customised };
+  return {
+    routable: rows(order.routable),
+    notRoutable: rows(order.notRoutable),
+    off: rows(order.off),
+    customised: order.customised,
+  };
 }

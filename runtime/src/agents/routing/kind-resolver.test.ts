@@ -3,8 +3,11 @@ import {
   defaultOrder,
   describeKindDrop,
   isListedKind,
+  isTurnedOff,
+  LISTED_KIND_PAGES,
   LISTED_KINDS,
   resolveKindOrder,
+  turnedOffRefusal,
   type KindFacts,
   type KindRow,
 } from "./kind-resolver.js";
@@ -293,5 +296,71 @@ describe("a model's own switch: allowed, the account, blocked (canon order)", ()
       decidedBy: "off",
       kept: { drop: "model_ignored" },
     });
+  });
+});
+
+// Frank, 2026-11-15: "we need to have a 'turn off' or something - so you can stop it being in the 'only when you pick
+// it' list". A model's third switch for a kind, "off": in neither list, never a candidate, refused when named.
+describe("a model turned off for the kind", () => {
+  const rows = [row("a/1"), row("b/1"), row("c/1"), row("o/1", { offeredOnly: true })];
+
+  it("is in neither list and never a candidate, and is passed over as turned off", () => {
+    const order = resolveKindOrder({
+      kind: "image-generation",
+      rows,
+      stored: { routable: [], notRoutable: ["c/1"], off: ["a/1", "o/1"] },
+      facts: facts(),
+    });
+    expect(keys(order.routable)).toEqual(["b/1"]);
+    expect(keys(order.notRoutable)).toEqual(["c/1"]);
+    expect(keys(order.off)).toEqual(["a/1", "o/1"]);
+    expect(order.off.map((state) => [state.decidedBy, state.placed, state.kept])).toEqual([
+      ["off", true, { drop: "model_off" }],
+      ["off", true, { drop: "model_off" }],
+    ]);
+    expect(order.candidates.map((candidate) => candidate.key)).toEqual(["b/1"]);
+    expect(order.passedOver.map((entry) => [entry.row.key, entry.drop])).toEqual([
+      ["c/1", "model_not_routable"],
+      ["a/1", "model_off"],
+      ["o/1", "model_off"],
+    ]);
+    expect(order.customised).toBe(true);
+    expect(describeKindDrop({ drop: "model_off" })).toBe("the operator turned it off for this kind");
+  });
+
+  it("wins over an order, an allow and a kept-out account: off is the broadest level", () => {
+    const order = resolveKindOrder({
+      kind: "image-generation",
+      rows,
+      stored: { routable: ["a/1", "b/1"], notRoutable: [], allowed: ["a/1"], off: ["a/1"] },
+      facts: facts({ accountReason: (candidate) => (candidate.key === "a/1" ? "placed_not_routable" : undefined) }),
+    });
+    expect(keys(order.routable)).toEqual(["b/1", "c/1"]);
+    expect(keys(order.notRoutable)).toEqual(["o/1"]);
+    expect(keys(order.off)).toEqual(["a/1"]);
+  });
+
+  it("is only this kind's: the same rows with nothing turned off are drawn as before", () => {
+    const off = resolveKindOrder({ kind: "image-generation", rows, stored: { ...none, off: ["a/1"] }, facts: facts() });
+    const other = resolveKindOrder({ kind: "image-description", rows, stored: none, facts: facts() });
+    expect(keys(off.routable)).toEqual(["b/1", "c/1"]);
+    expect(keys(other.routable)).toEqual(["a/1", "b/1", "c/1"]);
+    expect(other.off).toEqual([]);
+  });
+
+  it("ignores a key turned off that is no longer a row, as it ignores any other stored key", () => {
+    const order = resolveKindOrder({ kind: "judgement", rows, stored: { ...none, off: ["gone/1"] }, facts: facts() });
+    expect(order.off).toEqual([]);
+    expect(order.candidates.map((candidate) => candidate.key)).toEqual(["a/1", "b/1", "c/1"]);
+  });
+
+  it("is refused by name with the way back on, and a key matches whatever its case", () => {
+    expect(isTurnedOff({ off: ["OpenAI/GPT-Image-2"] }, "openai/gpt-image-2")).toBe(true);
+    expect(isTurnedOff({}, "openai/gpt-image-2")).toBe(false);
+    const line = turnedOffRefusal("pdf-reading", "openai/gpt-6");
+    expect(line).toContain("openai/gpt-6 is turned off for reading PDFs");
+    expect(line).toContain('"Turned off"');
+    expect(line).toContain(LISTED_KIND_PAGES["pdf-reading"]);
+    expect(Object.keys(LISTED_KIND_PAGES).toSorted()).toEqual([...LISTED_KINDS].toSorted());
   });
 });

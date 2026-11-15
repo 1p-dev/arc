@@ -83,8 +83,10 @@ describe("the routable-model rule (canon): a row is a model on an account, and t
 
   it("knows the five levels, off being the caller's", () => {
     expect([...DECIDING_LEVELS]).toEqual(["off", "allowed", "account", "blocked", "nothing"]);
-    expect([...MODEL_SWITCHES]).toEqual(["always", "never"]);
+    // "off" (2026-11-15) turns a model off for one kind: the resolver and the callers read it, before this rule.
+    expect([...MODEL_SWITCHES]).toEqual(["always", "never", "off"]);
     expect(isModelSwitch("always")).toBe(true);
+    expect(isModelSwitch("off")).toBe(true);
     expect(isModelSwitch("sometimes")).toBe(false);
   });
 });

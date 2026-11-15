@@ -14,10 +14,22 @@ export const ROUTING_COPY = {
   dropHereAutomatic: "Drop here to use it automatically",
   useAutomatically: "Use automatically",
   stopAutomatically: "Only when I pick it",
-  /** A kind page's row options (`KindRowOptions`): the move across the line as an action, and the way to the row's account. */
+  /** A kind page's row options (`KindRowOptions`): the move across the line as an action. */
   stopUsingAutomatically: "Stop using automatically",
-  openAccount: "Open account",
+  /** A model turned off for one kind (`KindRowOptions`, `TurnedOffRows`): off this page, and back on into the lower list. */
+  turnedOffHeading: "Turned off",
+  turnBackOn: "Turn back on",
 } as const;
+
+/** "Making images" as it reads after "for": the first letter lower, the rest as it is ("reading PDFs"). */
+export function purposeInSentence(use: string): string {
+  return use.charAt(0).toLowerCase() + use.slice(1);
+}
+
+/** The options tile that turns a model off for one kind: "Turn off for making images". */
+export function turnOffFor(use: string): string {
+  return `Turn off for ${purposeInSentence(use)}`;
+}
 
 /** The announcement a screen reader hears after a move. */
 export function moveAnnouncement(name: string, place: "routable" | "notRoutable", position: number, count: number): string {

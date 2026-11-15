@@ -6,17 +6,24 @@
  *
  * A MODEL HAS ITS OWN SWITCH for each kind, stored apart from the kind's order
  * (a drag never sets one): "always" (the operator ALLOWED it, so it is used
- * automatically even when its account is kept out for the kind) or "never" (the
- * operator BLOCKED it, so it is only used when chosen on purpose). A model
- * nobody touched follows its account, and so does one a provider adds later.
+ * automatically even when its account is kept out for the kind), "never" (the
+ * operator BLOCKED it, so it is only used when chosen on purpose) or "off" (the
+ * operator TURNED IT OFF for the kind, so it serves nothing there, chosen on
+ * purpose or not; Frank, 2026-11-15: "a 'turn off' or something - so you can
+ * stop it being in the 'only when you pick it' list"). A model nobody touched
+ * follows its account, and so does one a provider adds later. Off is per kind:
+ * the model's other kinds are untouched. Chat has no off of its own: a chat
+ * model the operator never wants is ignored, which is off for every kind.
  *
  * What serves a call is a model on an account. {@link resolveRowRoutability} is
  * the ONE place the levels meet, so a surface never runs an account filter and
  * a model filter that disagree. The first line that answers wins:
  *
- *   1. OFF: its provider or account is switched off, or the model is ignored.
- *      It serves nothing, picked or not. This level is the availability
- *      family's (`availability.ts`) and the caller's, since it is not a place;
+ *   1. OFF: its provider or account is switched off, the model is ignored, or
+ *      the operator turned the model off for this kind. It serves nothing,
+ *      picked or not. This level is the availability family's
+ *      (`availability.ts`) and the caller's (the kind resolver reads the "off"
+ *      switch, `agents/routing/kind-resolver.ts`), since it is not a place;
  *      {@link DecidingLevel} names it so a row can say it decided.
  *   2. ALLOWED: the operator allowed this model: automatic, even when its
  *      account is kept out for the kind.
@@ -34,7 +41,8 @@
  * The switch is the operator's alone. Unlike an account's, it is never decided
  * on the operator's behalf. Moving a model UP makes per-token use possible, so
  * an agent may not do it (it can ask: `models` action `ask_pin`, for a pin on
- * one); blocking is free.
+ * one); blocking is free, and so is turning one off. Turning one back on is the
+ * operator's, on the kind's page.
  *
  * It still serves when it is chosen on purpose: a chat pinned to it, a model
  * named in one call, the first model of a rule the operator wrote.
@@ -43,8 +51,11 @@
 import type { NotRoutableReason } from "./account-routability.js";
 import type { RoutingKind } from "./routing-kinds.js";
 
-/** A model's own switch: allowed ("always") or blocked ("never"). A model nobody touched has none. */
-export const MODEL_SWITCHES = ["always", "never"] as const;
+/**
+ * A model's own switch for a kind: allowed ("always"), blocked ("never") or
+ * turned off ("off"). A model nobody touched has none.
+ */
+export const MODEL_SWITCHES = ["always", "never", "off"] as const;
 export type ModelSwitch = (typeof MODEL_SWITCHES)[number];
 
 export function isModelSwitch(value: unknown): value is ModelSwitch {
@@ -84,7 +95,8 @@ export type NotRoutableDropReason = "account_not_routable" | "model_not_routable
  * account level's answer for the row's provider and kind (absent: routable),
  * `allowedModels` and `blockedModels` the operator's switches for the kind, as
  * `provider/model` keys (a kind whose rows are not models keys them as its
- * resolver does). Off is the caller's, before this.
+ * resolver does). Off is the caller's, before this: a model switched "off" for
+ * the kind never reaches it.
  */
 export function resolveRowRoutability(params: {
   kind: RoutingKind;

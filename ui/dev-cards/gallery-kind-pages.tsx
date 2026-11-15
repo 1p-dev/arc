@@ -36,10 +36,16 @@ const row = (r: Partial<PurposeListRow> & Pick<PurposeListRow, "key" | "provider
   ...r,
 });
 
-type Lists = { routable: PurposeListRow[]; notRoutable: PurposeListRow[]; customised: boolean };
-const lists = (routable: PurposeListRow[], notRoutable: PurposeListRow[] = [], customised = false): Lists => ({
+type Lists = { routable: PurposeListRow[]; notRoutable: PurposeListRow[]; off: PurposeListRow[]; customised: boolean };
+const lists = (
+  routable: PurposeListRow[],
+  notRoutable: PurposeListRow[] = [],
+  customised = false,
+  off: PurposeListRow[] = [],
+): Lists => ({
   routable,
   notRoutable,
+  off,
   customised,
 });
 
@@ -71,6 +77,12 @@ const KINDS: Record<string, Lists> = {
       row({ key: "xai/grok-image", provider: "xai", id: "grok-image", name: "Grok image", accountKind: "api", billing: "pay_per_use", usable: false, reason: "not-connected" }),
     ],
     [row({ key: "openai/gpt-image-1", provider: "openai", id: "gpt-image-1", name: "gpt-image-1", label: "OpenAI API key", accountKind: "api", billing: "pay_per_use", decidedBy: "account" })],
+    true,
+    // Turned off for making images (Frank, 2026-11-15): in neither list, at the foot of the page.
+    [
+      row({ key: "openai/dall-e-3", provider: "openai", id: "dall-e-3", name: "DALL·E 3", label: "OpenAI API key", accountKind: "api", billing: "pay_per_use", decidedBy: "off", usable: false, placed: true }),
+      row({ key: "google/imagen-4", provider: "google", id: "imagen-4", name: "Imagen 4", label: "Google AI", accountKind: "subscription", billing: "plan_can_cost_extra", decidedBy: "off", usable: false, placed: true }),
+    ],
   ),
   "image-description": lists(
     [
@@ -145,7 +157,7 @@ function applyWrite(method: string, p: Record<string, unknown>) {
   const kind = p.kind as string;
   const state = KINDS[kind];
   if (!state) return;
-  const all = [...state.routable, ...state.notRoutable];
+  const all = [...state.routable, ...state.notRoutable, ...state.off];
   const byKey = new Map(all.map((r) => [r.key, r]));
   if (method === "routing.kind.reset") {
     KINDS[kind] = structuredClone(INITIAL[kind]);
@@ -154,7 +166,7 @@ function applyWrite(method: string, p: Record<string, unknown>) {
   if (method === "routing.kind.order.set") {
     const order = (p.order as string[]).filter((key) => byKey.has(key));
     const rest = state.routable.filter((r) => !order.includes(r.key));
-    KINDS[kind] = { routable: [...order.map((key) => byKey.get(key)!), ...rest], notRoutable: state.notRoutable, customised: true };
+    KINDS[kind] = { ...state, routable: [...order.map((key) => byKey.get(key)!), ...rest], customised: true };
     return;
   }
   if (method === "routing.model.setSwitch") {
@@ -163,10 +175,13 @@ function applyWrite(method: string, p: Record<string, unknown>) {
     if (!moved) return;
     const routable = state.routable.filter((r) => r.key !== key);
     const notRoutable = state.notRoutable.filter((r) => r.key !== key);
+    const off = state.off.filter((r) => r.key !== key);
     KINDS[kind] =
-      p.switch === "never"
-        ? { routable, notRoutable: [...notRoutable, { ...moved, decidedBy: "blocked" }], customised: true }
-        : { routable: [...routable, { ...moved, decidedBy: p.switch === "always" ? "allowed" : "nothing" }], notRoutable, customised: true };
+      p.switch === "off"
+        ? { routable, notRoutable, off: [...off, { ...moved, decidedBy: "off", usable: false }], customised: true }
+        : p.switch === "never"
+          ? { routable, notRoutable: [...notRoutable, { ...moved, decidedBy: "blocked", usable: true }], off, customised: true }
+          : { routable: [...routable, { ...moved, decidedBy: p.switch === "always" ? "allowed" : "nothing" }], notRoutable, off, customised: true };
   }
 }
 

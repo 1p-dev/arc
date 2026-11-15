@@ -242,6 +242,23 @@ describe("the Decision Models lists", () => {
     expect((refused as JudgementError).message).not.toContain("is connected");
   });
 
+  // Frank, 2026-11-15: a model turned off for one kind serves nothing there, picked or not.
+  it("never picks a model turned off for decisions, and refuses a pin on it, by key or bare id, with the way back on", async () => {
+    const off = { kindLists: () => ({ routable: [], notRoutable: [], off: [`${LEAD}/judge-a-lead`] }) };
+    expect(order(off)).toEqual([`${OTHER}/judge-b-lead`]);
+    expect(order(off, { model: `${LEAD}/judge-a-lead` })).toEqual([]);
+    for (const model of [`${LEAD}/judge-a-lead`, "judge-a-lead"]) {
+      const refused = await judge({ state, questions, model }, two(off)).catch((error: unknown) => error);
+      expect(refused).toBeInstanceOf(JudgementError);
+      expect((refused as JudgementError).kind).toBe("invalid_request");
+      expect((refused as JudgementError).message).toContain(`${LEAD}/judge-a-lead is turned off for decisions`);
+      expect((refused as JudgementError).message).toContain("Decision Models");
+    }
+    // An unpinned call answers on the next row, and a pin on another model of the same provider still runs.
+    expect(await judge({ state, questions }, two(off))).toMatchObject({ provider: OTHER });
+    expect(order(off, { model: `${LEAD}/judge-a-newer` })).toEqual([`${LEAD}/judge-a-newer`]);
+  });
+
   it("is what the judge calls", async () => {
     const result = await judge(
       { state, questions },
