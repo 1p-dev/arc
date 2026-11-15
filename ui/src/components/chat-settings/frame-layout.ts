@@ -37,48 +37,56 @@ export const FRAME_PHONE =
 export const RAIL = "flex w-56 shrink-0 flex-col gap-5 overflow-y-auto bg-sidebar px-3 pb-4 pt-6";
 
 /**
- * A section's title in the rail: the sidebar chat list's headings (12px medium in the muted tone, on the rows' 9px
- * inset, 10px above and 4px below; `SIDEBAR_GROUP_HEADER` and `SIDEBAR_GROUP_HEADING` in
- * sidebar/recent-chats/list-classes.ts) without their hover, since a title here is not a control.
+ * The rail's menu, flat (Frank, 2026-11-16: "bit too spacious vertically", then the sections' pages moved into tabs
+ * over the pane): one list of items, This chat's, then the All chats line, then All chats', with no titles and no
+ * sub-lists. Its rows are 32px (`RAIL_ROW`), as the sidebar's chat rows and the admin rail's items, over the Tabs `rail`
+ * variant's 34px, 2px apart (the `rail` list).
+ */
+export const RAIL_LIST = "flex flex-col";
+export const RAIL_ROW = "h-8";
+
+/**
+ * A group's title in a rail, as the Add account dialog's chooser draws its groups: the sidebar chat list's headings
+ * (12px medium in the muted tone, on the rows' 9px inset, 10px above and 4px below; `SIDEBAR_GROUP_HEADER` and
+ * `SIDEBAR_GROUP_HEADING` in sidebar/recent-chats/list-classes.ts) without their hover, since a title is not a control.
  */
 export const RAIL_SECTION_TITLE =
   "px-[9px] pb-1 pt-2.5 text-xs font-medium leading-4 tracking-[0.01em] text-muted-foreground";
 
 /**
- * A titled section's pages in the rail: 12px in from the title, so they read as its sub-list (Frank, 2026-11-15:
- * "make settings, history, pinned, add move right a little so it's known it's a sub list"). A step of the spacing
- * scale with no guide line, as the sidebar draws nothing between a heading and its rows. Pages with no title over
- * them (an area of one section, a lone page) stay on the rail's edge.
- */
-export const RAIL_SECTION_PAGES = "pl-3";
-
-/**
  * The line over All chats in the rail (`LabelledDivider`, "All chats"), where the one list goes from this chat's
- * settings to those for every chat: on the rows' 9px text inset, 8px more above it than the 12px between sections, so
- * it reads as the break in the list it is.
+ * settings to those for every chat: on the rows' 9px text inset, with 8px of air above and below it.
  */
-export const RAIL_AREA_LINE = "mt-2 px-[9px]";
+export const RAIL_AREA_LINE = "py-2 px-[9px]";
 
-/** The phone's header: the title row, then the rows of pages. */
+/** The phone's header: the title row, then the menu's rows. */
 export const PHONE_HEADER = "shrink-0 bg-background pt-4";
 
 /**
- * The phone's tabs: one row per section, its title in a column at the left as the row's label and its pages as the
- * house's underline tabs beside it, every row in view (no strip that hides pages off its edge), one hairline under
- * them all. Each tab's ring is drawn inside it, which a row would clip.
+ * The phone's menu: a row of the house's underline tabs per area, This chat's, then the All chats line, then All
+ * chats', every item in view, one hairline under them all. A row too narrow for its items scrolls sideways on its own
+ * (the tab list's `overflow-x-auto`), never the sheet. Each tab's ring is drawn inside it, which a row would clip.
  */
 export const PHONE_SECTIONS = "mt-2 border-b border-border px-4";
-export const PHONE_SECTION_ROW_TITLED = "grid grid-cols-[6.5rem_minmax(0,1fr)] items-end gap-x-3";
-export const PHONE_SECTION_ROW = "grid grid-cols-1";
-export const PHONE_SECTION_TITLE = "truncate py-3 text-xs font-medium leading-5 text-muted-foreground";
-/** The line over All chats on a phone, between the rows: 12px above it and 4px below, over the row of its pages. */
-export const PHONE_AREA_LINE = "pb-1 pt-3";
 export const PHONE_STRIP = "w-auto border-b-0";
-/** On a phone, the line at the top of the pane that says what the open page applies to, over the page's body. */
-export const PHONE_SCOPE = "shrink-0 px-4 pt-4 text-xs leading-4 text-muted-foreground";
+/** The line over All chats on a phone, between the 44px rows: 8px above it and 4px below, over the row of its items. */
+export const PHONE_AREA_LINE = "pb-1 pt-2";
 /** A strip tab is 44px tall, the phone's touch target (12px above and below its 20px line). */
 export const PHONE_STRIP_TAB =
   "pt-3 focus-visible:outline focus-visible:outline-offset-[-2px] focus-visible:ring-0 focus-visible:ring-offset-0";
+
+/** On a phone, the line at the top of the pane that says what the open page applies to, over the page's body. */
+export const PHONE_SCOPE = "shrink-0 px-4 pt-4 text-xs leading-4 text-muted-foreground";
+
+/**
+ * The open item's pages as tabs, in the pane's header under its title (Frank, 2026-11-16: "into the sticky header"):
+ * the house's strip (`ResponsiveTabHeader`), on the pane's tone rather than its card tone, on the pane's inset rather
+ * than the page gutter, its hairline the pane's width and its first tab's text on the title's edge. The header does
+ * not scroll; the body scrolls under it behind its fade.
+ */
+export const PANE_TABS_DESKTOP = "mt-3 shrink-0 bg-background pl-8 pr-6";
+export const PANE_TABS_PHONE = "mt-2 shrink-0 bg-background px-4";
+export const PANE_TABS_ROW = "-ml-2.5 sm:-ml-4";
 
 /**
  * Every scroller in the frame (the open tab's body, a step's body) paints the pane's own opaque tone. Chrome keeps LCD

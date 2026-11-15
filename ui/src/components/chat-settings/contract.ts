@@ -22,18 +22,21 @@ export type ChatSettingsPageProps = {
 /** What `appliesTo` is asked about: the same facts a page is given. */
 export type ChatSettingsChat = ChatSettingsPageProps;
 
-/** One page of the modal: what the pane shows when its item in the side menu is chosen. */
+/** One page of the modal: what the pane shows when its tab, or its item in the side menu, is chosen. */
 export type ChatSettingsPage = {
   /**
    * The page's place in its section's address (`?settings=<section>/<page>`): lower-case words joined by hyphens,
    * never changed once a link may exist, and unique in its section.
    */
   id: string;
-  /** The page's item in the side menu, a short word under its section's title ("Settings", "History"). */
+  /**
+   * The page's tab over the pane, a short word under its section's title ("Settings", "History"); in an area of one
+   * section (All chats), its item in the side menu ("Display").
+   */
   label: string;
   /**
    * What the page shows. A lazy component (`lazyWithRetry`, never plain `React.lazy`) keeps its code out of the chat
-   * page until the page opens; the frame waits for it. The frame titles the pane (the section, then the page), so a
+   * page until the page opens; the frame waits for it. The frame titles the pane and draws the section's tabs, so a
    * page starts with its own content and does not repeat its name as its first heading; its groups are `h3`s
    * (`SubsectionHeader`), under the dialog's title.
    */
@@ -43,21 +46,21 @@ export type ChatSettingsPage = {
 };
 
 /**
- * One section of the modal's side menu: a title the person cannot click, with its pages listed under it as the
- * items they choose (Frank, 2026-11-13: "make the side menu not clickable (they're just titles) with sub pages/tabs
- * under them"). Adding a page is adding one entry to a section's `pages`, and adding a section one entry to its
- * area's `sections` in `tabs.ts`; the frame is not edited.
+ * One section of the modal: one item in its side menu, named by its label, whose pages are tabs in the pane's header
+ * under the section's title ("Compaction", then "Settings | History"; Frank, 2026-11-16: "move settings / history
+ * pinned/add into tabs on the right for those pages"). In an area with `pagesInMenu` (All chats), the section's pages
+ * are the menu's items instead (`menuItems`). Adding a page is adding one entry to a section's `pages`, and adding a
+ * section one entry to its area's `sections` in `tabs.ts`; the frame is not edited.
  *
- * A section whose pages all do not apply is left out. A section showing one page is one item, named by the
- * section's label, with no title over it (so a read-only chat's Pinned items, which has only its list, reads
- * "Pinned items" and not "Pinned" under a title of the same name). Section ids are unique across the areas.
+ * A section whose pages all do not apply is left out. A section showing one page has no tabs (so a read-only chat's
+ * Pinned items, which has only its list, is that list under "Pinned items"). Section ids are unique across the areas.
  */
 export type ChatSettingsSection = {
   /** The section's place in the address (`?settings=<section>` opens its first page). Rules as for a page's id. */
   id: string;
-  /** The section's title, a short noun that never uses the bare word "Pin" (which means pinning a chat to the sidebar). */
+  /** The section's item and title, a short noun that never uses the bare word "Pin" (which pins a chat to the sidebar). */
   label: string;
-  /** Its pages, in the order the menu lists them; the first that applies is the one the section opens on. */
+  /** Its pages, in the order its tabs list them; the first that applies is the one the section opens on. */
   pages: readonly ChatSettingsPage[];
   /** Ids the section was addressed by before, so a link already sent still opens it (`?settings=pinned-items`). */
   formerIds?: readonly string[];
@@ -67,8 +70,7 @@ export type ChatSettingsSection = {
  * One of the modal's two groups of pages, listed one after the other in its side menu: This chat, the settings for the
  * chat it was opened from, then a labelled line and All chats, the settings for every chat (Frank, 2026-11-13: "two
  * sections, all chats, this chat"; 2026-11-16: "no more 'all chats \ this chat' switch ... a single list with a divider
- * showing the change"). An area holds sections; an area of one section has its pages directly under it, with no
- * section title.
+ * showing the change"). An area holds sections, each one item in the menu, or with `pagesInMenu` each page one.
  */
 export type ChatSettingsArea = {
   /** The area's own id (never in the address, which names a section). */
@@ -82,6 +84,11 @@ export type ChatSettingsArea = {
    * chat's own settings to wider ones (All chats). This chat, which heads the list, has none.
    */
   dividerAbove?: boolean;
+  /**
+   * Its pages are the menu's items, each titled "<section> › <page>" ("All chats › Display"), rather than each section
+   * being one item with its pages as tabs over the pane: All chats, one section whose pages are each a page of their own.
+   */
+  pagesInMenu?: boolean;
   /**
    * Its settings belong to the chat the modal was opened from (This chat), so the new chat page, which has no chat
    * yet, is not shown the area at all and opens on the others (Frank, 2026-11-15: a settings cog on the new chat page).

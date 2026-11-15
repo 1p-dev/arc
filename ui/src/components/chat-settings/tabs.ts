@@ -5,8 +5,8 @@ import { MESSAGES_SECTION } from "./messages/messages-section";
 import { PINNED_ITEMS_SECTION } from "./pinned/pinned-section";
 
 /**
- * The areas of the chat settings modal, in the order its side menu lists them as one list, each with its sections,
- * each section a title over its pages (see `contract.ts`). A page is added by one entry in its section's `pages`: its
+ * The areas of the chat settings modal, in the order its side menu lists them as one flat list, each with its
+ * sections, each section one item whose pages are tabs over the pane (see `contract.ts`). A page is added by one entry in its section's `pages`: its
  * id, its label, its component (a lazy one, through `lazyWithRetry`, keeps its code out of the chat page) and
  * `appliesTo`; a section by one entry in its area's `sections`. The frame (`ChatSettingsDialog`) and the address
  * (`useChatSettingsRoute`) read this list and nothing else about the pages.
@@ -30,6 +30,7 @@ export const CHAT_SETTINGS_AREAS: readonly ChatSettingsArea[] = [
     label: "All chats",
     description: "These apply to every chat.",
     dividerAbove: true,
+    pagesInMenu: true,
     sections: [ALL_CHATS_SECTION],
   },
 ];

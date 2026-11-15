@@ -7,10 +7,11 @@
 import { describe, expect, it } from "vitest";
 import {
   applicableAreas,
-  pageItemLabel,
-  pagePlace,
+  assistPlace,
+  menuItemAddress,
+  menuItemOf,
+  menuItems,
   resolvePage,
-  sectionHasTitle,
 } from "@/components/chat-settings/chat-settings-address";
 import type { ChatSettingsArea, ChatSettingsPage } from "@/components/chat-settings/contract";
 import { CHAT_SETTINGS_AREAS, CHAT_SETTINGS_OPENS_ON } from "@/components/chat-settings/tabs";
@@ -24,7 +25,7 @@ const page = (id: string, appliesTo: ChatSettingsPage["appliesTo"] = () => true)
 });
 
 const AREAS: ChatSettingsArea[] = [
-  { id: "all", label: "All chats", description: "", sections: [{ id: "all", label: "All chats", pages: [page("display"), page("messages")] }] },
+  { id: "all", label: "All chats", description: "", pagesInMenu: true, sections: [{ id: "all", label: "All chats", pages: [page("display"), page("messages")] }] },
   {
     id: "chat",
     label: "This chat",
@@ -87,20 +88,39 @@ describe("what a chat is shown", () => {
     expect(resolvePage(none, "x", "chat")).toBeNull();
   });
 
-  it("titles a section of pages in an area of sections, and nothing else", () => {
-    const [all, chat] = applicableAreas(AREAS, READER);
-    // All chats is one section: its pages stand directly under the area.
-    expect(sectionHasTitle(all, all.sections[0])).toBe(false);
-    expect(sectionHasTitle(chat, chat.sections[0])).toBe(true);
-    // A read-only chat's Pinned items has one page: one item, named by the section, with no title.
-    expect(sectionHasTitle(chat, chat.sections[1])).toBe(false);
-    expect(pageItemLabel(chat.sections[1], chat.sections[1].pages[0])).toBe("Pinned items");
-    expect(pageItemLabel(chat.sections[0], chat.sections[0].pages[1])).toBe("History");
-    expect(pagePlace(chat.sections[0], chat.sections[0].pages[1])).toEqual(["Compaction", "History"]);
-    expect(pagePlace(chat.sections[1], chat.sections[1].pages[0])).toEqual(["Pinned items"]);
-    // All chats' pages keep the area's name in their place, as there is no choice of area to say it: All chats ›
-    // Messages reads apart from This chat's Messages (Frank, 2026-11-16: one list, no switch).
-    expect(pagePlace(all.sections[0], all.sections[0].pages[1])).toEqual(["All chats", "Messages"]);
+  it("makes each section of This chat one menu item, its pages tabs, and each page of All chats one item", () => {
+    // Frank, 2026-11-16: "move settings / history pinned/add into tabs on the right for those pages".
+    const [all, chat] = applicableAreas(AREAS, WRITER);
+    const items = (area: ChatSettingsArea) => menuItems(area).map((item) => [item.key, item.label, item.pages.map((entry) => entry.id), item.place]);
+    expect(items(chat)).toEqual([
+      ["compaction", "Compaction", ["settings", "history"], ["Compaction"]],
+      ["pinned", "Pinned items", ["items", "add"], ["Pinned items"]],
+    ]);
+    // All chats' pages are its items (`pagesInMenu`), and keep the area's name in their place, so All chats ›
+    // Messages reads apart from This chat's Messages.
+    expect(items(all)).toEqual([
+      ["all/display", "Display", ["display"], ["All chats", "Display"]],
+      ["all/messages", "Messages", ["messages"], ["All chats", "Messages"]],
+    ]);
+  });
+
+  it("finds the item that holds a page, the address an item opens, and the place the site assistant hears", () => {
+    const areas = applicableAreas(AREAS, WRITER);
+    const open = (requested: string) => resolvePage(areas, requested, "chat")!;
+    const history = open("compaction/history");
+    expect(menuItemOf(history.area, history.section, history.page)?.key).toBe("compaction");
+    const messages = open("all/messages");
+    expect(menuItemOf(messages.area, messages.section, messages.page)?.key).toBe("all/messages");
+    expect(menuItemAddress(areas, "pinned")).toBe("pinned/items");
+    expect(menuItemAddress(areas, "all/messages")).toBe("all/messages");
+    expect(menuItemAddress(areas, "no-such-item")).toBeNull();
+    expect(assistPlace(history.area, history.section, history.page)).toEqual(["This chat", "Compaction", "History"]);
+    expect(assistPlace(messages.area, messages.section, messages.page)).toEqual(["All chats", "Messages"]);
+    // A read-only chat's Pinned items has one page: no tabs, and its place is the section alone.
+    const reader = applicableAreas(AREAS, READER);
+    const pinned = resolvePage(reader, "pinned", "chat")!;
+    expect(menuItemOf(pinned.area, pinned.section, pinned.page)?.pages).toHaveLength(1);
+    expect(assistPlace(pinned.area, pinned.section, pinned.page)).toEqual(["This chat", "Pinned items"]);
   });
 });
 
@@ -111,11 +131,13 @@ describe("the modal's own list", () => {
       CHAT_SETTINGS_AREAS.map((area) => [
         area.label,
         area.dividerAbove === true,
+        area.pagesInMenu === true,
         area.sections.map((section) => [section.id, section.label, section.pages.map((entry) => `${entry.id}:${entry.label}`)]),
       ]),
     ).toEqual([
       [
         "This chat",
+        false,
         false,
         [
           ["compaction", "Compaction", ["settings:Settings", "history:History"]],
@@ -123,7 +145,7 @@ describe("the modal's own list", () => {
           ["messages", "Messages", ["agents:Between agents"]],
         ],
       ],
-      ["All chats", true, [["all", "All chats", ["display:Display", "security:Security", "messages:Messages", "voice:Voice"]]]],
+      ["All chats", true, true, [["all", "All chats", ["display:Display", "security:Security", "messages:Messages", "voice:Voice"]]]],
     ]);
   });
 

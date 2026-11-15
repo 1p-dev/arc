@@ -5,9 +5,9 @@
  *   node dev-cards/gallery-chat-settings.shoot.mjs http://127.0.0.1:3431 ../.local/chat-settings-shots
  *
  * It writes, light and dark where it says so: the bar with the gear, the actions menu with its item, the information
- * panel with its link, the modal's pages (one list: This chat's Compaction › Settings and History, Pinned items › Pinned
- * and Add, then the All chats line and Display, Messages and Voice; the rail on a desktop and a row per section on a
- * phone), a clamped value, idle not
+ * panel with its link, the modal's pages (one flat list: This chat's Compaction, its Settings and History tabs, Pinned
+ * items, its Pinned and Add tabs, then the All chats line and Display, Messages and Voice; the rail on a desktop and a
+ * row per area on a phone), a clamped value, idle not
  * applying, idle with the timer's checks, a brand-new chat, a channel that shows part of the history, a chat in a mode
  * that manages its own context, a past compaction opened, "Compact now" in progress, a read-only chat, the chat's own
  * compaction result opened for each thing that can start a compaction (gallery-compaction-result.tsx), and the phone's
@@ -329,20 +329,16 @@ try {
   });
   await strip.close();
 
-  // The rail: the arrow keys move through the pages of both sections, over the title between them, and the pane follows.
+  // The rail: one flat list; the arrow keys move through the items, across the All chats line, and the pane follows.
   const rail = await openModal(keys);
   const railDialog = rail.locator("[data-chat-settings-dialog]");
-  await railDialog.getByRole("tab", { name: "History" }).focus();
+  await railDialog.getByRole("tab", { name: "Compaction" }).focus();
   await rail.keyboard.press("ArrowDown");
   await sleep(200);
-  result.checks.arrowDownCrossesToPinnedItems =
-    (await focusedName(rail)) === "Pinned" &&
-    (await railDialog.locator("[data-chat-settings-pane-title]").textContent()) === "Pinned itemsPinned";
-  await rail.keyboard.press("ArrowUp");
-  await sleep(200);
-  result.checks.arrowUpCrossesBack = (await railDialog.locator("[data-chat-settings-pane-title]").textContent()) === "CompactionHistory";
-  // One list: This chat's Messages, then down across the All chats line to Display.
-  await railDialog.getByRole("tablist", { name: "Messages" }).getByRole("tab").focus();
+  result.checks.arrowDownOpensPinnedItems =
+    (await focusedName(rail)) === "Pinned items" &&
+    (await railDialog.locator("[data-chat-settings-pane-title]").textContent()) === "Pinned items";
+  await rail.keyboard.press("ArrowDown");
   await rail.keyboard.press("ArrowDown");
   await sleep(300);
   result.checks.arrowDownCrossesTheLineToDisplay =

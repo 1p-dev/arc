@@ -6,12 +6,24 @@ import { PANEL_BAND_BUTTON } from "@/components/panels/panel-controls-slot";
 import { ShellTouchReach } from "@/components/shell/corner-segments";
 import { useSurface } from "@/hooks/use-surface";
 import { cn } from "@/lib/utils";
-import { pagePlace, resolvePage } from "./chat-settings-address";
+import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
+import { assistPlace, menuItemAddress, menuItemOf, pageAddress, resolvePage } from "./chat-settings-address";
 import { takeChatSettingsOpener } from "./chat-settings-opener";
 import { ChatSettingsNav } from "./ChatSettingsNav";
 import { LoadingLine } from "./LoadingLine";
 import type { ChatSettingsArea, ChatSettingsChat } from "./contract";
-import { BODY_DESKTOP, BODY_PHONE, FRAME_DESKTOP, FRAME_PHONE, PHONE_HEADER, PHONE_SCOPE, RAIL } from "./frame-layout";
+import {
+  BODY_DESKTOP,
+  BODY_PHONE,
+  FRAME_DESKTOP,
+  FRAME_PHONE,
+  PANE_TABS_DESKTOP,
+  PANE_TABS_PHONE,
+  PANE_TABS_ROW,
+  PHONE_HEADER,
+  PHONE_SCOPE,
+  RAIL,
+} from "./frame-layout";
 
 /** The frame's close: the band's 32px round button, with the floating row's touch reach on a touch screen. */
 function CloseButton() {
@@ -26,22 +38,24 @@ function CloseButton() {
 }
 
 /**
- * The frame of the chat settings modal: the dialog, its title, its side menu, one list of the areas' sections and
- * their pages (`ChatSettingsNav`: This chat's, then a line and All chats'), and the open page's body. It knows
- * nothing about any page but what the contract says (`contract.ts`): it draws one item per page of every area the
- * chat is shown, mounts the open page's component with the chat's session key, whether the chat is read-only and, on
- * the new chat page, the agent, and nothing else. The areas, and which page is open, come from the caller
- * (`ChatSettingsButton` reads them from the list in `tabs.ts` and the address).
+ * The frame of the chat settings modal: the dialog, its title, its side menu, one flat list of the areas' items
+ * (`ChatSettingsNav`: This chat's, then a line and All chats'), and the open item's pane. It knows nothing about any
+ * page but what the contract says (`contract.ts`): it mounts the open page's component with the chat's session key,
+ * whether the chat is read-only and, on the new chat page, the agent, and nothing else. The areas, and which page is
+ * open, come from the caller (`ChatSettingsButton` reads them from the list in `tabs.ts` and the address).
  *
- * On a desktop it is a large dialog with the menu down a rail on its left and over its pane the open page's place
- * (its section, then the page: "Compaction › History", "All chats › Messages") above the line that says what the
- * page applies to ("These apply to this chat only."); on a phone, a sheet with a row of tabs per section under its
- * title, the line at the top of the pane (`frame-layout.ts`). Both are one tree, so a window that crosses the
- * breakpoint keeps the open page's state.
+ * The pane's header, which does not scroll, holds the open item's title ("Compaction", "All chats › Messages",
+ * This chat's "Messages"), the line that says what the page applies to ("These apply to this chat only."), and, for
+ * an item of several pages, those pages as the house's strip of tabs (`ResponsiveTabHeader`: "Settings | History",
+ * "Pinned | Add"; Frank, 2026-11-16: "move settings / history pinned/add into tabs on the right for those pages ...
+ * into the sticky header"). The body scrolls under it, behind its fade. On a desktop it is a large dialog with the
+ * menu down a rail on its left; on a phone, a sheet with a row of tabs per area under its title, the line and the
+ * page's tabs at the top of the pane (`frame-layout.ts`). Both are one tree, so a window that crosses the breakpoint
+ * keeps the open page's state.
  *
- * Radix gives the dialog its focus trap, Escape and the title and description that name it, and the pages their
- * tab roles; the menu gives the keyboard one list across the sections. Focus goes to the open page's item as the
- * modal opens and back to the control that opened it as it closes.
+ * Radix gives the dialog its focus trap, Escape and the title and description that name it, and the menu its tab
+ * roles; the menu gives the keyboard one list across the areas. Focus goes to the open item as the modal opens and
+ * back to the control that opened it as it closes.
  */
 export function ChatSettingsDialog({
   chat,
@@ -75,11 +89,36 @@ export function ChatSettingsDialog({
   const active = resolvePage(areas, activePage, opensOn);
   if (!active) return null;
   const ActivePage = active.page.component;
-  // The page's place in words: its section, then the page, or the section alone when it shows one page.
-  const place = pagePlace(active.section, active.page);
+  const item = menuItemOf(active.area, active.section, active.page);
+  if (!item) return null;
+  // The open item's place in words, the pane's title: "Compaction", "All chats › Display".
+  const place = item.place;
   const titled = place.length > 1;
-  // For the site assistant, the area as well, once.
-  const where = place[0] === active.area.label ? place : [active.area.label, ...place];
+  // Its pages as tabs in the pane's header, when it has more than one.
+  const pageTabs =
+    item.pages.length > 1 ? (
+      <ResponsiveTabHeader
+        role="navigation"
+        aria-label={`${item.label} pages`}
+        data-chat-settings-page-tabs
+        className={wide ? PANE_TABS_DESKTOP : PANE_TABS_PHONE}
+        tabsClassName={PANE_TABS_ROW}
+      >
+        {item.pages.map((page) => {
+          const address = pageAddress(item.section, page);
+          return (
+            <ResponsiveTab
+              key={page.id}
+              active={page === active.page}
+              data-chat-settings-page={address}
+              onClick={() => onSelectPage(address)}
+            >
+              {page.label}
+            </ResponsiveTab>
+          );
+        })}
+      </ResponsiveTabHeader>
+    ) : null;
 
   return (
     <Dialog
@@ -93,7 +132,7 @@ export function ChatSettingsDialog({
         data-chat-settings-dialog
         data-chat-settings-layout={wide ? "rail" : "sheet"}
         // The site assistant's location marker for a new modal (building-page-assistant), naming the page on screen.
-        data-assist-surface={["Chat settings", ...where].join(" › ")}
+        data-assist-surface={["Chat settings", ...assistPlace(active.area, active.section, active.page)].join(" › ")}
         data-chat-settings-area={active.area.id}
         className={wide ? FRAME_DESKTOP : FRAME_PHONE}
         // Focus goes to the open page's item. Left to Radix it lands on the tab panel, the first tab stop when the
@@ -111,8 +150,11 @@ export function ChatSettingsDialog({
         }}
       >
         <Tabs
-          value={active.address}
-          onValueChange={onSelectPage}
+          value={item.key}
+          onValueChange={(key) => {
+            const address = menuItemAddress(areas, key);
+            if (address) onSelectPage(address);
+          }}
           orientation={wide ? "vertical" : "horizontal"}
           className={cn("flex min-h-0 min-w-0 flex-1", wide ? "flex-row" : "flex-col")}
         >
@@ -124,16 +166,15 @@ export function ChatSettingsDialog({
               </DialogTitle>
               {wide ? null : <CloseButton />}
             </div>
-            <ChatSettingsNav areas={areas} activeAddress={active.address} wide={wide} activeTriggerRef={activeTriggerRef} />
+            <ChatSettingsNav areas={areas} activeItem={item.key} wide={wide} activeTriggerRef={activeTriggerRef} />
           </div>
           <div data-chat-settings-pane className="flex min-h-0 min-w-0 flex-1 flex-col">
             {wide ? (
               <div className="flex shrink-0 items-start justify-between gap-4 pl-8 pr-6 pt-5">
                 <div className="min-w-0">
-                  {/* The open page's place over its pane, as a page's title over a page (the section, then the page); on
-                      a phone the rows under the title say it. Hidden from assistive technology, which already hears it
-                      as the section's tab list, the tab and the panel's name, so the headings run Chat settings (h2),
-                      then the menu's titles and the page's own groups (h3). */}
+                  {/* The open item's title over its pane ("Compaction", "All chats › Display"); on a phone the menu's
+                      rows say it. Hidden from assistive technology, which already hears it as the menu's tab and the
+                      panel's name, so the headings run Chat settings (h2), then the page's own groups (h3). */}
                   <p
                     aria-hidden="true"
                     data-chat-settings-pane-title
@@ -159,7 +200,8 @@ export function ChatSettingsDialog({
                 {active.area.description}
               </DialogDescription>
             )}
-            <TabsContent value={active.address} className={wide ? BODY_DESKTOP : BODY_PHONE}>
+            {pageTabs}
+            <TabsContent value={item.key} className={wide ? BODY_DESKTOP : BODY_PHONE}>
               {/* A page's code the first time it opens: nothing for a moment, then the line (`LoadingLine`). */}
               <Suspense fallback={<LoadingLine>Loading…</LoadingLine>}>
                 {/* Keyed on the chat and the page: a page's own state never carries to another chat or page. */}

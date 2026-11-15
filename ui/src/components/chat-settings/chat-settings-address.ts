@@ -64,24 +64,65 @@ export function resolvePage(
 }
 
 /**
- * Whether the menu draws a section's title over its pages: only when its area holds more than one section (an area
- * of one, All chats, has its pages directly under its line) and the section shows two pages or more (a section of
- * one page is one item, named by the section).
+ * One item of the side menu (Frank, 2026-11-16: "move settings / history pinned/add into tabs on the right for those
+ * pages", and a flat menu with no sub-lists or group headers): each section is one item, and its pages are tabs over
+ * the pane (This chat); in an area whose pages are its items (`pagesInMenu`, All chats), each page is one item. `key`
+ * is the item's value in the menu (a section id, or a page's address, which a section id never equals); `pages` the
+ * pages it opens, its first when chosen; `place` the pane's title for it.
  */
-export function sectionHasTitle(area: ChatSettingsArea, section: ChatSettingsSection): boolean {
-  return area.sections.length > 1 && section.pages.length > 1;
+export type ChatSettingsMenuItem = {
+  key: string;
+  label: string;
+  section: ChatSettingsSection;
+  pages: readonly ChatSettingsPage[];
+  place: string[];
+};
+
+/** The items an area lists in the side menu, in order (see `ChatSettingsMenuItem`). */
+export function menuItems(area: ChatSettingsArea): ChatSettingsMenuItem[] {
+  if (area.pagesInMenu) {
+    return area.sections.flatMap((section) => section.pages.map((page) => ({
+      key: pageAddress(section, page),
+      label: page.label,
+      section,
+      pages: [page],
+      // "All chats › Display": the area's name stays in the title, so its Messages reads apart from This chat's.
+      place: [section.label, page.label],
+    })));
+  }
+  return area.sections.map((section) => ({
+    key: section.id,
+    label: section.label,
+    section,
+    pages: section.pages,
+    // "Compaction": the tab under the title names the page, so the title does not say it twice.
+    place: [section.label],
+  }));
 }
 
-/** The words for a page in the menu: its own label in a section of pages, the section's label when it stands alone. */
-export function pageItemLabel(section: ChatSettingsSection, page: ChatSettingsPage): string {
-  return section.pages.length > 1 ? page.label : section.label;
+/** The menu item that holds a page: what the menu shows as open while the page is on screen. */
+export function menuItemOf(area: ChatSettingsArea, section: ChatSettingsSection, page: ChatSettingsPage): ChatSettingsMenuItem | null {
+  return menuItems(area).find((item) => item.section.id === section.id && item.pages.includes(page)) ?? null;
+}
+
+/** The address a menu item opens: its first page's. Null for a key no shown area lists. */
+export function menuItemAddress(areas: readonly ChatSettingsArea[], key: string): string | null {
+  for (const area of areas) {
+    const item = menuItems(area).find((entry) => entry.key === key);
+    const page = item?.pages[0];
+    if (item && page) return pageAddress(item.section, page);
+  }
+  return null;
 }
 
 /**
- * The open page's place in words, for the pane's title: the section, then the page ("Compaction › History", "All
- * chats › Messages"); the section alone when it shows one page ("Messages", This chat's). With one list and no
- * choice of area, All chats' pages keep the area's name in their title, so the two Messages pages read apart.
+ * The open page's place in words for the site assistant, the area first: "This chat › Compaction › History", "This
+ * chat › Messages", "All chats › Display".
  */
-export function pagePlace(section: ChatSettingsSection, page: ChatSettingsPage): string[] {
-  return section.pages.length <= 1 ? [section.label] : [section.label, page.label];
+export function assistPlace(area: ChatSettingsArea, section: ChatSettingsSection, page: ChatSettingsPage): string[] {
+  return [
+    area.label,
+    ...(section.label === area.label ? [] : [section.label]),
+    ...(section.pages.length > 1 ? [page.label] : []),
+  ];
 }
