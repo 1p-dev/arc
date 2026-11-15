@@ -141,8 +141,40 @@ describe("input_steps validation", () => {
       "input_steps steps[0]: say what to act on: find, in your own words, or element, a token from ui_snapshot",
     );
     expect(read([{ kind: "click" }])).toThrow("say what to act on");
-    expect(read([{ kind: "click", x: 10, y: 20 }])).toThrow(
-      "input_steps steps[0]: a click in a list names its element with find or element, not x and y",
+    expect(read([{ kind: "click", x: 10 }])).toThrow("input_click by coordinates needs both x and y");
+    expect(read([{ kind: "click", element: "e2", x: 10, y: 20 }])).toThrow(
+      "input_steps steps[0]: a click names its element with find or element, or a point with x and y: one of them",
+    );
+  });
+
+  it("takes points on a click or drag step, in window pixels or a capture's", () => {
+    const [click, drag, byElement] = readInputSteps({
+      capture: "cap-17",
+      steps: [
+        { kind: "click", x: 600, y: 288 },
+        {
+          kind: "drag",
+          dragPath: [
+            { x: 1, y: 2 },
+            { x: 3, y: 4 },
+          ],
+          capture: "cap-18",
+        },
+        { kind: "click", element: "e2" },
+      ],
+    });
+    // The call's capture is every pointed step's; a step names its own; a step by element takes none.
+    expect(click).toMatchObject({ target: { by: "window" }, verbParams: { x: 600, y: 288, capture: "cap-17" } });
+    expect(drag.verbParams).toMatchObject({ capture: "cap-18" });
+    expect(byElement.verbParams).toEqual({ element: "e2" });
+    // Without a capture the point is window pixels, as on a single input_click.
+    expect(readInputSteps({ steps: [{ kind: "click", x: 5, y: 6 }] })[0].verbParams).toEqual({ x: 5, y: 6 });
+    // A capture on a step that has no point is refused, naming why.
+    expect(read([{ kind: "click", element: "e2", capture: "cap-17" }])).toThrow(
+      "capture goes with x and y in that capture's image pixels, not with an element",
+    );
+    expect(read([{ kind: "key", keys: "tab", capture: "cap-17" }])).toThrow(
+      "capture is for points, which only a click or a drag takes, not input_key",
     );
   });
 

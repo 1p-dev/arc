@@ -69,7 +69,7 @@ import { resolvePlayerOneManagedBrowserRoots } from "../../canon/paths.js";
 import { loadConfig } from "../../config/config.js";
 import { NODE_BROWSER_CDP_COMMAND } from "../../infra/node-commands.js";
 import { sidekickChatToken } from "../../infra/sidekick-chat-token.js";
-import { isSidekickBrowserSurfaceNode } from "../../infra/sidekick-contract.js";
+import { isSidekickBrowserSurfaceNode, SIDEKICK_CAPTURE_SHAPE_CAP } from "../../infra/sidekick-contract.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
   getProjectDefaultBrowserProfile,
@@ -80,6 +80,8 @@ import {
   unlinkProjectBrowserProfile,
 } from "../../projects/browser-profiles.js";
 import { getSessionProjectId } from "../../projects/store.js";
+import { DEFAULT_IMAGE_MAX_DIMENSION_PX } from "../image-sanitization.js";
+import { resolveImageSanitizationLimits } from "../model-image-limits.js";
 import {
   executeActAction,
   executeConsoleAction,
@@ -91,6 +93,7 @@ import { executeExpectedAct, executeLocateAct, isLocateRequest, readExpectation 
 import { runOnBrowserNode } from "./browser-tool.node-queue.js";
 import { executeRead, readQuestion } from "./browser-tool.read.js";
 import { BrowserToolSchema } from "./browser-tool.schema.js";
+import { browserScreenshotBody, browserScreenshotNote } from "./browser-tool.screenshot.js";
 import { createSecretProbe } from "./browser-tool.secrets.js";
 import { type AnyAgentTool, imageResultFromFile, jsonResult, readStringParam } from "./common.js";
 import { callGatewayTool } from "./gateway.js";
@@ -1098,6 +1101,11 @@ export function createBrowserTool(opts?: {
   locate?: LocateContext;
 }): AnyAgentTool {
   const operatorDeviceTurn: OperatorDeviceTurn = opts?.operatorDeviceTurn ?? { sessionKey: opts?.agentSessionKey };
+  // Screenshots are held to the turn's model's image limits, and the extension is asked for that size.
+  const imageSanitization = resolveImageSanitizationLimits(opts?.locate?.config, {
+    provider: opts?.locate?.modelProvider,
+    id: opts?.locate?.modelId,
+  });
   const targetDefault = opts?.sandboxBridgeUrl ? "sandbox" : "host";
   const hostHint =
     opts?.allowHostControl === false
@@ -1590,22 +1598,28 @@ export function createBrowserTool(opts?: {
       // Whether the browser behind this call masks secret fields in its own snapshot: the person's browser
       // through the extension does (`[masked]`); over the relay, or on a headless node host or the managed
       // browser, nothing does, and a snapshot handed back is masked here by asking the page.
-      let sidekickNode: Promise<boolean> | undefined;
-      const isExtensionNode = async (): Promise<boolean> => {
+      let sidekickNode: Promise<NodeListNode | undefined> | undefined;
+      const browserNodeRecord = async (): Promise<NodeListNode | undefined> => {
         if (!nodeTarget) {
-          return false;
+          return undefined;
         }
         sidekickNode ??= browserToolDeps
           .listNodes({})
-          .then((nodes) => isSidekickBrowserSurfaceNode(nodes.find((node) => node.nodeId === nodeTarget.nodeId)));
+          .then((nodes) => nodes.find((node) => node.nodeId === nodeTarget.nodeId));
         try {
           return await sidekickNode;
         } catch {
           // A failed lookup is not remembered as "not the extension": the next question asks again. Meanwhile
           // the browser is asked, and a snapshot it cannot answer for is masked whole.
           sidekickNode = undefined;
-          return false;
+          return undefined;
         }
+      };
+      const isExtensionNode = async (): Promise<boolean> => isSidekickBrowserSurfaceNode(await browserNodeRecord());
+      // The extension shapes a screenshot as asked only when it says so (`browser-tool.screenshot.ts`).
+      const extensionShapesCaptures = async (): Promise<boolean> => {
+        const node = await browserNodeRecord();
+        return isSidekickBrowserSurfaceNode(node) && (node?.caps ?? []).includes(SIDEKICK_CAPTURE_SHAPE_CAP);
       };
       const maskedByExtension = async (): Promise<boolean> => relay === null && (await isExtensionNode());
       const secretProbe = createSecretProbe({ baseUrl, profile, proxyRequest, maskedByExtension });
@@ -1817,19 +1831,21 @@ export function createBrowserTool(opts?: {
           const fullPage = Boolean(params.fullPage);
           const ref = readStringParam(params, "ref");
           const element = readStringParam(params, "element");
-          const type = params.type === "jpeg" ? "jpeg" : "png";
+          const shaped = browserScreenshotBody(
+            params,
+            { targetId, fullPage, ref, element },
+            {
+              shapes: proxyRequest !== null && relay === null && (await extensionShapesCaptures()),
+              modelMaxLongEdge: imageSanitization.maxDimensionPx ?? DEFAULT_IMAGE_MAX_DIMENSION_PX,
+            },
+          );
+          const type = shaped.body.type === "jpeg" ? "jpeg" : "png";
           const result = proxyRequest
             ? ((await proxyRequest({
                 method: "POST",
                 path: "/screenshot",
                 profile,
-                body: {
-                  targetId,
-                  fullPage,
-                  ref,
-                  element,
-                  type,
-                },
+                body: shaped.body,
               })) as Awaited<ReturnType<typeof browserScreenshotAction>>)
             : await browserToolDeps.browserScreenshotAction(baseUrl, {
                 targetId,
@@ -1839,10 +1855,13 @@ export function createBrowserTool(opts?: {
                 type,
                 profile,
               });
+          const extraText = [browserScreenshotNote(result), shaped.unshaped].filter(Boolean).join("\n\n");
           return await browserToolDeps.imageResultFromFile({
             label: "browser:screenshot",
             path: result.path,
             details: result,
+            ...(extraText ? { extraText } : {}),
+            imageSanitization,
           });
         }
         case "navigate": {

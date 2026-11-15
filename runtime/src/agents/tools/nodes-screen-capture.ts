@@ -100,6 +100,9 @@ export type ScreenCaptureSize = {
   height: number;
 };
 
+/** A rectangle in the target's own pixels, from its top-left. */
+export type ScreenCaptureRegion = { x: number; y: number; width: number; height: number };
+
 export type ScreenCapturePayload = {
   format: string;
   base64: string;
@@ -109,6 +112,15 @@ export type ScreenCapturePayload = {
   target?: ScreenCaptureTarget;
   capturedAtMs?: number;
   downscaledFrom?: ScreenCaptureSize;
+  // The geometry a Sidekick advertising `sidekick.capture:shape` adds (1.1.1); absent from an older one.
+  captureId?: string;
+  quality?: number;
+  bytes?: number;
+  region?: ScreenCaptureRegion;
+  targetSize?: ScreenCaptureSize;
+  pixelScale?: { x: number; y: number };
+  tookMs?: number;
+  note?: string;
 };
 
 export type SidekickDisplay = {
@@ -163,6 +175,21 @@ function parseSize(value: unknown): ScreenCaptureSize | undefined {
   return width !== undefined && height !== undefined ? { width, height } : undefined;
 }
 
+function parseRegion(value: unknown): ScreenCaptureRegion | undefined {
+  const obj = asRecord(value);
+  const x = asNumber(obj.x);
+  const y = asNumber(obj.y);
+  const size = parseSize(value);
+  return x !== undefined && y !== undefined && size ? { x, y, ...size } : undefined;
+}
+
+function parsePixelScale(value: unknown): { x: number; y: number } | undefined {
+  const obj = asRecord(value);
+  const x = asNumber(obj.x);
+  const y = asNumber(obj.y);
+  return x !== undefined && y !== undefined && x > 0 && y > 0 ? { x, y } : undefined;
+}
+
 export function parseScreenCapturePayload(value: unknown): ScreenCapturePayload {
   const obj = asRecord(value);
   const format = asString(obj.format);
@@ -176,6 +203,14 @@ export function parseScreenCapturePayload(value: unknown): ScreenCapturePayload 
   const capturedAtMs = asNumber(obj.capturedAtMs);
   const target = parseTarget(obj.target);
   const downscaledFrom = parseSize(obj.downscaledFrom);
+  const captureId = asString(obj.captureId)?.trim();
+  const quality = asNumber(obj.quality);
+  const bytes = asNumber(obj.bytes);
+  const region = parseRegion(obj.region);
+  const targetSize = parseSize(obj.targetSize);
+  const pixelScale = parsePixelScale(obj.pixelScale);
+  const tookMs = asNumber(obj.tookMs);
+  const note = asString(obj.note)?.trim();
   return {
     format,
     base64,
@@ -185,6 +220,14 @@ export function parseScreenCapturePayload(value: unknown): ScreenCapturePayload 
     ...(target ? { target } : {}),
     ...(capturedAtMs === undefined ? {} : { capturedAtMs }),
     ...(downscaledFrom ? { downscaledFrom } : {}),
+    ...(captureId ? { captureId } : {}),
+    ...(quality === undefined ? {} : { quality }),
+    ...(bytes === undefined ? {} : { bytes }),
+    ...(region ? { region } : {}),
+    ...(targetSize ? { targetSize } : {}),
+    ...(pixelScale ? { pixelScale } : {}),
+    ...(tookMs === undefined ? {} : { tookMs }),
+    ...(note ? { note } : {}),
   };
 }
 
@@ -267,6 +310,12 @@ export function describeScreenCapture(payload: ScreenCapturePayload): string {
     ? [target.kind, target.id, target.title ? `"${target.title}"` : ""].filter(Boolean).join(" ")
     : "screen";
   const parts = [`Captured ${targetText} at ${payload.width}x${payload.height}`];
+  if (payload.format.toLowerCase() === "jpeg" || payload.format.toLowerCase() === "jpg") {
+    parts.push(payload.quality === undefined ? "JPEG" : `JPEG ${payload.quality}`);
+  }
+  if (payload.bytes !== undefined) {
+    parts.push(`${Math.max(1, Math.round(payload.bytes / 1024))} KB`);
+  }
   if (payload.scale !== undefined) {
     parts.push(`scale ${payload.scale}`);
   }

@@ -207,7 +207,28 @@ export const BrowserToolSchema = Type.Object({
     }),
   ),
   element: Type.Optional(Type.String()),
-  type: optionalStringEnum(BROWSER_IMAGE_TYPES),
+  type: optionalStringEnum(BROWSER_IMAGE_TYPES, {
+    description:
+      "screenshot: png or jpeg. Your own browser through the Sidekick extension sends JPEG 80 when you leave it out; other browsers send PNG.",
+  }),
+  maxLongEdge: Type.Optional(
+    Type.Number({
+      description:
+        "screenshot, your own browser through the Sidekick extension: the longest side in px. Defaults to this model's limit.",
+    }),
+  ),
+  quality: Type.Optional(
+    Type.Number({ description: "screenshot, your own browser through the Sidekick extension: JPEG quality 1 to 100." }),
+  ),
+  region: Type.Optional(
+    Type.Object(
+      { x: Type.Number(), y: Type.Number(), width: Type.Number(), height: Type.Number() },
+      {
+        description:
+          "screenshot, your own browser through the Sidekick extension: only this rectangle of the viewport, in CSS px, at full resolution.",
+      },
+    ),
+  ),
   level: Type.Optional(Type.String()),
   paths: Type.Optional(Type.Array(Type.String())),
   inputRef: Type.Optional(Type.String()),

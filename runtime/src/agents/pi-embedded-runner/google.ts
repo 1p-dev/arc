@@ -12,8 +12,8 @@ import { isTeamChatOutgoingMirror } from "../../sessions/team-chat.js";
 import { toolResultNotesForModel } from "../../sessions/tool-result-note.js";
 import { neutraliseUiResponseMarkersForModel } from "../../ui-cards/model-context.js";
 import { prepareRemoteLiveVoiceMessagesForModel } from "../../voice/remote-live-voice.js";
-import { resolveImageSanitizationLimits } from "../image-sanitization.js";
 import type { ResolvedProviderAuth } from "../model-auth.js";
+import { resolveImageSanitizationLimits } from "../model-image-limits.js";
 import {
   downgradeOpenAIFunctionCallReasoningPairs,
   downgradeOpenAIReasoningBlocks,
@@ -586,7 +586,11 @@ export async function sanitizeSessionHistory(params: {
     toolCallIdMode: policy.toolCallIdMode,
     preserveSignatures: policy.preserveSignatures,
     sanitizeThoughtSignatures: policy.sanitizeThoughtSignatures,
-    ...resolveImageSanitizationLimits(params.config),
+    ...resolveImageSanitizationLimits(params.config, {
+      provider: params.provider,
+      id: params.modelId,
+      api: params.modelApi ?? undefined,
+    }),
   });
   const droppedThinking = policy.dropThinkingBlocks ? dropThinkingBlocks(sanitizedImages) : sanitizedImages;
   const sanitizedToolCalls = sanitizeToolCallInputs(droppedThinking);

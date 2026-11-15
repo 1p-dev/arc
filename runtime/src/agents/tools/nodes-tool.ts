@@ -17,18 +17,31 @@ import { parseDurationMs } from "../../cli/parse-duration.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { createAgentProtectedPathPolicy } from "../../infra/agent-protected-path.js";
 import { recordNodeUse } from "../../infra/node-usage.js";
+import { SIDEKICK_CAPTURE_SHAPE_CAP } from "../../infra/sidekick-contract.js";
 import { readSidekickModeFromCaps, sidekickFileReachFromCaps, sidekickModeLabel } from "../../infra/sidekick-mode.js";
 import { parsePreparedSystemRunPayload } from "../../infra/system-run-approval-context.js";
 import { imageMimeFromFormat } from "../../media/mime.js";
 import { describeOfflineNodes } from "../../shared/node-offline-note.js";
 import type { GatewayMessageChannel } from "../../utils/message-channel.js";
 import { resolveSessionAgentId } from "../agent-scope.js";
-import { resolveImageSanitizationLimits } from "../image-sanitization.js";
+import { DEFAULT_IMAGE_MAX_DIMENSION_PX, type ImageSanitizationLimits } from "../image-sanitization.js";
+import { resolveImageSanitizationLimits } from "../model-image-limits.js";
 import { optionalStringEnum, stringEnum } from "../schema/typebox.js";
-import { sanitizeToolResultImages } from "../tool-images.js";
+import { fitImageBase64ToLimits, sanitizeToolResultImages } from "../tool-images.js";
 import { type AnyAgentTool, jsonResult, readStringOrNumberParam, readStringParam, textResult } from "./common.js";
 import { callGatewayTool, readGatewayCallOptions } from "./gateway.js";
 import { createNodeCallQueue } from "./node-call-queue.js";
+import {
+  type CaptureShapeRequest,
+  captureLinkRate,
+  capturePointsForSidekick,
+  captureScaleNote,
+  captureShapeParams,
+  readCaptureShape,
+  recordCaptureTransfer,
+  rememberCaptureShrink,
+  SCREEN_CAPTURE_FORMATS,
+} from "./nodes-capture-shape.js";
 import {
   appendSidekickNotes,
   describeSidekickStep,
@@ -62,6 +75,7 @@ import {
   sidekickUndeliveredActionText,
   type SidekickVerifyPredicate,
   slowLegSentence,
+  snapshotRowsFor,
   UI_SNAPSHOT_COMMAND,
   UI_VERIFY_COMMAND,
   uiSnapshotParams,
@@ -343,7 +357,11 @@ async function invokeSidekickCommand(params: {
     gatewayOpts: params.gatewayOpts,
     nodeId: params.computer.node.nodeId,
     command: params.command,
-    commandParams: params.commandParams,
+    // Points in a capture the model saw shrunk are scaled back to Sidekick's image here, on every route an input
+    // verb leaves by: one action, a found one, and each step of a list.
+    commandParams: params.commandParams
+      ? capturePointsForSidekick(params.computer.node.nodeId, params.command, params.commandParams)
+      : undefined,
   });
   const { computer } = params;
   // An input verb asked for the foreground as `background: false`, and a
@@ -391,9 +409,15 @@ function parseInvokeParamsJson(raw: unknown): unknown {
 }
 
 /**
- * `screen.capture` down the media path: the PNG goes to the managed temp dir
- * and the model gets a sentence, a `MEDIA:<path>` marker and -- only if it can
- * see -- the image itself. The base64 never reaches the transcript.
+ * `screen.capture` down the media path: the image goes to the managed temp dir
+ * and the model gets a sentence, the line that maps the image onto the window,
+ * a `MEDIA:<path>` marker and -- only if it can see -- the image itself, held to
+ * the model's limits. The base64 never reaches the transcript.
+ *
+ * A Sidekick advertising `sidekick.capture:shape` is asked for the shape the
+ * agent chose, or the defaults (`nodes-capture-shape.ts`); an older one is sent
+ * only what it always took, and a `region` it cannot crop is refused before
+ * anything is sent.
  */
 async function screenCaptureResult(params: {
   gatewayOpts: GatewayCallOptions;
@@ -401,8 +425,9 @@ async function screenCaptureResult(params: {
   display?: string;
   window?: string;
   maxWidth?: number;
+  shape?: CaptureShapeRequest;
   modelHasVision?: boolean;
-  imageSanitization: ReturnType<typeof resolveImageSanitizationLimits>;
+  imageSanitization: ImageSanitizationLimits;
 }): Promise<AgentToolResult<unknown>> {
   const unsupported = unsupportedResult(params.computer, SCREEN_CAPTURE_COMMAND);
   if (unsupported) {
@@ -411,6 +436,27 @@ async function screenCaptureResult(params: {
   if (params.display && params.window) {
     throw new Error("pass display or window, not both");
   }
+  const nodeId = params.computer.node.nodeId;
+  const shape = params.shape ?? {};
+  const shapes = params.computer.features.captureShape;
+  if (!shapes && shape.region) {
+    return textResult(
+      `update Sidekick (1.1.1 or later) to capture a region: the Sidekick on this computer does not take region (it does not advertise ${SIDEKICK_CAPTURE_SHAPE_CAP}), so nothing was sent. Ask the user to update Sidekick; until then, capture the whole window.`,
+      {
+        status: "unsupported",
+        nodeId,
+        command: SCREEN_CAPTURE_COMMAND,
+        param: "region",
+        cap: SIDEKICK_CAPTURE_SHAPE_CAP,
+      },
+    );
+  }
+  const shaped = shapes
+    ? captureShapeParams(shape, {
+        modelMaxLongEdge: params.imageSanitization.maxDimensionPx ?? DEFAULT_IMAGE_MAX_DIMENSION_PX,
+        linkBytesPerSec: captureLinkRate(nodeId),
+      })
+    : undefined;
   let windowTarget: string | number | undefined;
   if (params.window) {
     const listed = await invokeSidekickCommand({
@@ -421,6 +467,7 @@ async function screenCaptureResult(params: {
     const id = resolveWindowId(parseWindowsPayload(listed), params.window);
     windowTarget = /^-?\d+$/.test(id) ? Number(id) : id;
   }
+  const startedAt = Date.now();
   const raw = await invokeSidekickCommand({
     gatewayOpts: params.gatewayOpts,
     computer: params.computer,
@@ -429,36 +476,75 @@ async function screenCaptureResult(params: {
       display: params.display,
       window: windowTarget,
       maxWidth: params.maxWidth,
+      ...shaped?.params,
     },
   });
+  const roundTripMs = Date.now() - startedAt;
   const payload = parseScreenCapturePayload(raw);
-  if (payload.format.toLowerCase() !== "png") {
+  const format = payload.format.toLowerCase();
+  const jpeg = format === "jpeg" || format === "jpg";
+  if (!jpeg && format !== "png") {
     throw new Error(`unsupported screen.capture format: ${payload.format}`);
   }
-  const filePath = screenCaptureTempPath({ ext: "png" });
+  recordCaptureTransfer(nodeId, { roundTripMs, tookMs: payload.tookMs, wireBytes: payload.base64.length });
+  // The file keeps what the computer sent, for the person; the model sees it held to its own limits.
+  const filePath = screenCaptureTempPath({ ext: jpeg ? "jpg" : "png" });
   await writeScreenCapturePayloadToFile(filePath, payload.base64);
-  // The sentence lands whatever the model is; the picture only when it can see.
+  let shown = { width: payload.width, height: payload.height };
+  let image: { type: "image"; data: string; mimeType: string } | undefined;
+  if (params.modelHasVision) {
+    const mimeType = imageMimeFromFormat(payload.format) ?? (jpeg ? "image/jpeg" : "image/png");
+    image = { type: "image", data: payload.base64, mimeType };
+    try {
+      const fitted = await fitImageBase64ToLimits({
+        base64: payload.base64,
+        mimeType,
+        limits: params.imageSanitization,
+        label: "nodes:screen_capture",
+      });
+      image = { type: "image", data: fitted.base64, mimeType: fitted.mimeType };
+      // Only a shrink here changes what the model sees; otherwise the payload's own size stands.
+      const { width, height, sourceWidth, sourceHeight } = fitted;
+      if (
+        fitted.resized &&
+        width !== undefined &&
+        height !== undefined &&
+        (width !== sourceWidth || height !== sourceHeight)
+      ) {
+        shown = { width, height };
+      }
+      rememberCaptureShrink(nodeId, payload, shown);
+    } catch {
+      // Left as sent: the sanitizer below replaces an image no size brings under the byte limit with its reason.
+    }
+  }
+  // The sentence and the scale land whatever the model is; the picture only when it can see.
   const content: AgentToolResult<unknown>["content"] = [
     { type: "text", text: describeScreenCapture(payload) },
+    { type: "text", text: captureScaleNote(payload, shown) },
+    ...(shaped?.slowNote ? [{ type: "text" as const, text: shaped.slowNote }] : []),
     { type: "text", text: `MEDIA:${filePath}` },
+    ...(image ? [image] : []),
   ];
-  if (params.modelHasVision) {
-    content.push({
-      type: "image",
-      data: payload.base64,
-      mimeType: imageMimeFromFormat(payload.format) ?? "image/png",
-    });
-  }
   const result: AgentToolResult<unknown> = {
     content,
     details: {
       path: filePath,
       width: payload.width,
       height: payload.height,
+      ...(shown.width !== payload.width || shown.height !== payload.height ? { shown } : {}),
       ...(payload.scale === undefined ? {} : { scale: payload.scale }),
       ...(payload.target ? { target: payload.target } : {}),
       ...(payload.capturedAtMs === undefined ? {} : { capturedAtMs: payload.capturedAtMs }),
       ...(payload.downscaledFrom ? { downscaledFrom: payload.downscaledFrom } : {}),
+      ...(payload.captureId ? { captureId: payload.captureId } : {}),
+      format: jpeg ? "jpeg" : "png",
+      ...(payload.quality === undefined ? {} : { quality: payload.quality }),
+      ...(payload.bytes === undefined ? {} : { bytes: payload.bytes }),
+      ...(payload.region ? { region: payload.region } : {}),
+      ...(payload.targetSize ? { targetSize: payload.targetSize } : {}),
+      ...(payload.pixelScale ? { pixelScale: payload.pixelScale } : {}),
+      ...(payload.tookMs === undefined ? {} : { tookMs: payload.tookMs }),
       media: { mediaUrls: [filePath] },
     },
   };
@@ -821,6 +907,7 @@ async function sidekickInputResult(params: {
   }
   if (followed.snapshot) {
     step.snapshot = followed.snapshot;
+    step.snapshotRows = snapshotRowsFor(params.snapshot?.maxElements);
     params.memory.remember(computer.node.nodeId, followed.snapshot);
   }
   if (followed.snapshotUnrun !== undefined) {
@@ -868,13 +955,18 @@ function readStepCheck(
   };
 }
 
-/** `ui_snapshot`'s two scoping params, which `snapshotAfter` reuses as they are. */
+/**
+ * `ui_snapshot`'s two scoping params, which `snapshotAfter` reuses as they are. `maxElements` asks the computer for
+ * that many and shows that many rows, up to `SNAPSHOT_ROWS_CEILING`.
+ */
 function readSnapshotScope(params: Record<string, unknown>): { query?: string; maxElements?: number } {
   const query = readStringParam(params, "query");
   const maxElements = params.maxElements;
   return {
     ...(query === undefined ? {} : { query }),
-    ...(typeof maxElements === "number" && Number.isFinite(maxElements) ? { maxElements } : {}),
+    ...(typeof maxElements === "number" && Number.isFinite(maxElements)
+      ? { maxElements: snapshotRowsFor(maxElements) }
+      : {}),
   };
 }
 
@@ -931,6 +1023,11 @@ const InputStepSchema = Type.Object({
   keys: Type.Optional(Type.String({ description: 'key: "tab", "ctrl+s"; modifiers first, one key last.' })),
   dx: Type.Optional(Type.Number({ description: "scroll: lines, positive right." })),
   dy: Type.Optional(Type.Number({ description: "scroll: lines, positive down." })),
+  x: Type.Optional(Type.Number({ description: "click: window pixels (image pixels with capture), with y." })),
+  y: Type.Optional(Type.Number({ description: "click: window pixels (image pixels with capture), with x." })),
+  capture: Type.Optional(
+    Type.String({ description: "click and drag: this step's points are in this capture's image pixels." }),
+  ),
   button: optionalStringEnum(SIDEKICK_CLICK_BUTTONS),
   foreground: Type.Optional(Type.Boolean({ description: "Take the real pointer and keyboard for this step." })),
   from: Type.Optional(Type.Object({ x: Type.Number(), y: Type.Number() })),
@@ -964,7 +1061,11 @@ const NodesToolSchema = Type.Object({
     description: "camera_snap: front/back/both; camera_clip: front/back only.",
   }),
   maxWidth: Type.Optional(Type.Number()),
-  quality: Type.Optional(Type.Number()),
+  quality: Type.Optional(
+    Type.Number({
+      description: "camera_snap: 0 to 1. screen_capture: JPEG quality 1 to 100, 80 by default.",
+    }),
+  ),
   delayMs: Type.Optional(Type.Number()),
   deviceId: Type.Optional(Type.String()),
   limit: Type.Optional(Type.Number()),
@@ -998,6 +1099,31 @@ const NodesToolSchema = Type.Object({
       description: "displays/windows: return every field the computer sent, bounds included.",
     }),
   ),
+  maxLongEdge: Type.Optional(
+    Type.Number({
+      description:
+        "screen_capture: the longest side the image may have, in px. Defaults to this model's own limit, so the image's pixels map straight onto the window's; 800 is enough for a rough look.",
+    }),
+  ),
+  format: optionalStringEnum(SCREEN_CAPTURE_FORMATS, {
+    description:
+      "screen_capture: jpeg (the default: small, for finding where to act) or png (lossless: to show the person, or for fine text).",
+  }),
+  region: Type.Optional(
+    Type.Object(
+      { x: Type.Number(), y: Type.Number(), width: Type.Number(), height: Type.Number() },
+      {
+        description:
+          "screen_capture: only this rectangle of the window's (or display's) own pixels, cropped at full resolution before any shrink: for reading small text.",
+      },
+    ),
+  ),
+  capture: Type.Optional(
+    Type.String({
+      description:
+        "input_click, input_drag and input_steps: a screen_capture's captureId (\"cap-17\"); every x and y in the call is then in that image's pixels and Sidekick maps them onto the window.",
+    }),
+  ),
   // ui_snapshot / ui_verify / input_* (Sidekick Control)
   query: Type.Optional(
     Type.String({
@@ -1006,7 +1132,10 @@ const NodesToolSchema = Type.Object({
     }),
   ),
   maxElements: Type.Optional(
-    Type.Number({ description: "ui_snapshot and snapshotAfter: how many elements the computer sends back." }),
+    Type.Number({
+      description:
+        "ui_snapshot and snapshotAfter: how many elements the computer sends back and the table shows: 60 by default, up to 300.",
+    }),
   ),
   element: Type.Optional(
     Type.String({
@@ -1031,8 +1160,12 @@ const NodesToolSchema = Type.Object({
       },
     ),
   ),
-  x: Type.Optional(Type.Number({ description: "input_click: window pixels from its top-left, with y." })),
-  y: Type.Optional(Type.Number({ description: "input_click: window pixels from its top-left, with x." })),
+  x: Type.Optional(
+    Type.Number({ description: "input_click: window pixels from its top-left (image pixels with capture), with y." }),
+  ),
+  y: Type.Optional(
+    Type.Number({ description: "input_click: window pixels from its top-left (image pixels with capture), with x." }),
+  ),
   button: optionalStringEnum(SIDEKICK_CLICK_BUTTONS, { description: "input_click and input_drag: defaults to left." }),
   from: Type.Optional(
     Type.Object(
@@ -1083,7 +1216,7 @@ const NodesToolSchema = Type.Object({
   steps: Type.Optional(
     Type.Array(InputStepSchema, {
       maxItems: INPUT_STEPS_MAX,
-      description: `input_steps: up to ${INPUT_STEPS_MAX} steps run in order on one window in one call: a form's fields, then its Save last. Each step finds its element just before it runs. Stops at the first step that fails or whose element is not clearly one, before a click that would commit (pay, order, send, delete or publish) unless it is the last step (an Enter key or typed text with a line break may only be the last step too), and before any step while a dialog or another window of the app is in front, which it shows. The check and snapshotAfter come after the last step.`,
+      description: `input_steps: up to ${INPUT_STEPS_MAX} steps run in order on one window in one call: a form's fields, then its Save last. Each step finds its element just before it runs. A click or drag may name points instead (x and y, or from/to/dragPath), in a capture's image pixels with capture, which steps share when given beside them. Stops at the first step that fails or whose element is not clearly one, before a click on an element that would commit (pay, order, send, delete or publish) unless it is the last step (an Enter key or typed text with a line break may only be the last step too), and before any step while a dialog or another window of the app is in front, which it shows. The check and snapshotAfter come after the last step.`,
     }),
   ),
   exists: Type.Optional(
@@ -1145,6 +1278,9 @@ export function createNodesTool(options?: {
   currentThreadTs?: string | number;
   config?: PlayerOneConfig;
   modelHasVision?: boolean;
+  /** The turn's model, whose image limits a capture is held to (`model-image-limits.ts`). */
+  modelProvider?: string;
+  modelId?: string;
   allowMediaInvokeCommands?: boolean;
   /** The turn `input_steps` locates elements named in words for, and asks the commit question for. */
   locate?: LocateContext;
@@ -1158,7 +1294,10 @@ export function createNodesTool(options?: {
     sessionKey: options?.agentSessionKey,
     config: options?.config,
   });
-  const imageSanitization = resolveImageSanitizationLimits(options?.config);
+  const imageSanitization = resolveImageSanitizationLimits(options?.config, {
+    provider: options?.modelProvider,
+    id: options?.modelId,
+  });
   // One run's: the snapshots it has read, so a token can be named.
   const memory = new SidekickSnapshotMemory();
   const locate = options?.locate ?? null;
@@ -1633,6 +1772,7 @@ export function createNodesTool(options?: {
               window: readStringOrNumberParam(params, "window"),
               maxWidth:
                 typeof params.maxWidth === "number" && Number.isFinite(params.maxWidth) ? params.maxWidth : undefined,
+              shape: readCaptureShape(params),
               modelHasVision: options?.modelHasVision,
               imageSanitization,
             });
@@ -1673,10 +1813,10 @@ export function createNodesTool(options?: {
             const snapshot = parseUiSnapshotPayload(payload);
             memory.remember(computer.node.nodeId, snapshot);
             const slow = slowLegSentence(timing, { hadQuery: scope.query !== undefined });
-            return textResult(appendSidekickNotes(describeUiSnapshot(snapshot), slow ? [slow] : []), {
-              ...snapshot,
-              timings: [timing],
-            });
+            return textResult(
+              appendSidekickNotes(describeUiSnapshot(snapshot, snapshotRowsFor(scope.maxElements)), slow ? [slow] : []),
+              { ...snapshot, timings: [timing] },
+            );
           }
           case "ui_verify": {
             const computer = await sidekickComputer(UI_VERIFY_COMMAND);
@@ -2054,6 +2194,7 @@ export function createNodesTool(options?: {
                   typeof invokeArgs.maxWidth === "number" && Number.isFinite(invokeArgs.maxWidth)
                     ? invokeArgs.maxWidth
                     : undefined,
+                shape: readCaptureShape(invokeArgs),
                 modelHasVision: options?.modelHasVision,
                 imageSanitization,
               });

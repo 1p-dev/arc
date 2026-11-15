@@ -21,8 +21,22 @@ const OTHER_APP = { id: 300, title: "Inbox - Mail", process: "Mail.exe", pid: 9 
 const listing = (...rows: object[]) => ({ windows: rows });
 
 /** A Sidekick 1.1.0 on Windows advertises every feature; one from before 1.1.0 advertises none. */
-const EVERY_FEATURE: SidekickFeatures = { path: true, replace: true, batched: true, windowOwners: true };
-const NO_FEATURE: SidekickFeatures = { path: false, replace: false, batched: false, windowOwners: false };
+const EVERY_FEATURE: SidekickFeatures = {
+  path: true,
+  replace: true,
+  batched: true,
+  windowOwners: true,
+  captureShape: true,
+  captureInput: true,
+};
+const NO_FEATURE: SidekickFeatures = {
+  path: false,
+  replace: false,
+  batched: false,
+  windowOwners: false,
+  captureShape: false,
+  captureInput: false,
+};
 
 /** A drag along a path, which a Sidekick from before 1.1.0 does not take. */
 const TWO_POINTS = [
@@ -393,6 +407,28 @@ describe("input_steps", () => {
       expect(result.text).toContain(
         "it could not be checked that it does not commit (no decision model is connected to ask), so it was not pressed",
       );
+    });
+
+    it("is not asked of a click on a point, which has no element to read: it is sent as given", async () => {
+      // A canvas: pick a spot, then draw, in one list. The commit question is for elements.
+      const { deps, calls, commits } = computer(quietForm);
+      const result = await runInputSteps(deps, {
+        window: "100",
+        steps: readInputSteps({
+          capture: "cap-17",
+          steps: [
+            { kind: "click", x: 600, y: 288 },
+            { kind: "drag", dragPath: TWO_POINTS },
+          ],
+        }),
+      });
+      expect(commits).not.toHaveBeenCalled();
+      expect(calls.filter((call) => call.leg === "action").map((call) => call.params)).toEqual([
+        { window: 100, x: 600, y: 288, capture: "cap-17", batched: true },
+        expect.objectContaining({ window: 100, path: TWO_POINTS, capture: "cap-17" }),
+      ]);
+      expect(result.text).toContain("1. click (600, 288) of cap-17");
+      expect(result.details.ok).toBe(true);
     });
 
     it("runs as the last step without asking", async () => {

@@ -2253,6 +2253,19 @@ export function curatedFastMode(provider: string, id: string): CuratedFastMode |
 }
 
 /**
+ * The catalogue's model family (`claude-opus-5.5`) and wire for a model (dated snapshot ids resolve to their row),
+ * or undefined when we hold no row. Read by the image limits (`agents/model-image-limits.ts`), which tell a
+ * model's generation from its family before they fall back to its id.
+ */
+export function curatedModelFamily(provider: string, id: string): { family?: string; api?: string } | undefined {
+  const row = findCuratedRowFuzzy(provider, id);
+  if (!row) {
+    return undefined;
+  }
+  return { ...(row.family ? { family: row.family } : {}), ...(row.api ? { api: row.api } : {}) };
+}
+
+/**
  * The tokenizer family a model belongs to (dated snapshot ids resolve to their
  * row). An uncurated model falls back to the PROVIDER id, which is the
  * conservative reading: a token measurement transfers within that provider's

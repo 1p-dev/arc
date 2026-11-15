@@ -53,6 +53,10 @@ export function describeInputStep(step: InputStep): string {
       if (step.kind === "scroll") {
         return verbParams.dx === undefined ? `scroll dy ${said(verbParams.dy)}` : `scroll dx ${said(verbParams.dx)}`;
       }
+      if (step.kind === "click") {
+        const inCapture = typeof verbParams.capture === "string" ? ` of ${verbParams.capture}` : "";
+        return `click (${said(verbParams.x)}, ${said(verbParams.y)})${inCapture}`;
+      }
       return step.kind;
   }
 }
@@ -145,6 +149,8 @@ export type InputStepsReport = {
   checkAsked: boolean;
   checkUnrun?: string;
   snapshot?: SidekickUiSnapshot;
+  /** The rows the snapshot shows: `snapshotRowsFor` of the call's `maxElements`. */
+  snapshotRows?: number;
   snapshotAsked: boolean;
   snapshotUnrun?: string;
   dialog?: { window: SidekickWindowRow; snapshot?: SidekickUiSnapshot; unread?: string };
@@ -182,7 +188,7 @@ export function describeInputSteps(report: InputStepsReport): string {
     );
   }
   if (report.snapshot) {
-    blocks.push(describeUiSnapshot(report.snapshot));
+    blocks.push(describeUiSnapshot(report.snapshot, report.snapshotRows));
   }
   if (report.dialog) {
     const named = `${describeWindowRow(report.dialog.window)}, the window the steps stopped for`;

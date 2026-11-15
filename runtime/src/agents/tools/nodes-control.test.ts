@@ -20,6 +20,7 @@ import {
   isWindowId,
   keyParams,
   MAX_FIND_CANDIDATE_ROWS,
+  MAX_SNAPSHOT_ROWS,
   parseSidekickActionPayload,
   parseSidekickVerifyPayload,
   parseUiSnapshotPayload,
@@ -35,6 +36,8 @@ import {
   SIDEKICK_CONTROL_UNDECLARED_MESSAGE,
   SIDEKICK_FIND_MAX_ELEMENTS,
   SIDEKICK_SLOW_LEG_MS,
+  SNAPSHOT_ROWS_CEILING,
+  snapshotRowsFor,
   sidekickControlFailureText,
   sidekickControlMessageFailure,
   sidekickControlPayloadFailure,
@@ -216,8 +219,28 @@ describe("describeUiSnapshot", () => {
   it("says the computer sent only part of the window, and how to ask for more", () => {
     const text = describeUiSnapshot(parseUiSnapshotPayload(SNAPSHOT_PAYLOAD));
     expect(text.split("\n")[0]).toBe(
-      'window 331942 "Untitled - Notepad" (Notepad.exe), snapshot snap-9f2: showing 3 of 32 elements; pass query to narrow it, or maxElements to send more.',
+      'window 331942 "Untitled - Notepad" (Notepad.exe), snapshot snap-9f2: showing 3 of 32 elements; pass query to narrow it, or maxElements (up to 300) to see more.',
     );
+  });
+
+  it("shows as many rows as maxElements asks for, up to 300, and offers maxElements only below that", () => {
+    const many = (count: number) => ({
+      ...SNAPSHOT_PAYLOAD,
+      totalElementCount: 400,
+      elements: Array.from({ length: count }, (_, index) => ({ token: `e${index}`, index, role: "Button" })),
+    });
+    // 200 asked and sent: all 200 are shown, where the old cap printed 60 whatever was asked.
+    const asked = describeUiSnapshot(parseUiSnapshotPayload(many(200)), snapshotRowsFor(200));
+    expect(asked.split("\n")[0]).toContain("showing 200 of 400 elements; pass query to narrow it, or maxElements");
+    expect(asked).toContain("e199");
+    // 500 asked: held to 300, and the hint no longer offers what it cannot give.
+    expect(snapshotRowsFor(500)).toBe(SNAPSHOT_ROWS_CEILING);
+    const ceiling = describeUiSnapshot(parseUiSnapshotPayload(many(400)), snapshotRowsFor(500));
+    expect(ceiling.split("\n")[0]).toMatch(/showing 300 of 400 elements; pass query to narrow it\.$/);
+    expect(ceiling).toContain("e299");
+    expect(ceiling).not.toContain("e300");
+    // None asked: the 60 it always showed.
+    expect(snapshotRowsFor(undefined)).toBe(MAX_SNAPSHOT_ROWS);
   });
 
   it("caps the rows it prints and says it capped them", () => {

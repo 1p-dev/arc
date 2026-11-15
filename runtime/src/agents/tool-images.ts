@@ -11,19 +11,19 @@ import {
 import {
   DEFAULT_IMAGE_MAX_BYTES,
   DEFAULT_IMAGE_MAX_DIMENSION_PX,
+  fitImageSize,
   type ImageSanitizationLimits,
+  imageSizeFits,
 } from "./image-sanitization.js";
 
 type ToolContentBlock = AgentToolResult<unknown>["content"][number];
 type ImageContentBlock = Extract<ToolContentBlock, { type: "image" }>;
 type TextContentBlock = Extract<ToolContentBlock, { type: "text" }>;
 
-// Anthropic Messages API limitations (observed in Player One sessions):
-// - Images over ~2000px per side can fail in multi-image requests.
-// - Images over 5MB are rejected by the API.
-//
-// To keep sessions resilient (and avoid "silent" WhatsApp non-replies), we auto-downscale
-// and recompress base64 image blocks when they exceed these limits.
+// Every image block is held to the turn's model's limits (`model-image-limits.ts`): one already within them
+// passes through untouched, and a larger one is shrunk to the largest size that fits and says so beside itself.
+// The fallbacks below apply when a caller passes no limits. Images over 5MB are rejected by several providers,
+// and an over-size image is otherwise shrunk by the model itself, whose coordinates then match nothing.
 const MAX_IMAGE_DIMENSION_PX = DEFAULT_IMAGE_MAX_DIMENSION_PX;
 const MAX_IMAGE_BYTES = DEFAULT_IMAGE_MAX_BYTES;
 const log = createSubsystemLogger("agents/tool-images");
@@ -145,40 +145,59 @@ function inferImageFileName(params: {
   return undefined;
 }
 
-async function resizeImageBase64IfNeeded(params: {
+/** An image held to a model's limits: what it was, what it is now, and whether that changed anything. */
+export type FittedImage = {
   base64: string;
   mimeType: string;
-  maxDimensionPx: number;
-  maxBytes: number;
-  label?: string;
-  fileName?: string;
-}): Promise<{
-  base64: string;
-  mimeType: string;
+  /** True when it was re-encoded, to a smaller size or only fewer bytes. */
   resized: boolean;
+  /** The size it was given at, when it could be read. */
+  sourceWidth?: number;
+  sourceHeight?: number;
+  /** The size it has now, when it could be read. */
   width?: number;
   height?: number;
-}> {
+};
+
+/**
+ * Holds one base64 image to the limits: untouched when it already fits them, otherwise a JPEG at the largest size
+ * that fits, as little compressed as the byte limit allows. Throws when no size and quality brings it under the
+ * byte limit.
+ */
+export async function fitImageBase64ToLimits(params: {
+  base64: string;
+  mimeType: string;
+  limits?: ImageSanitizationLimits;
+  label?: string;
+  fileName?: string;
+}): Promise<FittedImage> {
+  const limits = params.limits ?? {};
+  const maxDimensionPx = Math.max(limits.maxDimensionPx ?? MAX_IMAGE_DIMENSION_PX, 1);
+  const maxBytes = Math.max(limits.maxBytes ?? MAX_IMAGE_BYTES, 1);
+  const geometry: ImageSanitizationLimits = { ...limits, maxDimensionPx };
   const buf = Buffer.from(params.base64, "base64");
   const meta = await getImageMetadata(buf);
   const width = meta?.width;
   const height = meta?.height;
-  const overBytes = buf.byteLength > params.maxBytes;
+  const overBytes = buf.byteLength > maxBytes;
   const hasDimensions = typeof width === "number" && typeof height === "number";
-  const overDimensions = hasDimensions && (width > params.maxDimensionPx || height > params.maxDimensionPx);
-  if (hasDimensions && !overBytes && width <= params.maxDimensionPx && height <= params.maxDimensionPx) {
+  const overDimensions = hasDimensions && !imageSizeFits({ width, height }, geometry);
+  if (hasDimensions && !overBytes && !overDimensions) {
     return {
       base64: params.base64,
       mimeType: params.mimeType,
       resized: false,
+      sourceWidth: width,
+      sourceHeight: height,
       width,
       height,
     };
   }
 
-  const maxDim = hasDimensions ? Math.max(width ?? 0, height ?? 0) : params.maxDimensionPx;
-  const sideStart = maxDim > 0 ? Math.min(params.maxDimensionPx, maxDim) : params.maxDimensionPx;
-  const sideGrid = buildImageResizeSideGrid(params.maxDimensionPx, sideStart);
+  // The largest long side the geometry allows for this image; without its size, the long-edge bound.
+  const fitted = hasDimensions ? fitImageSize({ width, height }, geometry) : undefined;
+  const sideStart = fitted ? Math.max(fitted.width, fitted.height) : maxDimensionPx;
+  const sideGrid = buildImageResizeSideGrid(sideStart, sideStart);
 
   let smallest: { buffer: Buffer; size: number } | null = null;
   for (const side of sideGrid) {
@@ -192,12 +211,12 @@ async function resizeImageBase64IfNeeded(params: {
       if (!smallest || out.byteLength < smallest.size) {
         smallest = { buffer: out, size: out.byteLength };
       }
-      if (out.byteLength <= params.maxBytes) {
-        const sourcePixels =
-          typeof width === "number" && typeof height === "number" ? `${width}x${height}px` : "unknown";
+      if (out.byteLength <= maxBytes) {
+        const sourcePixels = hasDimensions ? `${width}x${height}px` : "unknown";
         const sourceWithFile = params.fileName ? `${params.fileName} ${sourcePixels}` : sourcePixels;
         const byteReductionPct =
           buf.byteLength > 0 ? Number((((buf.byteLength - out.byteLength) / buf.byteLength) * 100).toFixed(1)) : 0;
+        const outMeta = await getImageMetadata(out);
         log.info(
           `Image resized to fit limits: ${sourceWithFile} ${formatBytesShort(buf.byteLength)} -> ${formatBytesShort(out.byteLength)} (-${byteReductionPct}%)`,
           {
@@ -207,14 +226,17 @@ async function resizeImageBase64IfNeeded(params: {
             sourceWidth: width,
             sourceHeight: height,
             sourceBytes: buf.byteLength,
-            maxBytes: params.maxBytes,
-            maxDimensionPx: params.maxDimensionPx,
+            maxBytes,
+            maxDimensionPx,
+            maxPixels: limits.maxPixels,
             triggerOverBytes: overBytes,
             triggerOverDimensions: overDimensions,
             outputMimeType: "image/jpeg",
             outputBytes: out.byteLength,
             outputQuality: quality,
             outputMaxSide: side,
+            outputWidth: outMeta?.width,
+            outputHeight: outMeta?.height,
             byteReductionPct,
           },
         );
@@ -222,20 +244,20 @@ async function resizeImageBase64IfNeeded(params: {
           base64: out.toString("base64"),
           mimeType: "image/jpeg",
           resized: true,
-          width,
-          height,
+          ...(hasDimensions ? { sourceWidth: width, sourceHeight: height } : {}),
+          ...(outMeta ? { width: outMeta.width, height: outMeta.height } : {}),
         };
       }
     }
   }
 
   const best = smallest?.buffer ?? buf;
-  const maxMb = (params.maxBytes / (1024 * 1024)).toFixed(0);
+  const maxMb = (maxBytes / (1024 * 1024)).toFixed(0);
   const gotMb = (best.byteLength / (1024 * 1024)).toFixed(2);
-  const sourcePixels = typeof width === "number" && typeof height === "number" ? `${width}x${height}px` : "unknown";
+  const sourcePixels = hasDimensions ? `${width}x${height}px` : "unknown";
   const sourceWithFile = params.fileName ? `${params.fileName} ${sourcePixels}` : sourcePixels;
   log.warn(
-    `Image resize failed to fit limits: ${sourceWithFile} best=${formatBytesShort(best.byteLength)} limit=${formatBytesShort(params.maxBytes)}`,
+    `Image resize failed to fit limits: ${sourceWithFile} best=${formatBytesShort(best.byteLength)} limit=${formatBytesShort(maxBytes)}`,
     {
       label: params.label,
       fileName: params.fileName,
@@ -243,8 +265,8 @@ async function resizeImageBase64IfNeeded(params: {
       sourceWidth: width,
       sourceHeight: height,
       sourceBytes: buf.byteLength,
-      maxDimensionPx: params.maxDimensionPx,
-      maxBytes: params.maxBytes,
+      maxDimensionPx,
+      maxBytes,
       smallestCandidateBytes: best.byteLength,
       triggerOverBytes: overBytes,
       triggerOverDimensions: overDimensions,
@@ -253,13 +275,35 @@ async function resizeImageBase64IfNeeded(params: {
   throw new Error(`Image could not be reduced below ${maxMb}MB (got ${gotMb}MB)`);
 }
 
+/** The scale from an image as shown to the one it was made from, to three places: 1669 / 1200 is 1.391. */
+function scaleText(source: number, shown: number): string {
+  return String(Number((source / shown).toFixed(3)));
+}
+
+/**
+ * The line that stands beside an image Player One shrank, so that any size or point the tool stated for the
+ * original is read at the right scale. Undefined when the size did not change (fewer bytes only) or is unknown.
+ */
+export function shrunkImageNote(fitted: FittedImage): string | undefined {
+  const { sourceWidth, sourceHeight, width, height } = fitted;
+  if (
+    !fitted.resized ||
+    sourceWidth === undefined ||
+    sourceHeight === undefined ||
+    width === undefined ||
+    height === undefined ||
+    (sourceWidth === width && sourceHeight === height)
+  ) {
+    return undefined;
+  }
+  return `Player One shrank this image to fit this model: you see ${width} x ${height} px, from ${sourceWidth} x ${sourceHeight}, so 1 px here is ${scaleText(sourceWidth, width)} px of the original across and ${scaleText(sourceHeight, height)} down. Any size or point stated for the original scales by that.`;
+}
+
 export async function sanitizeContentBlocksImages(
   blocks: ToolContentBlock[],
   label: string,
   opts: ImageSanitizationLimits = {},
 ): Promise<ToolContentBlock[]> {
-  const maxDimensionPx = Math.max(opts.maxDimensionPx ?? MAX_IMAGE_DIMENSION_PX, 1);
-  const maxBytes = Math.max(opts.maxBytes ?? MAX_IMAGE_BYTES, 1);
   const out: ToolContentBlock[] = [];
   let mediaPathHint: string | undefined;
 
@@ -297,19 +341,23 @@ export async function sanitizeContentBlocksImages(
       const inferredMimeType = inferMimeTypeFromBase64(canonicalData);
       const mimeType = inferredMimeType ?? block.mimeType;
       const fileName = inferImageFileName({ block, label, mediaPathHint });
-      const resized = await resizeImageBase64IfNeeded({
+      const fitted = await fitImageBase64ToLimits({
         base64: canonicalData,
         mimeType,
-        maxDimensionPx,
-        maxBytes,
+        limits: opts,
         label,
         fileName,
       });
       out.push({
         ...block,
-        data: resized.base64,
-        mimeType: resized.resized ? resized.mimeType : mimeType,
+        data: fitted.base64,
+        mimeType: fitted.resized ? fitted.mimeType : mimeType,
       });
+      // A shrunk image says so beside itself: the tool's own text still states the size it was made at.
+      const note = shrunkImageNote(fitted);
+      if (note) {
+        out.push({ type: "text", text: note } satisfies TextContentBlock);
+      }
     } catch (err) {
       out.push({
         type: "text",

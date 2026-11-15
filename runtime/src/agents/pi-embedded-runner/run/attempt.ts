@@ -103,10 +103,10 @@ import {
 import { ensureCustomApiRegistered } from "../../custom-api-registry.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../../defaults.js";
 import { isTimeoutError } from "../../failover-error.js";
-import { resolveImageSanitizationLimits } from "../../image-sanitization.js";
 import { isAgentRunTimeoutUnbounded } from "../../lanes.js";
 import { resolveModelAuthMode } from "../../model-auth.js";
 import { resolveToolCallArgumentsEncoding } from "../../model-compat.js";
+import { resolveImageSanitizationLimits } from "../../model-image-limits.js";
 import { normalizeProviderId, resolveDefaultModelForAgent } from "../../model-selection.js";
 import { supportsModelTools } from "../../model-tool-support.js";
 import { createConfiguredOllamaStreamFn } from "../../ollama-stream.js";
@@ -4215,7 +4215,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
                 model: params.model,
                 existingImages: params.images,
                 maxBytes: MAX_IMAGE_BYTES,
-                maxDimensionPx: resolveImageSanitizationLimits(params.config).maxDimensionPx,
+                imageSanitization: resolveImageSanitizationLimits(params.config, params.model),
                 workspaceOnly: effectiveFsWorkspaceOnly,
                 // Enforce sandbox path restrictions when sandbox is enabled
                 sandbox:

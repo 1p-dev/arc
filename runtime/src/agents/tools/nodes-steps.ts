@@ -9,8 +9,9 @@
  * - at the first step that fails, is refused, or comes back not delivered, never retrying one, except once for
  *   a stale token on a step named by find, which the computer checks before delivering anything;
  * - before a step whose element no one element clearly answers;
- * - before a click that would commit (pay, order, send, delete or publish), or that cannot be checked, unless it
- *   is the last step;
+ * - before a click on an element that would commit (pay, order, send, delete or publish), or that cannot be
+ *   checked, unless it is the last step; a click on a point (x and y, in window pixels or a capture's) has no
+ *   element to ask about and is sent as given, as a single input_click by point is;
  * - before any step while a dialog or a window the target owns stands in front of it (another window of the same
  *   app, where the computer does not say which window owns which), or after a step that opened a new one, which
  *   comes back with its snapshot (`nodes-steps.windows.ts`).
@@ -34,6 +35,7 @@ import {
   type SidekickUiSnapshot,
   sidekickUndeliveredActionText,
   slowLegSentence,
+  snapshotRowsFor,
   UI_SNAPSHOT_COMMAND,
   windowParam,
 } from "./nodes-control.js";
@@ -269,7 +271,9 @@ export async function runInputSteps(deps: InputStepsDeps, input: InputStepsInput
     ...(follow.check ? { check: follow.check } : {}),
     checkAsked: input.check !== undefined,
     ...(follow.checkUnrun ? { checkUnrun: follow.checkUnrun } : {}),
-    ...(follow.snapshot ? { snapshot: follow.snapshot } : {}),
+    ...(follow.snapshot
+      ? { snapshot: follow.snapshot, snapshotRows: snapshotRowsFor(input.snapshot?.maxElements) }
+      : {}),
     snapshotAsked: input.snapshot !== undefined,
     ...(follow.snapshotUnrun ? { snapshotUnrun: follow.snapshotUnrun } : {}),
     ...(dialog ? { dialog: { window: dialog, ...dialogShot } } : {}),

@@ -343,6 +343,8 @@ export function createPlayerOneTools(
           currentThreadTs: options?.currentThreadTs,
           config: options?.config,
           modelHasVision: options?.modelHasVision,
+          modelProvider: options?.modelProvider,
+          modelId: options?.modelId,
           allowMediaInvokeCommands: options?.allowMediaInvokeCommands,
           locate: locateContext,
         }),

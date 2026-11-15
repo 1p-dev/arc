@@ -1,5 +1,6 @@
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
+import { CLAUDE_HIGH_RES_IMAGE_LIMITS, CLAUDE_STANDARD_IMAGE_LIMITS } from "./model-image-limits.js";
 import { sanitizeContentBlocksImages, sanitizeImageBlocks } from "./tool-images.js";
 
 describe("tool image sanitizing", () => {
@@ -122,5 +123,47 @@ describe("tool image sanitizing", () => {
         text: "[test] omitted image payload: invalid base64",
       },
     ]);
+  });
+});
+
+describe("tool images held to the model's limits", () => {
+  const paintWindow = async () =>
+    await sharp({ create: { width: 1669, height: 893, channels: 3, background: { r: 240, g: 240, b: 240 } } })
+      .png()
+      .toBuffer();
+
+  it("passes an image already within the model's limits through untouched", async () => {
+    const png = (await paintWindow()).toString("base64");
+    const blocks = [
+      { type: "text" as const, text: "Captured window 921452 at 1669x893." },
+      { type: "image" as const, data: png, mimeType: "image/png" },
+    ];
+
+    const out = await sanitizeContentBlocksImages(blocks, "test", CLAUDE_HIGH_RES_IMAGE_LIMITS);
+
+    expect(out).toEqual(blocks);
+  });
+
+  it("shrinks an image over them and says beside it what the model sees and at what scale", async () => {
+    const png = (await paintWindow()).toString("base64");
+
+    const out = await sanitizeContentBlocksImages(
+      [{ type: "image" as const, data: png, mimeType: "image/png" }],
+      "test",
+      CLAUDE_STANDARD_IMAGE_LIMITS,
+    );
+
+    const image = out[0] as { type: "image"; data: string; mimeType: string };
+    const meta = await sharp(Buffer.from(image.data, "base64")).metadata();
+    expect(image.mimeType).toBe("image/jpeg");
+    // 1669 x 893 fits 1568 patches at 1512 x 809 (54 x 29); at the long edge alone, 1568 px, it would be 1680.
+    expect(meta.width).toBe(1512);
+    expect(meta.height).toBeGreaterThanOrEqual(808);
+    expect(meta.height).toBeLessThanOrEqual(809);
+    const down = String(Number((893 / (meta.height ?? 1)).toFixed(3)));
+    expect(out[1]).toEqual({
+      type: "text",
+      text: `Player One shrank this image to fit this model: you see 1512 x ${meta.height} px, from 1669 x 893, so 1 px here is 1.104 px of the original across and ${down} down. Any size or point stated for the original scales by that.`,
+    });
   });
 });

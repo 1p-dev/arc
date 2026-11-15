@@ -144,8 +144,22 @@ export const SIDEKICK_CONTROL_UNDECLARED_MESSAGE: Record<string, string> = {
 /** The buttons `input.click` and `input.drag` hold down. */
 export const SIDEKICK_CLICK_BUTTONS = ["left", "right", "middle"] as const;
 
-/** How many snapshot rows reach the model before the rest are summarised away. */
+/** How many snapshot rows reach the model when the call names no `maxElements`. */
 export const MAX_SNAPSHOT_ROWS = 60;
+
+/**
+ * The most rows a snapshot shows however many `maxElements` asks for, and the most elements it asks the computer
+ * for: a window's worth for a model to read, and well under what a companion sends (5000).
+ */
+export const SNAPSHOT_ROWS_CEILING = 300;
+
+/** The rows a snapshot shows for the `maxElements` a call asked for: 60 by default, at most the ceiling. */
+export function snapshotRowsFor(maxElements: number | undefined): number {
+  if (maxElements === undefined || !Number.isFinite(maxElements)) {
+    return MAX_SNAPSHOT_ROWS;
+  }
+  return Math.min(SNAPSHOT_ROWS_CEILING, Math.max(1, Math.floor(maxElements)));
+}
 
 /**
  * How many elements the lookup behind `find` asks the computer for.
@@ -305,9 +319,11 @@ function describeSnapshotWindow(window: SidekickSnapshotWindow): string {
  * and how much of it is here, then the element table.
  *
  * Two caps can bite, and both are stated. The companion's `maxElements` decides
- * how many elements crossed the wire, and `MAX_SNAPSHOT_ROWS` decides how many
- * reach the transcript. A silent cap would have the model conclude a control it
- * cannot see is not on the screen.
+ * how many elements crossed the wire, and `maxRows` (the call's `maxElements`, 60
+ * by default, at most `SNAPSHOT_ROWS_CEILING`) decides how many reach the
+ * transcript. A silent cap would have the model conclude a control it cannot see
+ * is not on the screen, and the hint offers `maxElements` only while it can still
+ * show more.
  */
 export function describeUiSnapshot(snapshot: SidekickUiSnapshot, maxRows: number = MAX_SNAPSHOT_ROWS): string {
   const returned = snapshot.elements.length;
@@ -318,7 +334,7 @@ export function describeUiSnapshot(snapshot: SidekickUiSnapshot, maxRows: number
   const header =
     rows.length === inWindow
       ? `${target}: ${inWindow} element${inWindow === 1 ? "" : "s"}.`
-      : `${target}: showing ${rows.length} of ${inWindow} elements; pass query to narrow it, or maxElements to send more.`;
+      : `${target}: showing ${rows.length} of ${inWindow} elements; pass query to narrow it${maxRows < SNAPSHOT_ROWS_CEILING ? `, or maxElements (up to ${SNAPSHOT_ROWS_CEILING}) to see more` : ""}.`;
   if (rows.length === 0) {
     return `${header} Nothing matched.`;
   }
@@ -1006,6 +1022,8 @@ export type SidekickStep = {
   /** Why the check could not be run, when one was asked for. */
   checkUnrun?: string;
   snapshot?: SidekickUiSnapshot;
+  /** The rows the snapshot shows: `snapshotRowsFor` of the call's `maxElements`. */
+  snapshotRows?: number;
   snapshotUnrun?: string;
   notes?: readonly string[];
 };
@@ -1055,7 +1073,7 @@ export function describeSidekickStep(step: SidekickStep): string {
     blocks.push(unrun);
   }
   if (step.snapshot) {
-    blocks.push(describeUiSnapshot(step.snapshot));
+    blocks.push(describeUiSnapshot(step.snapshot, step.snapshotRows));
   }
   return appendSidekickNotes(blocks.join("\n\n"), step.notes ?? []);
 }
@@ -1270,6 +1288,8 @@ export function clickParams(
     x?: number;
     y?: number;
     button?: string;
+    /** A capture's id: x and y are then in that capture's image pixels (`sidekick.input:capture`). */
+    capture?: string;
   },
 ): Record<string, unknown> {
   const hasPoint = params.x !== undefined || params.y !== undefined;
@@ -1287,9 +1307,13 @@ export function clickParams(
   if (hasPoint && (params.x === undefined || params.y === undefined)) {
     throw new Error("input_click by coordinates needs both x and y, in window pixels");
   }
+  if (params.capture && !hasPoint) {
+    throw new Error("capture goes with x and y in that capture's image pixels, not with an element");
+  }
   const target = params.find ? {} : params.element ? { element: params.element } : { x: params.x, y: params.y };
   return {
     ...target,
+    ...(params.capture ? { capture: params.capture } : {}),
     ...(params.button ? { button: params.button } : {}),
     ...foregroundParams(params.foreground),
   };
@@ -1419,9 +1443,15 @@ export function dragParams(
   params: SidekickDragStroke & {
     button?: string;
     durationMs?: number;
+    /** A capture's id: every point is then in that capture's image pixels; element ends are unaffected. */
+    capture?: string;
   },
 ): Record<string, unknown> {
   const { durationMs } = params;
+  const anyPoint = "path" in params || !("element" in params.from) || !("element" in params.to);
+  if (params.capture && !anyPoint) {
+    throw new Error("capture goes with points in that capture's image pixels; both ends here are elements");
+  }
   if (durationMs !== undefined && !(durationMs > 0 && durationMs <= DRAG_MAX_DURATION_MS)) {
     throw new Error(
       `input_drag durationMs is how long the whole stroke takes: above zero and at most ${DRAG_MAX_DURATION_MS}`,
@@ -1431,6 +1461,7 @@ export function dragParams(
     ...("path" in params ? { path: [...params.path] } : { from: params.from, to: params.to }),
     ...(params.button ? { button: params.button } : {}),
     ...(durationMs === undefined ? {} : { durationMs: Math.max(1, Math.round(durationMs)) }),
+    ...(params.capture ? { capture: params.capture } : {}),
     ...foregroundParams(true),
   };
 }

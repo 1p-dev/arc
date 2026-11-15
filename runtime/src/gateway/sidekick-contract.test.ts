@@ -32,7 +32,9 @@ import {
   SIDEKICK_FILES_ALL_CAP_PREFIX,
   SIDEKICK_FILES_CAP_PREFIX,
   SIDEKICK_GATEWAY_METHODS,
+  SIDEKICK_CAPTURE_SHAPE_CAP,
   SIDEKICK_INPUT_BATCHED_CAP,
+  SIDEKICK_INPUT_CAPTURE_CAP,
   SIDEKICK_INPUT_COMMON_PARAMS,
   SIDEKICK_INPUT_PARAMS_BY_VERB,
   SIDEKICK_INPUT_PATH_CAP,
@@ -309,17 +311,24 @@ describe("the Sidekick contract", () => {
     expect(SIDEKICK_WINDOWS_OWNER_CAP).toBe("sidekick.windows:owner");
   });
 
+  it("names the capture caps as the 1.1.1 contract spells them", () => {
+    // Sidekick's `docs/capture-shape-2026-11-15.md` (ae8132d) fixes both names; the browser extension announces
+    // the shape cap too (`SIDEKICK_BROWSER_FEATURE_CAPS` in `browser/chromium/src/access/contract.ts`).
+    expect(SIDEKICK_CAPTURE_SHAPE_CAP).toBe("sidekick.capture:shape");
+    expect(SIDEKICK_INPUT_CAPTURE_CAP).toBe("sidekick.input:capture");
+  });
+
   it("names exactly the input params a strict companion accepts, verb by verb", () => {
     // Sidekick's `INPUT_COMMON_FIELDS` and `INPUT_VERB_FIELDS` (`core/crates/dispatch/src/control.rs`), as 1.1.0
-    // ships them. A companion advertising `sidekick.input:strict` refuses anything else, so a param Player One
+    // ships them, with 1.1.1's `capture` on the two verbs that take points. A companion advertising `sidekick.input:strict` refuses anything else, so a param Player One
     // starts sending is added on both sides together; `nodes-tool.control.test.ts` holds the tool's calls to it.
     expect([...SIDEKICK_INPUT_COMMON_PARAMS]).toEqual(["window", "background", "takeover", "batched"]);
     expect(SIDEKICK_INPUT_PARAMS_BY_VERB).toEqual({
-      "input.click": ["element", "x", "y", "button"],
+      "input.click": ["element", "x", "y", "button", "capture"],
       "input.type": ["text", "element", "replace"],
       "input.key": ["keys"],
       "input.scroll": ["dx", "dy"],
-      "input.drag": ["from", "to", "path", "button", "durationMs"],
+      "input.drag": ["from", "to", "path", "button", "durationMs", "capture"],
     });
     expect(Object.keys(SIDEKICK_INPUT_PARAMS_BY_VERB)).toEqual([...SIDEKICK_VERBS_BY_TOOL.act]);
   });

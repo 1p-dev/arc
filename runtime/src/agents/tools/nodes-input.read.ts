@@ -58,6 +58,7 @@ export function inputVerbParams(
   const foreground = params.foreground === true;
   const element = readStringParam(params, "element");
   const button = readStringParam(params, "button");
+  const capture = readStringParam(params, "capture");
   const number = (key: string) => {
     const raw = params[key];
     return typeof raw === "number" && Number.isFinite(raw) ? raw : undefined;
@@ -67,11 +68,23 @@ export function inputVerbParams(
   if (replace && action !== "input_type") {
     throw new Error(`replace is only for typing (input_type, or a type step), not ${action}`);
   }
+  if (capture && action !== "input_click" && action !== "input_drag") {
+    throw new Error(`capture is for points, which only a click or a drag takes, not ${action}`);
+  }
+  const inCapture = capture ? { capture } : {};
   switch (action) {
     case "input_click":
-      return clickParams({ element, x: number("x"), y: number("y"), button, foreground, ...(find ? { find } : {}) });
+      return clickParams({
+        element,
+        x: number("x"),
+        y: number("y"),
+        button,
+        foreground,
+        ...inCapture,
+        ...(find ? { find } : {}),
+      });
     case "input_drag":
-      return dragParams({ ...readDragStroke(params), button, durationMs: number("durationMs") });
+      return dragParams({ ...readDragStroke(params), button, durationMs: number("durationMs"), ...inCapture });
     case "input_type":
       // The text is typed as given: a leading space is how " twice" gets
       // appended to "find proof" as a second word, so nothing trims it here.
@@ -106,7 +119,8 @@ const STEP_ACTIONS: Record<InputStepKind, InputAction> = {
 
 /**
  * What a step acts on: an element named in words (the locator picks it), an element named by its label the way
- * `find` has always worked, a token the agent holds, or the window itself (a key, a scroll, a drag by points).
+ * `find` has always worked, a token the agent holds, or the window itself (a key, a scroll, a click or a drag by
+ * points).
  */
 export type InputStepTarget =
   | { by: "words"; words: string }
@@ -158,7 +172,21 @@ function readStepFind(raw: unknown, command: string, where: string): FoundBy | u
   return find ? { by: "label", find } : undefined;
 }
 
-function readStep(raw: unknown, index: number, foregroundByDefault: boolean): InputStep {
+/** Whether a click or drag step names a point of the window, which a capture's pixels can stand for. */
+function stepHasPoint(kind: InputStepKind, step: Record<string, unknown>): boolean {
+  const given = (key: string) => step[key] !== undefined && step[key] !== null;
+  if (kind === "click") {
+    return given("x") || given("y");
+  }
+  return kind === "drag" && (given("from") || given("to") || given("dragPath"));
+}
+
+function readStep(
+  raw: unknown,
+  index: number,
+  foregroundByDefault: boolean,
+  captureByDefault: string | undefined,
+): InputStep {
   const where = `input_steps steps[${index}]`;
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
     throw new Error(`${where}: give an object with kind, and find or element`);
@@ -179,10 +207,11 @@ function readStep(raw: unknown, index: number, foregroundByDefault: boolean): In
   if (found && element) {
     throw new Error(`${where}: give find or element, not both`);
   }
-  if (kind === "click" && (step.x !== undefined || step.y !== undefined)) {
-    throw new Error(`${where}: a click in a list names its element with find or element, not x and y`);
+  const point = stepHasPoint(kind, step);
+  if (kind === "click" && point && (found || element)) {
+    throw new Error(`${where}: a click names its element with find or element, or a point with x and y: one of them`);
   }
-  if ((kind === "click" || kind === "type") && !found && !element) {
+  if (((kind === "click" && !point) || kind === "type") && !found && !element) {
     // Typing aimed at no element goes to whatever has the keyboard, which behind a dialog is the wrong field.
     throw new Error(`${where}: say what to act on: find, in your own words, or element, a token from ui_snapshot`);
   }
@@ -192,9 +221,11 @@ function readStep(raw: unknown, index: number, foregroundByDefault: boolean): In
   const foreground = typeof step.foreground === "boolean" ? step.foreground : replaces ? false : foregroundByDefault;
   // The builders only ask whether a find was given: the element it resolves to is merged in when the step runs.
   const asFind = found?.by === "label" ? found.find : found ? { label: found.words } : undefined;
+  // The call's capture is every pointed step's unless the step names its own; a step by element ignores it.
+  const capture = readStringParam(step, "capture") ?? (point ? captureByDefault : undefined);
   let verbParams: Record<string, unknown>;
   try {
-    verbParams = inputVerbParams(action, { ...step, foreground }, asFind);
+    verbParams = inputVerbParams(action, { ...step, foreground, capture }, asFind);
   } catch (err) {
     throw new Error(`${where}: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
   }
@@ -283,7 +314,8 @@ export function readInputSteps(params: Record<string, unknown>): InputStep[] {
   if (stray) {
     throw new Error(`input_steps: ${stray} goes inside each step, not beside steps`);
   }
-  const steps = raw.map((step, index) => readStep(step, index, params.foreground === true));
+  const capture = readStringParam(params, "capture");
+  const steps = raw.map((step, index) => readStep(step, index, params.foreground === true, capture));
   const submits = steps.find((step) => step.index < steps.length - 1 && stepMaySubmit(step));
   if (submits) {
     throw new Error(

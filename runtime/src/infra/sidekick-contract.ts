@@ -297,7 +297,18 @@ export type SidekickFileAccess = (typeof SIDEKICK_FILE_ACCESS)[number];
  * - `sidekick.input:strict`: the input verbs refuse any param outside `SIDEKICK_INPUT_PARAMS_BY_VERB` with
  *   `SIDEKICK_INVALID_PARAMS`, naming it.
  * - `sidekick.windows:owner`: `windows.list` rows carry `enabled` and `owner`. Windows only.
+ *
+ * Since Sidekick 1.1.1 (`docs/capture-shape-2026-11-15.md` in the Sidekick repository):
+ *
+ * - `sidekick.capture:shape`: `screen.capture` takes `maxLongEdge`, `format` (`png` or `jpeg`), `quality` and
+ *   `region`, refuses any other param it does not know, and answers with `captureId`, `bytes`, `region`,
+ *   `targetSize`, `pixelScale`, `tookMs` and `note` besides the old fields. The browser extension advertises the
+ *   same cap for the same params on its screenshot, in every mode.
+ * - `sidekick.input:capture`: `input.click` and `input.drag` take `capture`, a capture's id, and then read every
+ *   point in the call as that capture's image pixels.
  */
+export const SIDEKICK_CAPTURE_SHAPE_CAP = "sidekick.capture:shape";
+export const SIDEKICK_INPUT_CAPTURE_CAP = "sidekick.input:capture";
 export const SIDEKICK_INPUT_PATH_CAP = "sidekick.input:path";
 export const SIDEKICK_INPUT_REPLACE_CAP = "sidekick.input:replace";
 export const SIDEKICK_INPUT_BATCHED_CAP = "sidekick.input:batched";
@@ -312,11 +323,11 @@ export const SIDEKICK_INPUT_COMMON_PARAMS = ["window", "background", "takeover",
  * companion advertising `sidekick.input:strict` accepts. Player One never sends a verb anything else.
  */
 export const SIDEKICK_INPUT_PARAMS_BY_VERB = {
-  "input.click": ["element", "x", "y", "button"],
+  "input.click": ["element", "x", "y", "button", "capture"],
   "input.type": ["text", "element", "replace"],
   "input.key": ["keys"],
   "input.scroll": ["dx", "dy"],
-  "input.drag": ["from", "to", "path", "button", "durationMs"],
+  "input.drag": ["from", "to", "path", "button", "durationMs", "capture"],
 } as const satisfies Record<(typeof SIDEKICK_VERBS_BY_TOOL.act)[number], readonly string[]>;
 
 /** What a companion declares itself to be. It cannot ask to be anything else. */

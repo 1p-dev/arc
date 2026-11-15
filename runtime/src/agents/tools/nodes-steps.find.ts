@@ -191,7 +191,9 @@ export function createStepFinder(input: {
         candidate = desktopCandidate(held.snapshot, held.element);
       }
     }
-    if (step.kind === "click" && step.index < steps.length - 1) {
+    // A click on a point has no element to ask about: the agent chose the point from what it saw, as a single
+    // input_click by x and y is, so it is sent as given. The commit question is for elements.
+    if (step.kind === "click" && step.index < steps.length - 1 && target.by !== "window") {
       if (!candidate) {
         return {
           notSent: `element ${target.by === "token" ? target.token : ""} is in no snapshot this run has read, so it could not be checked that it does not commit, and it was not pressed. Name it with find, or make it the last step.`,

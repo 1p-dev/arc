@@ -338,6 +338,8 @@ export async function detectAndLoadPromptImages(params: {
   existingImages?: ImageContent[];
   maxBytes?: number;
   maxDimensionPx?: number;
+  /** The turn's model's image limits (`model-image-limits.ts`); `maxDimensionPx`, when given, caps the long edge. */
+  imageSanitization?: ImageSanitizationLimits;
   workspaceOnly?: boolean;
   sandbox?: { root: string; bridge: SandboxFsBridge };
 }): Promise<{
@@ -398,7 +400,8 @@ export async function detectAndLoadPromptImages(params: {
   }
 
   const imageSanitization: ImageSanitizationLimits = {
-    maxDimensionPx: params.maxDimensionPx,
+    ...params.imageSanitization,
+    ...(params.maxDimensionPx === undefined ? {} : { maxDimensionPx: params.maxDimensionPx }),
   };
   const sanitizedPromptImages = await sanitizeImagesWithLog(promptImages, "prompt:images", imageSanitization);
 

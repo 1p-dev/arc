@@ -17,9 +17,9 @@ import { resolveAgentConfig } from "./agent-scope.js";
 import { createApplyPatchTool } from "./apply-patch.js";
 import { createExecTool, createProcessTool, type ExecToolDefaults, type ProcessToolDefaults } from "./bash-tools.js";
 import { listChannelAgentTools } from "./channel-tools.js";
-import { resolveImageSanitizationLimits } from "./image-sanitization.js";
 import type { ModelAuthMode } from "./model-auth.js";
 import { hasNativeWebSearchTool } from "./model-compat.js";
+import { resolveImageSanitizationLimits } from "./model-image-limits.js";
 import {
   isToolAllowedByPolicies,
   resolveEffectiveToolPolicy,
@@ -387,7 +387,10 @@ export function createPlayerOneCodingTools(options?: {
   if (sandboxRoot && !sandboxFsBridge) {
     throw new Error("Sandbox filesystem bridge is unavailable.");
   }
-  const imageSanitization = resolveImageSanitizationLimits(options?.config);
+  const imageSanitization = resolveImageSanitizationLimits(options?.config, {
+    provider: options?.modelProvider,
+    id: options?.modelId,
+  });
 
   const read = sandboxRoot
     ? createSandboxedReadTool({

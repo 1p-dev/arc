@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  SIDEKICK_CAPTURE_SHAPE_CAP,
   SIDEKICK_INPUT_BATCHED_CAP,
+  SIDEKICK_INPUT_CAPTURE_CAP,
   SIDEKICK_INPUT_COMMON_PARAMS,
   SIDEKICK_INPUT_PARAMS_BY_VERB,
   SIDEKICK_INPUT_PATH_CAP,
@@ -64,6 +66,9 @@ const FEATURE_CAPS = [
   SIDEKICK_INPUT_STRICT_CAP,
   SIDEKICK_WINDOWS_OWNER_CAP,
 ];
+
+/** What Sidekick 1.1.1 adds: captures shaped by the caller, and points in a capture's pixels. */
+const CAPTURE_CAPS = [SIDEKICK_CAPTURE_SHAPE_CAP, SIDEKICK_INPUT_CAPTURE_CAP];
 
 /** A computer on Sidekick 1.1.0; `features: []` is one from before it, which advertises none. */
 function sidekickPc(mode = "control", features: readonly string[] = FEATURE_CAPS) {
@@ -685,11 +690,14 @@ describe("createNodesTool Sidekick control actions", () => {
   // must be exercised, so a param added on either side fails here until the other side has it too.
   it("sends each input verb only the params a strict Sidekick accepts for it", async () => {
     answerWith({ ...DELIVERED_EVERY_VERB, "ui.snapshot": SAVE_LOOKUP, "windows.list": { windows: [WORD_WINDOW] } });
+    nodeUtilsMocks.listNodes.mockResolvedValue([sidekickPc("control", [...FEATURE_CAPS, ...CAPTURE_CAPS])]);
     const tool = createNodesTool();
     const window = "331942";
     const calls: Array<Record<string, unknown>> = [
       { action: "input_click", element: "e2", button: "right" },
       { action: "input_click", x: 10, y: 20, foreground: true },
+      { action: "input_click", x: 600, y: 288, capture: "cap-17" },
+      { action: "input_drag", from: { x: 1, y: 2 }, to: { x: 3, y: 4 }, capture: "cap-17" },
       { action: "input_click", find: { role: "Button", label: "Save" } },
       { action: "input_type", element: "e1", text: "150" },
       { action: "input_type", element: "e1", text: "", replace: true },
@@ -716,6 +724,20 @@ describe("createNodesTool Sidekick control actions", () => {
           { kind: "scroll", dy: 2 },
           { kind: "drag", from: { x: 1, y: 2 }, to: { x: 3, y: 4 } },
           { kind: "click", element: "e2" },
+        ],
+      },
+      {
+        action: "input_steps",
+        capture: "cap-17",
+        steps: [
+          { kind: "click", x: 40, y: 50 },
+          {
+            kind: "drag",
+            dragPath: [
+              { x: 1, y: 2 },
+              { x: 3, y: 4 },
+            ],
+          },
         ],
       },
     ];
