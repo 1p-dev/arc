@@ -176,6 +176,16 @@
     /* The global keyboard ring (:focus-visible above): a mid-grey at 4.3:1
        on the page, 4.5:1 on a card, 4.1:1 on the sidebar. */
     --focus-ring: 40 4% 46%;                   /* #7A7771                  */
+    /* An unchecked switch's track (components/ui/switch.tsx): the focus
+       ring's mid-grey, so the track reaches the 3:1 a control's boundary
+       needs (WCAG 1.4.11) on every surface it sits on: 4.3:1 on the page,
+       4.5:1 on a card or dialog, 4.1:1 on the sidebar, 3.7:1 on a hovered
+       row (test/control-contrast.test.tsx). The hairline it had, --input,
+       was 1.3:1 on a card. */
+    --switch-off: 40 4% 46%;                   /* #7A7771                  */
+    /* An outline button's edge (components/ui/button.tsx): the hairline in
+       light, 1.3:1 on a card as an input's is. */
+    --button-border: 50 10% 89%;               /* #E5E4DF hairline         */
 
     /*
      * Global radius drives every shadcn primitive that reads
@@ -299,6 +309,13 @@
     --brand-mark-ring: 222 31% 33%;            /* #3A4A6E                  */
     /* 4.7:1 on the page, 4.0:1 on a card, 5.3:1 on the sidebar. */
     --focus-ring: 45 4% 55%;                   /* #918F88                  */
+    /* 4.7:1 on the page, 4.0:1 on a card or dialog, 5.3:1 on the sidebar;
+       --input was 1.2:1 on a card and the off switch all but vanished. */
+    --switch-off: 45 4% 55%;                   /* #918F88                  */
+    /* An outline button's edge: 1.7:1 on a card or dialog, 2.0:1 on the
+       page. --border, which it wore before, sits under the card here (1.1:1)
+       and left a button on a card as bare text. */
+    --button-border: 40 2% 32%;                /* #535250                  */
     --sidebar-background: 60 4% 10%;           /* #1B1B19 sidebar          */
     --sidebar-foreground: 45 10% 92%;           /* #DCDBD7                  */
     --sidebar-primary: 40 3% 22%;              /* #3A3937 active           */

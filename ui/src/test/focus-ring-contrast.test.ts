@@ -1,6 +1,5 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { block, contrast, indexCss as css, luminance, rgb, token } from "@/test/helpers/token-contrast";
 
 /**
  * The global keyboard ring (`:focus-visible` in index.css) reaches the 3:1 a
@@ -11,46 +10,6 @@ import { describe, expect, it } from "vitest";
  * and the sidebar's hover and active rows, in both themes. Solid, so nothing
  * is blended (private-repo/1p/plans/ui-shell/ ruling 4).
  */
-
-const css = readFileSync(path.join(process.cwd(), "src/index.css"), "utf8");
-
-/** The first `<selector> {` block at the given indent. */
-function block(selector: string, indent = "  "): string {
-  const start = css.indexOf(`\n${indent}${selector} {`);
-  expect(start, `${selector} block`).toBeGreaterThan(-1);
-  const end = css.indexOf(`\n${indent}}`, start);
-  return css.slice(start, end);
-}
-
-function token(body: string, name: string): string {
-  const match = body.match(new RegExp(`--${name}:\\s*([^;]+);`));
-  expect(match, `--${name}`).not.toBeNull();
-  return match![1].trim();
-}
-
-/** An integer-percent HSL triplet ("40 4% 46%") as 0-255 sRGB channels. */
-function rgb(triplet: string): [number, number, number] {
-  const [h, s, l] = triplet.replace(/%/g, "").split(/\s+/).map(Number);
-  const sat = s / 100;
-  const light = l / 100;
-  const k = (n: number) => (n + h / 30) % 12;
-  const a = sat * Math.min(light, 1 - light);
-  const f = (n: number) => light - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
-  return [f(0), f(8), f(4)].map((x) => Math.round(x * 255)) as [number, number, number];
-}
-
-function luminance([r, g, b]: [number, number, number]): number {
-  const c = (v: number) => {
-    const x = v / 255;
-    return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
-  };
-  return 0.2126 * c(r) + 0.7152 * c(g) + 0.0722 * c(b);
-}
-
-function contrast(a: string, b: string): number {
-  const [hi, lo] = [luminance(rgb(a)), luminance(rgb(b))].sort((x, y) => y - x);
-  return (hi + 0.05) / (lo + 0.05);
-}
 
 const light = block(":root");
 const dark = block(".dark");
