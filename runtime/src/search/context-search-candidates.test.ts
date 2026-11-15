@@ -1342,9 +1342,13 @@ describe("the bucket budget", () => {
   });
 
   it("lets a source that declares no bucket compete for spare places only", () => {
-    const { sent } = fillBucketBudget([...rows("fts5", 20), ...rows("stray", 5)], { ...PLAN, total: 17 });
-    expect(count(sent, (c) => c.budgetSource === "fts5")).toBe(16);
-    expect(count(sent, (c) => c.budgetSource === "stray")).toBe(1);
+    const all = [...rows("fts5", 15), ...rows("stray", 5)];
+    // No share: with nothing spare it gets nothing...
+    expect(count(fillBucketBudget(all, { ...PLAN, total: 15 }).sent, (c) => c.budgetSource === "stray")).toBe(0);
+    // ...and it takes the places the others leave.
+    const { sent } = fillBucketBudget(all, { ...PLAN, total: 17 });
+    expect(count(sent, (c) => c.budgetSource === "fts5")).toBe(15);
+    expect(count(sent, (c) => c.budgetSource === "stray")).toBe(2);
   });
 
   it("alternates the two sources of a shared bucket and still applies each source's own cap", () => {

@@ -16,7 +16,10 @@ export const toolsKind: SourceKind = {
         // job" keeps "haiku job", which every job tool matches alike), so the
         // tool search reads the question as well as the keywords.
         search: ({ query, keywords }, limit) =>
-          searchToolsProvider(query && keywords && query !== keywords ? `${query} ${keywords}` : query || keywords, limit),
+          searchToolsProvider(
+            query && keywords && query !== keywords ? `${query} ${keywords}` : query || keywords,
+            limit,
+          ),
       }),
     ];
   },

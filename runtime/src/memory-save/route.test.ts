@@ -38,7 +38,9 @@ function policy(overrides: Partial<MemorySystemScopePolicy>): MemorySystemScopeP
 }
 
 const SPACES = [
-  space("legacy", { access_json: { audience: "internal", owners: [], agents: { [AGENT]: { r: true, w: true, s: true } } } }),
+  space("legacy", {
+    access_json: { audience: "internal", owners: [], agents: { [AGENT]: { r: true, w: true, s: true } } },
+  }),
   space("everyone", { summary: "What every project shares", audience: "public" }),
   space("grandparent"),
   space("parent"),
@@ -52,11 +54,19 @@ const POLICIES = new Map<string, MemorySystemScopePolicy>([
   ["own-project", policy({ projectLinked: true, projectWrite: true })],
   [
     "parent",
-    policy({ projectLinked: true, projectWrite: true, inheritedFrom: { projectId: "p1", projectName: "Europe", depth: 1 } }),
+    policy({
+      projectLinked: true,
+      projectWrite: true,
+      inheritedFrom: { projectId: "p1", projectName: "Europe", depth: 1 },
+    }),
   ],
   [
     "grandparent",
-    policy({ projectLinked: true, projectWrite: true, inheritedFrom: { projectId: "p0", projectName: "G1", depth: 2 } }),
+    policy({
+      projectLinked: true,
+      projectWrite: true,
+      inheritedFrom: { projectId: "p0", projectName: "G1", depth: 2 },
+    }),
   ],
   ["everyone", policy({ global: true, globalWrite: true })],
   ["read-only", policy({ projectLinked: true, projectWrite: false })],

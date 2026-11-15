@@ -87,11 +87,16 @@ describe("the source run", () => {
 
   it("stops waiting for an in-process source at its deadline, and leaves a gated one to its own", async () => {
     const never = () => new Promise<UnifiedResult[]>(() => {});
-    const late = (rows: UnifiedResult[]) => new Promise<UnifiedResult[]>((resolve) => setTimeout(() => resolve(rows), 60));
+    const late = (rows: UnifiedResult[]) =>
+      new Promise<UnifiedResult[]>((resolve) => setTimeout(() => resolve(rows), 60));
     const run = await runPlannedSources(
       planned(
         source("slow", { deadlineMs: 20, search: never }),
-        source("gated", { deadlineMs: 20, gated: true, search: () => late([{ provider: "gated", path: "g", snippet: "" }]) }),
+        source("gated", {
+          deadlineMs: 20,
+          gated: true,
+          search: () => late([{ provider: "gated", path: "g", snippet: "" }]),
+        }),
       ),
       [ANGLES[0]],
     );

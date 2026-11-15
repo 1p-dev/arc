@@ -96,7 +96,9 @@ describe("save_memory with project parents", () => {
     await sharedSpace("acme-notes", child.id);
 
     const list = await listWritable(child.id);
-    expect(list).toMatch(/`group-notes` \(system: instance\)[\s\S]*?From project Northwind Holding: only what is about that project/);
+    expect(list).toMatch(
+      /`group-notes` \(system: instance\)[\s\S]*?From project Northwind Holding: only what is about that project/,
+    );
     expect(list).toMatch(/`acme-notes` \(system: instance\)[\s\S]*?This project's memory/);
   });
 

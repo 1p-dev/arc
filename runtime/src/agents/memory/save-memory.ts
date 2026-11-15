@@ -15,8 +15,8 @@
  * The agent then saves with that system's own tools: on this instance, a
  * dated inbox note through the guarded `workspace_write_file`.
  *
- * `{ skill, lesson }` and `{ skill, notes }` write a skill's NOTES.md
- * (`save-memory-skill-notes.ts`), the only route with side effects. `lesson`
+ * `{ skill, lesson }` and `{ skill, notes }` write a skill's NOTES.md, the
+ * only route with side effects (below the router). `lesson`
  * alone is refused: the v1 engram/memory.md fallback is gone.
  */
 
@@ -35,9 +35,30 @@ import {
 } from "../../memory-providers/fold-community/save-target.js";
 import { saveRoute, writeScopeLabel } from "../../memory-save/route.js";
 import type { RouteFacts, SaveRoute } from "../../memory-save/types.js";
+import {
+  appendProjectSkillNote,
+  appendProjectSkillOverlayNote,
+  readProjectSkillNotesAt,
+  replaceProjectSkillNotes,
+  replaceProjectSkillOverlayNotes,
+} from "../../projects/skills-store.js";
 import { getSessionProjectId } from "../../projects/store.js";
 import { WorkspaceCallerContext } from "../../workspaces/access.js";
-import { saveMemoryError as err, saveSkillNote } from "./save-memory-skill-notes.js";
+import { isAgentJailed } from "../policy/local-resource-principal.js";
+import {
+  appendSkillNote,
+  readSkillNoteSources,
+  replaceSkillNotes,
+  sharedSkillNotesDir,
+  userSkillNotesDir,
+  type SkillNoteSources,
+} from "../skills/notes.js";
+import { isSkillName, resolveSkillWithContext } from "../skills/resolution.js";
+import { clearFailures } from "./turn-failures.js";
+
+function err(code: string, message: string) {
+  return { status: "error", error: code, message };
+}
 
 export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCallerContext = {}) {
   const { agentId, sessionKey } = context;
@@ -145,7 +166,10 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
             const writableList = writable.length
               ? writable.map((location) => `\`${location.space}\``).join(", ")
               : "(none — ask the operator to grant access via the Memories UI)";
-            return err("system_not_found", `No memory system with slug "${targetSlug}". Writable to you: ${writableList}.`);
+            return err(
+              "system_not_found",
+              `No memory system with slug "${targetSlug}". Writable to you: ${writableList}.`,
+            );
           }
           // This is write guidance, so read-only `use` must not reveal a path
           // the caller is then instructed to mutate. The file boundary repeats
@@ -281,4 +305,374 @@ function renderSaveRoute(route: SaveRoute, resolved: readonly MemoryWorkspaceRes
   }
   lines.push("", 'For one space\'s own guide: `save_memory({ target_slug: "<space>" })`.');
   return lines.join("\n");
+}
+
+// ---------------------------------------------------------------------------
+// Skill notes: the only route that writes
+// ---------------------------------------------------------------------------
+//
+// Notes follow the resolved skill by default and may be directed with `scope`:
+//   - "project": next to a project-owned skill's SKILL.md.
+//   - "shared": ~/.1p/custom-skills/<skill>/NOTES.md -- instance-shared, every
+//     agent's loads surface it.
+//   - "agent": <workspace>/skills/<skill>/NOTES.md -- private to the calling
+//     agent's workspace.
+// Lower-scope note folders are created on demand and hold only NOTES.md;
+// project notes live inside the existing project skill bundle. Notes are never
+// written next to deploy-managed global/role/skill-data directories. Every
+// write responds with the current NOTES.md text per applicable home
+// (`current_notes`) so the agent can spot stale or duplicated entries.
+//
+// It stays in this module, beside the tool, because the refusal census
+// (`agents/tools/tool-refusal.producers.ts`) reads the coded errors of each
+// agent-tool module from its own source.
+
+type SkillNotesLimitResult = {
+  written: false;
+  reason: "skill_notes_limit_exceeded";
+  path?: string;
+  currentBytes: number;
+  proposedBytes: number;
+  limitBytes: number;
+};
+
+function isSkillNotesLimitResult(value: unknown): value is SkillNotesLimitResult {
+  if (!value || typeof value !== "object") {
+    return false;
+  }
+  const candidate = value as Partial<SkillNotesLimitResult>;
+  return (
+    candidate.written === false &&
+    candidate.reason === "skill_notes_limit_exceeded" &&
+    typeof candidate.currentBytes === "number" &&
+    typeof candidate.proposedBytes === "number" &&
+    typeof candidate.limitBytes === "number"
+  );
+}
+
+function skillNotesResultPath(value: unknown): string | undefined {
+  if (!value || typeof value !== "object") {
+    return undefined;
+  }
+  const candidate = value as { path?: unknown };
+  return typeof candidate.path === "string" ? candidate.path : undefined;
+}
+
+const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+function ordinal(n: number): string {
+  const v = n % 100;
+  if (v >= 11 && v <= 13) {
+    return "th";
+  }
+  switch (n % 10) {
+    case 1:
+      return "st";
+    case 2:
+      return "nd";
+    case 3:
+      return "rd";
+    default:
+      return "th";
+  }
+}
+
+/** Format a date as e.g. "May 5th 2026" -- 3-letter month, ordinal day, year. */
+function formatFriendlyDate(d: Date): string {
+  const day = d.getDate();
+  return `${MONTHS_SHORT[d.getMonth()]} ${day}${ordinal(day)} ${d.getFullYear()}`;
+}
+
+/**
+ * Bound the notes reveal so one bloated NOTES.md can't flood the model
+ * context. A truncated reveal must never feed a bulk edit: a `notes`
+ * replacement written from a partial view would silently delete the hidden
+ * tail, so the marker says to read the file first.
+ */
+const REVEAL_MAX_CHARS = 16_000;
+function truncateReveal(text: string): string {
+  if (text.length <= REVEAL_MAX_CHARS) {
+    return text;
+  }
+  return `${text.slice(0, REVEAL_MAX_CHARS)}\n… (truncated — ${text.length - REVEAL_MAX_CHARS} more chars. Do NOT bulk-edit from this view: read the full NOTES.md at its path first, or the hidden tail is deleted.)`;
+}
+
+type SkillNoteInput = {
+  skillName: string;
+  /** Trimmed `lesson`; empty when none. */
+  lessonRaw: string;
+  kind: string;
+  /** Trimmed `scope`; empty when none. */
+  scopeRaw: string;
+  /** `notes`, untrimmed, for a bulk edit; undefined when absent. */
+  notesEdit: string | undefined;
+  /** Trimmed `target_slug`, which this route refuses alongside `skill`. */
+  targetSlug: string;
+  now: Date;
+  projectId?: string;
+  workspaceDir?: string;
+  agentId?: string;
+  sessionKey?: string;
+};
+
+/** `{ skill, lesson }` or `{ skill, notes }`: the skill-notes route. */
+async function saveSkillNote(input: SkillNoteInput): Promise<Record<string, unknown>> {
+  const { skillName, lessonRaw, kind, scopeRaw, notesEdit, targetSlug, now, projectId, workspaceDir, agentId, sessionKey } =
+    input;
+  // Jailed agents must NOT write skill NOTES.md. The shared home is
+  // instance-wide, so an append there would inject agent-controlled
+  // text into skills other agents load; and per operator decision
+  // (2026-07-02) the workspace scope stays closed for them too.
+  // Sandboxed agents record via suggestion_record (to their owner) or
+  // the access-gated memory-system route (target_slug) instead. (The
+  // memory-system routes stay open -- they are gated per space by its
+  // access.)
+  if (agentId && isAgentJailed(agentId)) {
+    return err(
+      "sandbox_forbidden",
+      "Sandboxed agents can't write skill notes. Use suggestion_record to tell your owner, or save_memory with target_slug for a memory system you have write access to.",
+    );
+  }
+  if (targetSlug) {
+    return err(
+      "conflicting_targets",
+      "Pass `target_slug` OR `skill`, not both. Memory-system writes don't use the skill route.",
+    );
+  }
+  // The notes are written under the skill's own folder, which the name
+  // is joined onto: a name is one folder name, never a path.
+  if (!isSkillName(skillName)) {
+    return err(
+      "invalid_skill_name",
+      `skill must be a skill's name, such as 'website-builder', not a path ('${skillName}').`,
+    );
+  }
+  if (notesEdit !== undefined && lessonRaw) {
+    return err(
+      "conflicting_params",
+      "Pass `lesson` (append one entry) OR `notes` (replace the whole NOTES.md), not both.",
+    );
+  }
+  if (notesEdit === undefined) {
+    if (!lessonRaw) {
+      return err(
+        "nothing_to_save",
+        "Pass `lesson` (one sentence) to append to a skill's NOTES.md, or `notes` (full replacement text) to bulk-edit it.",
+      );
+    }
+    if (lessonRaw.length > 1200) {
+      return err("invalid_lesson", "lesson too long -- keep it to one or two sentences (max 1200 chars)");
+    }
+  } else if (notesEdit.length > 32_000 || notesEdit.includes("\0")) {
+    return err(
+      "invalid_notes",
+      "notes replacement is above the 32000-character request ceiling or contains a NUL byte. Distil it to the 4 KiB persisted NOTES.md limit and retry.",
+    );
+  }
+  if (scopeRaw && !["shared", "agent", "project"].includes(scopeRaw)) {
+    return err("invalid_scope", `scope must be "shared", "agent" or "project" (got "${scopeRaw}").`);
+  }
+  let resolved: Awaited<ReturnType<typeof resolveSkillWithContext>>;
+  try {
+    resolved = await resolveSkillWithContext(
+      skillName,
+      { workspaceDir, agentId, sessionKey },
+      { failClosedOnProjectError: true },
+    );
+  } catch {
+    return err(
+      "project_skill_resolution_failed",
+      `Could not safely verify whether '${skillName}' belongs to this project. No note was written. Repair or reload the project skill, then try again.`,
+    );
+  }
+  if (!resolved) {
+    return err(
+      "skill_not_found",
+      `skill '${skillName}' not resolvable. Use skills_search to find the exact name, or drop \`skill\` and use \`target_slug\` to file this in a memory system instead.`,
+    );
+  }
+  const scope = scopeRaw || (resolved.projectId ? "project" : "shared");
+  if (resolved.projectId && scope !== "project") {
+    return err(
+      "project_skill_scope_required",
+      `skill '${skillName}' belongs to this project, so its notes must stay in the project bundle. Omit scope or use scope: "project".`,
+    );
+  }
+  if (scope === "agent" && !workspaceDir) {
+    return err(
+      "no_workspace",
+      'This agent has no workspace, so `scope: "agent"` has nowhere to write. Use the default scope instead.',
+    );
+  }
+  // Project scope for a skill whose BODY lives outside the project:
+  // the note OVERLAY. A notes-only dir is created in the project on
+  // demand; the shared body never forks. Requires an active project.
+  const overlayProjectId = scope === "project" && !resolved.projectId ? projectId : undefined;
+  if (scope === "project" && !resolved.projectId && !projectId) {
+    return err(
+      "project_skill_required",
+      `scope: "project" needs an active project on this chat. Omit scope to use shared notes, or use scope: "agent" for a private lesson.`,
+    );
+  }
+  const workspaceSkillDir = resolved.source === "workspace" ? resolved.dir : undefined;
+  const destDir =
+    scope === "project"
+      ? resolved.dir // unused for overlays: their writes go through the store API
+      : scope === "agent"
+        ? userSkillNotesDir(skillName, workspaceDir as string, workspaceSkillDir)
+        : sharedSkillNotesDir(skillName);
+  const scopeLabel = overlayProjectId
+    ? "this project's notes for the shared skill"
+    : scope === "project"
+      ? "the project skill"
+      : scope === "agent"
+        ? "your workspace folder"
+        : "the shared skills folder";
+  // Re-read AFTER the write so the reveal is the file the write left
+  // behind, not the pre-write snapshot the dedup used.
+  const revealNotes = async (): Promise<Record<string, string>> => {
+    const sources: SkillNoteSources = await readSkillNoteSources(
+      skillName,
+      scope === "project" && !overlayProjectId
+        ? { projectSkillDir: destDir }
+        : { workspaceDir, workspaceSkillDir },
+    );
+    const reveal: Record<string, string> = {};
+    if (overlayProjectId) {
+      const overlay = await readProjectSkillNotesAt({
+        projectId: overlayProjectId,
+        library: "skills",
+        name: skillName,
+      });
+      if (overlay.content !== null) {
+        reveal.project = truncateReveal(overlay.content);
+      }
+    }
+    if (sources.project !== null) {
+      reveal.project = truncateReveal(sources.project);
+    }
+    if (sources.user !== null) {
+      reveal.agent = truncateReveal(sources.user);
+    }
+    if (sources.shared !== null) {
+      reveal.shared = truncateReveal(sources.shared);
+    }
+    return reveal;
+  };
+  const bulkEditHint = `To clean up, call save_memory({ skill: "${skillName}", notes: "<full distilled text>" }) — it rewrites the ${scope} NOTES.md with exactly that text. Keep the persisted result at or below 4,096 UTF-8 bytes; an empty string clears the file.`;
+  const limitError = async (result: SkillNotesLimitResult, target: "skill_notes" | "skill_notes_edit") => ({
+    status: "error",
+    error: "skill_notes_limit_exceeded",
+    saved: false,
+    target,
+    skill: skillName,
+    scope,
+    ...(result.path ? { path: result.path } : {}),
+    current_bytes: result.currentBytes,
+    proposed_bytes: result.proposedBytes,
+    limit_bytes: result.limitBytes,
+    current_notes: await revealNotes(),
+    message: `Not saved: the proposed ${scope} NOTES.md would use ${result.proposedBytes.toLocaleString()} persisted UTF-8 bytes; the limit is ${result.limitBytes.toLocaleString()} bytes (current file: ${result.currentBytes.toLocaleString()} bytes). Existing notes are unchanged. Reaching this cap usually means the notes are carrying knowledge that should be searchable instead: demote every entry that is not needed on every load into a Memory Space via save_memory({}), and keep here only what a reader of the skill needs in front of them each time. Then replace this same file with save_memory({ skill: "${skillName}", notes: "<full distilled text>" }). Do not spill them into another scope or skill. If current_notes is marked truncated, obtain the complete NOTES.md before replacing it.`,
+  });
+
+  if (notesEdit !== undefined) {
+    const editResult = overlayProjectId
+      ? await replaceProjectSkillOverlayNotes({
+          projectId: overlayProjectId,
+          library: "skills",
+          name: skillName,
+          content: notesEdit,
+        })
+      : scope === "project"
+        ? await replaceProjectSkillNotes({
+            projectId: resolved.projectId!,
+            library: resolved.projectLibrary!,
+            name: skillName,
+            content: notesEdit,
+          })
+        : await replaceSkillNotes(destDir, notesEdit);
+    if (sessionKey) {
+      clearFailures(sessionKey);
+    }
+    if (isSkillNotesLimitResult(editResult)) {
+      console.log(
+        `[memory-systems] save_memory agent=${agentId} skill=${skillName} scope=${scope} skipped=${editResult.reason} current_bytes=${editResult.currentBytes} proposed_bytes=${editResult.proposedBytes}`,
+      );
+      return await limitError(editResult, "skill_notes_edit");
+    }
+    const editPath = skillNotesResultPath(editResult);
+    console.log(
+      `[memory-systems] save_memory agent=${agentId} skill=${skillName} scope=${scope} notes_replaced cleared=${editResult.cleared}`,
+    );
+    return {
+      saved: true,
+      target: "skill_notes_edit",
+      skill: skillName,
+      scope,
+      ...(editPath ? { path: editPath } : {}),
+      cleared: editResult.cleared,
+      current_notes: await revealNotes(),
+      message: editResult.cleared
+        ? `Cleared ${skillName}'s NOTES.md in ${scopeLabel}.`
+        : `Replaced ${skillName}'s NOTES.md in ${scopeLabel} with the supplied text.`,
+    };
+  }
+
+  const skillEntry = `- ${formatFriendlyDate(now)} [${kind}] ${lessonRaw}`;
+  const result = overlayProjectId
+    ? await appendProjectSkillOverlayNote({
+        projectId: overlayProjectId,
+        library: "skills",
+        name: skillName,
+        entry: skillEntry,
+      })
+    : scope === "project"
+      ? await appendProjectSkillNote({
+          projectId: resolved.projectId!,
+          library: resolved.projectLibrary!,
+          name: skillName,
+          entry: skillEntry,
+        })
+      : await (async () => {
+          const other = await readSkillNoteSources(skillName, {
+            workspaceDir,
+            workspaceSkillDir,
+          });
+          return await appendSkillNote(destDir, skillEntry, [scope === "agent" ? other.shared : other.user]);
+        })();
+  if (sessionKey) {
+    clearFailures(sessionKey);
+  }
+  const resultPath = skillNotesResultPath(result);
+  if (!result.written) {
+    console.log(
+      `[memory-systems] save_memory agent=${agentId} skill=${skillName} scope=${scope} skipped=${result.reason}`,
+    );
+    if (isSkillNotesLimitResult(result)) {
+      return await limitError(result, "skill_notes");
+    }
+    return {
+      saved: false,
+      target: "skill_notes",
+      skill: skillName,
+      scope,
+      ...(resultPath ? { path: resultPath } : {}),
+      entry: skillEntry,
+      current_notes: await revealNotes(),
+      message: `Skipped: a near-identical lesson is already in ${skillName}'s applicable notes (see current_notes). If you meant to record a distinct lesson, phrase it differently (dedup compares lesson tokens, not exact strings). ${bulkEditHint}`,
+    };
+  }
+  console.log(
+    `[memory-systems] save_memory agent=${agentId} skill=${skillName} scope=${scope} bytes=${skillEntry.length}`,
+  );
+  return {
+    saved: true,
+    target: "skill_notes",
+    skill: skillName,
+    scope,
+    ...(resultPath ? { path: resultPath } : {}),
+    entry: skillEntry,
+    current_notes: await revealNotes(),
+    message: `Saved to ${skillName}/NOTES.md in ${scopeLabel}. Every future skills_load of '${skillName}' now carries this lesson in the prompt, for every agent that loads it. Review current_notes on that basis: drop entries that are stale, wrong or duplicated, and demote any that relate to the skill but are not needed on every load -- those belong in a Memory Space via save_memory({}), where search finds them when they matter. ${bulkEditHint}`,
+  };
 }

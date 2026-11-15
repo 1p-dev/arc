@@ -55,7 +55,9 @@ export async function runPlannedSources(planned: readonly PlannedSource[], angle
   // in-process search is already running and takes no signal.
   const settled = await Promise.allSettled(
     searches.map(({ promise, source }) =>
-      source.gated ? promise : withTimeout(() => promise, { timeoutMs: source.deadlineMs, label: `search ${source.ref}` }),
+      source.gated
+        ? promise
+        : withTimeout(() => promise, { timeoutMs: source.deadlineMs, label: `search ${source.ref}` }),
     ),
   );
 

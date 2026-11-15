@@ -6,8 +6,8 @@
  * guarded workspace tools, and Engram files it during sleep.
  */
 
-import { createHash } from "node:crypto";
 import { readFileSync } from "fs";
+import { createHash } from "node:crypto";
 import * as path from "path";
 import { writeContractRequiresEngramCleanup } from "../../knowledge/memory-system-scaffold.js";
 import type { MemorySystemRow } from "../../knowledge/memory-systems.js";
@@ -20,8 +20,7 @@ export const INSTANCE_SAVE_SYSTEM: SaveSystem = {
   id: "instance",
   name: "this instance's Memory Spaces",
   outside: false,
-  how:
-    'Call `save_memory({ target_slug: "<space>" })` for the space\'s READ.md, WRITE.md and guarded Workspace target, then create a dated note in its inbox with `workspace_write_file`. Engram files it during sleep.',
+  how: 'Call `save_memory({ target_slug: "<space>" })` for the space\'s READ.md, WRITE.md and guarded Workspace target, then create a dated note in its inbox with `workspace_write_file`. Engram files it during sleep.',
 };
 
 type MemoryGuideCacheEntry = {

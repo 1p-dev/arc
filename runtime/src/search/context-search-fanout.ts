@@ -19,7 +19,6 @@ import { chatSearchScope, planSearch, type FanOutRefused } from "./sources/plan.
 import { runPlannedSources } from "./sources/run.js";
 import type { ContextSearchCallerPolicy, FanOutBucket, FanOutProfile, FanOutQuery } from "./sources/types.js";
 
-
 export type FanOutRan = {
   kind: "ran";
   startTime: number;

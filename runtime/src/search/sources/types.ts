@@ -6,8 +6,8 @@
  * answers one query angle with hits. The plan (`plan.ts`) decides which
  * sources run and lists every one it leaves out with the reason; the run
  * (`run.ts`) settles them in parallel, one outcome each; the merge (`merge.ts`)
- * turns the angles into candidates and the budget. Nothing after a kind asks
- * which source a hit came from by name.
+ * turns the angles into candidates and the budget. The budget reads the bucket
+ * a source declares, never its name.
  */
 
 import type { ContextSource, ContextSourceResourceSnapshot } from "../../context-sources/service.js";
@@ -19,7 +19,15 @@ import type { UnifiedResult } from "../context-search-shared.js";
 export type SourceBucket = "memory" | "full text" | "tools" | "skills" | "flows" | "agents";
 
 /** The `providers` entry that sets how many rows a source gives per angle; 0 switches it off. */
-export type SourceLimitName = "fts5" | "skills" | "tools" | "flows" | "triggers" | "fold" | "forge_templates" | "agents";
+export type SourceLimitName =
+  | "fts5"
+  | "skills"
+  | "tools"
+  | "flows"
+  | "triggers"
+  | "fold"
+  | "forge_templates"
+  | "agents";
 
 /** Rows per source, per query angle. 0 switches a source off. */
 export type FanOutLimits = Record<SourceLimitName, number>;
