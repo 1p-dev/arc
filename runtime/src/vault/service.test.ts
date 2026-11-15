@@ -384,6 +384,11 @@ describe("vault service", () => {
         metadata: expect.objectContaining({ title: "Database signing key" }),
       }),
     ]);
+
+    const named = await service.listItemsPage(operator, { ids: [created[3]!.id, created[0]!.id, "no-such-item"] });
+    expect(named.total).toBe(2);
+    expect(new Set(named.items.map((item) => item.id))).toEqual(new Set([created[0]!.id, created[3]!.id]));
+    expect((await service.listItemsPage(operator, { ids: [] })).items).toEqual([]);
   });
 
   it("keeps disabled item metadata and grants available to management", async () => {

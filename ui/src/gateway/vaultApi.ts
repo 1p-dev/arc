@@ -84,6 +84,8 @@ export interface VaultItemsRequest {
   kind?: VaultItemKind;
   cursor?: string;
   limit?: number;
+  /** Only these items, at most 100: the names of ids seen elsewhere. */
+  ids?: readonly string[];
 }
 
 export interface VaultItemPage {
@@ -421,6 +423,7 @@ export function createVaultApi(gateway: GatewayClient, options: { projectId?: st
         ...(request.query ? { query: request.query } : {}),
         ...(request.kind ? { kind: request.kind } : {}),
         ...(request.cursor ? { cursor: request.cursor } : {}),
+        ...(request.ids ? { ids: request.ids } : {}),
       });
       return {
         items: result.items,

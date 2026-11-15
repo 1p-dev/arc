@@ -179,6 +179,8 @@ export interface VaultItemListPage {
 export interface VaultItemListInput {
   query?: string;
   kind?: VaultItemKind;
+  /** Only these items, by id: how a list of ids from elsewhere (the Activity tab's rows) gets its names in one call. */
+  ids?: readonly string[];
   limit?: number;
   cursor?: string;
 }
@@ -1525,9 +1527,13 @@ export class VaultService {
       1,
       Math.min(Math.trunc(input.limit ?? DEFAULT_MANAGEMENT_LIST_LIMIT), MAX_MANAGEMENT_LIST_LIMIT),
     );
+    const onlyIds = input.ids ? new Set(input.ids) : undefined;
     const matches: VaultStoredItem[] = [];
     for (const indexed of this.#index.values()) {
       if (input.kind && indexed.item.metadata.kind !== input.kind) {
+        continue;
+      }
+      if (onlyIds && !onlyIds.has(indexed.item.id)) {
         continue;
       }
       if (queryTokens.some((token) => !indexed.searchableText.includes(token))) {

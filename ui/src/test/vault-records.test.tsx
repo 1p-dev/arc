@@ -13,6 +13,7 @@ import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GrantHistoryPanel } from "@/components/settings/VaultAccessPanels";
+import { VaultActivity } from "@/components/settings/vault/VaultActivity";
 import { VaultAuditSection } from "@/components/settings/vault/VaultAuditSection";
 import { VaultGrantRow } from "@/components/settings/vault/VaultGrantRow";
 import { VAULT_RECORD_LIST_CLASS } from "@/components/settings/vault/VaultRecordRow";
@@ -31,6 +32,7 @@ const GRANT = "7d95a232-1b2c-4d3e-8f4a-5b6c7d8e9f0a";
 
 const mocks = vi.hoisted(() => ({
   accessHistory: vi.fn(),
+  items: vi.fn(),
   gateway: { request: () => undefined },
   project: { projects: [{ id: "00000000-0000-0000-0000-000000000000", name: "Default Project" }], selectedProjectId: "00000000-0000-0000-0000-000000000000", loading: false },
   agents: { data: { agents: [{ id: "scout", name: "Scout" }] }, loading: false, error: null },
@@ -48,7 +50,7 @@ vi.mock("@/gateway/memoryAccountsApi", () => ({ useMemoryAccounts: () => mocks.m
 vi.mock("@/gateway/foldSourcesApi", () => ({ useFoldSources: () => mocks.foldSources }));
 vi.mock("@/gateway/vaultApi", async () => {
   const actual = await vi.importActual<typeof import("@/gateway/vaultApi")>("@/gateway/vaultApi");
-  return { ...actual, createVaultApi: () => ({ accessHistory: mocks.accessHistory }) };
+  return { ...actual, createVaultApi: () => ({ accessHistory: mocks.accessHistory, items: mocks.items }) };
 });
 
 const NAMES: VaultNames = {
@@ -257,8 +259,9 @@ describe("Vault names", () => {
   it("names Fold sources and memory accounts from their own lists", () => {
     mocks.memoryAccounts = { data: { accounts: [{ id: WORK_ACCOUNT, providerName: "Fold", name: "Work" }] } };
     mocks.foldSources = { data: { pages: [{ items: [{ id: "manual-fold:e183c789-5a2b-4c3d-8e9f-0a1b2c3d4e5f", displayName: "Docs" }] }] } };
-    const { result } = renderHook(() =>
-      useVaultNames({ projectId: HOME, items: [{ ref: { id: DOCS_KEY }, metadata: { title: "Docs Fold key" } }] }),
+    const { result } = renderHook(
+      () => useVaultNames({ projectId: HOME, items: [{ ref: { id: DOCS_KEY }, metadata: { title: "Docs Fold key" } }] }),
+      { wrapper: ({ children }) => <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider> },
     );
     expect(result.current.integrations.get(DOCS_SOURCE)).toBe("Fold source: Docs");
     expect(result.current.integrations.get(`fold-source:memory-account:${WORK_ACCOUNT}`)).toBe("Fold memory account: Work");
@@ -271,5 +274,57 @@ describe("Vault names", () => {
     expect(vaultIntegrationName(`fold-source:memory-account:${WORK_ACCOUNT}`, none)).toBe("Memory account 1af4103d…");
     expect(vaultIntegrationName("channel:slack:team", none)).toBe("channel:slack:team");
     expect(shortVaultId(`vault:${DOCS_KEY}`)).toBe("vault:6028f977…");
+  });
+});
+
+describe("Vault Activity names items beyond the Items tab's page", () => {
+  const BEYOND = "960de31b-4c2a-4e8f-9a1b-2c3d4e5f6a7b";
+  const GONE = "0badc0de-4c2a-4e8f-9a1b-2c3d4e5f6a7b";
+  const listedItem = { ref: { id: DOCS_KEY }, metadata: { title: "Docs Fold key" } };
+  const use = (itemId: string): VaultAuditRecord => ({
+    id: `audit-${itemId}`,
+    timestamp: Date.now() - 60_000,
+    itemId,
+    action: "get_use",
+    principalType: "operator",
+    outcome: "allowed",
+  });
+
+  beforeEach(() => {
+    mocks.accessHistory.mockReset().mockResolvedValue([]);
+    mocks.items.mockReset();
+  });
+
+  it("looks up the names of the ids it shows that the Items tab did not load", async () => {
+    mocks.items.mockResolvedValue({
+      items: [{ ref: { id: BEYOND }, metadata: { title: "xai OAuth account (xai:default)" } }],
+      total: 1,
+    });
+    renderWithProviders(
+      <VaultActivity projectId={HOME} items={[listedItem] as never} audit={[use(DOCS_KEY), use(BEYOND)]} />,
+    );
+
+    expect(await screen.findByRole("link", { name: "xai OAuth account (xai:default)" })).toBeVisible();
+    // One call, for the id the page did not hold; the listed item is not asked for again.
+    expect(mocks.items).toHaveBeenCalledTimes(1);
+    expect(mocks.items).toHaveBeenCalledWith(expect.objectContaining({ ids: [BEYOND] }));
+    expect(screen.getByRole("link", { name: "Docs Fold key" })).toBeVisible();
+  });
+
+  it("names an id that only the sharing history shows", async () => {
+    mocks.accessHistory.mockResolvedValue([{ ...docsGrant(Date.now() - 60_000), id: "event-beyond", itemId: BEYOND }]);
+    mocks.items.mockResolvedValue({ items: [{ ref: { id: BEYOND }, metadata: { title: "xai OAuth account (xai:default)" } }], total: 1 });
+    renderWithProviders(<VaultActivity projectId={HOME} items={[]} audit={[]} />);
+
+    expect(await screen.findAllByText("xai OAuth account (xai:default)")).not.toHaveLength(0);
+    expect(mocks.items).toHaveBeenCalledWith(expect.objectContaining({ ids: [BEYOND] }));
+  });
+
+  it("keeps the short form for a deleted item", async () => {
+    mocks.items.mockResolvedValue({ items: [], total: 0 });
+    renderWithProviders(<VaultActivity projectId={HOME} items={[]} audit={[use(GONE)]} />);
+
+    expect(await screen.findByText("Item 0badc0de…")).toBeVisible();
+    expect(mocks.items).toHaveBeenCalled();
   });
 });

@@ -994,6 +994,21 @@ export function VaultRequestsPanels({
 }
 
 /** Append-only sharing history (grants, blocks, decisions). Global or per item. */
+/** One item's sharing history, or the whole vault's. The panel and the Activity tab's name lookup read it through one query. */
+export function useVaultAccessHistory(ref?: VaultRef, limit = 200) {
+  const gateway = useGateway();
+  const { selectedProjectId } = useProject();
+  const api = useMemo(
+    () => createVaultApi(gateway, { projectId: selectedProjectId }),
+    [gateway, selectedProjectId],
+  );
+  return useQuery({
+    queryKey: ["vault", "access-history", ref?.id ?? "all", selectedProjectId],
+    queryFn: () => api.accessHistory(ref, limit),
+    staleTime: 3_000,
+  });
+}
+
 export function GrantHistoryPanel({
   itemRef: ref,
   limit = 200,
@@ -1009,19 +1024,9 @@ export function GrantHistoryPanel({
   /** The names the rows show for item and integration ids (`useVaultNames`). */
   names?: VaultNames;
 }) {
-  const gateway = useGateway();
-  const { selectedProjectId } = useProject();
   const directory = useVaultDirectory();
   const now = useMinuteNow();
-  const api = useMemo(
-    () => createVaultApi(gateway, { projectId: selectedProjectId }),
-    [gateway, selectedProjectId],
-  );
-  const history = useQuery({
-    queryKey: ["vault", "access-history", ref?.id ?? "all", selectedProjectId],
-    queryFn: () => api.accessHistory(ref, limit),
-    staleTime: 3_000,
-  });
+  const history = useVaultAccessHistory(ref, limit);
   const events = history.data ?? [];
   const showSkeleton = useDelayedTrue(history.isPending, LOADER_DELAY_MS);
 
