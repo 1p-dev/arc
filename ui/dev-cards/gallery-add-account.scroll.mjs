@@ -3,7 +3,8 @@
  * For each case it opens the chooser on All providers, reads how the card list is composited (its layers and why, the
  * scroll listeners on the document), then scrolls the list down and back up while tracing, and prints one JSON line:
  *
- * - `frames`: the compositor's frames in the scroll (`PipelineReporter`): presented, dropped, and the share dropped.
+ * - `frames`: the compositor's frames in the scroll (`PipelineReporter`, those that count for smoothness): presented,
+ *   dropped and the share dropped, and the DevTools frame track's drawn and dropped frames.
  * - `raf`: the page's own frames (requestAnimationFrame): intervals over 20, 33 and 50 ms, the 95th centile and the
  *   longest, and frames in which the list did not move while the scroll was still going.
  * - `scrollLatency`: from each scroll update's input to the frame that showed it (`EventLatency`).
@@ -242,10 +243,12 @@ function summarise(trace, samples) {
   const threadOf = (event) => (threads.get(`${event.pid}:${event.tid}`) ?? "?").replace(/\d+$/, "");
 
   // The compositor's frames: PipelineReporter's slices, each ending presented or dropped (the state is on the end).
+  // Chrome's smoothness count takes the frames that affect smoothness, forks aside.
   const states = {};
   const scrollStates = {};
   for (const frame of slices(events, "PipelineReporter", inWindow)) {
-    const reporter = frame.args.chrome_frame_reporter ?? {};
+    const reporter = frame.args.frame_reporter ?? frame.args.chrome_frame_reporter ?? {};
+    if (reporter.frame_type === "FORKED" || reporter.affects_smoothness === false) continue;
     tally(states, reporter.state ?? "unknown");
     if (reporter.scroll_state) tally(scrollStates, reporter.scroll_state);
   }
@@ -255,9 +258,9 @@ function summarise(trace, samples) {
     if (event.cat?.includes("devtools.timeline.frame") && inWindow(event)) tally(frameEvents, `${event.name}:${event.ph}`);
   }
   const reporterSample = events.filter((event) => event.name === "PipelineReporter" && inWindow(event)).slice(0, 3);
-  const presented =
-    (states.STATE_PRESENTED_ALL ?? 0) + (states.STATE_PRESENTED_PARTIAL ?? 0) || (frameEvents["DrawFrame:I"] ?? frameEvents["DrawFrame:X"] ?? 0);
-  const dropped = states.STATE_DROPPED ?? frameEvents["DroppedFrame:I"] ?? 0;
+  const presented = (states.STATE_PRESENTED_ALL ?? 0) + (states.STATE_PRESENTED_PARTIAL ?? 0);
+  const dropped = states.STATE_DROPPED ?? 0;
+  const drawn = frameEvents["DrawFrame:I"] ?? 0;
   // Input to the frame that showed it, for each scroll update (EventLatency).
   const latency = {};
   for (const slice of slices(events, "EventLatency", inWindow)) {
@@ -301,7 +304,8 @@ function summarise(trace, samples) {
       tally(byThread, `${owner}/${thread}`, ms);
     }
   }
-  const frames = Math.max(1, presented);
+  // Per frame drawn: the DevTools frame track's DrawFrame, which counts each frame the compositor drew.
+  const frames = Math.max(1, drawn || presented);
 
   // The page's own frames while the list moved.
   const moving = samples.filter((sample, index) => index > 0 && sample.top !== samples[index - 1].top);
@@ -311,7 +315,13 @@ function summarise(trace, samples) {
   const intervals = span.slice(1).map((sample, index) => sample.t - span[index].t);
   const still = span.slice(1).filter((sample, index) => sample.top === span[index].top).length;
   return {
-    frames: { presented, dropped, droppedShare: round(dropped / Math.max(1, presented + dropped), 3), states, scrollStates, frameEvents },
+    frames: {
+      presented,
+      dropped,
+      droppedShare: round(dropped / Math.max(1, presented + dropped), 3),
+      scrollStates,
+      devtools: { drawn, dropped: frameEvents["DroppedFrame:I"] ?? 0 },
+    },
     ...(process.env.SCROLL_DEBUG ? { reporterSample } : {}),
     scrollLatency: latencyOf,
     raf: {
@@ -352,6 +362,23 @@ for (const entry of CASES.flatMap((one) => VARIANTS.map((variant) => ({ ...one, 
     await page.waitForTimeout(900);
     const cdp = await context.newCDPSession(page);
     const before = await inspect(page, cdp);
+    // SCROLL_SHOTS=<dir>: the top of the list at rest and scrolled 120 px, where the edge fade shows, to compare looks.
+    if (process.env.SCROLL_SHOTS && !entry.touch && entry.variant === "as-is") {
+      const list = page.locator("[data-add-account-results]").locator("..");
+      const rect = await list.boundingBox();
+      const clip = { x: rect.x, y: rect.y - 8, width: rect.width, height: 140 };
+      for (const theme of ["light", "dark"]) {
+        await page.evaluate((dark) => document.documentElement.classList.toggle("dark", dark), theme === "dark");
+        for (const top of [0, 120]) {
+          await list.evaluate((el, value) => (el.scrollTop = value), top);
+          await page.waitForTimeout(250);
+          await page.screenshot({ path: `${process.env.SCROLL_SHOTS}/${entry.name}-${theme}-top${top}.png`, clip });
+        }
+      }
+      await page.evaluate(() => document.documentElement.classList.remove("dark"));
+      await list.evaluate((el) => (el.scrollTop = 0));
+      await page.waitForTimeout(250);
+    }
     const box = await page.locator("[data-add-account-results]").evaluate((el) => {
       const rect = el.parentElement.getBoundingClientRect();
       return { x: rect.x, y: rect.y, width: rect.width, height: Math.min(rect.height, window.innerHeight - rect.y) };
