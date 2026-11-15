@@ -229,10 +229,16 @@ function admissionConstraintNote(params: {
     );
   }
   if (reservationsConstrain) {
-    return "Active protected-exec reservations and the configured policy both limit this command.";
+    return (
+      "Active protected-exec reservations and the configured policy both limit this command " +
+      `(one command may reserve at most ${mib(params.policyLimitBytes)} MiB here).`
+    );
   }
   if (measuredMemoryConstrains) {
-    return "Measured cgroup memory and the configured policy both limit this command.";
+    return (
+      "Measured cgroup memory and the configured policy both limit this command " +
+      `(one command may reserve at most ${mib(params.policyLimitBytes)} MiB here).`
+    );
   }
   return "Multiple protected-exec limits constrain this command.";
 }

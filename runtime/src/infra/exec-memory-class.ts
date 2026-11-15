@@ -121,15 +121,17 @@ export function isAutoLightweightExecCommand(params: {
 
 /**
  * The caller's `memoryMiB` cap, validated once at the tool boundary: a whole
- * number of MiB, or undefined (no explicit cap) for anything that is not a
- * finite positive number. Admission owns both bounds: it raises a cap to the
- * lightweight class's 128 MiB and refuses one above the per-command limit.
+ * number of MiB of at least 1, or undefined (no explicit cap) for anything
+ * else, including a number too large to be a byte count. Admission owns the
+ * real bounds: it raises a cap to the lightweight class's 128 MiB and refuses
+ * one above the per-command limit.
  */
 export function resolveExplicitExecMemoryMiB(value: unknown): number | undefined {
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+  if (typeof value !== "number") {
     return undefined;
   }
-  return Math.floor(value);
+  const mib = Math.floor(value);
+  return Number.isSafeInteger(mib * 1024 * 1024) && mib >= 1 ? mib : undefined;
 }
 
 export function resolveExecMemoryClass(params: {

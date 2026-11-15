@@ -110,6 +110,13 @@ describe("exec memory admission", () => {
       }
     });
 
+    it("names the per-command limit when headroom also blocks an oversized cap", () => {
+      const both = decide({ ...tenant, requestedMemoryMiB: 2000 });
+      expect(!both.allowed && both.constraint).toBe("mixed");
+      expect(!both.allowed && both.reason).toContain("one command may reserve at most 1638 MiB here");
+      expect(!both.allowed && both.reason).toContain("memoryMiB set to 256 or less");
+    });
+
     it("gives no capped-command hint when even 128 MiB does not fit", () => {
       const full = decide({ containerLimitBytes: 4 * GIB, containerWorkingSetBytes: 3000 * MIB });
       expect(!full.allowed && full.reason).not.toContain("memoryMiB");

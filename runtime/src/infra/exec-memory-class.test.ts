@@ -60,7 +60,7 @@ describe("explicit memoryMiB cap (#99)", () => {
     expect(resolveExplicitExecMemoryMiB(64)).toBe(64);
   });
 
-  it.each([undefined, null, 0, -5, Number.NaN, Number.POSITIVE_INFINITY, "256"])(
+  it.each([undefined, null, 0, 0.5, -5, Number.NaN, Number.POSITIVE_INFINITY, 1.7e302, "256"])(
     "treats %s as no explicit cap",
     (value) => {
       expect(resolveExplicitExecMemoryMiB(value)).toBeUndefined();

@@ -216,7 +216,8 @@ export const execSchema = Type.Object({
         "this instance's per-command limit. The command starts when that much protected budget is free, instead of " +
         "the standard class's larger minimum, and is stopped if it grows past the cap. Use it for work you can size, " +
         "such as a small script, when a standard command is refused and the refusal says a smaller command fits; set " +
-        "the peak you expect plus a margin. Overrides memoryClass.",
+        "the peak you expect plus a margin. Overrides memoryClass. Like memoryClass, it applies where Player One " +
+        "governs command memory: commands on this host, not sandboxed or node-host commands.",
     }),
   ),
   timeout: Type.Optional(
