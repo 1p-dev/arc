@@ -50,7 +50,10 @@ export type ChatMeaningStatus = {
    * failure stands (pace.ts). The page works the time left out of it.
    */
   ratePerMinute?: number;
-  /** When the back-fill last stored vectors on the bound model, ISO; absent until a round has since the gateway started. */
+  /**
+   * When vectors were last stored on the bound model, ISO: this gateway's own record while it has one, else the
+   * indexer's newest `embedded_at` for the model, so a restart does not forget it. Absent when neither knows.
+   */
   lastEmbeddedAt?: string;
 };
 
@@ -75,6 +78,8 @@ export async function chatMeaningStatus(deps: ChatMeaningDeps): Promise<ChatMean
   const differs = Boolean(state.binding && first.ok && !sameEmbeddingModel(state.binding, first.embedder.binding));
   const pace = boundModel ? chatMeaningPace(boundModel.key, deps.now().getTime()) : {};
   const problem = chatMeaningProblem();
+  const lastEmbeddedAt =
+    pace.lastEmbeddedAt !== undefined ? new Date(pace.lastEmbeddedAt).toISOString() : counts?.lastEmbeddedAt;
   return {
     on: state.on,
     bound: boundModel,
@@ -88,7 +93,7 @@ export async function chatMeaningStatus(deps: ChatMeaningDeps): Promise<ChatMean
     ...(state.on && inUse.ok && !problem && pace.perMinute !== undefined
       ? { ratePerMinute: Math.round(pace.perMinute * 10) / 10 }
       : {}),
-    ...(pace.lastEmbeddedAt !== undefined ? { lastEmbeddedAt: new Date(pace.lastEmbeddedAt).toISOString() } : {}),
+    ...(lastEmbeddedAt !== undefined ? { lastEmbeddedAt } : {}),
   };
 }
 

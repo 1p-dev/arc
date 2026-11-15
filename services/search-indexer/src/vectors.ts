@@ -129,6 +129,16 @@ export function countUnits(db: Database, model: string): { units: number; embedd
 }
 
 /**
+ * When the newest vector on `model` was stored (ISO), or null when it holds
+ * none. Read-only: the gateway keeps the same time in memory while it runs, and
+ * asks for this one after a restart, so "Last chat embedded 3m ago" survives it.
+ */
+export function lastEmbeddedAt(db: Database, model: string): string | null {
+  const row = db.prepare("SELECT MAX(embedded_at) AS at FROM search_vectors WHERE model = ?").get(model);
+  return typeof row?.at === "string" ? row.at : null;
+}
+
+/**
  * Vectors whose document has gone (a chat trashed or reaped) or is no longer a
  * unit (a chat that turned public). Run when nothing is pending. A unit holds
  * one vector (the row is keyed by the document), and a rebuild replaces it in

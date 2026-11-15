@@ -17,7 +17,8 @@ export type IndexerVectors = {
     model: string,
     items: Array<{ docId: string; vector: number[]; textKey?: string }>,
   ) => Promise<{ stored: number } | null>;
-  status: (model: string) => Promise<{ units: number; embedded: number } | null>;
+  /** `lastEmbeddedAt` is when the indexer stored its newest vector on `model` (ISO); absent while it holds none. */
+  status: (model: string) => Promise<{ units: number; embedded: number; lastEmbeddedAt?: string } | null>;
 };
 
 type Answer = Record<string, unknown> | null;
@@ -54,6 +55,14 @@ export const indexerVectors: IndexerVectors = {
   },
   status: async (model) => {
     const answer = await postSearchIndexer<Answer>("/vectors/status", { model }, { timeoutMs: STATUS_TIMEOUT_MS });
-    return answer ? { units: count(answer.units), embedded: count(answer.embedded) } : null;
+    if (!answer) {
+      return null;
+    }
+    const last = typeof answer.lastEmbeddedAt === "string" ? answer.lastEmbeddedAt : "";
+    return {
+      units: count(answer.units),
+      embedded: count(answer.embedded),
+      ...(Number.isNaN(Date.parse(last)) ? {} : { lastEmbeddedAt: new Date(last).toISOString() }),
+    };
   },
 };

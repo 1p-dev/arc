@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { SearchIndexerConfig } from "../config.js";
 import { ensureSchema, openDatabase, type Database } from "../db.js";
 import { createServer } from "../server.js";
-import { countUnits, deleteOrphanVectors, listPendingUnits, upsertVectors } from "../vectors.js";
+import { countUnits, deleteOrphanVectors, lastEmbeddedAt, listPendingUnits, upsertVectors } from "../vectors.js";
 
 const tempDirs = new Set<string>();
 
@@ -51,6 +51,22 @@ describe("units for meaning search", () => {
     db.prepare("UPDATE search_documents SET public_chat = 1 WHERE doc_id = 'session:a'").run();
     expect(deleteOrphanVectors(db)).toBe(1);
     expect(db.prepare("SELECT COUNT(*) AS n FROM search_vectors").get()?.n).toBe(0);
+  });
+
+  it("reports when the newest vector of a model was stored, and nothing for a model with none", () => {
+    const { db } = createFixture();
+    insertDoc(db, { docId: "session:a", type: "session", sessionKey: "agent:main:a", title: "Holiday planning" });
+    insertDoc(db, { docId: "session:b", type: "session", sessionKey: "agent:main:b", title: "Tax return" });
+    expect(lastEmbeddedAt(db, MODEL)).toBeNull();
+
+    upsertVectors(db, { model: MODEL, items: [{ docId: "session:a", vector: [1, 0] }, { docId: "session:b", vector: [0, 1] }] });
+    db.prepare("UPDATE search_vectors SET embedded_at = '2026-11-15T10:00:00.000Z' WHERE doc_id = 'session:a'").run();
+    db.prepare("UPDATE search_vectors SET embedded_at = '2026-11-15T11:30:00.000Z' WHERE doc_id = 'session:b'").run();
+    expect(lastEmbeddedAt(db, MODEL)).toBe("2026-11-15T11:30:00.000Z");
+    // Another model's vectors are not this model's.
+    expect(lastEmbeddedAt(db, "other/model")).toBeNull();
+    // Reading it changes nothing.
+    expect(db.prepare("SELECT COUNT(*) AS n FROM search_vectors").get()?.n).toBe(2);
   });
 
   it("never lists a chat with an empty title, so it cannot stand pending in front of the rest", () => {
@@ -175,7 +191,11 @@ describe("meaning search through /search", () => {
         { docId: "session:a", type: "session", text: "Holiday planning", textKey: "Holiday planning" },
       ]);
       expect(await post(base, "/vectors/upsert", { model: MODEL, items: [{ docId: "session:a", vector: [0, 1] }] })).toMatchObject({ stored: 1 });
-      expect(await post(base, "/vectors/status", { model: MODEL })).toMatchObject({ units: 1, embedded: 1 });
+      const status = await post(base, "/vectors/status", { model: MODEL });
+      expect(status).toMatchObject({ units: 1, embedded: 1 });
+      expect(Date.parse(String(status.lastEmbeddedAt))).not.toBeNaN();
+      // A model with no vectors has no time to give.
+      expect(await post(base, "/vectors/status", { model: "other/model" })).toEqual({ ok: true, units: 1, embedded: 0 });
 
       // The chat goes; the next empty pending call sweeps its vector out.
       fixture.db.prepare("DELETE FROM search_documents WHERE doc_id = 'session:a'").run();

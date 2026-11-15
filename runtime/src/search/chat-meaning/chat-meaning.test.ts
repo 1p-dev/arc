@@ -37,6 +37,8 @@ function world() {
     stored: new Map<string, { model: string; vector: number[]; textKey?: string }>(),
     embedded: [] as string[][],
     failEmbedding: false,
+    /** What the indexer reports as the newest `embedded_at` on the bound model, if it holds any. */
+    indexerLastEmbeddedAt: undefined as string | undefined,
     indexer: true,
     clock: 0,
     get state() {
@@ -77,6 +79,7 @@ function world() {
       status: async (model) => ({
         units: w.pending.length,
         embedded: [...w.stored.values()].filter((row) => row.model === model).length,
+        ...(w.indexerLastEmbeddedAt ? { lastEmbeddedAt: w.indexerLastEmbeddedAt } : {}),
       }),
     },
     open,
@@ -304,6 +307,26 @@ describe("the page's progress", () => {
     await runChatMeaningRound(deps);
     const done = await chatMeaningStatus(deps);
     expect(done).toMatchObject({ embedded: PER_ROUND * 3 + 5, lastEmbeddedAt: "2026-11-15T12:03:00.000Z" });
+  });
+
+  it("gives the indexer's last embedded time after a restart, and its own once a round has stored vectors", async () => {
+    const { w, deps } = world();
+    let at = Date.UTC(2026, 10, 15, 12, 0, 0);
+    deps.now = () => new Date(at);
+    w.pending = units(3);
+    w.indexerLastEmbeddedAt = "2026-11-15T09:15:00.000Z";
+    await setChatMeaning(true, deps);
+    // Nothing has run since the gateway started: the indexer's own record stands in.
+    expect(await chatMeaningStatus(deps)).toMatchObject({ lastEmbeddedAt: "2026-11-15T09:15:00.000Z" });
+
+    // A round that stores vectors gives the gateway's own, which is the newer.
+    await runChatMeaningRound(deps);
+    expect(await chatMeaningStatus(deps)).toMatchObject({ lastEmbeddedAt: "2026-11-15T12:00:00.000Z" });
+
+    // Another gateway start, and an indexer that holds no vectors for the model: nothing to say.
+    resetChatMeaningPaceForTests();
+    w.indexerLastEmbeddedAt = undefined;
+    expect((await chatMeaningStatus(deps)).lastEmbeddedAt).toBeUndefined();
   });
 
   it("has no pace while the bound model cannot serve, while a failure stands, nor while it is off", async () => {

@@ -3,6 +3,7 @@ import type { Database } from "./db.js";
 import {
   countUnits,
   deleteOrphanVectors,
+  lastEmbeddedAt,
   listPendingUnits,
   upsertVectors,
   VectorInputError,
@@ -16,7 +17,8 @@ import {
  *   the `textKey` the gateway echoes back. An empty answer sweeps out the vectors of documents that
  *   have gone or are no longer units.
  * - `POST /vectors/upsert` `{ model, items: [{ docId, vector, textKey }] }`: store what the gateway embedded.
- * - `POST /vectors/status` `{ model }`: how many units there are and how many are embedded on `model`.
+ * - `POST /vectors/status` `{ model }`: how many units there are and how many are embedded on `model`, and
+ *   `lastEmbeddedAt` (ISO), when the newest vector on `model` was stored; absent while it holds none.
  */
 export async function handleVectorRoute(
   pathname: string,
@@ -38,7 +40,8 @@ export async function handleVectorRoute(
     }
     if (pathname === "/vectors/status") {
       if (!model) return send(res, 400, { ok: false, error: "a vector request needs its model" });
-      return send(res, 200, { ok: true, ...countUnits(db, model) });
+      const last = lastEmbeddedAt(db, model);
+      return send(res, 200, { ok: true, ...countUnits(db, model), ...(last ? { lastEmbeddedAt: last } : {}) });
     }
     return send(res, 404, { ok: false, error: "not_found" });
   } catch (error) {
