@@ -164,7 +164,7 @@ describe("a read-only copy", () => {
     fireEvent.click(within(dialog).getByRole("switch", { name: "Include tool details" }));
     fireEvent.click(within(dialog).getByRole("switch", { name: "Show me as Operator" }));
     fireEvent.change(within(dialog).getByRole("combobox", { name: "Link works for" }), { target: { value: "7" } });
-    expect(dialog).toHaveTextContent("Stored secrets are always hidden.");
+    expect(dialog).toHaveTextContent("Stored secrets are always hidden, at every update.");
     await act(async () => {
       fireEvent.click(within(dialog).getByRole("button", { name: "Make link" }));
     });

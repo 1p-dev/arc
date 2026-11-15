@@ -127,15 +127,18 @@ export function ReadonlyCopySettingsSections({
   return (
     <>
       <ShareSection title="Copy or Live">
-        <SegmentedFilter<Follow>
-          label="Copy or Live"
-          value={settings.live ? "live" : "copy"}
-          onChange={(next) => onChange({ live: next === "live" })}
-          options={[
-            { value: "copy", label: "Copy" },
-            { value: "live", label: "Live" },
-          ]}
-        />
+        <div className="w-fit">
+          <SegmentedFilter<Follow>
+            label="Copy or Live"
+            value={settings.live ? "live" : "copy"}
+            disabled={busy}
+            onChange={(next) => onChange({ live: next === "live" })}
+            options={[
+              { value: "copy", label: "Copy" },
+              { value: "live", label: "Live" },
+            ]}
+          />
+        </div>
         <p data-share-copy-follow className="text-xs leading-4 text-muted-foreground">
           {settings.live ? READONLY_LIVE_LINE : READONLY_COPY_LINE}
           {existing && settings.live ? " Switching to Copy freezes it as it is then." : ""}
