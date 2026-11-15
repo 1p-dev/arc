@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { scheduleA2aPendingExchangeSweep } from "../a2a/conversation/boot-sweep.js";
 import { getAcpSessionManager } from "../acp/control-plane/manager.js";
+import { holdAcpBackendsForStartup } from "../acp/runtime/backend-startup.js";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { registerExecWakeHandler } from "../agents/bash-tools.exec-wake.js";
 import { setCooldownEventSink } from "../agents/cooldown/events.js";
@@ -2414,6 +2415,11 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // live seat key it can check and a minimal one refuses every seat key.
   let stopSeatKeys: (() => void) | undefined;
   let stopIdleCompaction: (() => void) | undefined;
+  // The recovery and the queue below start before plugin services, and acpx
+  // registers the harnesses' backend when its service starts: until then an
+  // ACP turn waits for its backend instead of failing (roll 55 on mai). Said
+  // started after the sidecars, below.
+  const acpBackendsStarted = minimalTestGateway ? undefined : holdAcpBackendsForStartup();
   // Bind and start the already-constructed durable queue only after the runtime
   // request context exists. Its per-chat queue survives restarts; the late-bound
   // subagent runtime supplies the ordinary queued-turn fallback.
@@ -2629,18 +2635,22 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       pinGatewayPluginToolRegistry(pluginRegistry);
     }
     coreBootMark("before-sidecars"); // session-lock cleanup, channels, model prewarm, plugin services
-    ({ browserControl, pluginServices } = await startGatewaySidecars({
-      cfg: cfgAtStart,
-      pluginRegistry,
-      defaultWorkspaceDir,
-      deps,
-      startChannels,
-      log,
-      logHooks,
-      logChannels,
-      logBrowser,
-      bootJobs,
-    }));
+    try {
+      ({ browserControl, pluginServices } = await startGatewaySidecars({
+        cfg: cfgAtStart,
+        pluginRegistry,
+        defaultWorkspaceDir,
+        deps,
+        startChannels,
+        log,
+        logHooks,
+        logChannels,
+        logBrowser,
+        bootJobs,
+      }));
+    } finally {
+      acpBackendsStarted?.();
+    }
   }
 
   if (!minimalTestGateway) {

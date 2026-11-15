@@ -1,0 +1,115 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { SessionAcpMeta } from "../../config/sessions/types.js";
+import { __testing as startupTesting, holdAcpBackendsForStartup } from "../runtime/backend-startup.js";
+import { AcpRuntimeError } from "../runtime/errors.js";
+import type { AcpRuntime } from "../runtime/types.js";
+import { AcpSessionManager } from "./manager.js";
+
+/**
+ * Roll 55 on mai: the gateway restarted mid-turn, and the boot resumed the
+ * harness's turn 1.4 s before acpx registered its backend. The turn failed with
+ * "ACP runtime backend is not configured" and, consumed when claimed, was never
+ * run again. A turn at boot now waits for its backend and runs once it is there.
+ */
+
+const hoisted = vi.hoisted(() => ({
+  requireAcpRuntimeBackendMock: vi.fn(),
+}));
+
+const KEY = "agent:claude:acp:restart-1";
+
+vi.mock("../runtime/session-meta.js", () => ({
+  listAcpSessionEntries: async () => [],
+  readAcpSessionEntry: (params: { sessionKey: string }) => ({
+    sessionKey: params.sessionKey,
+    storeSessionKey: params.sessionKey,
+    entry: {},
+    acp: {
+      backend: "acpx",
+      agent: "claude",
+      runtimeSessionName: "runtime-1",
+      mode: "persistent",
+      state: "idle",
+      lastActivityAt: Date.now(),
+    } satisfies SessionAcpMeta,
+  }),
+  upsertAcpSessionMeta: async () => null,
+}));
+
+vi.mock("../runtime/registry.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../runtime/registry.js")>()),
+  requireAcpRuntimeBackend: (backendId?: string) => hoisted.requireAcpRuntimeBackendMock(backendId),
+}));
+
+const cfg = { acp: { enabled: true, backend: "acpx", dispatch: { enabled: true } } } as const;
+
+function createRuntime() {
+  const runTurn = vi.fn(async function* () {
+    yield { type: "text_delta" as const, text: "resumed" };
+    yield { type: "done" as const };
+  });
+  const runtime: AcpRuntime = {
+    ensureSession: vi.fn(async (input) => ({
+      sessionKey: input.sessionKey,
+      backend: "acpx",
+      runtimeSessionName: `${input.sessionKey}:runtime`,
+    })),
+    runTurn,
+    cancel: vi.fn(async () => {}),
+    close: vi.fn(async () => {}),
+  };
+  return { runtime, runTurn };
+}
+
+function resumeTurn(manager: AcpSessionManager) {
+  return manager.runTurn({ cfg, sessionKey: KEY, text: "resume", mode: "steer", requestId: "restart-run" });
+}
+
+describe("an ACP turn at boot and its backend", () => {
+  beforeEach(() => {
+    hoisted.requireAcpRuntimeBackendMock.mockReset();
+  });
+  afterEach(() => {
+    startupTesting.resetAcpBackendStartupForTests();
+  });
+
+  it("is resumed once the backend registers and is ready, not failed", async () => {
+    const { runtime, runTurn } = createRuntime();
+    holdAcpBackendsForStartup();
+    let calls = 0;
+    hoisted.requireAcpRuntimeBackendMock.mockImplementation(() => {
+      calls += 1;
+      if (calls === 1) {
+        throw new AcpRuntimeError("ACP_BACKEND_MISSING", "ACP runtime backend is not configured.");
+      }
+      if (calls === 2) {
+        throw new AcpRuntimeError("ACP_BACKEND_UNAVAILABLE", "ACP runtime backend is currently unavailable.");
+      }
+      return { id: "acpx", runtime };
+    });
+
+    await resumeTurn(new AcpSessionManager());
+
+    expect(calls).toBe(3);
+    expect(runTurn).toHaveBeenCalledTimes(1);
+  });
+
+  it("fails at once when plugin services have started without one", async () => {
+    holdAcpBackendsForStartup()();
+    hoisted.requireAcpRuntimeBackendMock.mockImplementation(() => {
+      throw new AcpRuntimeError("ACP_BACKEND_MISSING", "ACP runtime backend is not configured.");
+    });
+
+    await expect(resumeTurn(new AcpSessionManager())).rejects.toMatchObject({ code: "ACP_BACKEND_MISSING" });
+    expect(hoisted.requireAcpRuntimeBackendMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not wait outside a boot", async () => {
+    hoisted.requireAcpRuntimeBackendMock.mockImplementation(() => {
+      throw new AcpRuntimeError("ACP_BACKEND_UNAVAILABLE", "ACP runtime backend is currently unavailable.");
+    });
+
+    await expect(resumeTurn(new AcpSessionManager())).rejects.toMatchObject({ code: "ACP_BACKEND_UNAVAILABLE" });
+    expect(hoisted.requireAcpRuntimeBackendMock).toHaveBeenCalledTimes(1);
+  });
+});

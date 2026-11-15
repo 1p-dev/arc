@@ -1,0 +1,115 @@
+/**
+ * The boot window in which an ACP turn waits for its backend instead of
+ * failing.
+ *
+ * At boot the gateway resumes the runs a restart cut short, and starts
+ * draining queued input, before plugin services start; acpx registers its
+ * backend when its service starts, and is ready once it has probed its binary.
+ * On roll 55 on mai a coding harness's resume ran 1.4 s before acpx
+ * registered, failed with "ACP runtime backend is not configured", and was
+ * never tried again, since a restart's continuation is consumed when it is
+ * claimed. So the gateway opens this window before that recovery and says when
+ * plugin services have started, and an ACP turn that meets a missing or
+ * not-yet-ready backend meanwhile waits for it, up to a bound. Ordinary agent
+ * turns never come here, and outside a boot nothing waits.
+ */
+
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import { isAcpRuntimeError } from "./errors.js";
+import type { AcpRuntimeBackend } from "./registry.js";
+
+/** How long from the start of a boot an ACP turn may wait for its backend. */
+export const ACP_BACKEND_STARTUP_MAX_WAIT_MS = 120_000;
+
+const POLL_MS = 250;
+
+type StartupWindow = {
+  /** Plugin services are still starting, so a missing backend may yet register. */
+  starting: boolean;
+  deadline: number;
+};
+
+type StartupState = { window?: StartupWindow };
+
+const STATE_KEY = Symbol.for("player-one.acpRuntimeBackendStartup");
+
+function startupState(): StartupState {
+  return resolveGlobalSingleton<StartupState>(STATE_KEY, () => ({}));
+}
+
+/**
+ * Opens the window, for the boot that starts now. The returned function says
+ * plugin services have started: from then on a backend that is still missing
+ * never will be, so a turn fails at once, while one that is registered but not
+ * ready yet is still waited for until the window ends.
+ */
+export function holdAcpBackendsForStartup(params: { now?: number; maxWaitMs?: number } = {}): () => void {
+  const window: StartupWindow = {
+    starting: true,
+    deadline: (params.now ?? Date.now()) + (params.maxWaitMs ?? ACP_BACKEND_STARTUP_MAX_WAIT_MS),
+  };
+  startupState().window = window;
+  return () => {
+    window.starting = false;
+  };
+}
+
+/** How much longer a turn may wait for a backend, in ms: 0 means fail now. */
+export function acpBackendStartupWaitMs(params: { missing: boolean; now?: number }): number {
+  const window = startupState().window;
+  if (!window || (params.missing && !window.starting)) {
+    return 0;
+  }
+  return Math.max(0, window.deadline - (params.now ?? Date.now()));
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms).unref?.();
+  });
+}
+
+/**
+ * The backend `require` names, waited for inside the boot window while it is
+ * missing or not ready yet. Any other failure, and one outside the window, is
+ * thrown at once, as before. `onSettled` hears how a wait ended; a turn that
+ * found its backend at once does not wait and is not reported.
+ */
+export async function requireAcpBackendWhenReady(params: {
+  require: () => AcpRuntimeBackend;
+  onSettled?: (outcome: "ready" | "gave-up", waitedMs: number) => void;
+  now?: () => number;
+  wait?: (ms: number) => Promise<void>;
+}): Promise<AcpRuntimeBackend> {
+  const now = params.now ?? Date.now;
+  const wait = params.wait ?? sleep;
+  const startedAt = now();
+  let waited = false;
+  for (;;) {
+    try {
+      const backend = params.require();
+      if (waited) {
+        params.onSettled?.("ready", now() - startedAt);
+      }
+      return backend;
+    } catch (error) {
+      const missing = isAcpRuntimeError(error) && error.code === "ACP_BACKEND_MISSING";
+      const notReady = isAcpRuntimeError(error) && error.code === "ACP_BACKEND_UNAVAILABLE";
+      const remainingMs = missing || notReady ? acpBackendStartupWaitMs({ missing, now: now() }) : 0;
+      if (remainingMs <= 0) {
+        if (waited) {
+          params.onSettled?.("gave-up", now() - startedAt);
+        }
+        throw error;
+      }
+      waited = true;
+      await wait(Math.min(POLL_MS, remainingMs));
+    }
+  }
+}
+
+export const __testing = {
+  resetAcpBackendStartupForTests(): void {
+    delete startupState().window;
+  },
+};

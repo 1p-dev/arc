@@ -6,12 +6,15 @@ import { harnessModelIdFor } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { logVerbose } from "../../globals.js";
 import { withTimeout } from "../../infra/timeout.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { harnessSessionStarter } from "../../mcp-server/harness-session/standing.js";
 import { prependHostRules } from "../../plugins/operator-extensions/first-prompt.js";
 import { getOperatorExtensions } from "../../plugins/operator-extensions/state.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
 import { isAcpSessionKey } from "../../sessions/session-key-utils.js";
 import { harnessManagerName } from "../harness-manager.js";
+import { requireAcpBackendWhenReady } from "../runtime/backend-startup.js";
+import type { AcpRuntimeBackend } from "../runtime/registry.js";
 import { AcpRuntimeError, toAcpRuntimeError, withAcpRuntimeErrorBoundary } from "../runtime/errors.js";
 import {
   applySessionIdentityReconcile,
@@ -93,6 +96,8 @@ import {
   validateRuntimeOptionPatch,
 } from "./runtime-options.js";
 import { SessionActorQueue } from "./session-actor-queue.js";
+
+const log = createSubsystemLogger("acp");
 
 const ACP_TURN_TIMEOUT_GRACE_MS = 1_000;
 const ACP_TURN_TIMEOUT_CLEANUP_GRACE_MS = 2_000;
@@ -461,7 +466,7 @@ export class AcpSessionManager {
     const agent = normalizeAgentId(input.agent);
     await this.evictIdleRuntimeHandles({ cfg: input.cfg });
     return await this.withSessionActor(sessionKey, async () => {
-      const backend = this.deps.requireRuntimeBackend(input.backendId || input.cfg.acp?.backend);
+      const backend = await this.requireBackend(input.backendId || input.cfg.acp?.backend, sessionKey);
       const runtime = backend.runtime;
       const initialRuntimeOptions = validateRuntimeOptionPatch({
         cwd: input.cwd,
@@ -1551,6 +1556,25 @@ export class AcpSessionManager {
     });
   }
 
+  /**
+   * The session's backend. During a boot it is waited for while plugin
+   * services start and acpx probes its binary (`runtime/backend-startup.ts`),
+   * so a harness turn the restart cut short is resumed rather than failed.
+   */
+  private async requireBackend(id: string | undefined, sessionKey: string): Promise<AcpRuntimeBackend> {
+    return await requireAcpBackendWhenReady({
+      require: () => this.deps.requireRuntimeBackend(id),
+      onSettled: (outcome, waitedMs) => {
+        const line = `evt=acp-backend-startup-wait outcome=${outcome} waitedMs=${waitedMs} session=${sessionKey}`;
+        if (outcome === "ready") {
+          log.info(line);
+        } else {
+          log.warn(line);
+        }
+      },
+    });
+  }
+
   private async ensureRuntimeHandle(params: {
     cfg: PlayerOneConfig;
     sessionKey: string;
@@ -1592,7 +1616,7 @@ export class AcpSessionManager {
       sessionKey: params.sessionKey,
     });
 
-    const backend = this.deps.requireRuntimeBackend(configuredBackend || undefined);
+    const backend = await this.requireBackend(configuredBackend || undefined, params.sessionKey);
     const runtime = backend.runtime;
     this.connectPlayerOneMcp({ cfg: params.cfg, sessionKey: params.sessionKey, agent, runtime });
     const previousMeta = params.meta;
