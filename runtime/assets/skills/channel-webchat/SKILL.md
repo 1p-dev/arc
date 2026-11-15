@@ -38,7 +38,7 @@ A line starting with `[*]` is a step, not part of your answer: the chat shows it
 
 ## The agents' messages to each other
 
-The cards for messages between agents are drawn as the operator's display setting says. **The operator wants to see less (or more) of the agents' messages?** That is a display setting, not your behaviour: set `team_chat_display` (show, compact or hide) and say so in one line. Keep answering teammates with `teammate` send in every mode; never apologise, stop replying or reroute work to hide them.
+The cards for messages between agents are drawn as the operator's display setting says. **The operator wants to see less (or more) of the agents' messages?** That is a display setting, not your behaviour: set `team_chat_display` (show, compact or hide) and say so in one line. Keep answering teammates with `teammate` send in every mode; never apologise, stop replying or reroute work to hide them. The tool sets every chat's value; a chat the operator gave its own (Chat settings › This chat › Messages) keeps that, so when the open chat did not change, point them there.
 
 ## Messages sent while you are replying
 

@@ -6,8 +6,10 @@ import { describe, expect, it } from "vitest";
 import {
   buildTeamChatRuns,
   classifyTeamChatRow,
+  readChatTeamChatDisplay,
   readTeamChatDisplayMode,
   teamChatDisplayApplies,
+  teamChatDisplayExemption,
   threadHasTeamChat,
   type TeamChatRowInput,
 } from "@/lib/team-chat-display";
@@ -85,6 +87,33 @@ describe("the vocabulary", () => {
     expect(teamChatDisplayApplies("agent:main:aa:1b2c")).toBe(true);
     expect(teamChatDisplayApplies("agent:researcher:subagent:9f1e")).toBe(false);
     expect(teamChatDisplayApplies("agent:main:a2a:0123456789abcdef")).toBe(false);
+  });
+
+  // A harness on a key that starts a chat with `chat_start` gets an ordinary
+  // `agent:<id>:aa:<uuid>` key, so only the runtime can tell (`harnessChat`).
+  it("never applies in a coding harness's own chat, which the runtime marks, whatever its key looks like", () => {
+    expect(teamChatDisplayApplies("agent:main:aa:1b2c", { harnessChat: true })).toBe(false);
+    expect(teamChatDisplayApplies("agent:main:aa:1b2c", { harnessChat: false })).toBe(true);
+    expect(teamChatDisplayApplies("agent:main:aa:1b2c", null)).toBe(true);
+  });
+
+  it("names why a chat always shows every message, for the note in This chat › Messages", () => {
+    expect(teamChatDisplayExemption("agent:main:aa:1b2c", { harnessChat: true })).toBe("harness");
+    expect(teamChatDisplayExemption("agent:researcher:subagent:9f1e")).toBe("helper");
+    expect(teamChatDisplayExemption("agent:main:a2a:0123456789abcdef")).toBe("other-installation");
+    expect(teamChatDisplayExemption("agent:main:aa:1b2c")).toBeNull();
+    expect(teamChatDisplayExemption(null)).toBeNull();
+  });
+});
+
+describe("a chat's own mode", () => {
+  it("is one of the three modes, and anything else follows All chats", () => {
+    expect(readChatTeamChatDisplay("compact")).toBe("compact");
+    expect(readChatTeamChatDisplay("hide")).toBe("hide");
+    expect(readChatTeamChatDisplay(null)).toBeNull();
+    expect(readChatTeamChatDisplay(undefined)).toBeNull();
+    // Unlike the operator's value, an unknown word is not "show": the chat follows every chat's value.
+    expect(readChatTeamChatDisplay("folded")).toBeNull();
   });
 });
 

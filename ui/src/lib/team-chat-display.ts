@@ -1,6 +1,8 @@
 /**
  * How the operator's chats draw messages between agents: the operator's own
- * setting, on their contact card, for the whole instance.
+ * setting, on their contact card, for every chat (All chats › Display), and a
+ * chat's own, on its session entry (This chat › Messages), which wins while it
+ * is set (`useChatTeamChatDisplay`).
  *
  * - `show`: every team-chat card, as it has always been drawn.
  * - `compact`: each run of consecutive team-chat rows folds into one quiet line
@@ -33,17 +35,58 @@ export function readTeamChatDisplayMode(value: unknown): TeamChatDisplayMode {
     : DEFAULT_TEAM_CHAT_DISPLAY;
 }
 
+/** Each mode as the controls name it. */
+export const TEAM_CHAT_DISPLAY_LABEL: Record<TeamChatDisplayMode, string> = { show: "Show", compact: "Compact", hide: "Hide" };
+
 /**
- * Whether the setting applies in this chat: the operator's own chats only.
- *
- * A helper's chat (`:subagent:`) IS a team conversation, every row of it a
- * team card, and a chat another installation started (`agent:<id>:a2a:<ctx>`)
- * is a conversation with the other side. Folding or hiding there would empty
- * the very chat a marker leads to, so both always show every card.
+ * The choice beside the three modes where a chat picks its own (This chat › Messages, the chat's actions menu): no mode
+ * of its own, so the chat follows the one for every chat.
  */
-export function teamChatDisplayApplies(sessionKey: string | null | undefined): boolean {
-  if (!sessionKey) return true;
-  return !sessionKey.includes(":subagent:") && !isA2aHostedSessionKey(sessionKey);
+export const USE_ALL_CHATS_SETTING = "all-chats";
+export const USE_ALL_CHATS_SETTING_LABEL = "Use All chats setting";
+
+/** A chat's own mode, from its catalogue row: null (follow All chats) for no value or one this build does not know. */
+export function readChatTeamChatDisplay(value: unknown): TeamChatDisplayMode | null {
+  return typeof value === "string" && (TEAM_CHAT_DISPLAY_MODES as readonly string[]).includes(value)
+    ? (value as TeamChatDisplayMode)
+    : null;
+}
+
+/** What the runtime says about the chat itself (`session_index.get`). */
+export type TeamChatDisplayChat = {
+  /** A coding harness's own chat: one it started through MCP (`chat_start`), or its `mcp` chat with an agent. */
+  harnessChat?: boolean;
+};
+
+/**
+ * Why a chat always shows every message between agents, whatever either setting says, or null where the setting
+ * applies (the operator's own chats).
+ *
+ * - `helper`: a helper's chat (`:subagent:`) IS a team conversation, every row of it a team card.
+ * - `other-installation`: a chat another installation started (`agent:<id>:a2a:<ctx>`) is the conversation with the
+ *   other side.
+ * - `harness`: in a coding harness's own chat the harness and the agent talking is the conversation itself.
+ *
+ * Folding or hiding there would empty the very chat a marker leads to.
+ */
+export type TeamChatDisplayExemption = "helper" | "other-installation" | "harness";
+
+export function teamChatDisplayExemption(
+  sessionKey: string | null | undefined,
+  chat?: TeamChatDisplayChat | null,
+): TeamChatDisplayExemption | null {
+  if (sessionKey?.includes(":subagent:")) return "helper";
+  if (sessionKey && isA2aHostedSessionKey(sessionKey)) return "other-installation";
+  if (chat?.harnessChat) return "harness";
+  return null;
+}
+
+/** Whether the setting applies in this chat: the operator's own chats only (`teamChatDisplayExemption`). */
+export function teamChatDisplayApplies(
+  sessionKey: string | null | undefined,
+  chat?: TeamChatDisplayChat | null,
+): boolean {
+  return teamChatDisplayExemption(sessionKey, chat) === null;
 }
 
 /** The agent-to-agent tools, by their canonical names (`oc_` stripped). */

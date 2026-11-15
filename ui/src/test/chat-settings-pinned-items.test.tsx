@@ -101,7 +101,7 @@ const rowValues = (name: string) =>
 describe("the section's place in the modal", () => {
   it("is This chat's section after Compaction, titled Pinned items, with Pinned and Add, and never the bare word that pins a chat to the sidebar", () => {
     const thisChat = CHAT_SETTINGS_AREAS.find((area) => area.id === "chat");
-    expect(thisChat?.sections.map((entry) => entry.id)).toEqual(["compaction", "pinned"]);
+    expect(thisChat?.sections.map((entry) => entry.id)).toEqual(["compaction", "pinned", "messages"]);
     const pinned = thisChat?.sections.find((entry) => entry.id === "pinned");
     expect(pinned?.label).toBe("Pinned items");
     expect(pinned?.pages.map((page) => [page.id, page.label])).toEqual([["items", "Pinned"], ["add", "Add"]]);

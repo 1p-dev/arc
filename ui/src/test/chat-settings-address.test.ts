@@ -107,7 +107,7 @@ describe("what a chat is shown", () => {
 });
 
 describe("the modal's own list", () => {
-  it("is All chats (Display, Security, Messages), then This chat (Compaction: Settings, History; Pinned items: Pinned, Add), opening on This chat", () => {
+  it("is All chats (Display, Security, Messages), then This chat (Compaction: Settings, History; Pinned items: Pinned, Add; Messages: Between agents), opening on This chat", () => {
     expect(CHAT_SETTINGS_OPENS_ON).toBe("chat");
     expect(
       CHAT_SETTINGS_AREAS.map((area) => [
@@ -121,6 +121,7 @@ describe("the modal's own list", () => {
         [
           ["compaction", "Compaction", ["settings:Settings", "history:History"]],
           ["pinned", "Pinned items", ["items:Pinned", "add:Add"]],
+          ["messages", "Messages", ["agents:Between agents"]],
         ],
       ],
     ]);
@@ -137,6 +138,8 @@ describe("the modal's own list", () => {
     expect(at("pinned-items")).toBe("pinned/items");
     expect(at("all/display")).toBe("all/display");
     expect(at("all/messages")).toBe("all/messages");
+    expect(at("messages")).toBe("messages/agents");
+    expect(at("messages/agents")).toBe("messages/agents");
   });
 
   it("keeps section ids unique across the areas, and page ids unique in their section", () => {

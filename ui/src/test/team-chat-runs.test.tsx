@@ -22,6 +22,9 @@ const h = vi.hoisted(() => ({
   contactsChanged: undefined as undefined | ((ids: ReadonlySet<string>) => void),
   request: vi.fn(),
   gateway: undefined as unknown,
+  // Each chat's catalogue row as `session_index.get` answers it: its own mode, and whether a harness started it.
+  rows: new Map<string, Record<string, unknown>>(),
+  listeners: new Map<string, Set<(payload: unknown) => void>>(),
 }));
 
 vi.mock("@assistant-ui/react", async () => {
@@ -50,7 +53,19 @@ vi.mock("@assistant-ui/store", () => ({
 
 // One gateway object for the life of the file, as the real hook gives: the
 // provider re-reads the card whenever its gateway changes.
-h.gateway = { request: (...args: unknown[]) => h.request(...args), on: () => () => {} };
+h.gateway = {
+  status: "connected",
+  request: (...args: unknown[]) => h.request(...args),
+  on: (event: string, listener: (payload: unknown) => void) => {
+    const set = h.listeners.get(event) ?? new Set();
+    set.add(listener);
+    h.listeners.set(event, set);
+    return () => set.delete(listener);
+  },
+};
+const emit = (event: string, payload: unknown) => {
+  for (const listener of h.listeners.get(event) ?? []) listener(payload);
+};
 
 vi.mock("@/gateway/hooks", () => ({
   useGateway: () => h.gateway,
@@ -73,8 +88,13 @@ vi.mock("@/monitors/hooks", () => ({
 
 vi.mock("@/components/chat/hosted-chat-context", () => ({ useHostedChat: () => null }));
 
+// The catalogue row is read again on `sessions.changed`; the domain event tail is not under test.
+vi.mock("@/gateway/useOrchestrationEvents", () => ({ useOrchestrationEvents: () => {} }));
+
 import { OperatorIdentityProvider, useOperatorTeamChatDisplay } from "@/contexts/OperatorIdentityContext";
 import { TeamChatFold, TeamChatRunsProvider } from "@/components/chat/TeamChatRuns";
+import { clearSessionIndexReadCache } from "@/gateway/sessionIndexReadCache";
+import { useChatTeamChatDisplay } from "@/hooks/useChatTeamChatDisplay";
 
 const record = (from: string, to: string, direction: "incoming" | "outgoing") => ({
   threadId: "t-1",
@@ -136,11 +156,26 @@ function ModeChoice() {
   );
 }
 
+/** Stands in for This chat › Messages (and the chat's actions menu), which call the same `setOwn`. */
+function ChatModeChoice({ sessionKey }: { sessionKey: string }) {
+  const { setOwn } = useChatTeamChatDisplay(sessionKey);
+  return (
+    <>
+      {([null, "show", "compact", "hide"] as const).map((mode) => (
+        <button key={mode ?? "all"} type="button" data-choose-own={mode ?? "all"} onClick={() => void setOwn(mode)}>
+          this chat {mode ?? "all chats"}
+        </button>
+      ))}
+    </>
+  );
+}
+
 function Thread({ rows, sessionKey = "agent:main:main" }: { rows: Row[]; sessionKey?: string }) {
   const Provider = h.MessageContext.Provider;
   return (
     <OperatorIdentityProvider>
       <ModeChoice />
+      <ChatModeChoice sessionKey={sessionKey} />
       <TeamChatRunsProvider sessionKey={sessionKey} agentId="main">
         {rows.map((row) => (
           <Provider key={row.id} value={row}>
@@ -166,21 +201,40 @@ async function settled(mode: string | undefined) {
   await waitFor(() => expect(h.request).toHaveBeenCalledWith("contacts.operator.get", {}));
 }
 
+function answerRequest(method: string, params?: unknown) {
+  if (method === "contacts.operator.get") {
+    return {
+      ok: true,
+      payload: {
+        identity: { contactId: "c-op", displayName: "Ada" },
+        ...(h.mode === undefined ? {} : { teamChatDisplay: h.mode }),
+      },
+    };
+  }
+  if (method === "session_index.get") {
+    const sessionKey = (params as { sessionKey: string }).sessionKey;
+    return { ok: true, payload: { session: { sessionKey, ...h.rows.get(sessionKey) } } };
+  }
+  return { ok: true, payload: {} };
+}
+
+/** The chat's catalogue row has been read: its own mode is known to the thread. */
+async function rowRead(sessionKey = "agent:main:main") {
+  await waitFor(() => expect(h.request).toHaveBeenCalledWith("session_index.get", { sessionKey }));
+  // And its answer is in the cache, so a choice made now patches the row.
+  await act(async () => {
+    await Promise.resolve();
+  });
+}
+
 beforeEach(() => {
   h.mode = undefined;
   h.contactsChanged = undefined;
+  h.rows.clear();
+  h.listeners.clear();
+  clearSessionIndexReadCache(h.gateway as never);
   h.request.mockReset();
-  h.request.mockImplementation(async (method: string) =>
-    method === "contacts.operator.get"
-      ? {
-          ok: true,
-          payload: {
-            identity: { contactId: "c-op", displayName: "Ada" },
-            ...(h.mode === undefined ? {} : { teamChatDisplay: h.mode }),
-          },
-        }
-      : { ok: true, payload: {} },
-  );
+  h.request.mockImplementation(async (method: string, params?: unknown) => answerRequest(method, params));
 });
 
 afterEach(() => cleanup());
@@ -312,6 +366,21 @@ describe("a coding harness's reports", () => {
 });
 
 describe("where it applies", () => {
+  // A harness on a key that starts a chat with `chat_start` gets an ordinary
+  // `agent:<id>:aa:<uuid>` key; its catalogue row says a harness started it.
+  it("never folds a chat a coding harness started through MCP, whatever All chats or the chat's own mode says", async () => {
+    const key = "agent:main:aa:started-by-harness";
+    h.rows.set(key, { harnessChat: true, teamChatDisplay: "compact" });
+    h.mode = "hide";
+    await act(async () => {
+      renderChat(CHAT, key);
+    });
+    await settled("hide");
+    await rowRead(key);
+    expect(shown()).toEqual(["u1", "a1", "t1", "t2", "s1", "t3", "a2"]);
+    expect(document.querySelector("[data-team-chat-run]")).toBeNull();
+  });
+
   it("never folds a helper's own chat, which is the team conversation itself", async () => {
     h.mode = "hide";
     await act(async () => {
@@ -330,8 +399,8 @@ describe("a change of mode", () => {
     });
     await settled(undefined);
     let answer!: (value: unknown) => void;
-    h.request.mockImplementation((method: string) =>
-      method === "contacts.update" ? new Promise((resolve) => (answer = resolve)) : Promise.resolve({ ok: true, payload: {} }),
+    h.request.mockImplementation((method: string, params?: unknown) =>
+      method === "contacts.update" ? new Promise((resolve) => (answer = resolve)) : Promise.resolve(answerRequest(method, params)),
     );
     for (const [mode, rows] of [
       ["compact", ["u1", "a1", "a2"]],
@@ -369,5 +438,89 @@ describe("a change of mode", () => {
       h.contactsChanged?.(new Set(["c-op"]));
     });
     await waitFor(() => expect(shown()).toHaveLength(7));
+  });
+});
+
+describe("a chat's own mode (This chat › Messages)", () => {
+  it("wins over All chats: compact in this chat while every chat shows", async () => {
+    h.rows.set("agent:main:main", { teamChatDisplay: "compact" });
+    await act(async () => {
+      renderChat();
+    });
+    await screen.findByRole("button", { name: /Show team messages: Mai ↔ Rex, 3 messages/ });
+    expect(shown()).toEqual(["u1", "a1", "a2"]);
+  });
+
+  it("wins the other way too: show in this chat while every chat hides", async () => {
+    h.rows.set("agent:main:main", { teamChatDisplay: "show" });
+    h.mode = "hide";
+    await act(async () => {
+      renderChat();
+    });
+    await settled("hide");
+    await rowRead();
+    await waitFor(() => expect(shown()).toHaveLength(7));
+    expect(document.querySelector("[data-team-chat-run]")).toBeNull();
+  });
+
+  it("redraws the open chat at once when the chat is given its own mode, and follows All chats again on Use All chats setting", async () => {
+    h.mode = "hide";
+    await act(async () => {
+      renderChat();
+    });
+    await screen.findByRole("button", { name: /Show 3 messages between agents/ });
+    await rowRead();
+    let answer!: (value: unknown) => void;
+    h.request.mockImplementation((method: string, params?: unknown) =>
+      method === "sessions.patch" ? new Promise((resolve) => (answer = resolve)) : Promise.resolve(answerRequest(method, params)),
+    );
+
+    await act(async () => {
+      fireEvent.click(document.querySelector('[data-choose-own="compact"]')!);
+    });
+    // Before the instance answers.
+    expect(document.querySelector('[data-team-chat-run="compact"]')).not.toBeNull();
+    expect(shown()).toEqual(["u1", "a1", "a2"]);
+    expect(h.request).toHaveBeenCalledWith("sessions.patch", { key: "agent:main:main", teamChatDisplay: "compact" });
+    await act(async () => answer({ ok: true, payload: {} }));
+
+    await act(async () => {
+      fireEvent.click(document.querySelector('[data-choose-own="all"]')!);
+    });
+    expect(document.querySelector('[data-team-chat-run="hide"]')).not.toBeNull();
+    expect(h.request).toHaveBeenCalledWith("sessions.patch", { key: "agent:main:main", teamChatDisplay: null });
+    await act(async () => answer({ ok: true, payload: {} }));
+  });
+
+  it("goes back to what the chat had when the instance does not keep the change", async () => {
+    await act(async () => {
+      renderChat();
+    });
+    await settled(undefined);
+    await rowRead();
+    h.request.mockImplementation(async (method: string, params?: unknown) =>
+      method === "sessions.patch" ? { ok: false, error: { message: "no" } } : answerRequest(method, params),
+    );
+    await act(async () => {
+      fireEvent.click(document.querySelector('[data-choose-own="hide"]')!);
+    });
+    await waitFor(() => expect(shown()).toHaveLength(7));
+    expect(document.querySelector("[data-team-chat-run]")).toBeNull();
+  });
+
+  it("follows a change made in another tab or device: the chat's sessions.changed is enough", async () => {
+    await act(async () => {
+      renderChat();
+    });
+    await settled(undefined);
+    await rowRead();
+    expect(shown()).toHaveLength(7);
+
+    h.rows.set("agent:main:main", { teamChatDisplay: "compact" });
+    await act(async () => {
+      emit("sessions.changed", { sessionKey: "agent:main:main", reason: "patch" });
+    });
+    await screen.findByRole("button", { name: /Mai ↔ Rex, 3 messages/ });
+    expect(shown()).toEqual(["u1", "a1", "a2"]);
   });
 });

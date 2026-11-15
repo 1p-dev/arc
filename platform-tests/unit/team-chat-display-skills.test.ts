@@ -31,6 +31,7 @@ describe("the prompt of a web chat", () => {
     expect(line).toContain("`team_chat_display` (show, compact or hide)");
     expect(line).toContain("Keep answering teammates with `teammate` send in every mode");
     expect(line).toContain("never apologise, stop replying or reroute work to hide them");
+    expect(line).toContain("a chat the operator gave its own (Chat settings › This chat › Messages) keeps that");
   });
 
   it("nano-team no longer carries it, so the rule has one home", () => {
@@ -56,12 +57,16 @@ describe("the loaded skills", () => {
     expect(delegate).toContain("When the data is already in the chat, show it yourself; do not hand it to a helper.");
   });
 
-  it("player-one-ui describes the three modes and where the operator sets them", () => {
+  it("player-one-ui describes the three modes and where the operator sets them, for every chat and for one", () => {
     const ui = read("runtime/assets/skill-data/player-one-ui/SKILL.md");
-    expect(ui).toContain("**Team messages, all chats** (**Show**, **Compact**, **Hide**)");
+    expect(ui).toContain("**Team messages, this chat** (**Use All chats setting**, **Show**, **Compact**, **Hide**)");
     expect(ui).toContain("**Messages between agents**");
     expect(ui).toContain("main ↔ researcher · 6 messages");
-    expect(ui).toContain("A helper's own chat, and a chat another installation started, always show every card.");
+    // The agent's tool sets every chat's value; a chat's own is the operator's, and the agent says where it is.
+    expect(ui).toContain("Only the operator sets a chat's own: `team_chat_display` leaves it as it is");
+    expect(ui).toContain(
+      "A helper's own chat, a chat another installation started, and a coding harness's own chat (one it started through MCP, or its MCP chat with an agent) always show every card",
+    );
   });
 
   it("operator-notes says the card holds the display and which tool sets it", () => {

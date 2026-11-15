@@ -6,12 +6,15 @@ import { useOperatorTeamChatDisplay } from "@/contexts/OperatorIdentityContext";
 import { useSubagentInline } from "@/contexts/SubagentInlineContext";
 import { useChatTextSize } from "@/hooks/useChatTextSize";
 import { CHAT_TEXT_SIZE_LABEL, CHAT_TEXT_SIZES, type ChatTextSize } from "@/lib/chat-text-size";
-import { readTeamChatDisplayMode, TEAM_CHAT_DISPLAY_MODES, type TeamChatDisplayMode } from "@/lib/team-chat-display";
+import {
+  readTeamChatDisplayMode,
+  TEAM_CHAT_DISPLAY_LABEL,
+  TEAM_CHAT_DISPLAY_MODES,
+  type TeamChatDisplayMode,
+} from "@/lib/team-chat-display";
 import { useWorkingAnimationOn } from "@/lib/working-animation";
 import type { ChatSettingsPageProps } from "../contract";
 import { ChatWideSettingRow } from "./ChatWideSettingRow";
-
-const TEAM_LABEL: Record<TeamChatDisplayMode, string> = { show: "Show", compact: "Compact", hide: "Hide" };
 
 /**
  * A message as the thread draws one, at the size chosen: the same classes as an agent's reply, under the mark the
@@ -30,8 +33,8 @@ function TextSizeSample() {
 /**
  * All chats › Display: how every chat looks. The text's size, new (Frank, 2026-11-13: "a font-size setting for the
  * chat ... small, default, large"); and what a chat shows, gathered from where each was before: how messages between
- * agents show (also in a chat's actions menu, where the chat has them), helper chats inline (also in the actions
- * menu), and the working animation (from Admin › User; its pop-up still turns it off). Each change applies at once,
+ * agents show (a chat's own, over this one, is in This chat › Messages and its actions menu), helper chats inline
+ * (also in the actions menu), and the working animation (from Admin › User; its pop-up still turns it off). Each change applies at once,
  * where it is kept: the text size and messages between agents on this instance, so in every browser; helper chats
  * and the working animation in this browser.
  */
@@ -75,17 +78,17 @@ export default function AllChatsDisplayPage(_props: ChatSettingsPageProps) {
         <SubsectionHeader
           headingId={showsHeading}
           title="What a chat shows"
-          description="Also offered in a chat's actions menu, where the chat has them."
+          description="A chat's actions menu has helper chats too, and how messages between agents show in that chat alone."
         />
         <div className={SECTION_LIST_CLASS}>
           <ChatWideSettingRow
             title="Messages between agents"
-            help="Every message in full, folded into one line per run, or a small marker. Open either to read them. Your own chats only; a helper's chat always shows them."
+            help="Every message in full, folded into one line per run, or a small marker. Open either to read them. Your own chats only: a helper's chat, and a chat a coding harness started, always show them. A chat can have its own in This chat › Messages."
             control={() => (
               <SegmentedFilter<TeamChatDisplayMode>
                 label="Messages between agents"
                 value={team.mode}
-                options={TEAM_CHAT_DISPLAY_MODES.map((value) => ({ value, label: TEAM_LABEL[value] }))}
+                options={TEAM_CHAT_DISPLAY_MODES.map((value) => ({ value, label: TEAM_CHAT_DISPLAY_LABEL[value] }))}
                 onChange={(next) => {
                   setTeamProblem(false);
                   void team.setMode(readTeamChatDisplayMode(next)).then((ok) => setTeamProblem(!ok));

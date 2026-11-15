@@ -78,9 +78,15 @@ import { isA2aHostedSessionKey } from "@/lib/a2a-connections";
 import { isRemoteAgent } from "@/lib/agent-detail-policy";
 import { useSubagentInline } from "@/contexts/SubagentInlineContext";
 import { useProject } from "@/contexts/ProjectContext";
-import { useOperatorIdentity, useOperatorTeamChatDisplay } from "@/contexts/OperatorIdentityContext";
+import { useOperatorIdentity } from "@/contexts/OperatorIdentityContext";
 import { useTeamChatRuns } from "@/components/chat/TeamChatRuns";
-import { readTeamChatDisplayMode } from "@/lib/team-chat-display";
+import { useChatTeamChatDisplay } from "@/hooks/useChatTeamChatDisplay";
+import {
+  readTeamChatDisplayMode,
+  TEAM_CHAT_DISPLAY_LABEL,
+  USE_ALL_CHATS_SETTING,
+  USE_ALL_CHATS_SETTING_LABEL,
+} from "@/lib/team-chat-display";
 import { useGateway } from "@/gateway/hooks";
 import { chatProjectMoveMessage, movedChatKeys } from "@/lib/chat-project-move";
 import {
@@ -183,12 +189,13 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
   );
   const folders = allProjectOrganisation ? allProjectFolders : concreteFolders;
   const { showInline, toggle: toggleSubagentChats } = useSubagentInline();
-  // How messages between agents show: the operator's one setting for every
-  // chat, offered where it applies and the chat has some.
+  // How messages between agents show in THIS chat, as every other item here
+  // acts on this chat: its own mode, or the one for every chat (All chats ›
+  // Display, in Chat settings). Offered where it applies and the chat has some.
   const { offered: teamMessagesOffered } = useTeamChatRuns();
-  const teamDisplay = useOperatorTeamChatDisplay();
+  const teamDisplay = useChatTeamChatDisplay(sessionKey);
   const chooseTeamDisplay = async (value: string) => {
-    const ok = await teamDisplay.setMode(readTeamChatDisplayMode(value));
+    const ok = await teamDisplay.setOwn(value === USE_ALL_CHATS_SETTING ? null : readTeamChatDisplayMode(value));
     if (!ok) toast.error("Couldn't change how team messages show. Try again.");
   };
   const group = useSessionGroup(sessionKey);
@@ -835,13 +842,16 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
             <>
               <DropdownMenuSeparator />
               <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">
-                Team messages, all chats
+                Team messages, this chat
               </DropdownMenuLabel>
               <DropdownMenuRadioGroup
-                value={teamDisplay.mode}
+                value={teamDisplay.own ?? USE_ALL_CHATS_SETTING}
                 onValueChange={(value) => void chooseTeamDisplay(value)}
                 data-testid="team-messages-display"
               >
+                <DropdownMenuRadioItem value={USE_ALL_CHATS_SETTING} className="cursor-pointer">
+                  {USE_ALL_CHATS_SETTING_LABEL} ({TEAM_CHAT_DISPLAY_LABEL[teamDisplay.allChats]})
+                </DropdownMenuRadioItem>
                 <DropdownMenuRadioItem value="show" className="cursor-pointer">Show</DropdownMenuRadioItem>
                 <DropdownMenuRadioItem value="compact" className="cursor-pointer">Compact</DropdownMenuRadioItem>
                 <DropdownMenuRadioItem value="hide" className="cursor-pointer">Hide</DropdownMenuRadioItem>

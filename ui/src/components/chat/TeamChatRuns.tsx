@@ -5,7 +5,8 @@
 // (`hide`).
 //
 // The thread wraps its message list in `TeamChatRunsProvider`, which reads the
-// setting off the operator's card and works the runs out from the thread's
+// chat's own mode, else the operator's for every chat
+// (`hooks/useChatTeamChatDisplay.ts`), and works the runs out from the thread's
 // messages once; each row goes through `TeamChatFold`, which draws the run's
 // line on its first row, the row itself when the run is open, and nothing
 // otherwise. A run is known by its first row, so a card that arrives later
@@ -15,7 +16,7 @@ import { MessagePrimitive, useMessage } from "@assistant-ui/react";
 import { useAuiState } from "@assistant-ui/store";
 import { ChevronDown, MessagesSquare } from "lucide-react";
 import { useHostedChat } from "@/components/chat/hosted-chat-context";
-import { useOperatorTeamChatDisplay } from "@/contexts/OperatorIdentityContext";
+import { useChatTeamChatDisplay } from "@/hooks/useChatTeamChatDisplay";
 import { cn } from "@/lib/utils";
 import { useAgentList } from "@/monitors/hooks";
 import {
@@ -27,7 +28,7 @@ import {
 } from "@/lib/team-chat-display";
 
 type TeamChatRunsValue = {
-  /** The mode this chat draws with: the operator's, or `show` where it does not apply. */
+  /** The mode this chat draws with: its own, else the operator's for every chat, or `show` where it does not apply. */
   mode: TeamChatDisplayMode;
   /** Whether the chat's menu offers the setting: it applies here and there are team messages. */
   offered: boolean;
@@ -61,12 +62,12 @@ export function TeamChatRunsProvider({
   agentId?: string | null;
   children: ReactNode;
 }) {
-  const { mode: operatorMode } = useOperatorTeamChatDisplay();
+  const chat = useChatTeamChatDisplay(sessionKey);
   const hosted = useHostedChat();
-  const applies = !hosted && teamChatDisplayApplies(sessionKey);
+  const applies = !hosted && teamChatDisplayApplies(sessionKey, { harnessChat: chat.harnessChat });
   const messages = useAuiState((s) => s.thread.messages);
   const offered = useMemo(() => applies && threadHasTeamChat(messages), [applies, messages]);
-  const mode: TeamChatDisplayMode = applies ? operatorMode : "show";
+  const mode: TeamChatDisplayMode = applies ? chat.mode : "show";
   const runs = useMemo(
     () => (mode === "show" ? NO_RUNS : buildTeamChatRuns(messages, agentId)),
     [mode, messages, agentId],
