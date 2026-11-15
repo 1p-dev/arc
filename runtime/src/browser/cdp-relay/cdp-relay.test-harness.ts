@@ -202,9 +202,11 @@ export async function startChromiumNode(): Promise<ChromiumNode> {
   );
 
   const browserWsUrl = await new Promise<string>((resolve, reject) => {
+    let stderr = "";
     const timer = setTimeout(() => reject(new Error("chromium did not report a devtools endpoint")), 30_000);
     child.stderr?.on("data", (chunk: Buffer) => {
-      const match = /DevTools listening on (ws:\S+)/.exec(chunk.toString());
+      stderr = (stderr + chunk.toString()).slice(-2000);
+      const match = /DevTools listening on (ws:\S+)/.exec(stderr);
       if (match?.[1]) {
         clearTimeout(timer);
         resolve(match[1]);
@@ -213,6 +215,14 @@ export async function startChromiumNode(): Promise<ChromiumNode> {
     child.once("error", (err) => {
       clearTimeout(timer);
       reject(err);
+    });
+    // A shell that is installed but cannot start (a container without
+    // Chromium's system libraries) exits at once: say so, with its stderr,
+    // rather than waiting out the timer for an endpoint that never comes.
+    child.once("exit", (code, signal) => {
+      clearTimeout(timer);
+      const why = `code=${code} signal=${signal}`;
+      reject(new Error(`chromium exited before its devtools endpoint (${why}): ${stderr.trim()}`));
     });
   });
 
