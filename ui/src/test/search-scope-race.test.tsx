@@ -161,3 +161,53 @@ describe("useSearch project scope snapshots", () => {
     });
   });
 });
+
+describe("useSearch across queries", () => {
+  it("keeps the last answer while a new query runs and names the query it answers, then drops it when the new one fails", async () => {
+    const second = deferred<ReturnType<typeof response>>();
+    state.request
+      .mockImplementationOnce(async () => response("refund-hit", 1))
+      .mockImplementationOnce(() => second.promise)
+      .mockImplementationOnce(async () => ({ ok: false as const, error: { message: "Search query failed." } }));
+
+    const { result, rerender } = renderHook(
+      ({ query }: { query: string }) => useSearch({ query, debounceMs: 0 }),
+      { initialProps: { query: "refund" } },
+    );
+    await waitFor(() => expect(result.current.answeredQuery).toBe("refund"));
+
+    rerender({ query: "zzzz" });
+    await waitFor(() => expect(state.request).toHaveBeenCalledTimes(2));
+    // The refund hits stay while zzzz is asked, and say which query they belong to.
+    expect(result.current.results?.hits.map((hit) => hit.id)).toEqual(["refund-hit"]);
+    expect(result.current.answeredQuery).toBe("refund");
+    expect(result.current.loading).toBe(true);
+
+    second.resolve(response("zzzz-hit", 0));
+    await waitFor(() => expect(result.current.answeredQuery).toBe("zzzz"));
+
+    rerender({ query: "yyyy" });
+    await waitFor(() => expect(result.current.error).toBe("Search failed"));
+    // A failure leaves no hits of an earlier query under it.
+    expect(result.current.results).toBeNull();
+    expect(result.current.answeredQuery).toBeNull();
+  });
+
+  it("drops an answer still in flight when the query is cleared", async () => {
+    const inFlight = deferred<ReturnType<typeof response>>();
+    state.request.mockImplementationOnce(() => inFlight.promise);
+
+    const { result, rerender } = renderHook(
+      ({ query }: { query: string }) => useSearch({ query, debounceMs: 0 }),
+      { initialProps: { query: "refund" } },
+    );
+    await waitFor(() => expect(state.request).toHaveBeenCalledTimes(1));
+
+    rerender({ query: "" });
+    inFlight.resolve(response("late-hit", 1));
+    await act(async () => { await inFlight.promise; });
+
+    expect(result.current.results).toBeNull();
+    expect(result.current.loading).toBe(false);
+  });
+});

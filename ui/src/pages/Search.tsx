@@ -1,21 +1,24 @@
 import { useMemo, useCallback, useState, useRef, useEffect, useContext } from "react";
+import { flushSync } from "react-dom";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
-import { Bot, Briefcase, MessageSquare, Zap, Clock, Users, FileText, Search, Loader2, Sparkles, CalendarDays, X, ChevronRight, Pin } from "lucide-react";
+import { Bot, Briefcase, MessageSquare, Zap, Clock, Users, FileText, Search, Loader2, Sparkles, CalendarDays, X, ChevronDown, ChevronRight, Pin } from "lucide-react";
 import { format, isToday, isYesterday, isThisWeek } from "date-fns";
 import type { DateRange } from "react-day-picker";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import PageShell from "@/components/PageShell";
 import { SearchQueryInput } from "@/components/shell/ShellSearchField";
-import EmptyState from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { cn } from "@/lib/utils";
 import { useAgentList, useRecentSessions, useInfiniteSessions } from "@/monitors/hooks";
 import type { TaggedSessionRow } from "@/monitors/hooks";
 import { PublicChatBadge, SearchHitSpeakerChip } from "@/components/search/SearchHitSpeaker";
+import { SEARCH_MATCH_MARK } from "@/components/search/search-mark";
+import { SearchError, SearchNoResults, SearchResultsSkeleton, SearchingStatus } from "@/components/search/SearchStates";
 import { useJobList, useOperatorInbox, useSearch } from "@/gateway/jobsApi";
 import type { SearchHit, SessionIndexRow } from "@/gateway/jobsApi";
 import { GatewayContext } from "@/gateway/store";
@@ -31,9 +34,10 @@ import {
 import { chatPreviewText } from "@/lib/chat-preview-text";
 import { matchesSessionFilters, type SessionFilterMetadata } from "@/lib/search-session-filters";
 import { groupSearchHits, SEARCH_GROUP_VISIBLE_HITS } from "@/lib/search-hit-groups";
+import { SEARCH_SCOPES, type SearchScope } from "@/lib/search-scopes";
 import { useProject } from "@/contexts/ProjectContext";
 import { useProjectScopedAgents } from "@/hooks/useProjectLinks";
-import { useDelayedTrue } from "@/hooks/useDelayedTrue";
+import { LOADER_DELAY_MS, useDelayedTrue } from "@/hooks/useDelayedTrue";
 import { chatRoute, type EntryNavigationLocator } from "@/components/assistant-ui/entry-navigation";
 
 const EMPTY_GROUP_KEYS: ReadonlySet<string> = new Set();
@@ -247,6 +251,16 @@ function buildChatSerp(hits: SearchHit[]): ChatSerpResult[] {
   }));
 }
 
+/** The kind of result a hit heads: a chat's hits fold into one result, so each says "Chat", whichever of its messages ranked first. */
+function resultLabel(hit: SearchHit): string {
+  if (hit.type === "session" || hit.type === "session_message" || hit.type === "compaction_report") return "Chat";
+  return (HIT_TYPE_META[hit.type] ?? HIT_TYPE_META.job).label;
+}
+
+/** One result's rows are buttons that tint on hover as every list row here does, never by dimming their text; the chips inside step to the page's tone so they stay visible on the tint. */
+const RESULT_ROW_CLASS =
+  "group -mx-2 block w-[calc(100%+1rem)] rounded-lg px-2 py-1.5 text-left transition-colors enabled:hover:bg-muted disabled:cursor-default";
+
 /** One search result's head row: its title, type, who and when, and the matched text. */
 function SearchHitRow({ hit, onOpen }: { hit: SearchHit; onOpen: (hit: SearchHit) => void }) {
   const meta = HIT_TYPE_META[hit.type] ?? HIT_TYPE_META.job;
@@ -263,32 +277,28 @@ function SearchHitRow({ hit, onOpen }: { hit: SearchHit; onOpen: (hit: SearchHit
   );
 
   return (
-    <button
-      onClick={() => onOpen(hit)}
-      disabled={!canNavigate}
-      className="w-full text-left transition-opacity enabled:hover:opacity-80 disabled:cursor-default"
-    >
+    <button onClick={() => onOpen(hit)} disabled={!canNavigate} className={RESULT_ROW_CLASS}>
       {/* Title first, meta below: same reasoning as the chat
           results -- readers scan for the title, not who/when. */}
       <div className="flex items-start gap-1.5">
         <Icon className="mt-1 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
         <div
-          className="min-w-0 flex-1 text-sm font-medium text-card-foreground line-clamp-1 [&_mark]:bg-yellow-200 dark:[&_mark]:bg-yellow-800/60 [&_mark]:rounded-lg [&_mark]:px-0.5"
+          className={cn("min-w-0 flex-1 text-sm font-medium text-card-foreground line-clamp-1", SEARCH_MATCH_MARK)}
           dangerouslySetInnerHTML={{ __html: title }}
         />
-        <span className="text-[11px] px-2 py-0.5 rounded-full font-medium shrink-0 bg-muted text-muted-foreground">
-          {meta.label}
+        <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground group-hover:bg-background">
+          {resultLabel(hit)}
         </span>
       </div>
       {hasMeta && (
-        <div className="mt-0.5 flex items-center gap-2 pl-5 text-[11px] text-muted-foreground/60">
+        <div className="mt-0.5 flex items-center gap-2 pl-5 text-xs text-muted-foreground">
           <PublicChatBadge hit={hit} />
-          {isMessage && <SearchHitSpeakerChip hit={hit} />}
+          {isMessage && <SearchHitSpeakerChip hit={hit} className="group-hover:bg-background" />}
           {turnNo !== null && <span>Turn {turnNo}</span>}
           {agentName && <span>{agentName}</span>}
           {ts && (
             <span className="flex items-center gap-1">
-              <Clock className="w-2.5 h-2.5" />
+              <Clock className="h-3 w-3" />
               {timeAgo(ts)}
             </span>
           )}
@@ -296,7 +306,7 @@ function SearchHitRow({ hit, onOpen }: { hit: SearchHit; onOpen: (hit: SearchHit
       )}
       {body && (
         <div
-          className="mt-1 pl-5 text-xs text-muted-foreground line-clamp-2 [&_mark]:bg-yellow-200 dark:[&_mark]:bg-yellow-800/60 [&_mark]:rounded-lg [&_mark]:px-0.5"
+          className={cn("mt-1 pl-5 text-xs text-muted-foreground line-clamp-2", SEARCH_MATCH_MARK)}
           dangerouslySetInnerHTML={{ __html: body }}
         />
       )}
@@ -308,9 +318,18 @@ function SearchHitRow({ hit, onOpen }: { hit: SearchHit; onOpen: (hit: SearchHit
  * A further hit of the same chat, indented under its head the way a web
  * search shows a second page of one site. It leads with the matched text, not
  * the chat's title: that title is the head's, and repeating it on every row is
- * what made one chat's hits look like copies.
+ * what made one chat's hits look like copies. `revealed` marks the first hit
+ * an expansion brought in, which takes the focus the pressed button leaves.
  */
-function SearchHitMoreRow({ hit, onOpen }: { hit: SearchHit; onOpen: (hit: SearchHit) => void }) {
+function SearchHitMoreRow({
+  hit,
+  onOpen,
+  revealed = false,
+}: {
+  hit: SearchHit;
+  onOpen: (hit: SearchHit) => void;
+  revealed?: boolean;
+}) {
   const body = hitBody(hit);
   const ts = hit.entry_ts ?? hit.updated_at ?? hit.created_at ?? hit.message_created_at;
   const turnNo = displayTurnNo(hit);
@@ -319,27 +338,51 @@ function SearchHitMoreRow({ hit, onOpen }: { hit: SearchHit; onOpen: (hit: Searc
     <button
       onClick={() => onOpen(hit)}
       disabled={!canNavigate}
-      className="block w-full text-left transition-opacity enabled:hover:opacity-80 disabled:cursor-default"
+      data-search-hit-revealed={revealed ? "" : undefined}
+      className={RESULT_ROW_CLASS}
     >
       {body ? (
         <div
-          className="text-xs text-card-foreground line-clamp-2 [&_mark]:bg-yellow-200 dark:[&_mark]:bg-yellow-800/60 [&_mark]:rounded-lg [&_mark]:px-0.5"
+          className={cn("text-xs text-foreground line-clamp-2", SEARCH_MATCH_MARK)}
           dangerouslySetInnerHTML={{ __html: body }}
         />
       ) : (
         <div className="text-xs text-muted-foreground">{HIT_TYPE_META[hit.type]?.label ?? "Result"}</div>
       )}
-      <div className="mt-0.5 flex items-center gap-2 text-[11px] text-muted-foreground/60">
-        {hit.type === "session_message" && <SearchHitSpeakerChip hit={hit} />}
+      <div className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
+        {hit.type === "session_message" && <SearchHitSpeakerChip hit={hit} className="group-hover:bg-background" />}
         {turnNo !== null && <span>Turn {turnNo}</span>}
         {ts && (
           <span className="flex items-center gap-1">
-            <Clock className="w-2.5 h-2.5" />
+            <Clock className="h-3 w-3" />
             {timeAgo(ts)}
           </span>
         )}
       </div>
     </button>
+  );
+}
+
+/**
+ * "N more from this chat": the quiet button at the foot of a result's indented hits, in the house's compact ghost
+ * size (h-8, 44px on a touch screen), its chevron on the hits' own left edge. It takes itself out when pressed, so
+ * the focus is handed on first (the first hit it brings in) and a keyboard user is never dropped on the page.
+ */
+function SearchHitsMoreButton({ count, onExpand }: { count: number; onExpand: () => void }) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      onClick={(event) => {
+        const group = event.currentTarget.closest("[data-search-group]");
+        flushSync(onExpand);
+        group?.querySelector<HTMLElement>("[data-search-hit-revealed]")?.focus();
+      }}
+      className="-ml-2 h-8 gap-1.5 rounded-full px-2 text-xs text-muted-foreground hover:text-foreground [&_svg]:size-3.5 [@media(pointer:coarse)]:min-h-11"
+    >
+      <ChevronDown aria-hidden />
+      {count} more from this chat
+    </Button>
   );
 }
 
@@ -524,16 +567,6 @@ function ChatFilterButtons({
 // Search page
 // ---------------------------------------------------------------------------
 
-type Scope = "all" | "jobs" | "agents" | "sessions" | "files";
-
-const scopeMeta: Record<Scope, { label: string; meiliType?: string }> = {
-  all: { label: "All" },
-  agents: { label: "Agents", meiliType: "agent" },
-  jobs: { label: "Jobs", meiliType: "job" },
-  sessions: { label: "Chats", meiliType: "session" },
-  files: { label: "Files", meiliType: "workspace_file" },
-};
-
 const SEARCH_ASSIST_DEF = defineAssist({
   id: "search",
   title: "Search",
@@ -544,8 +577,10 @@ const SEARCH_ASSIST_DEF = defineAssist({
       "context_search tool.",
   },
   summary:
-    "The Search page: one search across the operator's chats, agents, sessions, and files, with scopes " +
-    "to narrow it. The manual version of what the assistant does with its search tool.",
+    "The Search page: one search across the operator's chats, jobs, agents and files, with tabs (All, Chats, " +
+    "Jobs, Files) to narrow it. On All, a chat that matches several times is one result with its first two " +
+    "hits and a \"more from this chat\" button. Every tab says \"No results\" when nothing matches, and shows " +
+    "\"Searching...\" only when a search is slow. The manual version of what the assistant does with its search tool.",
   context:
     "When the operator wants to find something, run the `context_search` tool and answer, rather than " +
     "pointing them at this page -- it reads the same content. The page is here for them to browse " +
@@ -601,7 +636,7 @@ function ResolvedSearchPage() {
   // global project menu is on All projects or Projects are off.
   const queryRaw = searchParams.get("q") ?? "";
   const q = queryRaw.trim();
-  const scope = (searchParams.get("scope") || "all") as Scope;
+  const scope = (searchParams.get("scope") || "all") as SearchScope;
   const agentFilter = searchParams.get("agent") ?? "";
   const isSearching = q.length > 0;
 
@@ -670,7 +705,7 @@ function ResolvedSearchPage() {
   const chatSerpMode = isChatScope && isSearching;
   const meiliType = chatSerpMode
     ? undefined // fetch all types, we'll filter client-side
-    : scope !== "all" ? scopeMeta[scope]?.meiliType : undefined;
+    : scope !== "all" ? SEARCH_SCOPES[scope]?.meiliType : undefined;
   const dateFilter = buildDateFilter(dateRange);
   const agentFilterStr = effectiveAgentFilter && isChatScope ? `agent_id = "${effectiveAgentFilter}"` : undefined;
   // Combine filters
@@ -688,7 +723,7 @@ function ResolvedSearchPage() {
     [dateRange?.from],
   );
 
-  const { results: searchResults, loading: searchLoading, error: searchError } = useSearch({
+  const { results: searchResults, answeredQuery, loading: searchLoading, error: searchError } = useSearch({
     query: q,
     type: meiliType,
     filter: meiliFilter,
@@ -727,11 +762,6 @@ function ResolvedSearchPage() {
   const filteredChatLabel = [unreadOnly ? "unread" : "", pinnedOnly ? "pinned" : "", "chats"]
     .filter(Boolean)
     .join(" ");
-
-  // Skeletons only earn their keep on a slow response -- a fast one should
-  // never blink through a loading state on its way to real content.
-  const showChatSkeleton = useDelayedTrue(chatResultsLoading, 400);
-  const showSearchSkeleton = useDelayedTrue(searchLoading, 400);
 
   // Two ways a zero-result chat search is narrower than the operator meant:
   // scoped to one project, or (via a deep link) to one agent. Offer a way
@@ -784,6 +814,45 @@ function ResolvedSearchPage() {
   const activeJobs = jobs.filter((j) => j.status === "active").length;
   const unreadMessages = messages.filter((m) => !m.readBy.includes("operator")).length;
 
+  // What the results area says, the same on every tab. The last hits stay up while a new query runs; once the index has
+  // answered with none, the area says "No results" for that query (`answeredQuery`, which names the query the hits
+  // answer, not the one in the box), and a failure stands alone. Held over an empty answer, "No results" stays up
+  // through the next search rather than blinking out to a blank page.
+  const chatRowsShown = filteredChatSerp.length > 0;
+  const otherRowsShown = agentHits.length > 0 || otherHits.length > 0;
+  const noResultsFor = answeredQuery ?? q;
+  const chatNoResults = !searchError && searchResults !== null && !chatFilterLoading && !chatRowsShown;
+  const otherNoResults = !searchError && searchResults !== null && !otherRowsShown;
+  const noResultsDetail = (
+    <>
+      {chatSerpMode && hasSessionFilter ? `No ${filteredChatLabel} match. Try a different search term or turn a filter off.` : "Try a different search term."}
+      {canWidenToAllProjects && <> Only the &ldquo;{selectedProject?.name ?? "current"}&rdquo; project is searched right now.</>}
+      {canWidenToAllAgents && <> Only {filteredAgentName}&rsquo;s chats are shown right now.</>}
+    </>
+  );
+  const noResultsAction = (canWidenToAllProjects || canWidenToAllAgents) && (
+    <>
+      {canWidenToAllProjects && (
+        <Button size="sm" variant="outline" onClick={() => setAllProjects(true)}>
+          Search all projects
+        </Button>
+      )}
+      {canWidenToAllAgents && (
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            const next = new URLSearchParams(searchParams);
+            next.delete("agent");
+            setSearchParams(next);
+          }}
+        >
+          Show all agents
+        </Button>
+      )}
+    </>
+  );
+
   // -------------------------------------------------------------------------
   // Render: active search -- SERP style for chat scope
   // -------------------------------------------------------------------------
@@ -791,16 +860,11 @@ function ResolvedSearchPage() {
   if (isSearching && chatSerpMode) {
     return (
       <PageShell>
-        <div className="space-y-4">
+        <div className="space-y-4" aria-busy={chatResultsLoading}>
           {/* Date range and chat filters */}
           <div className="flex flex-wrap items-center gap-3">
             <DateRangePicker value={dateRange} onChange={setDateRange} />
-            {chatResultsLoading && (
-              <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <Loader2 className="w-3 h-3 animate-spin" />
-                Searching...
-              </div>
-            )}
+            <SearchingStatus searching={chatResultsLoading} />
             <div className="ml-auto flex items-center gap-2">
               <ChatFilterButtons
                 pinnedOnly={pinnedOnly}
@@ -809,82 +873,17 @@ function ResolvedSearchPage() {
                 onUnreadChange={setUnreadOnly}
               />
               {searchResults && !chatResultsLoading && (
-                <span className="text-[11px] text-muted-foreground/50">{searchResults.processingTimeMs}ms</span>
+                <span className="text-xs text-muted-foreground">{searchResults.processingTimeMs}ms</span>
               )}
             </div>
           </div>
 
-          {/* Skeleton loading state */}
-          {showChatSkeleton && filteredChatSerp.length === 0 && (
-            <div className="bg-card rounded-xl border border-border divide-y divide-border overflow-hidden">
-              {Array.from({ length: 4 }).map((_, i) => (
-                <div key={i} className="px-5 py-4 space-y-2.5">
-                  <div className="flex items-center gap-1.5">
-                    <Skeleton className="w-3.5 h-3.5 rounded-full" />
-                    <Skeleton className="h-3 w-16" />
-                    <Skeleton className="h-3 w-12" />
-                  </div>
-                  <Skeleton className="h-5 w-3/4" />
-                  <Skeleton className="h-3.5 w-full" />
-                  <Skeleton className="h-3.5 w-2/3" />
-                </div>
-              ))}
-            </div>
-          )}
+          <SearchResultsSkeleton waiting={chatResultsLoading && !chatRowsShown && !chatNoResults} />
 
-          {/* Error */}
-          {!chatResultsLoading && searchError && (
-            <div className="text-center py-12">
-              <Search className="w-10 h-10 text-destructive/40 mx-auto mb-3" />
-              <p className="text-sm text-destructive">{searchError}</p>
-              <p className="text-xs text-muted-foreground/60 mt-1">The search indexer may be offline. Check the service status in Admin → Chat Index.</p>
-            </div>
-          )}
+          {!chatResultsLoading && searchError && <SearchError message={searchError} />}
 
-          {/* No results */}
-          {!chatResultsLoading && !searchError && searchResults && filteredChatSerp.length === 0 && (
-            <EmptyState
-              size="lg"
-              icon={Search}
-              title={`No ${filteredChatLabel} found for “${queryRaw}”`}
-              description={
-                canWidenToAllProjects || canWidenToAllAgents ? (
-                  <>
-                    Try a different search term.
-                    {canWidenToAllProjects && (
-                      <> Only the &ldquo;{selectedProject?.name ?? "current"}&rdquo; project is searched right now.</>
-                    )}
-                    {canWidenToAllAgents && <> Only {filteredAgentName}&rsquo;s chats are shown right now.</>}
-                  </>
-                ) : (
-                  "Try a different search term or adjust the filters."
-                )
-              }
-              action={
-                (canWidenToAllProjects || canWidenToAllAgents) && (
-                  <>
-                    {canWidenToAllProjects && (
-                      <Button size="sm" variant="outline" onClick={() => setAllProjects(true)}>
-                        Search all projects
-                      </Button>
-                    )}
-                    {canWidenToAllAgents && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => {
-                          const next = new URLSearchParams(searchParams);
-                          next.delete("agent");
-                          setSearchParams(next);
-                        }}
-                      >
-                        Show all agents
-                      </Button>
-                    )}
-                  </>
-                )
-              }
-            />
+          {chatNoResults && (
+            <SearchNoResults query={noResultsFor} detail={noResultsDetail} action={noResultsAction} />
           )}
 
           {/* Flat rows with a hairline between them, not a card. A panel around
@@ -923,7 +922,7 @@ function ResolvedSearchPage() {
                       <div className="flex items-start gap-1.5">
                         <MessageSquare className="mt-1 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                         <div
-                          className="min-w-0 flex-1 text-base font-medium text-foreground hover:underline line-clamp-1 [&_mark]:bg-yellow-200 dark:[&_mark]:bg-yellow-800/60 [&_mark]:rounded-lg [&_mark]:px-0.5"
+                          className={cn("min-w-0 flex-1 text-base font-medium text-foreground hover:underline line-clamp-1", SEARCH_MATCH_MARK)}
                           dangerouslySetInnerHTML={{ __html: title }}
                         />
                       </div>
@@ -938,7 +937,7 @@ function ResolvedSearchPage() {
                       {/* Body snippet */}
                       {sessionBody && (
                         <div
-                          className="mt-1 pl-5 text-sm text-muted-foreground line-clamp-2 [&_mark]:bg-yellow-200 dark:[&_mark]:bg-yellow-800/60 [&_mark]:rounded-lg [&_mark]:px-0.5"
+                          className={cn("mt-1 pl-5 text-sm text-muted-foreground line-clamp-2", SEARCH_MATCH_MARK)}
                           dangerouslySetInnerHTML={{ __html: sessionBody }}
                         />
                       )}
@@ -979,7 +978,7 @@ function ResolvedSearchPage() {
                                 </div>
                                 {msgBody && (
                                   <div
-                                    className="text-[13px] text-muted-foreground line-clamp-2 mt-0.5 [&_mark]:bg-yellow-200 dark:[&_mark]:bg-yellow-800/60 [&_mark]:rounded-lg [&_mark]:px-0.5"
+                                    className={cn("text-[13px] text-muted-foreground line-clamp-2 mt-0.5", SEARCH_MATCH_MARK)}
                                     dangerouslySetInnerHTML={{ __html: msgBody }}
                                   />
                                 )}
@@ -1015,16 +1014,11 @@ function ResolvedSearchPage() {
   if (isSearching) {
     return (
       <PageShell>
-        <div className="space-y-6">
+        <div className="space-y-6" aria-busy={searchLoading}>
           {/* Date filter for non-chat scopes */}
           <div className="flex items-center gap-3">
             <DateRangePicker value={dateRange} onChange={setDateRange} />
-            {searchLoading && (
-              <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <Loader2 className="w-3 h-3 animate-spin" />
-                Searching...
-              </div>
-            )}
+            <SearchingStatus searching={searchLoading} />
           </div>
 
           {/* Agent hits -- horizontal cards */}
@@ -1059,52 +1053,12 @@ function ResolvedSearchPage() {
             </section>
           )}
 
-          {/* Skeleton loading state */}
-          {showSearchSkeleton && agentHits.length === 0 && otherHits.length === 0 && (
-            <div className="divide-y divide-border">
-              {Array.from({ length: 5 }).map((_, i) => (
-                <div key={i} className="py-4 space-y-2">
-                  <div className="flex items-center gap-2 pl-5">
-                    <Skeleton className="h-4 w-2/3" />
-                    <Skeleton className="h-4 w-12 rounded-full ml-auto" />
-                  </div>
-                  <div className="pl-5 space-y-2">
-                    <Skeleton className="h-3 w-1/3" />
-                    <Skeleton className="h-3 w-full" />
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+          <SearchResultsSkeleton waiting={searchLoading && !otherRowsShown && !otherNoResults} />
 
-          {/* Error */}
-          {!searchLoading && searchError && (
-            <div className="text-center py-12">
-              <Search className="w-10 h-10 text-destructive/40 mx-auto mb-3" />
-              <p className="text-sm text-destructive">{searchError}</p>
-              <p className="text-xs text-muted-foreground/60 mt-1">The search indexer may be offline. Check the service status in Admin → Chat Index.</p>
-            </div>
-          )}
+          {!searchLoading && searchError && <SearchError message={searchError} />}
 
-          {/* No results */}
-          {!searchLoading && !searchError && searchResults && agentHits.length === 0 && otherHits.length === 0 && (
-            <EmptyState
-              size="lg"
-              icon={Search}
-              title={`No results for “${queryRaw}”`}
-              description={
-                canWidenToAllProjects
-                  ? <>Try a different search term. Only the &ldquo;{selectedProject?.name ?? "current"}&rdquo; project is searched right now.</>
-                  : "Try a different search term."
-              }
-              action={
-                canWidenToAllProjects && (
-                  <Button size="sm" variant="outline" onClick={() => setAllProjects(true)}>
-                    Search all projects
-                  </Button>
-                )
-              }
-            />
+          {otherNoResults && (
+            <SearchNoResults query={noResultsFor} detail={noResultsDetail} action={noResultsAction} />
           )}
 
           {/* Mixed results list */}
@@ -1119,33 +1073,32 @@ function ResolvedSearchPage() {
                   {hitGroups.length}
                 </span>
                 {searchResults && (
-                  <span className="text-[11px] text-muted-foreground/50 ml-auto">{searchResults.processingTimeMs}ms</span>
+                  <span className="text-xs text-muted-foreground ml-auto">{searchResults.processingTimeMs}ms</span>
                 )}
               </div>
               <div className="divide-y divide-border">
                 {hitGroups.map((group) => {
-                  const shown = expandedGroupKeys.has(group.key)
-                    ? group.hits
-                    : group.hits.slice(0, SEARCH_GROUP_VISIBLE_HITS);
+                  const expanded = expandedGroupKeys.has(group.key);
+                  const shown = expanded ? group.hits : group.hits.slice(0, SEARCH_GROUP_VISIBLE_HITS);
                   const [head, ...more] = shown;
                   const hiddenCount = group.hits.length - shown.length;
                   return (
-                    <div key={group.key} className="py-4">
+                    <div key={group.key} data-search-group className="py-4">
                       <SearchHitRow hit={head} onOpen={handleHitClick} />
-                      {more.length > 0 && (
-                        <div className="mt-2 ml-5 space-y-2 border-l border-border pl-3">
-                          {more.map((hit) => (
-                            <SearchHitMoreRow key={hit.id} hit={hit} onOpen={handleHitClick} />
+                      {(more.length > 0 || hiddenCount > 0) && (
+                        <div className="ml-5 mt-0.5 border-l border-border pl-3">
+                          {more.map((hit, index) => (
+                            <SearchHitMoreRow
+                              key={hit.id}
+                              hit={hit}
+                              onOpen={handleHitClick}
+                              revealed={expanded && index === SEARCH_GROUP_VISIBLE_HITS - 1}
+                            />
                           ))}
+                          {hiddenCount > 0 && (
+                            <SearchHitsMoreButton count={hiddenCount} onExpand={() => expandGroup(group.key)} />
+                          )}
                         </div>
-                      )}
-                      {hiddenCount > 0 && (
-                        <button
-                          onClick={() => expandGroup(group.key)}
-                          className="mt-2 ml-5 pl-3 text-xs text-foreground hover:underline"
-                        >
-                          {hiddenCount} more from this chat
-                        </button>
                       )}
                     </div>
                   );
@@ -1449,7 +1402,7 @@ function ChatHistoryList({
   onOpenSession: (key: string) => void;
 }) {
   const { sessions, totalCount, loading, loadingMore, hasMore, loadMore } = infiniteSessions;
-  const showSkeleton = useDelayedTrue(loading, 400);
+  const showSkeleton = useDelayedTrue(loading, LOADER_DELAY_MS);
 
   const flatItems = useMemo(() => buildFlatList(sessions), [sessions]);
 

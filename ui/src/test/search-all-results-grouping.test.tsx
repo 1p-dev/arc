@@ -161,4 +161,19 @@ describe("Search All tab results", () => {
     const titles = screen.getAllByText(/Refund chat|Refund job|Other chat/).map((node) => node.textContent);
     expect(titles).toEqual(["Refund chat", "Refund job", "Other chat"]);
   });
+
+  it("labels a chat's result Chat and a job's Job, never the Message of whichever hit ranked first", () => {
+    renderSearch("?q=refund");
+
+    const labels = screen.getAllByText(/^(Chat|Job|Message)$/).map((node) => node.textContent);
+    expect(labels).toEqual(["Chat", "Job", "Chat"]);
+  });
+
+  it("hands the focus to the first hit 'more from this chat' brings in, so the keyboard is not dropped on the page", () => {
+    renderSearch("?q=refund");
+
+    fireEvent.click(screen.getByRole("button", { name: "2 more from this chat" }));
+
+    expect(document.activeElement?.textContent).toContain("third refund match");
+  });
 });

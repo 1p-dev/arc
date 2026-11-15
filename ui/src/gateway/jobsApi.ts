@@ -3589,6 +3589,9 @@ export function useJobHealthCheck() {
 // useSearch -- debounced Meili full-text search
 // ---------------------------------------------------------------------------
 
+/** What the last answered search holds: its hits, the query they answer and the request shape they answer it for. */
+type SearchAnswer = { results: SearchQueryResult; query: string; scopeKey: string };
+
 export function useSearch(params: {
   query: string;
   type?: string;
@@ -3600,7 +3603,7 @@ export function useSearch(params: {
 }) {
   const api = useJobsApi();
   const { query, type, filter, sort, limit = 25, debounceMs = 200, projectId } = params;
-  const [results, setResults] = useState<SearchQueryResult | null>(null);
+  const [answer, setAnswer] = useState<SearchAnswer | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -3616,15 +3619,15 @@ export function useSearch(params: {
   // deliberately excluded so typing keeps showing the last results while the
   // debounce/round-trip runs, instead of flashing empty on every keystroke.
   const requestScopeKey = `${projectScopeKey}|${type ?? ""}|${filter ?? ""}|${sortKey}|${limit}`;
-  const [resultsScopeKey, setResultsScopeKey] = useState(requestScopeKey);
   const [errorScopeKey, setErrorScopeKey] = useState(requestScopeKey);
   const seqRef = useRef(0);
 
   useEffect(() => {
     const trimmed = query.trim();
+    // Every run, an empty box included, retires the request still in flight: its answer is for a query that is gone.
+    const seq = ++seqRef.current;
     if (!trimmed) {
-      setResults(null);
-      setResultsScopeKey(requestScopeKey);
+      setAnswer(null);
       setLoading(false);
       setError(null);
       setErrorScopeKey(requestScopeKey);
@@ -3636,20 +3639,20 @@ export function useSearch(params: {
     setLoading(true);
     setError(null);
     setErrorScopeKey(requestScopeKey);
-    const seq = ++seqRef.current;
     const timer = setTimeout(() => {
       api
         .searchQuery({ q: trimmed, type, filter, sort: sortArr, limit, projectId })
         .then((r) => {
           if (seqRef.current === seq) {
-            setResults(r);
-            setResultsScopeKey(requestScopeKey);
+            setAnswer({ results: r, query: trimmed, scopeKey: requestScopeKey });
             setLoading(false);
           }
         })
         .catch((err) => {
           if (seqRef.current === seq) {
             setLoading(false);
+            // The hits held over from the last query do not answer this one: an error stands alone, not over them.
+            setAnswer(null);
             const msg = err instanceof Error ? err.message : String(err);
             setError(
               msg.includes("timed out") ? "Search service is not responding" : "Search failed",
@@ -3665,7 +3668,7 @@ export function useSearch(params: {
   // Scope changes are synchronous render-time boundaries. Effects run after
   // paint, so clearing in the effect would expose the prior scope's hits for
   // one render (and throughout the debounce) under the newly-selected scope.
-  const resultsAreCurrent = resultsScopeKey === requestScopeKey;
+  const resultsAreCurrent = answer !== null && answer.scopeKey === requestScopeKey;
   const errorIsCurrent = errorScopeKey === requestScopeKey;
   const currentError = errorIsCurrent ? error : null;
   const waitingForCurrentScope = query.trim().length > 0
@@ -3673,7 +3676,10 @@ export function useSearch(params: {
     && currentError === null;
 
   return {
-    results: resultsAreCurrent ? results : null,
+    results: resultsAreCurrent ? answer.results : null,
+    // The query `results` answer: the one typed before it while a new one is in flight, which is the
+    // page's cue that what it holds is not yet this query's.
+    answeredQuery: resultsAreCurrent ? answer.query : null,
     loading: loading || waitingForCurrentScope,
     error: currentError,
   };
