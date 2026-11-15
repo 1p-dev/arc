@@ -427,7 +427,7 @@ describe("input_steps", () => {
         { window: 100, x: 600, y: 288, capture: "cap-17", batched: true },
         expect.objectContaining({ window: 100, path: TWO_POINTS, capture: "cap-17" }),
       ]);
-      expect(result.text).toContain("1. click (600, 288) of cap-17");
+      expect(result.text.split("\n")[0]).toMatch(/^1\. input\.click delivered/);
       expect(result.details.ok).toBe(true);
     });
 

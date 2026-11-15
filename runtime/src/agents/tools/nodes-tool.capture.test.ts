@@ -203,7 +203,7 @@ describe("nodes tool: captures shaped by the caller", () => {
     expect(line).toContain("Player One shrank Sidekick's 1568 x 838 image to fit this model");
     expect(line).toContain('pass capture: "cap-17"');
     expect(texts(shot)).not.toContain(answer.note);
-    const shown = (shot?.details as { shown?: { width: number; height: number } }).shown;
+    const shown = (shot?.details as { shown?: { width: number; height: number } } | undefined)?.shown;
     expect(shown?.width).toBeLessThan(1568);
 
     // A point in the image the model saw is sent as a point in the image Sidekick sent.
