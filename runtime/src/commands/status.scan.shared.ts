@@ -62,3 +62,5 @@ export function buildTailscaleHttpsUrl(params: {
     ? `https://${params.tailscaleDns}${normalizeControlUiBasePath(params.controlUiBasePath)}`
     : null;
 }
+
+export { pickGatewaySelfPresence };
