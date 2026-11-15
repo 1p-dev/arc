@@ -524,12 +524,14 @@ describe("an update", () => {
 
 describe("the list's filters", () => {
   it("are trimmed and folded, and a harness filter is a setup name", () => {
-    expect(readMachineFilters({ team: " Build ", agent: "Coder", task: "#412 Fix", harness: "Claude" })).toEqual({
-      team: "build",
+    expect(readMachineFilters({ division: " Build ", agent: "Coder", task: "#412 Fix", harness: "Claude" })).toEqual({
+      division: "build",
       agent: "coder",
       task: "#412 fix",
       harness: "claude",
     });
+    // `team`, the division filter's name before an arc's parts were divisions, still reads as it.
+    expect(readMachineFilters({ team: " Build " })).toEqual({ division: "build" });
     expect(readMachineFilters({ team: "", agent: null })).toEqual({});
   });
 
