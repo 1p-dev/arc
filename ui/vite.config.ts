@@ -8,6 +8,7 @@ import { constants as zlibConstants } from "node:zlib";
 import { jsonSchemaStub } from "./src/components/ui-cards/host/gates/json-schema-stub-plugin";
 import { pureSchemas } from "./src/components/ui-cards/host/gates/pure-schemas-plugin";
 import { o3dvLocalLibs } from "./src/components/workspace/viewers/model/o3dv-libs-plugin";
+import { bundleReport } from "./scripts/bundle-report";
 
 // Emit pre-compressed .gz and .br alongside each JS/CSS/HTML/SVG/JSON/wasm
 // asset Vite produces. nginx serves them via gzip_static/brotli_static so the
@@ -215,6 +216,9 @@ export default defineConfig(({ mode }) => ({
       algorithms: [defineAlgorithm("gzip", { level: 9 })],
       deleteOriginalAssets: false,
     }),
+    // What the build ships, chunk by chunk, and each page's first load: only when asked for, written outside dist/
+    // (scripts/bundle-report.ts).
+    process.env.BUNDLE_REPORT ? bundleReport(process.env.BUNDLE_REPORT, process.env.BUNDLE_REPORT_BASE) : null,
   ].filter(Boolean),
   resolve: {
     alias: {
