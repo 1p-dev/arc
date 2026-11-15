@@ -139,10 +139,10 @@ const DEVICES_ASSIST_DEF = defineAssist({
   id: "devices",
   title: "Devices",
   coverage: {
-    level: "info",
+    level: "partial",
     notes:
-      "Approving, forgetting and revoking devices is a security action the operator manages; no " +
-      "agent action is wired.",
+      "Approving, revoking and renaming a device, and anything about browsers, is the operator's. An agent " +
+      "can list the Sidekick computers and forget a pairing with the `oc_nodes` tool.",
   },
   summary:
     "The Devices page: the devices paired to this installation -- what is connected, which ones are " +

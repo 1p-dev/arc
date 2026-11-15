@@ -181,7 +181,7 @@ export function availabilityPresentation(
       text: "Off",
       tone: "intent",
       title:
-        "You switched this provider off. Nothing routes to it and its models cannot be chosen to run; they stay listed so you can see what is off. Turn it back on under Settings → Accounts.",
+        "You switched this provider off. Nothing routes to it and its models cannot be chosen to run; they stay listed so you can see what is off. Turn it back on under Admin → Accounts.",
     };
     unusable = true;
   } else if (a.reason === "model_ignored") {
@@ -196,7 +196,7 @@ export function availabilityPresentation(
     chip = {
       text: `Off${untilText}`,
       tone: "intent",
-      title: `You turned this provider's accounts off${untilText}. Turn them back on in Settings → Accounts, or reconnect the account.`,
+      title: `You turned this provider's accounts off${untilText}. Turn them back on in Admin → Accounts, or reconnect the account.`,
     };
     unusable = true;
   } else if (a.reason === "account_disabled") {
@@ -204,7 +204,7 @@ export function availabilityPresentation(
       text: `Locked${untilText}`,
       tone: "automatic",
       title:
-        "This provider's accounts are locked out (billing or sign-in problem). Check Settings → Accounts.",
+        "This provider's accounts are locked out (billing or sign-in problem). Check Admin → Accounts.",
     };
   } else if (a.reason === "cooled") {
     chip = {

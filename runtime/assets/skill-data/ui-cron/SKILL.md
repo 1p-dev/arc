@@ -35,7 +35,7 @@ If what the operator describes is more than "run this on a timer" -- it branches
 
 ## Flow triggers panel
 
-A flow can also fire on a schedule (a cron-kind trigger declared inside the flow), so this page shows a read-only **Flow triggers** panel listing the active ones in the same project scope -- everything that runs on a timer in one place. These rows are **not** editable here: each links to the Flows Library, and enabling, disabling or test-firing a flow trigger happens on that flow's own page there. If an operator asks why their flow is firing but isn't in the scheduled-tasks list, this panel is the answer -- point them at it, then send any changes to the Flows page.
+A flow can also fire on a schedule (a cron-kind trigger declared inside the flow), so this page shows a read-only **Flow triggers** panel listing the active ones in the same project scope -- everything that runs on a timer in one place. These rows are **not** editable here: each opens that flow's own page, and enabling, disabling or test-firing a flow trigger happens on that flow's own page there. If an operator asks why their flow is firing but isn't in the scheduled-tasks list, this panel is the answer -- point them at it, then send any changes to the Flows page.
 
 ## Related places
 

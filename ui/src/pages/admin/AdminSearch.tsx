@@ -93,7 +93,7 @@ const ASSIST_DEFS = [
     title: "Recent runs",
     coverage: { level: "info", notes: "Read-only history." },
     summary:
-      "Admin > Chat Index > Recent runs: the latest 20 indexing runs with their outcome, counts " +
+      "Admin > Chat Index > Recent runs: the latest 50 indexing runs with their outcome, counts " +
       "and any recorded error.",
     skills: ["ui-search-index"],
     panel: { autoOpen: true, title: "Recent runs", placeholder: "Ask about indexing runs…" },
@@ -239,7 +239,7 @@ export default function AdminSearch() {
   const TAB_DESCRIPTIONS: Record<SearchTab, string> = {
     session: "The list of chats in your sidebar, kept up to date as you talk. Rebuild it only if the sidebar looks wrong: it refreshes counts and previews, and never changes chat titles.",
     index: "What your agents can search through: your chats, your files and the documents in them. Rebuild it if a search misses something you know is there.",
-    runs: "The last 20 times anything was indexed. Older ones are cleared automatically.",
+    runs: "The last 50 times anything was indexed. Older ones are cleared automatically.",
   };
 
   const stickyHeader = (

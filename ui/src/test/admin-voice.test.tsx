@@ -424,6 +424,13 @@ describe("Admin > Voice Models > Health and agents: each agent's voice", () => {
     );
   }
 
+  it("says a model an agent has not chosen follows the voice tabs' lists, as the page has no Models tab", async () => {
+    state.agents = [{ id: "fixture-agent-a", name: "Fixture Agent A" }];
+    renderAgents();
+    expect(await screen.findByText(/follows the lists on the Speech, Transcription and Live calls tabs/)).toBeTruthy();
+    expect(screen.queryByText(/Models tab/)).toBeNull();
+  });
+
   it("lists each agent's voice, its own model pins and Fast voice, linking to the agent's voice page", async () => {
     const speech = voiceProvider("speech");
     const voice = speech.rows.find((row) => row.voices?.length)!.voices![0];

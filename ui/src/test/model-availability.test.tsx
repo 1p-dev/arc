@@ -89,6 +89,21 @@ describe("availabilityPresentation (ruling 23)", () => {
     expect(off?.unusable).toBe(true);
   });
 
+  it("sends the operator to Admin → Accounts, the page that holds the switches, never to a Settings page", () => {
+    const titles = [
+      { level: "provider", reason: "provider_disabled", source: "operator" },
+      { level: "account", reason: "account_disabled", source: "operator" },
+      { level: "account", reason: "account_disabled", source: "automatic" },
+    ].map(
+      (annotation) =>
+        availabilityPresentation({ state: "unavailable", ...annotation } as ModelAvailabilityInfo, NOW)?.chip?.title ?? "",
+    );
+    for (const title of titles) {
+      expect(title).toContain("Admin → Accounts");
+      expect(title).not.toContain("Settings");
+    }
+  });
+
   it("routingFlagChip splits the model level by cause: operator intent red, automatic amber", () => {
     // One word in two tones was the collision {a21} found; "Ignored" on a
     // catalogue miss also blamed a choice nobody made. Operator ruled intent

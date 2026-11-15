@@ -17,7 +17,7 @@ import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 // `voice.config.get`, as a read-only table. The voice itself is set on the
 // agent's page (Advanced > Voice) or with the assistant's voice setup; the
 // models an agent has not pinned follow the installation's voice models on
-// the Models tab. A voice's gender and accent show where the provider states
+// the Speech, Transcription and Live calls tabs. A voice's gender and accent show where the provider states
 // them: the catalogue's voice details for a fixed voice, the account's own
 // voice labels for an ElevenLabs voice.
 
@@ -191,7 +191,7 @@ export function VoiceAgentsSection() {
         </h2>
         <p className="text-sm text-muted-foreground mt-1">
           The voice each agent speaks with, and the models it has chosen for itself. A model it has not chosen follows
-          the Models tab. Change an agent's voice on its page.
+          the lists on the Speech, Transcription and Live calls tabs. Change an agent's voice on its page.
         </p>
       </div>
       {voices === null ? (

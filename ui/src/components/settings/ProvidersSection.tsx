@@ -394,14 +394,14 @@ const PROVIDERS_ASSIST_DEF = defineAssist({
       "connect or remove API-key and custom providers, set provider and account order, and fix stale model lists.",
   },
   summary:
-    "Settings → Accounts shows one card per connected account, with same-provider accounts grouped together. " +
+    "The Accounts page shows one card per connected account, with same-provider accounts grouped together. " +
     "Each card shows its sign-in type, default model, account and plan, plus test, refresh, turn-off and remove " +
     "controls. Turning an account off parks it for a chosen time or until it is turned back on: it stays " +
     "connected and signed in, nothing routes to it meanwhile, and reconnecting the account also turns it back " +
     "on. Its card then reads \"Off\" or \"Off until 14:00\" in the red-with-white of operator intent, with a one-click way back — deliberately " +
     "unlike the amber \"Cooling\" of a rate limit, which is transient and heals itself, or the red \"Signed " +
     "out\" of an expired sign-in, which means something broke: this means the operator chose it. A signed-out " +
-    "card has its own one-click way back too, a button beside the tag that opens that account's sign-in, and a card " +
+    "card has its own one-click way back too, a Sign in again item in its account actions menu, and a card " +
     "whose last sign-in failed or never finished says so, with the reason and time, until dismissed. " +
     "Provider order chooses the implicit default model; account order chooses failover within one provider. " +
     "OAuth is interactive, while API-key and custom-provider lifecycle is available through the provider tools.",

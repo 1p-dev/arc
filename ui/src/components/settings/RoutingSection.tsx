@@ -788,7 +788,7 @@ export function SimulateBox(props: {
 
       <p className="text-xs text-muted-foreground">
         With nothing configured, the answer is the built-in default: your first
-        provider's first model (drag the order under Settings → Accounts).
+        provider's first model (drag the order under Admin → Accounts).
       </p>
 
       <button
@@ -816,7 +816,7 @@ export function SimulateBox(props: {
                 </>
               ) : (
                 <span className="font-sans font-normal text-muted-foreground">
-                  None: no provider is connected (Settings → Accounts)
+                  None: no provider is connected (Admin → Accounts)
                 </span>
               )}
             </span>
@@ -1438,8 +1438,8 @@ export function RoutingSection() {
               )}
               <NoticeText className="text-muted-foreground">
                 {effectiveDefaultChainLength !== null && effectiveDefaultChainLength <= 1
-                  ? "Your effective chain has no fallback: if the remaining model's provider hits a rate limit or cooldown, runs fail instead of switching model. Each entry above says why it is off — unignore it in model information, turn its accounts back on under Settings → Accounts, or replace it."
-                  : "Each entry above says why it is off — unignore it in model information, turn its accounts back on under Settings → Accounts, or replace it."}
+                  ? "Your effective chain has no fallback: if the remaining model's provider hits a rate limit or cooldown, runs fail instead of switching model. Each entry above says why it is off — unignore it in model information, turn its accounts back on under Admin → Accounts, or replace it."
+                  : "Each entry above says why it is off — unignore it in model information, turn its accounts back on under Admin → Accounts, or replace it."}
               </NoticeText>
             </Notice>
           )}
@@ -1468,13 +1468,13 @@ export function RoutingSection() {
                 {implicitDefault ? (
                   <span className="font-mono font-semibold"> {implicitDefault}</span>
                 ) : noProviderConnected ? (
-                  " none yet, because no provider is connected. Connect one under Settings → Accounts."
+                  " none yet, because no provider is connected. Connect one under Admin → Accounts."
                 ) : (
                   " resolving…"
                 )}
               </NoticeText>
               <NoticeText className="text-muted-foreground">
-                This follows the provider order (drag it under Settings → Accounts). Add a
+                This follows the provider order (drag it under Admin → Accounts). Add a
                 model below if you want an explicit default instead.
               </NoticeText>
             </Notice>
