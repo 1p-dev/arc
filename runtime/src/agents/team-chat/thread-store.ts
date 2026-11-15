@@ -4,7 +4,7 @@ import * as path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { resolveStateDir } from "../../config/paths.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { requireNodeSqlite } from "../../memory/sqlite.js";
+import { requireNodeSqlite } from "../../infra/node-sqlite.js";
 import { normalizeTeamChatMessageDescriptor, type TeamChatMessageDescriptor } from "../../sessions/team-chat.js";
 
 const log = createSubsystemLogger("team-chat-threads");

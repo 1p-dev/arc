@@ -8,7 +8,7 @@ import { isRoutingKind, type RoutingKind } from "../../canon/routing-kinds.js";
 import { resolveStateDir } from "../../config/paths.js";
 import type { ModelRoutingConfig, RoutingList, RoutingListRef, RoutingRule } from "../../config/types.model-routing.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { requireNodeSqlite } from "../../memory/sqlite.js";
+import { requireNodeSqlite } from "../../infra/node-sqlite.js";
 import { copyStoreBeforeMigration, readSettingsSchema } from "../../player-one-db/store-pre-migration-copy.js";
 import { runSqliteWrite } from "../../player-one-db/write-slot.js";
 import { canonicalModelKey } from "../model-key.js";

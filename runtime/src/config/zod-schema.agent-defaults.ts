@@ -5,7 +5,7 @@ import {
   COMPACTION_SUMMARY_TOKENS_RANGE,
   COMPACTION_TRIGGER_PERCENT_RANGE,
 } from "./compaction-settings.js";
-import { SentrySchema, AgentSandboxSchema, AgentModelSchema, MemorySearchSchema } from "./zod-schema.agent-runtime.js";
+import { SentrySchema, AgentSandboxSchema, AgentModelSchema } from "./zod-schema.agent-runtime.js";
 import {
   BlockStreamingChunkSchema,
   BlockStreamingCoalesceSchema,
@@ -92,7 +92,6 @@ export const AgentDefaultsSchema = z
     envelopeElapsed: z.union([z.literal("on"), z.literal("off")]).optional(),
     contextTokens: z.number().int().positive().optional(),
     cliBackends: z.record(z.string(), CliBackendSchema).optional(),
-    memorySearch: MemorySearchSchema,
     compaction: z
       .object({
         mode: z.union([z.literal("default"), z.literal("safeguard")]).optional(),
@@ -117,7 +116,6 @@ export const AgentDefaultsSchema = z
           })
           .strict()
           .optional(),
-        postIndexSync: z.enum(["off", "async", "await"]).optional(),
         postCompactionSections: z.array(z.string()).optional(),
         /** @deprecated Retained for configuration compatibility and ignored. */
         model: z.string().optional().meta({ deprecated: true }),

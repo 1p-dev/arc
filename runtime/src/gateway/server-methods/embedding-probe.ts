@@ -1,8 +1,8 @@
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { loadConfig } from "../../config/config.js";
 import { redactSensitiveText } from "../../logging/redact.js";
-import { memoryEmbeddingAdapter } from "../../memory/embedding-catalogue.js";
-import { probeEmbeddingModel } from "../../memory/embedding-probe.js";
+import { embeddingAdapter } from "../../embeddings/catalogue.js";
+import { probeEmbeddingModel } from "../../embeddings/probe.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
@@ -18,11 +18,11 @@ function requiredString(value: unknown): string {
 /**
  * `embedding.probe`: the Test button on Admin > Embedding Models. One tiny,
  * billed-to-the-cent embedding call to the named model on its provider's
- * connection, through memory search's own path (memory/embedding-probe.ts). A
- * model that cannot embed is an answer, not an error: it comes back as
- * `result` with `ok: false` and the reason, like `providers.probe` and
- * `judge.probe`. Write scope, because it spends a request. `provider` is memory's
- * name for it (`gemini`) or the catalogue's (`google`), as the page lists them.
+ * connection, through the embeddings' own path (embeddings/probe.ts). A model
+ * that cannot embed is an answer, not an error: it comes back as `result` with
+ * `ok: false` and the reason, like `providers.probe` and `judge.probe`. Write
+ * scope, because it spends a request. `provider` is the adapter's name for it
+ * (`gemini`) or the catalogue's (`google`), as the page lists them.
  */
 export const embeddingProbeHandlers: GatewayRequestHandlers = {
   "embedding.probe": async ({ params, respond }) => {
@@ -36,7 +36,7 @@ export const embeddingProbeHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "embedding.probe model is not a model id"));
       return;
     }
-    if (!memoryEmbeddingAdapter(provider)) {
+    if (!embeddingAdapter(provider)) {
       respond(
         false,
         undefined,

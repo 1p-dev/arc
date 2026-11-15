@@ -44,7 +44,7 @@ describe("sandbox explain helpers", () => {
             id: "work",
             workspace: "~/player-one-work",
             tools: {
-              sandbox: { tools: { allow: ["group:memory", "group:fs"] } },
+              sandbox: { tools: { allow: ["group:fs"] } },
             },
           },
         ],
@@ -53,8 +53,6 @@ describe("sandbox explain helpers", () => {
 
     const policy = resolveSandboxToolPolicyForAgent(cfg, "work");
     expect(policy.allow).toEqual([
-      "memory_search",
-      "memory_get",
       "read",
       "summarise_file",
       "write",
@@ -74,17 +72,17 @@ describe("sandbox explain helpers", () => {
       tools: {
         sandbox: {
           tools: {
-            allow: ["group:memory"],
-            deny: ["memory_get"],
+            allow: ["group:fs"],
+            deny: ["edit"],
           },
         },
       },
     };
 
     const policy = resolveSandboxToolPolicyForAgent(cfg, "main");
-    expect(policy.allow).toContain("memory_search");
-    expect(policy.allow).toContain("memory_get");
-    expect(policy.deny).toContain("memory_get");
+    expect(policy.allow).toContain("read");
+    expect(policy.allow).toContain("edit");
+    expect(policy.deny).toContain("edit");
   });
 
   it("includes config key paths + main-session hint for non-main mode", () => {

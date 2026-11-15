@@ -72,7 +72,7 @@ import {
 } from "../infra/agent-events.js";
 import { buildOutboundSessionContext } from "../infra/outbound/session-context.js";
 import { enqueueSystemEvent, peekSystemEvents, resetSystemEventsForTest } from "../infra/system-events.js";
-import { requireNodeSqlite } from "../memory/sqlite.js";
+import { requireNodeSqlite } from "../infra/node-sqlite.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { resetPluginRuntimeStateForTest, setActivePluginRegistry } from "../plugins/runtime.js";

@@ -151,84 +151,62 @@ describe("legacy migrate replaced compaction settings", () => {
   });
 });
 
-describe("legacy migrate retired memory search provider settings", () => {
+describe("legacy migrate the retired memory index settings", () => {
   // Inert fixture values, never real keys.
   const STALE_KEY = "fixture-stale-memory-key"; // secret-scan-ok: inert fixture
   const VAULT_REF = { source: "vault", provider: "player-one", id: "fixture-item" } as const;
+  const NOTE = "the per-agent memory index was removed; the embedding models are ordered on Admin > Embedding Models";
 
-  it("removes the defaults' key, endpoint and headers as plain values, and keeps batching", () => {
+  it("removes memorySearch whole, from the defaults, each agent and the top level, and the memory backend, by name", () => {
     const res = migrateLegacyConfig({
+      memorySearch: { provider: "local" },
+      memory: { backend: "qmd", qmd: { command: "qmd" }, citations: "auto" },
       agents: {
         defaults: {
-          memorySearch: {
-            provider: "gemini",
-            remote: {
-              apiKey: STALE_KEY,
-              baseUrl: "https://proxy.example/v1",
-              headers: { "X-Tenant": "a" },
-              batch: { enabled: true },
-            },
-          },
+          memorySearch: { provider: "gemini", remote: { apiKey: STALE_KEY, baseUrl: "https://proxy.example/v1" } },
         },
+        list: [
+          { id: "main", default: true, memorySearch: { provider: "openai", remote: { apiKey: VAULT_REF } } },
+          { id: "other" },
+        ],
       },
     });
 
-    expect(res.config?.agents?.defaults?.memorySearch).toEqual({
-      provider: "gemini",
-      remote: { batch: { enabled: true } },
-    });
+    expect(JSON.stringify(res.config)).not.toContain("memorySearch");
+    expect(res.config?.memory).toEqual({ citations: "auto" });
+    expect(res.config?.agents?.list?.map((agent) => agent.id)).toEqual(["main", "other"]);
     expect(res.changes).toEqual(
       expect.arrayContaining([
-        "Removed retired agents.defaults.memorySearch.remote.apiKey: a remote provider embeds on its connection (Accounts page), and Ollama on models.providers.ollama.",
-        "Removed retired agents.defaults.memorySearch.remote.baseUrl: a remote provider embeds on its connection (Accounts page), and Ollama on models.providers.ollama.",
-        "Removed retired agents.defaults.memorySearch.remote.headers: a remote provider embeds on its connection (Accounts page), and Ollama on models.providers.ollama.",
+        `Removed retired memorySearch: ${NOTE}.`,
+        `Removed retired agents.defaults.memorySearch: ${NOTE}.`,
+        `Removed retired agents.list.0.memorySearch: ${NOTE}.`,
+        `Removed retired memory.backend: ${NOTE}.`,
+        `Removed retired memory.qmd: ${NOTE}.`,
       ]),
     );
     // Names only: no value reaches the change log the boot prints.
     expect(res.changes.join("\n")).not.toContain(STALE_KEY);
     expect(res.changes.join("\n")).not.toContain("proxy.example");
-  });
-
-  it("removes an agent's key held as a Vault reference, and remote with it when nothing is left", () => {
-    const res = migrateLegacyConfig({
-      agents: {
-        list: [
-          { id: "main", default: true, memorySearch: { provider: "openai", remote: { apiKey: VAULT_REF } } },
-          { id: "other", memorySearch: { enabled: false } },
-        ],
-      },
-    });
-
-    expect(res.config?.agents?.list?.[0]?.memorySearch).toEqual({ provider: "openai" });
-    expect(res.config?.agents?.list?.[1]?.memorySearch).toEqual({ enabled: false });
-    expect(res.changes).toContain(
-      "Removed retired agents.list.0.memorySearch.remote.apiKey: a remote provider embeds on its connection (Accounts page), and Ollama on models.providers.ollama.",
-    );
     expect(JSON.stringify(res.config)).not.toContain("fixture-item");
   });
 
   it("is flagged on load, so the boot runs the migration, and not flagged once it has", () => {
     const stored = {
+      memory: { backend: "builtin" },
       agents: {
-        defaults: { memorySearch: { remote: { apiKey: STALE_KEY } } },
-        list: [{ id: "main", memorySearch: { remote: { baseUrl: "https://proxy.example/v1" } } }],
+        defaults: { memorySearch: { enabled: true } },
+        list: [{ id: "main", memorySearch: { enabled: false } }],
       },
     };
     expect(findLegacyConfigIssues(stored).map((issue) => issue.path)).toEqual(
-      expect.arrayContaining(["agents.defaults.memorySearch", "agents.list"]),
+      expect.arrayContaining(["agents.defaults.memorySearch", "agents.list", "memory"]),
     );
-    const migrated = migrateLegacyConfig(stored).config;
-    expect(findLegacyConfigIssues(migrated).map((issue) => issue.path)).not.toEqual(
-      expect.arrayContaining(["agents.defaults.memorySearch"]),
-    );
-    expect(findLegacyConfigIssues(migrated).some((issue) => issue.path === "agents.list")).toBe(false);
+    expect(findLegacyConfigIssues(migrateLegacyConfig(stored).config)).toEqual([]);
   });
 
   it("changes nothing when no retired setting is there", () => {
-    const res = migrateLegacyConfig({
-      agents: { defaults: { memorySearch: { provider: "gemini", remote: { batch: { enabled: false } } } } },
-    });
-    expect(res.changes.filter((change) => change.includes("memorySearch"))).toEqual([]);
+    const res = migrateLegacyConfig({ memory: { citations: "on" }, agents: { list: [{ id: "main" }] } });
+    expect(res.changes.filter((change) => change.includes("memory"))).toEqual([]);
   });
 });
 

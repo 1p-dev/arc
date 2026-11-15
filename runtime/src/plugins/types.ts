@@ -1342,7 +1342,7 @@ export type PlayerOnePluginApi = {
   /** Register a context engine implementation (exclusive slot — only one active at a time). */
   registerContextEngine: (id: string, factory: import("../context-engine/registry.js").ContextEngineFactory) => void;
   /** Register the system prompt section builder for this memory plugin (exclusive slot). */
-  registerMemoryPromptSection: (builder: import("../memory/prompt-section.js").MemoryPromptSectionBuilder) => void;
+  registerMemoryPromptSection: (builder: import("./memory-prompt-section.js").MemoryPromptSectionBuilder) => void;
   resolvePath: (input: string) => string;
   /** Register a lifecycle hook handler */
   on: <K extends PluginHookName>(hookName: K, handler: PluginHookHandlerMap[K], opts?: { priority?: number }) => void;

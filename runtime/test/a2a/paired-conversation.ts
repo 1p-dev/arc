@@ -16,7 +16,7 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { requireNodeSqlite } from "../../src/memory/sqlite.js";
+import { requireNodeSqlite } from "../../src/infra/node-sqlite.js";
 import {
   HARNESS_RESPONSES_MODEL,
   putHarnessScenario,

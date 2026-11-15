@@ -4,9 +4,9 @@ import { DEV_FAKE_CHANNEL_GATE_REASON } from "../dev-fake/gate.js";
 import { normalizePluginsConfig, resolveEffectiveEnableState, resolveEnableState } from "./config-state.js";
 
 describe("normalizePluginsConfig", () => {
-  it("uses default memory slot when not specified", () => {
+  it("holds no memory plugin when the slot is not specified: the built-in memory-core plugin is gone", () => {
     const result = normalizePluginsConfig({});
-    expect(result.slots.memory).toBe("memory-core");
+    expect(result.slots.memory).toBeNull();
   });
 
   it("respects explicit memory slot value", () => {
@@ -40,14 +40,14 @@ describe("normalizePluginsConfig", () => {
     const result = normalizePluginsConfig({
       slots: { memory: "" },
     });
-    expect(result.slots.memory).toBe("memory-core");
+    expect(result.slots.memory).toBeNull();
   });
 
   it("uses default when memory slot is whitespace only", () => {
     const result = normalizePluginsConfig({
       slots: { memory: "   " },
     });
-    expect(result.slots.memory).toBe("memory-core");
+    expect(result.slots.memory).toBeNull();
   });
 
   it("normalizes plugin hook policy flags", () => {

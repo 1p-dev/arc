@@ -65,7 +65,7 @@ import {
   normalizeA2aPairingSecret,
 } from "../../src/a2a/pairing-code.js";
 import { publicKeyRawBase64UrlFromPem } from "../../src/infra/device-identity.js";
-import { requireNodeSqlite } from "../../src/memory/sqlite.js";
+import { requireNodeSqlite } from "../../src/infra/node-sqlite.js";
 import { HARNESS_RESPONSES_MODEL, waitForResponsiveInstance } from "./harness-provider.js";
 import {
   exchangeBySend,

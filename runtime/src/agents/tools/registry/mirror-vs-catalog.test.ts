@@ -64,7 +64,7 @@ describe("the built-in mirror and CORE_TOOL_DEFINITIONS are two tables today", (
   it("differs exactly as measured", () => {
     expect(measure()).toEqual({
       mirrorCount: 36,
-      coreCount: 34,
+      coreCount: 32,
       onlyMirror: [
         "channel_inbound",
         "channel_pairing",
@@ -75,7 +75,7 @@ describe("the built-in mirror and CORE_TOOL_DEFINITIONS are two tables today", (
         "teammate",
         "teammate_send",
       ],
-      onlyCore: ["apply_patch", "memory_search", "memory_get", "sessions_send", "agent_chat", "sessions_yield"],
+      onlyCore: ["apply_patch", "sessions_send", "agent_chat", "sessions_yield"],
       sharedCount: 28,
       sameDescription: ["read", "write", "web_search"],
       registeredUnderOcPrefix: [

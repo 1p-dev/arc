@@ -19,10 +19,10 @@ import { DEFAULT_GATEWAY_PORT } from "./paths.js";
 import { isBlockedObjectKey } from "./prototype-keys.js";
 import { RETIRED_MEDIA_KEYS_NOTE, stripRetiredMediaKeys } from "./retired-media-keys.js";
 import {
-  RETIRED_MEMORY_SEARCH_FALLBACK_NOTE,
-  RETIRED_MEMORY_SEARCH_KEYS_NOTE,
-  stripRetiredMemorySearchFallback,
-  stripRetiredMemorySearchKeys,
+  RETIRED_MEMORY_INDEX_NOTE,
+  stripMemorySearch,
+  stripRetiredMemoryBackendKeys,
+  stripRetiredPostIndexSync,
 } from "./retired-memory-search-keys.js";
 import { RETIRED_ONE_PICK_KEYS_NOTE, stripRetiredOnePickKeys } from "./retired-one-pick-keys.js";
 import { RETIRED_PROVIDER_KEYS_NOTE, stripRetiredProviderKeys } from "./retired-provider-keys.js";
@@ -150,28 +150,6 @@ export const LEGACY_CONFIG_MIGRATIONS_PART_3: LegacyConfigMigration[] = [
         `Seeded gateway.controlUi.allowedOrigins ${JSON.stringify(origins)} for bind=${bind}. ` +
           "Required since v2026.2.26. Add other machine origins to gateway.controlUi.allowedOrigins if needed.",
       );
-    },
-  },
-  {
-    id: "memorySearch->agents.defaults.memorySearch",
-    describe: "Move top-level memorySearch to agents.defaults.memorySearch",
-    apply: (raw, changes) => {
-      const legacyMemorySearch = getRecord(raw.memorySearch);
-      if (!legacyMemorySearch) {
-        return;
-      }
-
-      mergeLegacyIntoDefaults({
-        raw,
-        rootKey: "agents",
-        fieldKey: "memorySearch",
-        legacyValue: legacyMemorySearch,
-        changes,
-        movedMessage: "Moved memorySearch → agents.defaults.memorySearch.",
-        mergedMessage:
-          "Merged memorySearch → agents.defaults.memorySearch (filled missing fields from legacy; kept explicit agents.defaults values).",
-      });
-      delete raw.memorySearch;
     },
   },
   {
@@ -529,44 +507,31 @@ export const LEGACY_CONFIG_MIGRATIONS_PART_3: LegacyConfigMigration[] = [
     },
   },
   {
-    id: "remove-memory-search-own-provider-settings",
-    describe: "Remove memory search's own key, endpoint and header settings, retired for the provider's connection",
-    // Operator, 2026-11-12: "providers are providers". A remote embedding
-    // provider embeds on its provider's connection; no value is moved there
-    // and none is logged (plan one-provider-connection, no migration).
+    id: "remove-memory-index-settings",
+    describe: "Remove the per-agent memory index's settings, retired with the index",
+    // Frank, 2026-11-15: the per-agent memory index was removed (retired-memory-search-keys.ts). The settings are
+    // removed by path and no value is logged; the boot seed carried the embedding model they named into the
+    // embeddings list from the config as stored, before this runs. The index files stay on disk.
     apply: (raw, changes) => {
+      if (stripMemorySearch(raw)) {
+        changes.push(`Removed retired memorySearch: ${RETIRED_MEMORY_INDEX_NOTE}.`);
+      }
       const agents = getRecord(raw.agents);
-      const defaults = getRecord(agents?.defaults);
-      for (const key of stripRetiredMemorySearchKeys(defaults?.memorySearch)) {
-        changes.push(`Removed retired agents.defaults.memorySearch.${key}: ${RETIRED_MEMORY_SEARCH_KEYS_NOTE}.`);
+      if (stripMemorySearch(getRecord(agents?.defaults))) {
+        changes.push(`Removed retired agents.defaults.memorySearch: ${RETIRED_MEMORY_INDEX_NOTE}.`);
       }
       const list = Array.isArray(agents?.list) ? agents.list : [];
       list.forEach((entry, index) => {
-        const agent = getRecord(entry);
-        for (const key of stripRetiredMemorySearchKeys(agent?.memorySearch)) {
-          changes.push(`Removed retired agents.list.${index}.memorySearch.${key}: ${RETIRED_MEMORY_SEARCH_KEYS_NOTE}.`);
+        if (stripMemorySearch(getRecord(entry))) {
+          changes.push(`Removed retired agents.list.${index}.memorySearch: ${RETIRED_MEMORY_INDEX_NOTE}.`);
         }
       });
-    },
-  },
-  {
-    id: "remove-memory-search-fallback",
-    describe: "Remove memory search's fallback provider, retired for the bound embeddings kind",
-    // Routable model lists plan, phase 7: a fallback provider rebuilt the whole index on its own model when indexing
-    // failed, which is the failover that plan rules out. The setting is removed by path; its value is never read or logged.
-    apply: (raw, changes) => {
-      const agents = getRecord(raw.agents);
-      if (stripRetiredMemorySearchFallback(getRecord(agents?.defaults)?.memorySearch)) {
-        changes.push(`Removed retired agents.defaults.memorySearch.fallback: ${RETIRED_MEMORY_SEARCH_FALLBACK_NOTE}.`);
+      for (const key of stripRetiredMemoryBackendKeys(getRecord(raw.memory))) {
+        changes.push(`Removed retired memory.${key}: ${RETIRED_MEMORY_INDEX_NOTE}.`);
       }
-      const list = Array.isArray(agents?.list) ? agents.list : [];
-      list.forEach((entry, index) => {
-        if (stripRetiredMemorySearchFallback(getRecord(entry)?.memorySearch)) {
-          changes.push(
-            `Removed retired agents.list.${index}.memorySearch.fallback: ${RETIRED_MEMORY_SEARCH_FALLBACK_NOTE}.`,
-          );
-        }
-      });
+      if (stripRetiredPostIndexSync(getRecord(getRecord(agents?.defaults)?.compaction))) {
+        changes.push(`Removed retired agents.defaults.compaction.postIndexSync: ${RETIRED_MEMORY_INDEX_NOTE}.`);
+      }
     },
   },
   {

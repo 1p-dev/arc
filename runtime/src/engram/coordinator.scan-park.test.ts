@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { spaceLocalUnreadableFault } from "../knowledge/memory-space-unreadable-fault.js";
 import { MEMORY_SPACE_BASELINE_VERSION } from "../memory-spaces/provider.js";
-import { requireNodeSqlite } from "../memory/sqlite.js";
+import { requireNodeSqlite } from "../infra/node-sqlite.js";
 import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { clearEngramCoreBridgeForTest } from "./adapter-registry.js";
 import { EngramCoordinator } from "./coordinator.js";

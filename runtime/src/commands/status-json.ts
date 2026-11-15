@@ -84,8 +84,6 @@ export async function statusJsonCommand(
     update: scan.update,
     updateChannel: channelInfo.channel,
     updateChannelSource: channelInfo.source,
-    memory: scan.memory,
-    memoryPlugin: scan.memoryPlugin,
     gateway: {
       mode: scan.gatewayMode,
       url: scan.gatewayConnection.url,

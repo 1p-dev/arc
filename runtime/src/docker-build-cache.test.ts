@@ -101,12 +101,8 @@ describe("docker build cache layout", () => {
     expect(
       indexOfPattern(dockerfile, /^COPY(?:\s+--chown=\S+)?\s+ui\/package\.json \.\/ui\/package\.json$/m),
     ).toBeLessThan(installIndex);
-    expect(
-      indexOfPattern(
-        dockerfile,
-        /^COPY(?:\s+--chown=\S+)?\s+extensions\/memory-core\/package\.json \.\/extensions\/memory-core\/package\.json$/m,
-      ),
-    ).toBeLessThan(installIndex);
+    expect(indexOfPattern(dockerfile, /^COPY(?:\s+--chown=\S+)?\s+extensions \.\/extensions$/m)).toBeGreaterThan(-1);
+    expect(indexOfPattern(dockerfile, /^COPY(?:\s+--chown=\S+)?\s+extensions \.\/extensions$/m)).toBeLessThan(installIndex);
     expect(
       indexOfPattern(
         dockerfile,
@@ -135,12 +131,7 @@ describe("docker build cache layout", () => {
       indexOfPattern(dockerfile, /^COPY(?:\s+--chown=\S+)?\s+ui\/package\.json \.\/ui\/package\.json$/m),
     ).toBeLessThan(installIndex);
     expect(dockerfile).toContain("This image only exercises the root qrcode-terminal dependency path.");
-    expect(
-      indexOfPattern(
-        dockerfile,
-        /^COPY(?:\s+--chown=\S+)?\s+extensions\/memory-core\/package\.json \.\/extensions\/memory-core\/package\.json$/m,
-      ),
-    ).toBe(-1);
+    expect(indexOfPattern(dockerfile, /^COPY(?:\s+--chown=\S+)?\s+extensions\S*\s/m)).toBe(-1);
     expect(indexOfPattern(dockerfile, /^COPY(?:\s+--chown=\S+)?\s+\.\s+\.$/m)).toBeGreaterThan(installIndex);
   });
 });

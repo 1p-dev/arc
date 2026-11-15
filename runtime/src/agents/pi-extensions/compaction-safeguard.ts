@@ -11,7 +11,7 @@ import { extractSections } from "../../auto-reply/reply/post-compaction-context.
 import { openBoundaryFile } from "../../infra/boundary-file-read.js";
 import { recordLoopHolderAround } from "../../infra/loop-holders.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { extractKeywords, isQueryStopWordToken } from "../../memory/query-expansion.js";
+import { extractKeywords, isQueryStopWordToken } from "../../search/query-expansion.js";
 import { readStampedTurnNo } from "../../sessions/external-user-input.js";
 import { applyAccountPlanCost } from "../account-plan-cost.js";
 import { runWithAuthProfileRotation } from "../auth-profile-rotation.js";

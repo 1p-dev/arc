@@ -30,24 +30,14 @@ describe("config schema regressions", () => {
     expect(res.ok).toBe(true);
   });
 
-  it("reads a stored memorySearch.fallback as absent, never refusing the config, and the boot's migration removes it", () => {
-    const res = validateConfigObject({ agents: { defaults: { memorySearch: { fallback: "voyage" } } } });
-    expect(res.ok).toBe(true);
-    expect(res.ok ? JSON.stringify(res.config) : "").not.toContain("voyage");
-  });
-
-  it('accepts memorySearch provider "mistral"', () => {
+  it("reads a stored memorySearch and memory backend as absent, never refusing the config, and the boot's migration removes them", () => {
     const res = validateConfigObject({
-      agents: {
-        defaults: {
-          memorySearch: {
-            provider: "mistral",
-          },
-        },
-      },
+      memory: { backend: "qmd", citations: "off" },
+      agents: { defaults: { memorySearch: { provider: "mistral", fallback: "voyage" } } },
     });
-
     expect(res.ok).toBe(true);
+    expect(res.ok ? JSON.stringify(res.config) : "").not.toContain("memorySearch");
+    expect(res.ok ? res.config.memory : undefined).toEqual({ citations: "off" });
   });
 
   it("accepts safe iMessage remoteHost", () => {

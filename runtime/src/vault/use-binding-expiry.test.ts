@@ -23,7 +23,7 @@ vi.mock("../logging/subsystem.js", () => ({
   createSubsystemLogger: () => mockedLogger,
 }));
 
-import { requireNodeSqlite } from "../memory/sqlite.js";
+import { requireNodeSqlite } from "../infra/node-sqlite.js";
 import { StaticVaultKeyProvider } from "./key-provider.js";
 import { VaultAccessDeniedError, VaultItemInUseError, VaultService } from "./service.js";
 import { clearKeptUseBindingNoticesForTests, VaultStore } from "./store.js";

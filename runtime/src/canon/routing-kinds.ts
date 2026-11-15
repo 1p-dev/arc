@@ -12,7 +12,7 @@
  * The ids are the ones the kind resolver and its stores already use:
  *
  *   - `chat` is the one resolver of its own (`resolveRoute`);
- *   - `judgement` is Decisions, `embedding` is Memory search, `live-voice` is
+ *   - `judgement` is Decisions, `embedding` is Embeddings, `live-voice` is
  *     Live calls;
  *   - `spoken-replies` is named for the use, since `speech` is the voice model
  *     each provider speaks with;
@@ -56,14 +56,14 @@ export const ROUTING_KIND_LABELS: Readonly<Record<RoutingKind, string>> = {
   transcription: "Transcription",
   "spoken-replies": "Spoken replies",
   "live-voice": "Live calls",
-  embedding: "Memory search",
+  embedding: "Embeddings",
 };
 
 /**
  * The kinds a subscription's sign-in serves: it runs what chat runs, so it
  * describes images and reads PDFs, and makes images where an adapter signs in
  * with it (`signInServesImageGeneration`). It serves no decision, search,
- * video, speech, call or memory kind: those need a key (the provider access
+ * video, speech, call or embedding kind: those need a key (the provider access
  * seam answers `needs-api-key` for a sign-in).
  */
 export const SIGN_IN_KINDS: readonly RoutingKind[] = ["chat", "image-description", "pdf-reading"];

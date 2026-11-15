@@ -1,6 +1,91 @@
 import { isValidAgentId } from "../routing/session-key.js";
 
 /**
+ * The per-agent memory index was removed on 2026-11-15 (Frank: nothing in the
+ * current design used it; the embedding layer stays, in src/embeddings/), and
+ * with it every setting it read:
+ *
+ * - `agents.defaults.memorySearch` and `agents.list[].memorySearch`, whole
+ *   (the top-level `memorySearch` an older build moved there, too);
+ * - `memory.backend` and `memory.qmd` (the QMD backend). `memory.citations`
+ *   stays: the memory plugin's prompt section reads it.
+ * - `agents.defaults.compaction.postIndexSync`, which only paced the index's
+ *   post-compaction sync.
+ *
+ * A config is never refused for them: each is accepted on load as a legacy
+ * entry (legacy.rules.ts), checked without, and removed by the boot's legacy
+ * migration write (legacy.migrations.part-3.ts). The embedding model the old
+ * setting named (`memorySearch.provider` and `.model`) is carried into the
+ * embeddings list first, from the config as stored, by the boot seed
+ * (gateway/kind-lists-seed.ts). The index files under `<state>/memory/` are the
+ * operator's data and stay on disk; nothing reads them now. No value is
+ * logged.
+ */
+
+/** Where what the retired settings did went, for the boot's change log. */
+export const RETIRED_MEMORY_INDEX_NOTE =
+  "the per-agent memory index was removed; the embedding models are ordered on Admin > Embedding Models";
+
+/** The retired keys under the top-level `memory` block. */
+export const RETIRED_MEMORY_BACKEND_KEYS = ["backend", "qmd"] as const;
+
+/** Whether a block (`agents.defaults`, an agent entry, the config root) still holds a `memorySearch`. */
+export function hasMemorySearch(block: unknown): boolean {
+  return isRecord(block) && Object.hasOwn(block, "memorySearch");
+}
+
+/** Remove `memorySearch` from a block in place. Returns whether there was one. */
+export function stripMemorySearch(block: unknown): boolean {
+  if (!hasMemorySearch(block)) {
+    return false;
+  }
+  delete (block as Record<string, unknown>).memorySearch;
+  return true;
+}
+
+/** Remove the retired `postIndexSync` from a `compaction` block in place. Returns whether there was one. */
+export function stripRetiredPostIndexSync(compaction: unknown): boolean {
+  if (!isRecord(compaction) || !Object.hasOwn(compaction, "postIndexSync")) {
+    return false;
+  }
+  delete compaction.postIndexSync;
+  return true;
+}
+
+/** The retired keys a `memory` block carries, by name. */
+export function retiredMemoryBackendKeysIn(memory: unknown): string[] {
+  return isRecord(memory) ? RETIRED_MEMORY_BACKEND_KEYS.filter((key) => Object.hasOwn(memory, key)) : [];
+}
+
+/** Remove the retired keys from a `memory` block in place. Returns the keys removed. */
+export function stripRetiredMemoryBackendKeys(memory: unknown): string[] {
+  const found = retiredMemoryBackendKeysIn(memory);
+  if (isRecord(memory)) {
+    for (const key of found) {
+      delete memory[key];
+    }
+  }
+  return found;
+}
+
+/**
+ * The embedding model the retired `agents.defaults.memorySearch` named, read
+ * from a config as stored: what the boot seed carries into the embeddings list.
+ * Undefined when it named none, or `auto`.
+ */
+export function retiredMemorySearchPickOf(root: unknown): { provider: string; model: string } | undefined {
+  const agents = isRecord(root) ? root.agents : undefined;
+  const defaults = isRecord(agents) ? agents.defaults : undefined;
+  const memorySearch = isRecord(defaults) ? defaults.memorySearch : undefined;
+  if (!isRecord(memorySearch)) {
+    return undefined;
+  }
+  const provider = typeof memorySearch.provider === "string" ? memorySearch.provider.trim() : "";
+  const model = typeof memorySearch.model === "string" ? memorySearch.model.trim() : "";
+  return provider && provider !== "auto" ? { provider, model } : undefined;
+}
+
+/**
  * Memory search's own provider settings, retired on 2026-11-12 (plan
  * one-provider-connection, phase 1): a remote embedding provider embeds on its
  * provider's connection, so `memorySearch.remote.apiKey`, `.baseUrl` and
@@ -23,16 +108,6 @@ import { isValidAgentId } from "../routing/session-key.js";
 export const RETIRED_MEMORY_SEARCH_KEYS_NOTE =
   "a remote provider embeds on its connection (Accounts page), and Ollama on models.providers.ollama";
 
-/**
- * `memorySearch.fallback`, retired with the bound embeddings kind (routable
- * model lists plan, phase 7): a second provider that rebuilt the whole index
- * on its own model when indexing failed is the failover that plan rules out,
- * since a model that changes under an index blinds its search. A stored config
- * that still holds it loses it on load, and no value is read or logged.
- */
-export const RETIRED_MEMORY_SEARCH_FALLBACK_NOTE =
-  "an index never changes model by itself, and the embedding model is chosen on Admin > Embedding Models";
-
 /** The retired keys under `memorySearch.remote`. */
 export const RETIRED_MEMORY_SEARCH_REMOTE_KEYS = ["apiKey", "baseUrl", "headers"] as const;
 
@@ -47,20 +122,6 @@ export function retiredMemorySearchKeysIn(memorySearch: unknown): string[] {
     return [];
   }
   return RETIRED_MEMORY_SEARCH_REMOTE_KEYS.filter((key) => Object.prototype.hasOwnProperty.call(remote, key));
-}
-
-/** Whether a `memorySearch` block still holds the retired `fallback`. */
-export function hasRetiredMemorySearchFallback(memorySearch: unknown): boolean {
-  return isRecord(memorySearch) && Object.prototype.hasOwnProperty.call(memorySearch, "fallback");
-}
-
-/** Remove the retired `fallback` from a `memorySearch` block in place. Returns whether there was one. */
-export function stripRetiredMemorySearchFallback(memorySearch: unknown): boolean {
-  if (!hasRetiredMemorySearchFallback(memorySearch)) {
-    return false;
-  }
-  delete (memorySearch as Record<string, unknown>).fallback;
-  return true;
 }
 
 /**
@@ -112,19 +173,16 @@ export function retiredMemorySearchSettingsInConfig(raw: unknown): string[] {
 }
 
 /**
- * An agent entry without the retired keys, for a reader that validates it
- * against the strict schema. The entry handed in is never changed: a copy is
- * returned when there was something to drop, the same object otherwise.
+ * An agent entry without its retired `memorySearch`, for a reader that
+ * validates it against the strict schema. The entry handed in is never
+ * changed: a copy is returned when there was something to drop, the same
+ * object otherwise.
  */
 export function withoutRetiredAgentEntryKeys<T>(entry: T): T {
-  if (
-    !isRecord(entry) ||
-    (retiredMemorySearchKeysIn(entry.memorySearch).length === 0 && !hasRetiredMemorySearchFallback(entry.memorySearch))
-  ) {
+  if (!hasMemorySearch(entry)) {
     return entry;
   }
-  const copy = structuredClone(entry) as Record<string, unknown>;
-  stripRetiredMemorySearchKeys(copy.memorySearch);
-  stripRetiredMemorySearchFallback(copy.memorySearch);
+  const copy = { ...(entry as Record<string, unknown>) };
+  delete copy.memorySearch;
   return copy as T;
 }

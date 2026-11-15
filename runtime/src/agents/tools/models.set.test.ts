@@ -136,38 +136,13 @@ describe("models set, as the main agent", () => {
     expect(listPermissionRequests()).toEqual([]);
   });
 
-  it("never rebuilds a memory index on its own: an embedding change asks the operator on a card, even for the main agent", async () => {
-    const noReason = await run(MAIN, { setting: "embedding", model: "player-one-fixture-embed/embed-small" });
-    expect(noReason).toMatchObject({ status: "error", error: "reason_required" });
-    expect(String(noReason.message)).toContain("only the operator confirms");
-    const asked = await run(MAIN, {
-      setting: "embedding",
-      model: "player-one-fixture-embed/embed-small",
-      reason: "The operator asked for a larger embedding model",
-    });
-    expect(asked).toMatchObject({ status: "ok", applied: false, pending: true });
-    expect(String(asked.note)).toContain("blind until it finishes");
-    // A confirm argument is no confirmation: nothing is written until the operator approves the card.
-    const again = await run(MAIN, {
-      setting: "embedding",
-      model: "player-one-fixture-embed/embed-small",
-      reason: "x",
-      confirm: true,
-    });
-    expect(again).toMatchObject({ applied: false });
-    expect(writes()).toEqual([]);
-    expect(kindWrites()).toEqual([]);
-    const [request] = listPermissionRequests();
-    await resolvePermissionRequest({ id: request?.id ?? "", decision: "approve", resolvedBy: "operator" });
-    // The approval is the operator's confirmation: the write to the embeddings list carries it.
+  it("applies the main agent's embedding change at once, like any other kind's: no index stands on the order", async () => {
+    const result = await run(MAIN, { setting: "embedding", model: "player-one-fixture-embed/embed-small" });
+    expect(result).toMatchObject({ status: "ok", applied: true });
     expect(kindWrites()).toEqual([
-      {
-        kind: "embedding",
-        routable: ["player-one-fixture-embed/embed-small"],
-        notRoutable: [],
-        confirmRebuild: true,
-      },
+      { kind: "embedding", routable: ["player-one-fixture-embed/embed-small"], notRoutable: [] },
     ]);
+    expect(listPermissionRequests()).toEqual([]);
   });
 
   it("refuses a model this installation cannot use for the job, and writes nothing", async () => {

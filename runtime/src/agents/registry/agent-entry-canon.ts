@@ -133,7 +133,6 @@ export const ALLOWED_AGENT_KEYS = new Set([
   "reasoningDefault",
   "fastModeDefault",
   "skills",
-  "memorySearch",
   "humanDelay",
   "sentry",
   "heartbeat",

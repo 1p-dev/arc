@@ -150,16 +150,16 @@
       "why": "undici from node_modules"
     },
     {
+      "file": "runtime/src/infra/node-sqlite.ts",
+      "kind": "createRequire",
+      "loads": [],
+      "why": "node:sqlite"
+    },
+    {
       "file": "runtime/src/logging/node-require.ts",
       "kind": "createRequire",
       "loads": [],
       "why": "builds a require for the logger's optional npm dependencies"
-    },
-    {
-      "file": "runtime/src/memory/sqlite.ts",
-      "kind": "createRequire",
-      "loads": [],
-      "why": "node:sqlite"
     },
     {
       "file": "runtime/src/platform/component-versions.ts",

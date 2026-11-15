@@ -582,7 +582,7 @@ export function registerPluginsCli(program: Command) {
         preview.push("load path");
       }
       if (cfg.plugins?.slots?.memory === pluginId) {
-        preview.push(`memory slot (will reset to "memory-core")`);
+        preview.push(`memory slot (will reset to "none")`);
       }
       const deleteTarget = !keepFiles
         ? resolveUninstallDirectoryTarget({

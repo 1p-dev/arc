@@ -1,20 +1,8 @@
-import { existsSync } from "node:fs";
 import type { PlayerOneConfig } from "../config/types.js";
 import { buildGatewayConnectionDetails } from "../gateway/call.js";
 import { normalizeControlUiBasePath } from "../gateway/control-ui-shared.js";
 import { probeGateway } from "../gateway/probe.js";
-import type { MemoryProviderStatus } from "../memory/types.js";
 import { pickGatewaySelfPresence, resolveGatewayProbeAuthResolution } from "./status.gateway-probe.js";
-
-export type MemoryStatusSnapshot = MemoryProviderStatus & {
-  agentId: string;
-};
-
-export type MemoryPluginStatus = {
-  enabled: boolean;
-  slot: string | null;
-  reason?: string;
-};
 
 export type GatewayProbeSnapshot = {
   gatewayConnection: ReturnType<typeof buildGatewayConnectionDetails>;
@@ -27,26 +15,6 @@ export type GatewayProbeSnapshot = {
   gatewayProbeAuthWarning?: string;
   gatewayProbe: Awaited<ReturnType<typeof probeGateway>> | null;
 };
-
-export function hasExplicitMemorySearchConfig(cfg: PlayerOneConfig, agentId: string): boolean {
-  if (cfg.agents?.defaults && Object.prototype.hasOwnProperty.call(cfg.agents.defaults, "memorySearch")) {
-    return true;
-  }
-  const agents = Array.isArray(cfg.agents?.list) ? cfg.agents.list : [];
-  return agents.some((agent) => agent?.id === agentId && Object.prototype.hasOwnProperty.call(agent, "memorySearch"));
-}
-
-export function resolveMemoryPluginStatus(cfg: PlayerOneConfig): MemoryPluginStatus {
-  const pluginsEnabled = cfg.plugins?.enabled !== false;
-  if (!pluginsEnabled) {
-    return { enabled: false, slot: null, reason: "plugins disabled" };
-  }
-  const raw = typeof cfg.plugins?.slots?.memory === "string" ? cfg.plugins.slots.memory.trim() : "";
-  if (raw && raw.toLowerCase() === "none") {
-    return { enabled: false, slot: null, reason: 'plugins.slots.memory="none"' };
-  }
-  return { enabled: true, slot: raw || "memory-core" };
-}
 
 export async function resolveGatewayProbeSnapshot(params: {
   cfg: PlayerOneConfig;
@@ -94,48 +62,3 @@ export function buildTailscaleHttpsUrl(params: {
     ? `https://${params.tailscaleDns}${normalizeControlUiBasePath(params.controlUiBasePath)}`
     : null;
 }
-
-export async function resolveSharedMemoryStatusSnapshot(params: {
-  cfg: PlayerOneConfig;
-  agentStatus: { defaultId?: string | null };
-  memoryPlugin: MemoryPluginStatus;
-  resolveMemoryConfig: (cfg: PlayerOneConfig, agentId: string) => { store: { path: string } } | null;
-  getMemorySearchManager: (params: { cfg: PlayerOneConfig; agentId: string; purpose: "status" }) => Promise<{
-    manager: {
-      probeVectorAvailability(): Promise<boolean>;
-      status(): MemoryProviderStatus;
-      close?(): Promise<void>;
-    } | null;
-  }>;
-  requireDefaultStore?: (agentId: string) => string | null;
-}): Promise<MemoryStatusSnapshot | null> {
-  const { cfg, agentStatus, memoryPlugin } = params;
-  if (!memoryPlugin.enabled || memoryPlugin.slot !== "memory-core") {
-    return null;
-  }
-  const agentId = agentStatus.defaultId ?? "main";
-  const defaultStorePath = params.requireDefaultStore?.(agentId);
-  if (defaultStorePath && !hasExplicitMemorySearchConfig(cfg, agentId) && !existsSync(defaultStorePath)) {
-    return null;
-  }
-  const resolvedMemory = params.resolveMemoryConfig(cfg, agentId);
-  if (!resolvedMemory) {
-    return null;
-  }
-  const shouldInspectStore = hasExplicitMemorySearchConfig(cfg, agentId) || existsSync(resolvedMemory.store.path);
-  if (!shouldInspectStore) {
-    return null;
-  }
-  const { manager } = await params.getMemorySearchManager({ cfg, agentId, purpose: "status" });
-  if (!manager) {
-    return null;
-  }
-  try {
-    await manager.probeVectorAvailability();
-  } catch {}
-  const status = manager.status();
-  await manager.close?.().catch(() => {});
-  return { agentId, ...status };
-}
-
-export { pickGatewaySelfPresence };

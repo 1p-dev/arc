@@ -221,7 +221,7 @@ describe("provider keys", () => {
         "src/agents/harness-model.ts",
         "src/canon/a2ui-chat-catalogue.mjs",
         "src/agents/model-auth.ts",
-        "src/memory/embeddings-gemini.ts",
+        "src/embeddings/gemini.ts",
         "src/web-search/runtime.ts",
         "extensions/memory-lancedb/index.ts",
         "extensions/llm-task/src/llm-task-tool.ts",

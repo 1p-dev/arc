@@ -77,9 +77,9 @@ export function agentFilesMode(env: NodeJS.ProcessEnv = process.env): AgentFiles
 
 /**
  * An agent file's entry as the strict schema reads it: this build's path
- * spellings (ruling 45), and without memory search's retired provider settings,
- * so an agent whose file still carries `memorySearch.remote.apiKey` loads with
- * the setting gone instead of being skipped as invalid (one-provider-connection).
+ * spellings (ruling 45), and without the retired `memorySearch`, so an agent
+ * whose file still carries it loads with the setting gone instead of being
+ * skipped as invalid (config/retired-memory-search-keys.ts).
  */
 function readableAgentEntry(entry: unknown): unknown {
   return withoutRetiredAgentEntryKeys(normalizeLegacyAgentEntryPaths(entry, resolveConfigHome()));

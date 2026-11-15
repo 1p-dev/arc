@@ -58,11 +58,6 @@ vi.mock("../logger.js", async (importOriginal) => ({
   logWarn: () => {},
 }));
 
-vi.mock("../plugins/config-state.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../plugins/config-state.js")>()),
-  isTestDefaultMemorySlotDisabled: () => false,
-}));
-
 vi.mock("../plugins/tools.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../plugins/tools.js")>()),
   getPluginToolMeta: () => undefined,

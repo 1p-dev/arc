@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { requireNodeSqlite } from "../../memory/sqlite.js";
+import { requireNodeSqlite } from "../../infra/node-sqlite.js";
 import { migratePlayerOneDb } from "../../player-one-db/schema.js";
 import { enqueueCommandInLane, getQueueSize } from "../../process/command-queue.js";
 import type { TeamChatRecord } from "../../sessions/team-chat.js";

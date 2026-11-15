@@ -128,8 +128,8 @@ const PICKING: Allowed = new Map([
   ["src/gateway/server-methods/voice.ts", "on purpose: the ElevenLabs voice check, on the connection the page names"],
   ["src/voice/provider-voices.ts", "on purpose: a provider's voice list, on the connection that names it"],
   ["src/voice/setup-tool.ts", "on purpose: voice_setup reads the ElevenLabs account the operator connected"],
-  ["src/memory/embedding-probe.ts", "resolver: memory search's seam for its tests, which hands on its caller's use"],
-  ["src/memory/embeddings-ollama.ts", "on purpose: Ollama's own key, for the provider memory search already chose"],
+  ["src/embeddings/probe.ts", "resolver: the embeddings' seam for its tests, which hands on its caller's use"],
+  ["src/embeddings/ollama.ts", "on purpose: Ollama's own key, for the provider the embedding caller already chose"],
   ["extensions/voice-call/src/webhook.ts", "4.0.30: telephony's transcription is fixed to OpenAI (row 86)"],
   ["extensions/memory-lancedb/index.ts", "4.0.30: the LanceDB memory plugin is fixed to OpenAI (row 93)"],
 ]);

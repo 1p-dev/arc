@@ -3,7 +3,7 @@ import * as path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { resolveStateDir } from "../config/paths.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import { requireNodeSqlite } from "../memory/sqlite.js";
+import { requireNodeSqlite } from "./node-sqlite.js";
 import { PRESSURE_LEVELS, type PressureState } from "./resource-pressure.js";
 
 const log = createSubsystemLogger("resource-monitor");

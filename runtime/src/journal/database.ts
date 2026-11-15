@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import { requireNodeSqlite } from "../memory/sqlite.js";
+import { requireNodeSqlite } from "../infra/node-sqlite.js";
 import { ensureJournalSchema, JOURNAL_DB_SCHEMA_VERSION } from "../player-one-db/journal-schema.js";
 import { resolveJournalDbFilePath } from "../player-one-db/journal-store-path.js";
 import { copyStoreBeforeMigration, readUserVersionSchema } from "../player-one-db/store-pre-migration-copy.js";

@@ -4,6 +4,7 @@ import { readKindLists, readKindSeed, setModelSwitch, writeKindLists, writeKindS
 import { curatedDispatchModelId, curatedKindDispatchId } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { resolveAgentModelFallbackValues, resolveAgentModelPrimaryValue } from "../config/model-input.js";
+import { retiredMemorySearchPickOf } from "../config/retired-memory-search-keys.js";
 import {
   RETIRED_ONE_PICK_KEY_PATHS,
   type RetiredOnePicks,
@@ -17,12 +18,7 @@ import { defaultAudioModelFor, defaultImageModelFor, defaultVideoModelFor } from
 import { normalizeMediaProviderId } from "../media-understanding/provider-id.js";
 import { buildMediaUnderstandingRegistry } from "../media-understanding/provider-registry.js";
 import { resolveModelEntries } from "../media-understanding/resolve.js";
-import {
-  defaultEmbeddingModelFor,
-  embeddingModelToSend,
-  memoryEmbeddingAdapter,
-} from "../memory/embedding-catalogue.js";
-import { DEFAULT_LOCAL_MODEL } from "../memory/embeddings.js";
+import { defaultEmbeddingModelFor, embeddingAdapter, embeddingModelToSend } from "../embeddings/catalogue.js";
 import { normalizeSpeechProviderId } from "../tts/provider-registry.js";
 import { readTtsPrefsProvider, resolveTtsConfig, resolveTtsPrefsPath } from "../tts/tts.js";
 import type { ReaddFeature, RetiredSetting } from "./provider-readd-check.js";
@@ -78,9 +74,20 @@ type PickSource = {
   feature?: ReaddFeature;
   /** What the marker is kept under: the kind, or the kind and the setting when two settings feed one list. */
   marker?: string;
-  /** `retired`: what the retired settings held in the config as stored (`retiredOnePicksOf`). */
-  read: (cfg: PlayerOneConfig, retired: RetiredOnePicks) => Pick | undefined;
+  /** `retired`: what the retired settings held in the config as stored (`retiredPicksOf`). */
+  read: (cfg: PlayerOneConfig, retired: RetiredPicks) => Pick | undefined;
 };
+
+/** What the retired settings held, read from the config as stored: the one-pick settings and memory search's model. */
+type RetiredPicks = RetiredOnePicks & { embedding?: { provider: string; model: string } };
+
+function retiredPicksOf(stored: unknown): RetiredPicks {
+  const embedding = retiredMemorySearchPickOf(stored);
+  return { ...retiredOnePicksOf(stored), ...(embedding ? { embedding } : {}) };
+}
+
+/** The setting the embeddings pick came from, retired with the per-agent memory index (2026-11-15). */
+const EMBEDDING_PICK_SETTING = "agents.defaults.memorySearch.provider and agents.defaults.memorySearch.model";
 
 /** `provider/model` as a row key, the provider as the kinds spell it and a superseded model as its successor. */
 function modelKeyOf(
@@ -253,32 +260,27 @@ const PICKS: readonly PickSource[] = [
       return provider ? { value: provider, keys: [provider] } : undefined;
     },
   },
-  // Embeddings (phase 7): the model `agents.defaults.memorySearch.provider` and `.model` named, as a row of memory's
-  // own adapter (`gemini`, not `google`), a local file, Ollama or a custom connection. The vector length stays its own
-  // setting, which the row's model reads. An index that is built is bound to its model whatever the first row is, so
-  // carrying the pick changes no index: it only names the model a new one is built on.
+  // Embeddings (phase 7): the model `agents.defaults.memorySearch.provider` and `.model` named, as a row of the
+  // adapter's own name (`gemini`, not `google`), Ollama or a custom connection. The setting was retired with the
+  // per-agent memory index (config/retired-memory-search-keys.ts), so it is read from the config as stored, before
+  // the legacy migration removes it. A local model file is not carried: local embeddings went with the index.
   {
     kind: "embedding",
-    setting: "agents.defaults.memorySearch.provider and agents.defaults.memorySearch.model",
+    setting: EMBEDDING_PICK_SETTING,
     feature: "embedding",
-    read: (cfg) => {
-      const memorySearch = cfg.agents?.defaults?.memorySearch;
-      const provider = memorySearch?.provider?.trim();
-      if (!provider || provider === "auto") {
+    read: (_cfg, retired) => {
+      const provider = retired.embedding?.provider;
+      if (!provider || provider === "local") {
         return undefined;
       }
-      const model = memorySearch?.model?.trim() ?? "";
-      const adapter = memoryEmbeddingAdapter(provider);
+      const model = retired.embedding?.model ?? "";
+      const adapter = embeddingAdapter(provider);
       if (adapter) {
         const named = model.replace(new RegExp(`^(?:${adapter.id}|${adapter.provider}|models)/`, "i"), "");
         const id = named || defaultEmbeddingModelFor(adapter.id);
         return id
           ? { value: `${adapter.id}/${model}`, keys: [`${adapter.id}/${embeddingModelToSend(adapter.id, id)}`] }
           : undefined;
-      }
-      if (provider === "local") {
-        const path = memorySearch?.local?.modelPath?.trim() || DEFAULT_LOCAL_MODEL;
-        return { value: `local/${path}`, keys: [`local/${path}`] };
       }
       // Ollama and a custom connection have no catalogue default: the model was always required.
       return model ? { value: `${provider}/${model}`, keys: [`${provider}/${model}`] } : undefined;
@@ -306,7 +308,7 @@ export function kindPicksFromConfig(
   cfg: PlayerOneConfig,
   stored: unknown = cfg,
 ): Array<{ kind: ListedKind; setting: string; keys: string[] }> {
-  const retired = retiredOnePicksOf(stored);
+  const retired = retiredPicksOf(stored);
   return PICKS.flatMap((source) => {
     const pick = source.read(cfg, retired);
     return pick ? [{ kind: source.kind, setting: source.setting, keys: [...new Set(pick.keys)] }] : [];
@@ -324,7 +326,7 @@ export function kindPicksFromConfig(
  */
 export async function seedKindListsFromConfig(cfg: PlayerOneConfig, stored: unknown = cfg): Promise<RetiredSetting[]> {
   const carried: RetiredSetting[] = [];
-  const retired = retiredOnePicksOf(stored);
+  const retired = retiredPicksOf(stored);
   for (const source of PICKS) {
     const marker = source.marker ?? source.kind;
     try {
@@ -359,7 +361,8 @@ export async function seedKindListsFromConfig(cfg: PlayerOneConfig, stored: unkn
 
 /**
  * Whether a retired setting's value (phase 8: `agents.defaults.judgementModel`,
- * `agents.defaults.pdfModel`) is still to be carried: the config as stored
+ * `agents.defaults.pdfModel`; and the embedding model of the retired
+ * `agents.defaults.memorySearch`) is still to be carried: the config as stored
  * holds one whose kind's marker does not record it, because this boot's seed
  * failed to write it. The legacy migration removes the setting from the config,
  * after which nothing remembers its value, so the boot holds the migration's
@@ -367,10 +370,10 @@ export async function seedKindListsFromConfig(cfg: PlayerOneConfig, stored: unkn
  * store cannot be read.
  */
 export function retiredPicksAwaitingCarry(cfg: PlayerOneConfig, stored: unknown): boolean {
-  const retired = retiredOnePicksOf(stored);
+  const retired = retiredPicksOf(stored);
   try {
     return PICKS.some((source) => {
-      if (!RETIRED_ONE_PICK_KEY_PATHS.includes(source.setting)) {
+      if (!RETIRED_ONE_PICK_KEY_PATHS.includes(source.setting) && source.setting !== EMBEDDING_PICK_SETTING) {
         return false;
       }
       const pick = source.read(cfg, retired);

@@ -37,7 +37,6 @@ type ResolvedAgentConfig = {
   reasoningDefault?: AgentEntry["reasoningDefault"];
   fastModeDefault?: AgentEntry["fastModeDefault"];
   skills?: AgentEntry["skills"];
-  memorySearch?: AgentEntry["memorySearch"];
   humanDelay?: AgentEntry["humanDelay"];
   sentry?: AgentEntry["sentry"];
   identity?: AgentEntry["identity"];
@@ -178,7 +177,6 @@ export function resolveAgentConfig(cfg: PlayerOneConfig, agentId: string): Resol
     reasoningDefault: entry.reasoningDefault,
     fastModeDefault: entry.fastModeDefault,
     skills: Array.isArray(entry.skills) ? entry.skills : undefined,
-    memorySearch: entry.memorySearch,
     humanDelay: entry.humanDelay,
     sentry: entry.sentry,
     identity: entry.identity,

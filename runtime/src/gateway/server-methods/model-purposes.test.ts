@@ -145,7 +145,7 @@ function deps(
     ],
     platformProviders: () => [],
     voiceProviders: () => [KINDS],
-    memoryEmbeddingProviders: () => [KINDS],
+    embeddingAdapters: () => [KINDS],
     judgementProviders: () => [JUDGE],
     webSearchProviders: () => [searchPlugin("fixture-search", SEARCH, SEARCH), searchPlugin("keyless", "keyless")],
     ...rest,

@@ -104,9 +104,6 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // like `status`; its sibling `platform.versions` sits in WRITE only because
     // the flip kept every plugin-registered method where it resolved.
     "platform.upgrade.status",
-    "doctor.memory.status",
-    // What each agent's memory index is built on, and what a new one would be built on (the Embedding Models page).
-    "memory.embedding.indexes",
     // The installation's locks: who holds what, why, and who waits.
     "locks.status",
     "logs.tail",
@@ -983,8 +980,6 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "routing.model.setSwitch",
     "routing.agentsMayAsk.set",
     "routing.kind.reset",
-    // The operator's confirmed rebuild of a memory index on another model: billed, and search is blind meanwhile.
-    "memory.embedding.rebuild",
     "routing.session.set",
     "routing.activate",
     "routing.deactivate",

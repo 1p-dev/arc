@@ -19,11 +19,6 @@ const storeRef = vi.hoisted(() => ({ store: undefined as unknown as AuthProfileS
 vi.mock("../../agents/auth-profiles/account-place.js", () => place);
 vi.mock("../../agents/auth-profiles/store.js", () => ({ ensureAuthProfileStore: () => storeRef.store }));
 vi.mock("../../agents/providers/events.js", () => ({ emitCatalogChanged: vi.fn() }));
-// Memory search's gate reads the memory indexes; its own test covers it (providers-embedding-gate.test.ts).
-vi.mock("./providers-embedding-gate.js", () => ({
-  embeddingPlaceGate: () => ({ proceed: true, rebuild: [] }),
-  startRebuildAfterPlace: async () => undefined,
-}));
 
 const { providerPlacesHandlers } = await import("./providers-places.js");
 

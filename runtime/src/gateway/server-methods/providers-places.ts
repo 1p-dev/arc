@@ -22,7 +22,6 @@ import {
 import { redeemRoutableGrant } from "../routable-keys-notice.js";
 import { isOperatorCaller } from "./agent-config-writer.js";
 import { currentProviderOrders, forgetProviderOrders, providerPosition } from "./kind-positions.js";
-import { embeddingPlaceGate, startRebuildAfterPlace } from "./providers-embedding-gate.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 /**
@@ -96,21 +95,7 @@ export const providerPlacesHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, OPERATOR_ONLY_UP));
       return;
     }
-    // Memory search is bound: switching it off where an index stands asks first, and rebuilds that index once confirmed.
-    const asked: Partial<Record<RoutableKind, AccountPlace | null>> = {};
-    asked[kind] = place;
     try {
-      const gate = embeddingPlaceGate({
-        profileId,
-        places: asked,
-        operator: isOperatorCaller(client),
-        confirmRebuild: params.confirmRebuild,
-        confirmedIndexes: params.confirmedIndexes,
-      });
-      if (!gate.proceed) {
-        respond(false, undefined, gate.error);
-        return;
-      }
       const agentDir = resolvePlayerOneCodingAgentDir();
       let clearedAllowed: string[] = [];
       if (place === null) {
@@ -124,7 +109,6 @@ export const providerPlacesHandlers: GatewayRequestHandlers = {
         clearedAllowed = written.clearedAllowed;
       }
       forgetProviderOrders();
-      await startRebuildAfterPlace(gate.rebuild);
       emitCatalogChanged("providers.setAccountPlace");
       placeLog.info(
         `evt=account_place provider=${providerFromProfileId(profileId) ?? "unknown"} kind=${kind} place=${place ?? "default"} cleared_allowed=${clearedAllowed.length}`,
@@ -193,24 +177,12 @@ export const providerPlacesHandlers: GatewayRequestHandlers = {
       for (const entry of params.places) {
         places[entry.kind] = entry.place;
       }
-      const gate = embeddingPlaceGate({
-        profileId,
-        places,
-        operator: true,
-        confirmRebuild: params.confirmRebuild,
-        confirmedIndexes: params.confirmedIndexes,
-      });
-      if (!gate.proceed) {
-        respond(false, undefined, gate.error);
-        return;
-      }
       const result = await confirmAccountPlaces({ profileId, places, agentDir: resolvePlayerOneCodingAgentDir() });
       if (!result.found) {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `unknown provider account: ${profileId}`));
         return;
       }
       forgetProviderOrders();
-      await startRebuildAfterPlace(gate.rebuild);
       emitCatalogChanged("providers.confirmPlaces");
       placeLog.info(
         `evt=account_places_confirmed provider=${providerFromProfileId(profileId) ?? "unknown"} closed=${result.closed} on=${

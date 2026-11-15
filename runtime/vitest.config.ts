@@ -169,7 +169,6 @@ export default defineConfig({
         "src/infra/update-check.ts",
         "src/infra/ports-inspect.ts",
         "src/infra/outbound/outbound-session.ts",
-        "src/memory/batch-gemini.ts",
 
         // Runtime server integration surfaces are intentionally validated via manual/e2e runs.
         "src/gateway/control-ui.ts",

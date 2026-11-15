@@ -7,7 +7,7 @@ import type { GatewayRequestHandler, GatewayRequestHandlers } from "../gateway/s
 import { registerInternalHook } from "../hooks/internal-hooks.js";
 import type { HookEntry } from "../hooks/types.js";
 import { createPluginScopedMemorySpacesRuntime } from "../memory-spaces/provider.js";
-import { registerMemoryPromptSection } from "../memory/prompt-section.js";
+import { registerMemoryPromptSection } from "./memory-prompt-section.js";
 import { resolveUserPath } from "../utils.js";
 import { registerPluginCommand, validatePluginCommandDefinition } from "./command-registration.js";
 import { normalizePluginHttpPath } from "./http-path.js";

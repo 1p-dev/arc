@@ -134,7 +134,7 @@ describe("agent.tools.catalogue advertises the profile's tool grant (#729)", () 
     const templateNames = new Set([...(template.allow ?? []), ...(template.alsoAllow ?? [])]);
     const gap = listCoreToolIdsGrantedByProfile("coding").filter((id) => !templateNames.has(id));
     expect(gap).toEqual(
-      expect.arrayContaining(["memory_search", "sessions_send", "subagents", "cron", "webhook", "image"]),
+      expect.arrayContaining(["sessions_send", "subagents", "cron", "webhook", "image"]),
     );
     // Advertised by the catalogue, so the picker can now reach every one.
     const coding = readCatalogue().profiles.find((p) => p.id === "coding");

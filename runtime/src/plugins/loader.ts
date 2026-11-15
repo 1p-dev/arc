@@ -16,7 +16,7 @@ import {
   clearMemoryPromptSection,
   getMemoryPromptSectionBuilder,
   restoreMemoryPromptSection,
-} from "../memory/prompt-section.js";
+} from "./memory-prompt-section.js";
 import { resolveUserPath } from "../utils.js";
 import { inspectBundleMcpRuntimeSupport } from "./bundle-mcp.js";
 import { clearPluginCommands } from "./command-registry-state.js";

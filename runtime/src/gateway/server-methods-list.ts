@@ -4,7 +4,6 @@ import { coreGatewayHandlers } from "./server-methods.js";
 
 const BASE_METHODS = [
   "health",
-  "doctor.memory.status",
   "logs.tail",
   "channels.status",
   "channels.ingress.check",

@@ -349,8 +349,6 @@ export const RoutingKindSetParamsSchema = Type.Object(
     kind: NonEmptyString,
     routable: Type.Array(NonEmptyString, { maxItems: 500 }),
     notRoutable: Type.Array(NonEmptyString, { maxItems: 500 }),
-    /** Embeddings only: the operator confirmed rebuilding the memory index on the new first model. */
-    confirmRebuild: Type.Optional(Type.Boolean()),
   },
   { additionalProperties: false },
 );
@@ -365,8 +363,6 @@ export const RoutingKindOrderSetParamsSchema = Type.Object(
   {
     kind: RoutingKindSchema,
     order: Type.Array(NonEmptyString, { maxItems: 500 }),
-    /** Embeddings only: the operator confirmed the rebuild an order change on it starts. */
-    confirmRebuild: Type.Optional(Type.Boolean()),
   },
   { additionalProperties: false },
 );
@@ -382,8 +378,6 @@ export const RoutingModelSetSwitchParamsSchema = Type.Object(
     kind: RoutingKindSchema,
     modelKey: NonEmptyString,
     switch: Type.Union([Type.Literal("always"), Type.Literal("never"), Type.Null()]),
-    /** Embeddings only: the operator confirmed the rebuild a switch that moves the first row starts. */
-    confirmRebuild: Type.Optional(Type.Boolean()),
   },
   { additionalProperties: false },
 );
@@ -411,8 +405,6 @@ export const RoutingKindWriteResultSchema = Type.Object(
 export const RoutingKindResetParamsSchema = Type.Object(
   {
     kind: NonEmptyString,
-    /** Embeddings only: as `routing.kind.set`. */
-    confirmRebuild: Type.Optional(Type.Boolean()),
   },
   { additionalProperties: false },
 );
@@ -546,25 +538,6 @@ export const ProvidersClearAccountDisabledParamsSchema = Type.Object(
 );
 
 /**
- * The memory indexes the operator was shown when switching memory search off
- * asked about a rebuild, each with the model it is rebuilt on (null: none can
- * build it). A confirmation stands only for exactly these.
- */
-const ConfirmedIndexesSchema = Type.Array(
-  Type.Object(
-    {
-      agentId: NonEmptyString,
-      to: Type.Union([
-        Type.Object({ provider: NonEmptyString, model: NonEmptyString }, { additionalProperties: false }),
-        Type.Null(),
-      ]),
-    },
-    { additionalProperties: false },
-  ),
-  { maxItems: 64 },
-);
-
-/**
  * Where the operator places one account: `routable` is picked by Player One by
  * itself and used as failover, `not_routable` only when chosen on purpose, and
  * null takes the account back to the default (canon/account-routability.ts).
@@ -575,13 +548,6 @@ export const ProvidersSetAccountPlaceParamsSchema = Type.Object(
     /** The kind the place is for; chat when left out (the one place there was before). */
     kind: Type.Optional(RoutingKindSchema),
     place: Type.Union([Type.Literal("routable"), Type.Literal("not_routable"), Type.Null()]),
-    /**
-     * The operator confirmed the rebuild a switch of memory search asks about: switching it off on the last account
-     * of a provider a memory index is built on rebuilds that index on another model.
-     */
-    confirmRebuild: Type.Optional(Type.Boolean()),
-    /** What the operator was shown and confirmed: each index, and the model it is rebuilt on (null: none). */
-    confirmedIndexes: Type.Optional(ConfirmedIndexesSchema),
   },
   { additionalProperties: false },
 );
@@ -657,9 +623,6 @@ export const ProvidersConfirmPlacesParamsSchema = Type.Object(
         maxItems: 16,
       },
     ),
-    /** The operator confirmed the rebuild that switching memory search off here asks about (as for setAccountPlace). */
-    confirmRebuild: Type.Optional(Type.Boolean()),
-    confirmedIndexes: Type.Optional(ConfirmedIndexesSchema),
   },
   { additionalProperties: false },
 );

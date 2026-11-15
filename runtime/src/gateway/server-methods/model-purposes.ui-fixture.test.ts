@@ -49,16 +49,17 @@ function search(id: string, pluginId: string, connection?: string): PluginWebSea
   } as unknown as PluginWebSearchProviderEntry;
 }
 
-const cfg: PlayerOneConfig = {
+// `memorySearch` is the retired embedding setting: the upgrade seed reads it from the config as stored.
+const cfg = {
   agents: {
     defaults: {
       imageModel: `${IMAGE}/l2-flagship`,
-      memorySearch: { provider: KINDS as never },
+      memorySearch: { provider: KINDS },
       // A saved speech pick, and a narration pick the catalogue superseded.
       voiceModels: { speech: { [KINDS]: "speech-classic" }, narration: { [KINDS]: "speech-old" } },
     },
   },
-};
+} as unknown as PlayerOneConfig;
 
 /**
  * The fixture catalogue has no video row, so the Video list's answer is written here by hand, in the shape the
@@ -128,7 +129,7 @@ function fixturePayload() {
         { id: "fixture-voice", label: "Fixture Voice", connection: KINDS },
         { id: "microsoft", label: "Microsoft" },
       ] as unknown as SpeechProviderPlugin[],
-    memoryEmbeddingProviders: () => [KINDS],
+    embeddingAdapters: () => [KINDS],
     // The Live voice list: the fixture's one voice provider, whose connection serves a live call.
     liveVoiceOrder: () =>
       resolveKindOrder({

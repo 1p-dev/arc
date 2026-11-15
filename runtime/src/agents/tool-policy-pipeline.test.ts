@@ -81,7 +81,7 @@ describe("tool-policy-pipeline", () => {
       steps: [
         {
           policy: {
-            allow: ["apply_patch", "memory_search", "memory_get", "cron", "webhook"],
+            allow: ["apply_patch", "cron", "webhook"],
           },
           label: "tools.profile (coding)",
           stripPluginOnlyAllowlist: true,

@@ -56,8 +56,8 @@ import {
 } from "../../media-understanding/recording-transcriber.js";
 import { resolveConfiguredEntries } from "../../media-understanding/resolve.js";
 import type { MediaUnderstandingProvider } from "../../media-understanding/types.js";
-import { embeddingCatalogueProvider, MEMORY_REMOTE_EMBEDDING_PROVIDERS } from "../../memory/embedding-catalogue.js";
-import { autoLocalModel, embeddingKindOrder } from "../../memory/embedding-kind.js";
+import { embeddingCatalogueProvider, REMOTE_EMBEDDING_PROVIDERS } from "../../embeddings/catalogue.js";
+import { embeddingKindOrder } from "../../embeddings/kind.js";
 import type { SpeechProviderPlugin } from "../../plugins/types.js";
 import { sortWebSearchProvidersForAutoDetect } from "../../plugins/web-search-providers.shared.js";
 import { listSpeechProviders } from "../../tts/provider-registry.js";
@@ -159,7 +159,7 @@ export type PurposeCurrent = {
 export type PurposeProvider = {
   /** The catalogue provider id (for a web-search provider that runs no model, its plugin id). */
   provider: string;
-  /** The id the setting uses for this provider, when it differs (memory calls Google `gemini`, web search calls xAI `grok`). */
+  /** The id the setting uses for this provider, when it differs (the embedding adapter calls Google `gemini`, web search calls xAI `grok`). */
   settingId?: string;
   /** A display name, for a provider the catalogue has no file for (a web-search provider that runs no model), or Player One Provider's. */
   label?: string;
@@ -221,7 +221,7 @@ export type ModelPurposesDeps = {
   /** Providers holding a key the platform supplies: Player One Provider, when this instance has it. */
   platformProviders: () => readonly string[];
   voiceProviders: () => readonly string[];
-  memoryEmbeddingProviders: () => readonly string[];
+  embeddingAdapters: () => readonly string[];
   /**
    * Whether a provider's connection can serve a part other than chat, by the
    * provider access seam (agents/providers/provider-access.ts), which reads
@@ -287,7 +287,7 @@ function productionDeps(): ModelPurposesDeps {
     mediaProviders: () => [...buildMediaUnderstandingRegistry().values()],
     platformProviders: listManagedInfrastructureProviders,
     voiceProviders: () => VOICE_CALL_PROVIDERS,
-    memoryEmbeddingProviders: () => MEMORY_REMOTE_EMBEDDING_PROVIDERS,
+    embeddingAdapters: () => REMOTE_EMBEDDING_PROVIDERS,
     connectionAccess: (provider) => {
       const status = providerAccessStatus({ provider, cfg, agentDir });
       return status.ok ? { usable: true } : { usable: false, reason: connectionReasonOf(status.reason) };
@@ -764,16 +764,14 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
       }),
   });
 
-  // Embedding: the Embedding Models lists (kind resolver). A row is a model on one of memory's adapters, named as
-  // `memorySearch.provider` names them (`gemini`). The first row the operator placed is the saved choice; the first
-  // candidate is the model a new index is built on. An index that exists stays on its model whatever the list says
-  // (memory/embedding-binding.ts); the page asks `memory.embedding.indexes` what each one is built on.
+  // Embedding: the Embedding Models lists (kind resolver). A row is a model on one of the embedding adapters, named as
+  // the adapter names it (`gemini`). The first row the operator placed is the saved choice; the first candidate is the
+  // model a new index is built on. An index that exists stays on its model whatever the list says (embeddings/binding.ts).
   const embeddingOrder =
     deps.embeddingOrder?.(cfg) ??
     embeddingKindOrder({
       cfg,
-      localModel: autoLocalModel(cfg.agents?.defaults?.memorySearch?.local),
-      adapters: deps.memoryEmbeddingProviders().map((id) => ({ id, provider: embeddingCatalogueProvider(id) })),
+      adapters: deps.embeddingAdapters().map((id) => ({ id, provider: embeddingCatalogueProvider(id) })),
       ...(deps.kindSources ? { sources: deps.kindSources("embedding") } : {}),
       blockOf: (provider) => {
         const access = deps.connectionAccess(provider);
@@ -781,17 +779,17 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
       },
     });
   const embeddingChoice = splitRef(embeddingOrder.placedFirst?.key);
-  const embeddingProviders = deps.memoryEmbeddingProviders().flatMap((memoryId) => {
-    const provider = embeddingCatalogueProvider(memoryId);
+  const embeddingProviders = deps.embeddingAdapters().flatMap((adapterId) => {
+    const provider = embeddingCatalogueProvider(adapterId);
     const base = entry("embedding", provider, deps.connectionAccess(provider), {
-      ...(memoryId === provider ? {} : { settingId: memoryId }),
+      ...(adapterId === provider ? {} : { settingId: adapterId }),
       ...accountsKind(provider, "embedding"),
     });
     return base.rows.length > 0
-      ? [withCurrent("embedding", base, embeddingChoice?.provider === memoryId ? embeddingChoice.id : undefined)]
+      ? [withCurrent("embedding", base, embeddingChoice?.provider === adapterId ? embeddingChoice.id : undefined)]
       : [];
   });
-  // A model the operator wrote by hand (a local file, Ollama, a custom connection) has no catalogue rows: it is a
+  // A model the operator wrote by hand (Ollama, a custom connection) has no catalogue rows: it is a
   // provider with the one row it was placed as.
   const handWritten = [...embeddingOrder.routable, ...embeddingOrder.notRoutable]
     .map((state) => state.row)

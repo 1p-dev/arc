@@ -116,8 +116,9 @@ export function mergeStagedConfigKeys(
         merged.list = liveAgents.list;
       }
       // An archive an older build wrote may carry memory search's retired key
-      // settings, which the strict schema now refuses and would fail the whole
-      // merge with: they are dropped (one-provider-connection, no migration).
+      // settings: a stale key is dropped, never written back (one-provider-connection).
+      // The rest of `memorySearch` is kept: this build accepts it on load, and the boot
+      // that follows the restore carries its embedding model and removes it.
       if (isRecord(merged.defaults)) {
         stripRetiredMemorySearchKeys(merged.defaults.memorySearch);
       }

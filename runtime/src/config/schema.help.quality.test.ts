@@ -40,66 +40,6 @@ const ROOT_SECTIONS = [
 
 const TARGET_KEYS = [
   "memory.citations",
-  "memory.backend",
-  "memory.qmd.searchMode",
-  "memory.qmd.scope",
-  "memory.qmd.includeDefaultMemory",
-  "memory.qmd.mcporter.enabled",
-  "memory.qmd.mcporter.serverName",
-  "memory.qmd.command",
-  "memory.qmd.mcporter",
-  "memory.qmd.mcporter.startDaemon",
-  "memory.qmd.paths",
-  "memory.qmd.paths.path",
-  "memory.qmd.paths.pattern",
-  "memory.qmd.paths.name",
-  "memory.qmd.sessions.enabled",
-  "memory.qmd.sessions.exportDir",
-  "memory.qmd.sessions.retentionDays",
-  "memory.qmd.update.interval",
-  "memory.qmd.update.debounceMs",
-  "memory.qmd.update.onBoot",
-  "memory.qmd.update.waitForBootSync",
-  "memory.qmd.update.embedInterval",
-  "memory.qmd.update.commandTimeoutMs",
-  "memory.qmd.update.updateTimeoutMs",
-  "memory.qmd.update.embedTimeoutMs",
-  "memory.qmd.limits.maxResults",
-  "memory.qmd.limits.maxSnippetChars",
-  "memory.qmd.limits.maxInjectedChars",
-  "memory.qmd.limits.timeoutMs",
-  "agents.defaults.memorySearch.provider",
-  "agents.defaults.memorySearch.sources",
-  "agents.defaults.memorySearch.extraPaths",
-  "agents.defaults.memorySearch.multimodal",
-  "agents.defaults.memorySearch.multimodal.enabled",
-  "agents.defaults.memorySearch.multimodal.modalities",
-  "agents.defaults.memorySearch.multimodal.maxFileBytes",
-  "agents.defaults.memorySearch.experimental.sessionMemory",
-  "agents.defaults.memorySearch.remote.batch.enabled",
-  "agents.defaults.memorySearch.remote.batch.wait",
-  "agents.defaults.memorySearch.remote.batch.concurrency",
-  "agents.defaults.memorySearch.remote.batch.pollIntervalMs",
-  "agents.defaults.memorySearch.remote.batch.timeoutMinutes",
-  "agents.defaults.memorySearch.local.modelPath",
-  "agents.defaults.memorySearch.store.path",
-  "agents.defaults.memorySearch.outputDimensionality",
-  "agents.defaults.memorySearch.store.vector.enabled",
-  "agents.defaults.memorySearch.store.vector.extensionPath",
-  "agents.defaults.memorySearch.query.hybrid.enabled",
-  "agents.defaults.memorySearch.query.hybrid.vectorWeight",
-  "agents.defaults.memorySearch.query.hybrid.textWeight",
-  "agents.defaults.memorySearch.query.hybrid.candidateMultiplier",
-  "agents.defaults.memorySearch.query.hybrid.mmr.enabled",
-  "agents.defaults.memorySearch.query.hybrid.mmr.lambda",
-  "agents.defaults.memorySearch.query.hybrid.temporalDecay.enabled",
-  "agents.defaults.memorySearch.query.hybrid.temporalDecay.halfLifeDays",
-  "agents.defaults.memorySearch.cache.enabled",
-  "agents.defaults.memorySearch.cache.maxEntries",
-  "agents.defaults.memorySearch.sync.onSearch",
-  "agents.defaults.memorySearch.sync.watch",
-  "agents.defaults.memorySearch.sync.sessions.deltaBytes",
-  "agents.defaults.memorySearch.sync.sessions.deltaMessages",
   "models.mode",
   "models.providers.*.auth",
   "models.providers.*.authHeader",
@@ -399,8 +339,6 @@ const TARGET_KEYS = [
 
 const ENUM_EXPECTATIONS: Record<string, string[]> = {
   "memory.citations": ['"auto"', '"on"', '"off"'],
-  "memory.backend": ['"builtin"', '"qmd"'],
-  "memory.qmd.searchMode": ['"query"', '"search"', '"vsearch"'],
   "models.mode": ['"merge"', '"replace"'],
   "models.providers.*.auth": ['"api-key"', '"token"', '"oauth"', '"aws-sdk"'],
   "gateway.reload.mode": ['"off"', '"restart"', '"hot"', '"hybrid"'],
@@ -496,14 +434,6 @@ const TOOLS_HOOKS_TARGET_KEYS = [
 ] as const;
 
 const CHANNELS_AGENTS_TARGET_KEYS = [
-  "agents.defaults.memorySearch.chunking.overlap",
-  "agents.defaults.memorySearch.chunking.tokens",
-  "agents.defaults.memorySearch.enabled",
-  "agents.defaults.memorySearch.model",
-  "agents.defaults.memorySearch.query.maxResults",
-  "agents.defaults.memorySearch.query.minScore",
-  "agents.defaults.memorySearch.sync.onSessionStart",
-  "agents.defaults.memorySearch.sync.watchDebounceMs",
   "agents.defaults.workspace",
   "agents.list[].tools.alsoAllow",
   "agents.list[].tools.byProvider",
@@ -635,10 +565,6 @@ describe("config help copy quality", () => {
   });
 
   it("includes concrete examples on path and interval fields", () => {
-    expect(FIELD_HELP["memory.qmd.paths.pattern"].includes("**/*.md")).toBe(true);
-    expect(FIELD_HELP["memory.qmd.update.interval"].includes("5m")).toBe(true);
-    expect(FIELD_HELP["memory.qmd.update.embedInterval"].includes("60m")).toBe(true);
-    expect(FIELD_HELP["agents.defaults.memorySearch.store.path"]).toContain("~/.1p/memory/{agentId}.sqlite");
   });
 
   it("documents cron deprecation, migration, and retention formats", () => {

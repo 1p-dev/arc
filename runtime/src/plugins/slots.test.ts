@@ -69,7 +69,7 @@ describe("applyExclusiveSlotSelection", () => {
     });
 
     expect(result.changed).toBe(true);
-    expect(result.warnings).toContain('Exclusive slot "memory" switched from "memory-core" to "memory".');
+    expect(result.warnings).toContain('Exclusive slot "memory" switched from "none" to "memory".');
   });
 
   it("keeps disabled competing plugins disabled without adding disable warnings", () => {
@@ -82,7 +82,7 @@ describe("applyExclusiveSlotSelection", () => {
 
     expect(result.changed).toBe(true);
     expect(result.config.plugins?.entries?.["memory-core"]?.enabled).toBe(false);
-    expect(result.warnings).toContain('Exclusive slot "memory" switched from "memory-core" to "memory".');
+    expect(result.warnings).toContain('Exclusive slot "memory" switched from "none" to "memory".');
     expect(result.warnings).not.toContain('Disabled other "memory" slot plugins: memory-core.');
   });
 

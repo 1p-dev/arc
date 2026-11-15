@@ -1,10 +1,12 @@
 import type { LegacyConfigRule } from "./legacy.shared.js";
 import { RETIRED_MEDIA_KEYS_NOTE, retiredMediaBlockKeys, retiredProviderImageKeys } from "./retired-media-keys.js";
 import {
-  hasRetiredMemorySearchFallback,
-  RETIRED_MEMORY_SEARCH_FALLBACK_NOTE,
-  retiredMemorySearchKeysIn,
-  stripRetiredMemorySearchFallback,
+  hasMemorySearch,
+  RETIRED_MEMORY_INDEX_NOTE,
+  retiredMemoryBackendKeysIn,
+  stripMemorySearch,
+  stripRetiredMemoryBackendKeys,
+  stripRetiredPostIndexSync,
 } from "./retired-memory-search-keys.js";
 import { RETIRED_ONE_PICK_DEFAULTS_KEYS, RETIRED_ONE_PICK_KEYS_NOTE } from "./retired-one-pick-keys.js";
 import { RETIRED_PROVIDER_KEYS_NOTE, retiredProviderKeyPathsUnder } from "./retired-provider-keys.js";
@@ -80,20 +82,42 @@ export const LEGACY_CONFIG_RULES: LegacyConfigRule[] = [
     message:
       "agents.defaults.compaction.triggerTokens was removed and is stripped automatically on load; agents.defaults.compaction.trigger takes a percentage instead.",
   },
+  // The per-agent memory index's settings, retired with it on 2026-11-15 (retired-memory-search-keys.ts): accepted on
+  // load, so an upgraded config loads before the boot's migration write removes them.
   {
     path: ["agents", "defaults", "memorySearch"],
-    message:
-      "agents.defaults.memorySearch.remote.apiKey, baseUrl and headers were retired (a remote provider embeds on its connection, and Ollama on models.providers.ollama) and are removed automatically on load.",
-    match: (value) => retiredMemorySearchKeysIn(value).length > 0,
+    message: `agents.defaults.memorySearch was retired (${RETIRED_MEMORY_INDEX_NOTE}) and is removed automatically on load.`,
+    acceptOnLoad: (root) =>
+      stripMemorySearch(getRecord(getRecord(root.agents)?.defaults)) ? [["agents", "defaults", "memorySearch"]] : [],
   },
   {
-    path: ["agents", "defaults", "memorySearch"],
-    message: `agents.defaults.memorySearch.fallback was retired (${RETIRED_MEMORY_SEARCH_FALLBACK_NOTE}) and is removed automatically on load.`,
-    match: hasRetiredMemorySearchFallback,
-    // Retired in 4.0.29: accepted on load, so an upgraded config loads before the boot rewrites it.
+    path: ["agents", "list"],
+    message: `agents.list[].memorySearch was retired (${RETIRED_MEMORY_INDEX_NOTE}) and is removed automatically on load.`,
+    match: (value) => Array.isArray(value) && value.some(hasMemorySearch),
+    acceptOnLoad: (root) => {
+      const list = getRecord(root.agents)?.list;
+      return (Array.isArray(list) ? list : []).flatMap((entry, index) =>
+        stripMemorySearch(entry) ? [["agents", "list", String(index), "memorySearch"]] : [],
+      );
+    },
+  },
+  {
+    path: ["memorySearch"],
+    message: `top-level memorySearch was retired (${RETIRED_MEMORY_INDEX_NOTE}) and is removed automatically on load.`,
+    acceptOnLoad: (root) => (stripMemorySearch(root) ? [["memorySearch"]] : []),
+  },
+  {
+    path: ["memory"],
+    message: `memory.backend and memory.qmd were retired (${RETIRED_MEMORY_INDEX_NOTE}) and are removed automatically on load.`,
+    match: (value) => retiredMemoryBackendKeysIn(value).length > 0,
+    acceptOnLoad: (root) => stripRetiredMemoryBackendKeys(root.memory).map((key) => ["memory", key]),
+  },
+  {
+    path: ["agents", "defaults", "compaction", "postIndexSync"],
+    message: `agents.defaults.compaction.postIndexSync was retired (${RETIRED_MEMORY_INDEX_NOTE}) and is removed automatically on load.`,
     acceptOnLoad: (root) =>
-      stripRetiredMemorySearchFallback(getRecord(getRecord(root.agents)?.defaults)?.memorySearch)
-        ? [["agents", "defaults", "memorySearch", "fallback"]]
+      stripRetiredPostIndexSync(getRecord(getRecord(getRecord(root.agents)?.defaults)?.compaction))
+        ? [["agents", "defaults", "compaction", "postIndexSync"]]
         : [],
   },
   // The one-pick model settings (routable model lists, phase 8): one rule per key, so the boot sanitizer, should the
@@ -111,39 +135,6 @@ export const LEGACY_CONFIG_RULES: LegacyConfigRule[] = [
       return [["agents", "defaults", key]];
     },
   })),
-  {
-    path: ["agents", "list"],
-    message: `agents.list[].memorySearch.fallback was retired (${RETIRED_MEMORY_SEARCH_FALLBACK_NOTE}) and is removed automatically on load.`,
-    match: (value) =>
-      Array.isArray(value) &&
-      value.some(
-        (entry) =>
-          Boolean(entry) &&
-          typeof entry === "object" &&
-          hasRetiredMemorySearchFallback((entry as { memorySearch?: unknown }).memorySearch),
-      ),
-    acceptOnLoad: (root) => {
-      const list = getRecord(root.agents)?.list;
-      return (Array.isArray(list) ? list : []).flatMap((entry, index) =>
-        stripRetiredMemorySearchFallback(getRecord(entry)?.memorySearch)
-          ? [["agents", "list", String(index), "memorySearch", "fallback"]]
-          : [],
-      );
-    },
-  },
-  {
-    path: ["agents", "list"],
-    message:
-      "agents.list[].memorySearch.remote.apiKey, baseUrl and headers were retired (a remote provider embeds on its connection, and Ollama on models.providers.ollama) and are removed automatically on load.",
-    match: (value) =>
-      Array.isArray(value) &&
-      value.some(
-        (entry) =>
-          Boolean(entry) &&
-          typeof entry === "object" &&
-          retiredMemorySearchKeysIn((entry as { memorySearch?: unknown }).memorySearch).length > 0,
-      ),
-  },
   // One rule per retired path, so an issue names the exact key and the boot
   // sanitizer, should the migration not reach it (a `$include`d file), drops
   // only that key and never a whole block such as plugins.entries.
@@ -320,10 +311,6 @@ export const LEGACY_CONFIG_RULES: LegacyConfigRule[] = [
     path: ["agent"],
     message:
       "agent.* was moved; use agents.defaults (and tools.* for tool/elevated/exec settings) instead (auto-migrated on load).",
-  },
-  {
-    path: ["memorySearch"],
-    message: "top-level memorySearch was moved; use agents.defaults.memorySearch instead (auto-migrated on load).",
   },
   {
     path: ["tools", "bash"],

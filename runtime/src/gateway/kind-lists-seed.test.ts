@@ -6,7 +6,7 @@ import { fixtureModel, installFixtureCatalogue } from "../../test/helpers/models
 import { closeRoutingStore, readKindLists, setRoutingDbPathForTests, writeKindLists } from "../agents/routing/store.js";
 import { curatedDispatchModelId } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
-import { defaultEmbeddingModelFor } from "../memory/embedding-catalogue.js";
+import { defaultEmbeddingModelFor } from "../embeddings/catalogue.js";
 import { retiredPicksAwaitingCarry, seedKindListsFromConfig } from "./kind-lists-seed.js";
 
 const cfg = (picks: { judgementModel?: string; searchProvider?: string }): PlayerOneConfig =>
@@ -255,7 +255,7 @@ describe("the old one-pick settings read into the kinds' lists", () => {
     const openaiDefault = defaultEmbeddingModelFor("openai");
     const geminiDefault = defaultEmbeddingModelFor("gemini");
 
-    it("carries the provider and the model into the first row, as memory's own name for the provider, and reports it", async () => {
+    it("carries the provider and the model into the first row, as the adapter's own name for the provider, and reports it", async () => {
       const carried = await seedKindListsFromConfig(
         embedding({ provider: "gemini", model: `models/${geminiDefault}`, outputDimensionality: 768 }),
       );
@@ -273,10 +273,8 @@ describe("the old one-pick settings read into the kinds' lists", () => {
       expect(readKindLists("embedding").routable).toEqual([`openai/${openaiDefault}`]);
     });
 
-    it("carries a local model, Ollama and a custom connection as rows of their own, and nothing for auto or a model-less Ollama", async () => {
-      await seedKindListsFromConfig(embedding({ provider: "local", local: { modelPath: "/models/embed.gguf" } }));
-      expect(readKindLists("embedding").routable).toEqual(["local//models/embed.gguf"]);
-      setRoutingDbPathForTests(":memory:");
+    it("carries Ollama and a custom connection as rows of their own, and nothing for auto, a model-less Ollama or a local file", async () => {
+      expect(await seedKindListsFromConfig(embedding({ provider: "local", local: { modelPath: "/m.gguf" } }))).toEqual([]);
       await seedKindListsFromConfig(embedding({ provider: "ollama", model: "nomic-embed-text" }));
       expect(readKindLists("embedding").routable).toEqual(["ollama/nomic-embed-text"]);
       setRoutingDbPathForTests(":memory:");

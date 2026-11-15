@@ -30,11 +30,12 @@ const FORBIDDEN: Array<{ label: string; pattern: RegExp }> = [
   { label: "node-llama native runtime", pattern: /node-llama/i },
   { label: "reflink native binding", pattern: /@reflink\// },
   { label: "Skia/canvas rendering", pattern: /canvas-element|@napi-rs\/canvas|\bskia\b/i },
-  // Not all of src/memory: sqlite.ts is a shared node:sqlite loader the vault store
-  // legitimately uses. The cost is the embeddings/model-loading half.
+  // The embedding providers (src/embeddings/, which took the embedding half of the
+  // removed src/memory/ on 2026-11-15) pull in the provider access seam and every
+  // adapter: a provider entry has no business loading them.
   {
-    label: "memory/embeddings stack",
-    pattern: /^src\/memory\/(index|manager|embeddings|node-llama)\.ts$/,
+    label: "embeddings stack",
+    pattern: /^src\/embeddings\/(provider|on-connection)\.ts$/,
   },
   { label: "agent command surface", pattern: /^src\/commands\/agent\.ts$/ },
   {

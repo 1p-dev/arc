@@ -339,7 +339,12 @@ export const CENSUS: readonly CensusEntry[] = [
       "Vault items and grants, exported item by item through the vault's own call (`instance-vault.ts`) and imported through `VaultStore.importItem`; never a file copy, and the key ring never travels.",
   },
   pathOwner("leave", "state", "vault.db-*", LIVE_DB_FILE),
-  pathOwner("rebuild", "state", "memory", "Memory search indexes, rebuilt from the Memory Spaces."),
+  pathOwner(
+    "rebuild",
+    "state",
+    "memory",
+    "The retired per-agent memory search indexes (removed 2026-11-15): nothing reads them, so a backup leaves them out, and they stay on disk.",
+  ),
 
   // -------------------------------------------------------------------------
   // state/: agents, flows, projects

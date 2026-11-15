@@ -1,5 +1,4 @@
 import { existsSync } from "node:fs";
-import { resolveMemorySearchConfig } from "../agents/memory-search.js";
 import { hasPotentialConfiguredChannels } from "../channels/config-presence.js";
 import { resolveCommandSecretRefsViaGateway } from "../cli/command-secret-gateway.js";
 import { getStatusCommandSecretTargetIds } from "../cli/command-secret-targets.js";
@@ -21,11 +20,7 @@ import {
   buildTailscaleHttpsUrl,
   pickGatewaySelfPresence,
   resolveGatewayProbeSnapshot,
-  resolveMemoryPluginStatus,
-  resolveSharedMemoryStatusSnapshot,
   type GatewayProbeSnapshot,
-  type MemoryPluginStatus,
-  type MemoryStatusSnapshot,
 } from "./status.scan.shared.js";
 import { getStatusSummary } from "./status.summary.js";
 import { getUpdateCheckResult } from "./status.update.js";
@@ -119,25 +114,8 @@ export type StatusScanResult = {
   agentStatus: Awaited<ReturnType<typeof getAgentLocalStatuses>>;
   channels: Awaited<ReturnType<typeof buildChannelsTableFn>>;
   summary: Awaited<ReturnType<typeof getStatusSummary>>;
-  memory: MemoryStatusSnapshot | null;
-  memoryPlugin: MemoryPluginStatus;
   pluginCompatibility: PluginCompatibilityNotice[];
 };
-
-async function resolveMemoryStatusSnapshot(params: {
-  cfg: PlayerOneConfig;
-  agentStatus: Awaited<ReturnType<typeof getAgentLocalStatuses>>;
-  memoryPlugin: MemoryPluginStatus;
-}): Promise<MemoryStatusSnapshot | null> {
-  const { getMemorySearchManager } = await loadStatusScanDepsRuntimeModule();
-  return await resolveSharedMemoryStatusSnapshot({
-    cfg: params.cfg,
-    agentStatus: params.agentStatus,
-    memoryPlugin: params.memoryPlugin,
-    resolveMemoryConfig: resolveMemorySearchConfig,
-    getMemorySearchManager,
-  });
-}
 
 async function scanStatusJsonFast(opts: { timeoutMs?: number; all?: boolean }): Promise<StatusScanResult> {
   const coldStart = isMissingConfigColdStart();
@@ -208,9 +186,6 @@ async function scanStatusJsonFast(opts: { timeoutMs?: number; all?: boolean }): 
     gatewaySnapshot;
   const gatewayReachable = gatewayProbe?.ok === true;
   const gatewaySelf = gatewayProbe?.presence ? pickGatewaySelfPresence(gatewayProbe.presence) : null;
-  const memoryPlugin = resolveMemoryPluginStatus(cfg);
-  const memoryPromise = resolveMemoryStatusSnapshot({ cfg, agentStatus, memoryPlugin });
-  const memory = await memoryPromise;
   // `status --json` never renders plugin compatibility notices, so skip the
   // full compatibility scan and avoid a second plugin load on the JSON path.
   const pluginCompatibility: StatusScanResult["pluginCompatibility"] = [];
@@ -236,8 +211,6 @@ async function scanStatusJsonFast(opts: { timeoutMs?: number; all?: boolean }): 
     agentStatus,
     channels: { rows: [], details: [] },
     summary,
-    memory,
-    memoryPlugin,
     pluginCompatibility,
   };
 }
@@ -256,7 +229,7 @@ export async function scanStatus(
   return await withProgress(
     {
       label: "Scanning status…",
-      total: 11,
+      total: 10,
       enabled: true,
     },
     async (progress) => {
@@ -346,11 +319,6 @@ export async function scanStatus(
       });
       progress.tick();
 
-      progress.setLabel("Checking memory…");
-      const memoryPlugin = resolveMemoryPluginStatus(cfg);
-      const memory = await resolveMemoryStatusSnapshot({ cfg, agentStatus, memoryPlugin });
-      progress.tick();
-
       progress.setLabel("Checking plugins…");
       const pluginCompatibility = buildPluginCompatibilityNotices({ config: cfg });
       progress.tick();
@@ -383,8 +351,6 @@ export async function scanStatus(
         agentStatus,
         channels,
         summary,
-        memory,
-        memoryPlugin,
         pluginCompatibility,
       };
     },

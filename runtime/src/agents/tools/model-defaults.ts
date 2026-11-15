@@ -61,8 +61,6 @@ export type ResolvedModelDefault = {
   replaced?: string;
   /** Embedding: the vector lengths the new model can be asked for, so a length it cannot take is dropped. */
   dimensionOptions?: number[];
-  /** Said before the write: what else the change does. */
-  warning?: string;
   /** Said after: a choice made for the caller (the effort a pick runs at). */
   note?: string;
   /**
@@ -109,9 +107,6 @@ const UNUSABLE: Readonly<Record<PurposeUnusableReason, string>> = {
   "needs-api-key": "is connected only by a sign-in, and this job needs an API key added to the same provider",
 };
 
-const EMBEDDING_WARNING =
-  "Making this the first embedding model rebuilds the memory index on it when one is built on another model: every file is embedded again, which bills the provider, and memory search is blind until it finishes. An index never moves model by itself, so approving this is the confirmation.";
-
 /**
  * The model as the card and the answer name it: the catalogue's name for the
  * row. The provider is not written in (a runtime display name is a brand, not
@@ -148,7 +143,7 @@ function listHint(setting: ModelDefaultSetting): string {
 
 /**
  * The row's key in its kind's lists: `provider/model` for every kind that runs a model, the search provider's id for
- * web search, and memory's own name for the provider (`gemini`, not `google`) for an embedding model.
+ * web search, and the adapter's name for the provider (`gemini`, not `google`) for an embedding model.
  */
 function listKey(
   setting: ModelDefaultSetting,
@@ -304,7 +299,7 @@ async function resolvePurposeSetting(
       },
       settingId,
       ...(row.id !== asked ? { replaced: asked } : {}),
-      ...(setting === "embedding" ? { dimensionOptions: row.dimensionOptions ?? [], warning: EMBEDDING_WARNING } : {}),
+      ...(setting === "embedding" ? { dimensionOptions: row.dimensionOptions ?? [] } : {}),
       ...(putsAhead ? { putsAhead } : {}),
     },
   };
@@ -575,8 +570,6 @@ async function applyFirstRow(resolved: ResolvedModelDefault & { change: { settin
       kind: change.setting,
       routable: [key, ...placed(lists?.routable).filter((other) => other !== key)],
       notRoutable: placed(lists?.notRoutable),
-      // The operator approved this request, whose card says that an index on another model is rebuilt.
-      ...(change.setting === "embedding" ? { confirmRebuild: true } : {}),
     });
   });
 }

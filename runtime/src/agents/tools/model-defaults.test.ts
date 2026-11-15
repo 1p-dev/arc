@@ -230,10 +230,9 @@ describe("writing a model default", () => {
       { kind: "web-search", routable: ["fixture-search"], notRoutable: [] },
     ]);
     expect(patchesWritten()).toEqual([]);
-    // An embedding model is a row of memory's own adapter (`fixture-memory`, not the catalogue's provider), and the
-    // operator's approval of the request is the confirmation of a rebuild: the write says so.
+    // An embedding model is a row of the adapter's own name (`fixture-memory`, not the catalogue's provider).
     expect(await asked("embedding", "fixture-memory/embed-small")).toEqual([
-      { kind: "embedding", routable: ["fixture-memory/embed-small"], notRoutable: [], confirmRebuild: true },
+      { kind: "embedding", routable: ["fixture-memory/embed-small"], notRoutable: [] },
     ]);
     expect(patchesWritten()).toEqual([]);
     // Images, video and transcription are the same: the first row of the kind's routable list.
@@ -273,13 +272,6 @@ describe("writing a model default", () => {
     ];
     const free = await resolveModelDefault({ setting: "cheap", model: MINI.ref });
     expect(free.ok ? free.resolved.keptOutBy : "refused").toBeUndefined();
-  });
-
-  it("warns before an embedding change that an index on another model is rebuilt, and that search is blind meanwhile", async () => {
-    const result = await resolveModelDefault({ setting: "embedding", model: "fixture-memory/embed-small" });
-    const warning = result.ok ? (result.resolved.warning ?? "") : "";
-    expect(warning).toContain("rebuilds the memory index");
-    expect(warning).toContain("blind until it finishes");
   });
 
   it("writes through config.get then config.patch with the base hash", async () => {

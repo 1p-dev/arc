@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({
   probeEmbeddingModel: vi.fn(),
 }));
 
-vi.mock("../../memory/embedding-probe.js", () => ({ probeEmbeddingModel: mocks.probeEmbeddingModel }));
+vi.mock("../../embeddings/probe.js", () => ({ probeEmbeddingModel: mocks.probeEmbeddingModel }));
 vi.mock("../../config/config.js", () => ({ loadConfig: () => ({}) }));
 vi.mock("../../agents/agent-paths.js", () => ({ resolvePlayerOneCodingAgentDir: () => "/tmp/agent-dir" }));
 

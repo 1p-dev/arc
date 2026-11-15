@@ -445,7 +445,7 @@ export async function executeListKind(params: KindListParams) {
   }
   if (kind === "embedding") {
     notes.push(
-      "The first routable row is the model a new memory index is built on. An index that exists stays on its model and never moves by itself: making another row the first is a request the operator approves, and approving it rebuilds the index on that model, which bills the provider and leaves memory search blind until it finishes.",
+      "The first routable row is the model a new vector index is built on. An index that exists stays on its model and never moves by itself, whatever the order says.",
     );
   }
   if (providers.length === 0) {

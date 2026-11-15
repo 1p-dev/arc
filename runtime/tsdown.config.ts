@@ -119,9 +119,6 @@ function buildCoreDistEntries(): Record<string, string> {
     // exports. An entry preserves the real export names even under minify (unlike a
     // shared chunk's short aliases), so no post-build name reconstruction is needed.
     "cli/daemon-cli": "src/cli/daemon-cli.ts",
-    // Ensure memory-cli is a stable entry so the runtime tools plugin can import
-    // it by a deterministic path instead of a content-hashed chunk name.
-    "cli/memory-cli": "src/cli/memory-cli.ts",
     extensionAPI: "src/extensionAPI.ts",
     "infra/warning-filter": "src/infra/warning-filter.ts",
     "telegram/audit": "extensions/telegram/src/audit.ts",

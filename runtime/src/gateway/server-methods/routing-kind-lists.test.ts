@@ -11,18 +11,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeRoutingStore, readKindLists, setRoutingDbPathForTests } from "../../agents/routing/store.js";
 import { routingKindListsHandlers } from "./routing-kind-lists.js";
 
-const rebuild = vi.hoisted(() => ({
-  moved: [] as Array<{ agentId: string; built: unknown; wants: unknown }>,
-  started: vi.fn(async () => ({ started: [], skipped: [] })),
-}));
-
 vi.mock("../../config/config.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../config/config.js")>()),
   loadConfig: () => ({}),
-}));
-vi.mock("../../memory/embedding-rebuild.js", () => ({
-  indexesMovedBy: () => rebuild.moved,
-  startEmbeddingRebuild: rebuild.started,
 }));
 
 type Reply = [
@@ -93,71 +84,12 @@ describe("a kind's two lists over the routing RPCs", () => {
     expect(readKindLists("image-generation").routable).toEqual(["image-generation/row"]);
   });
 
-  describe("embeddings, a bound kind", () => {
-    const OPENAI_INDEX = {
-      agentId: "main",
-      built: { provider: "openai", model: "a" },
-      wants: { provider: "gemini", model: "b" },
-    };
-
-    beforeEach(() => {
-      rebuild.moved = [];
-      rebuild.started.mockClear();
-    });
-
-    it("writes the lists freely when no index would be left on another model, and starts no rebuild", async () => {
-      const set = await call("routing.kind.set", { kind: "embedding", routable: ["gemini/b"], notRoutable: [] });
-      expect(set[0]).toBe(true);
-      expect(readKindLists("embedding").routable).toEqual(["gemini/b"]);
-      expect(rebuild.started).not.toHaveBeenCalled();
-    });
-
-    it("asks before a new first row would leave an index on another model: nothing is written, and the agents are named", async () => {
-      rebuild.moved = [OPENAI_INDEX];
-      const set = await call("routing.kind.set", { kind: "embedding", routable: ["gemini/b"], notRoutable: [] });
-      expect(set[0]).toBe(false);
-      expect(set[2]?.details?.reason).toBe("embedding_rebuild_needs_confirmation");
-      expect(set[2]?.details?.indexes).toEqual([OPENAI_INDEX]);
-      expect(readKindLists("embedding")).toEqual({ routable: [], notRoutable: [] });
-      expect(rebuild.started).not.toHaveBeenCalled();
-      // A reset that would change the first row asks the same.
-      const reset = await call("routing.kind.reset", { kind: "embedding" });
-      expect(reset[0]).toBe(false);
-      expect(reset[2]?.details?.reason).toBe("embedding_rebuild_needs_confirmation");
-    });
-
-    it("writes and starts the rebuild once the operator confirms, and a confirmation that is not true is no confirmation", async () => {
-      rebuild.moved = [OPENAI_INDEX];
-      const refused = await call("routing.kind.set", {
-        kind: "embedding",
-        routable: ["gemini/b"],
-        notRoutable: [],
-        confirmRebuild: false,
-      });
-      expect(refused[0]).toBe(false);
-      expect(rebuild.started).not.toHaveBeenCalled();
-      const set = await call("routing.kind.set", {
-        kind: "embedding",
-        routable: ["gemini/b"],
-        notRoutable: [],
-        confirmRebuild: true,
-      });
-      expect(set[0]).toBe(true);
-      expect(readKindLists("embedding").routable).toEqual(["gemini/b"]);
-      // Only the indexes the operator was asked about, on the models they were shown.
-      expect(rebuild.started).toHaveBeenCalledWith({
-        cfg: {},
-        confirmed: true,
-        targets: [{ agentId: "main", to: { provider: "gemini", model: "b" } }],
-      });
-    });
-
-    it("never asks about, or rebuilds for, another kind", async () => {
-      rebuild.moved = [OPENAI_INDEX];
-      const set = await call("routing.kind.set", { kind: "live-voice", routable: ["openai"], notRoutable: [] });
-      expect(set[0]).toBe(true);
-      expect(rebuild.started).not.toHaveBeenCalled();
-    });
+  it("writes the embeddings lists like any other kind's: no index stands on them to ask about", async () => {
+    const set = await call("routing.kind.set", { kind: "embedding", routable: ["gemini/b"], notRoutable: [] });
+    expect(set[0]).toBe(true);
+    expect(readKindLists("embedding").routable).toEqual(["gemini/b"]);
+    expect((await call("routing.kind.reset", { kind: "embedding" }))[0]).toBe(true);
+    expect(readKindLists("embedding")).toEqual({ routable: [], notRoutable: [] });
   });
 
   it("keeps each kind's lists apart", async () => {

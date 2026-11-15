@@ -12,7 +12,7 @@ import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { A2A_TWO_INSTANCE_TEST_ENV } from "../../src/a2a/two-instance-test-mode.js";
-import { requireNodeSqlite } from "../../src/memory/sqlite.js";
+import { requireNodeSqlite } from "../../src/infra/node-sqlite.js";
 import type { ChatAttachmentManifestRef } from "../../src/sessions/chat-attachment-manifest-codec.js";
 import { isGatewayNotConnected } from "./instance-clients.js";
 import { personRpc } from "./person-client.js";

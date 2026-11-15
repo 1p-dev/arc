@@ -1125,10 +1125,10 @@ export function applySkillsConfigMutations(
     changed = true;
   }
 
-  // Disable the runtime's built-in memory plugin (memory-core). Player One uses
-  // Engram for memory, not the runtime's memory_search/memory_get tools. The
-  // memory-core plugin injects a "## Memory Recall" section into the system
-  // prompt that conflicts with our engram/memory.md bootstrap injection.
+  // Keep the memory plugin slot empty. Player One keeps memory in Engram and
+  // Memory Spaces; a memory plugin's "## Memory Recall" prompt section would
+  // conflict with the engram/memory.md bootstrap injection. (The built-in
+  // memory-core plugin, which this once switched off, was removed on 2026-11-15.)
   if (!config.plugins || typeof config.plugins !== "object") {
     config.plugins = {};
   }
@@ -1138,7 +1138,7 @@ export function applySkillsConfigMutations(
   if (config.plugins.slots.memory !== "none") {
     config.plugins.slots.memory = "none";
     changed = true;
-    log.info("skills-sync: disabled memory-core plugin (Player One uses Engram)");
+    log.info("skills-sync: emptied the memory plugin slot (Player One uses Engram)");
   }
 
   // Core skills + catalogue (children excluded -- the parent routes to them)

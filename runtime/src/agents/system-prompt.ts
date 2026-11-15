@@ -8,7 +8,7 @@ import {
   isResourceSnapshotStale,
 } from "../infra/resource-monitor.js";
 import { isSafeModeActive } from "../infra/resource-safe-mode.js";
-import { buildMemoryPromptSection } from "../memory/prompt-section.js";
+import { buildMemoryPromptSection } from "../plugins/memory-prompt-section.js";
 import { listDeliverableMessageChannels } from "../utils/message-channel.js";
 import type { ResolvedTimeFormat } from "./date-time.js";
 import type { EmbeddedContextFile } from "./pi-embedded-helpers.js";

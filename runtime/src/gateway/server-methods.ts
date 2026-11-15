@@ -44,7 +44,6 @@ import { cronHandlers } from "./server-methods/cron.js";
 import { debugHandlers } from "./server-methods/debug.js";
 import { deliveryLinkHandlers } from "./server-methods/delivery-links.js";
 import { deviceHandlers } from "./server-methods/devices.js";
-import { doctorHandlers } from "./server-methods/doctor.js";
 import { embeddingProbeHandlers } from "./server-methods/embedding-probe.js";
 import { engramHandlers } from "./server-methods/engram.js";
 import { examplePromptsHandlers } from "./server-methods/example-prompts.js";
@@ -59,7 +58,6 @@ import { judgeProbeHandlers } from "./server-methods/judge-probe.js";
 import { locksHandlers } from "./server-methods/locks.js";
 import { logsHandlers } from "./server-methods/logs.js";
 import { maintenanceTasksHandlers } from "./server-methods/maintenance-tasks.js";
-import { memoryEmbeddingHandlers } from "./server-methods/memory-embedding.js";
 import { memorySystemsHandlers } from "./server-methods/memory-systems.js";
 import { modelPurposesHandlers } from "./server-methods/model-purposes.js";
 import { modelsHandlers } from "./server-methods/models.js";
@@ -226,7 +224,6 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...webhookHandlers,
   ...debugHandlers,
   ...deviceHandlers,
-  ...doctorHandlers,
   ...engramHandlers,
   ...execApprovalsHandlers,
   ...webHandlers,
@@ -236,7 +233,6 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...embeddingProbeHandlers,
   ...routingHandlers,
   ...routingKindListsHandlers,
-  ...memoryEmbeddingHandlers,
   ...onboardHandlers,
   ...platformStatusHandlers,
   // The platform link (private-repo/1p/plans/platform-sign-in/): the control plane's upgrade

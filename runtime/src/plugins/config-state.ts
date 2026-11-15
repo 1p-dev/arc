@@ -187,7 +187,7 @@ export const normalizePluginsConfig = (config?: PlayerOneConfig["plugins"]): Nor
     deny: normalizeList(config?.deny),
     loadPaths: normalizeList(config?.load?.paths),
     slots: {
-      memory: memorySlot === undefined ? defaultSlotIdForKey("memory") : memorySlot,
+      memory: memorySlot === undefined ? normalizeSlotValue(defaultSlotIdForKey("memory")) : memorySlot,
     },
     entries: normalizePluginEntries(config?.entries),
   };
@@ -195,9 +195,6 @@ export const normalizePluginsConfig = (config?: PlayerOneConfig["plugins"]): Nor
 
 const hasExplicitMemorySlot = (plugins?: PlayerOneConfig["plugins"]) =>
   Boolean(plugins?.slots && Object.prototype.hasOwnProperty.call(plugins.slots, "memory"));
-
-const hasExplicitMemoryEntry = (plugins?: PlayerOneConfig["plugins"]) =>
-  Boolean(plugins?.entries && Object.prototype.hasOwnProperty.call(plugins.entries, "memory-core"));
 
 export const hasExplicitPluginConfig = (plugins?: PlayerOneConfig["plugins"]) => {
   if (!plugins) {
@@ -231,7 +228,7 @@ export function applyTestPluginDefaults(cfg: PlayerOneConfig, env: NodeJS.Proces
   const plugins = cfg.plugins;
   const explicitConfig = hasExplicitPluginConfig(plugins);
   if (explicitConfig) {
-    if (hasExplicitMemorySlot(plugins) || hasExplicitMemoryEntry(plugins)) {
+    if (hasExplicitMemorySlot(plugins)) {
       return cfg;
     }
     return {
@@ -257,17 +254,6 @@ export function applyTestPluginDefaults(cfg: PlayerOneConfig, env: NodeJS.Proces
       },
     },
   };
-}
-
-export function isTestDefaultMemorySlotDisabled(cfg: PlayerOneConfig, env: NodeJS.ProcessEnv = process.env): boolean {
-  if (!env.VITEST) {
-    return false;
-  }
-  const plugins = cfg.plugins;
-  if (hasExplicitMemorySlot(plugins) || hasExplicitMemoryEntry(plugins)) {
-    return false;
-  }
-  return true;
 }
 
 /**

@@ -34,7 +34,6 @@ import { installGatewayVoiceRuntime } from "../voice/gateway-install.js";
 import type { BootJobs } from "./boot-jobs.js";
 import { startBrowserControlServerIfEnabled } from "./server-browser.js";
 import { scheduleRestartSentinelWake, shouldWakeFromRestartSentinel } from "./server-restart-sentinel.js";
-import { startGatewayMemoryBackend } from "./server-startup-memory.js";
 
 /** The lineage sweep waits this long after the gateway is up, past the boot tail. */
 const LINEAGE_BACKFILL_BOOT_DELAY_MS = 60_000;
@@ -260,17 +259,6 @@ export async function startGatewaySidecars(params: {
       }
     });
   }
-
-  params.bootJobs.start("qmd-memory:init", async (signal) => {
-    try {
-      await startGatewayMemoryBackend({ cfg: params.cfg, log: params.log });
-    } catch (err) {
-      if (signal.aborted) {
-        throw err;
-      }
-      params.log.warn(`qmd memory startup initialization failed: ${String(err)}`);
-    }
-  });
 
   if (shouldWakeFromRestartSentinel()) {
     params.bootJobs.start("restart-sentinel:wake", async (signal) => {

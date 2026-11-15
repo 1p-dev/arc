@@ -536,12 +536,6 @@ importers:
 
   extensions/mcp: {}
 
-  extensions/memory-core:
-    devDependencies:
-      player-one:
-        specifier: workspace:*
-        version: link:../..
-
   extensions/memory-lancedb:
     dependencies:
       '@lancedb/lancedb':

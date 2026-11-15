@@ -233,9 +233,9 @@ describe("composeAgentsListFromFiles", () => {
     expect(warnings.length).toBe(6);
   });
 
-  it("loads an agent whose file still carries memory search's retired key settings, without them", () => {
-    // Retired 2026-11-12 (one-provider-connection): the strict schema would
-    // refuse the file and the agent would go missing, so the reader drops them.
+  it("loads an agent whose file still carries the retired memorySearch, without it", () => {
+    // Retired with the per-agent memory index (2026-11-15): the strict schema
+    // would refuse the file and the agent would go missing, so the reader drops it.
     writeAgentFile("helper", {
       id: "helper",
       name: "FromFile",
@@ -257,7 +257,7 @@ describe("composeAgentsListFromFiles", () => {
     expect(warnings).toEqual([]);
     const helper = composed.agents?.list?.find((entry) => entry.id === "helper");
     expect(helper?.name).toBe("FromFile");
-    expect(helper?.memorySearch).toEqual({ provider: "gemini", remote: { batch: { enabled: true } } });
+    expect(helper).not.toHaveProperty("memorySearch");
     expect(listAgentEntryFiles(env).issues).toEqual([]);
   });
 

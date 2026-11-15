@@ -32,7 +32,7 @@ import path from "node:path";
 import { A2A_IDENTITY_DIRNAME, A2A_IDENTITY_FILENAME, loadA2aInstanceIdentity } from "../../src/a2a/identity.js";
 import { signA2aRequest } from "../../src/a2a/request-auth.js";
 import type { TestHarnessCapture, TestHarnessStep } from "../../src/agents/test-harness/scenario.js";
-import { requireNodeSqlite } from "../../src/memory/sqlite.js";
+import { requireNodeSqlite } from "../../src/infra/node-sqlite.js";
 import { resolveOrchestrationDbPath } from "../../src/player-one-db/orchestration-store-path.js";
 import { SHARE_FILES_PURPOSE_KIND } from "../../src/sharing/files/destination.js";
 import type { ShareSendView } from "../../src/sharing/files/sends-view.js";
