@@ -63,6 +63,21 @@ beforeEach(() => {
     switch (method) {
       case "models.purposes":
         return { ok: true, payload: state.purposes };
+      case "providers.testAccount":
+        return {
+          ok: true,
+          payload: {
+            result: {
+              ok: true,
+              provider: "brave",
+              account: "brave:default",
+              via: "own",
+              method: "Ran a 1-result Brave search",
+              detail: "1 result",
+              latencyMs: 412,
+            },
+          },
+        };
       case "routing.kind.order.set":
       case "routing.model.setSwitch":
       case "routing.kind.reset":
@@ -154,5 +169,30 @@ describe("Agent Models: Web Search", () => {
     renderTab();
     await waitFor(() => routable());
     expect(within(rowOf("gemini")).getByText(/^Ignored/)).toBeTruthy();
+  });
+
+  // The Accounts page's Test, on the account the row runs on: Brave has no chat model, so Brave's own test runs.
+  it("tests a search provider's account with its provider's own test, on the row", async () => {
+    renderTab();
+    await waitFor(() => routable());
+    fireEvent.click(within(rowOf("brave")).getByRole("button", { name: "Test Brave Search" }));
+    await waitFor(() => expect(calls("providers.testAccount")).toEqual([{ provider: "brave" }]));
+    await waitFor(() => expect(rowOf("brave").querySelector('[data-model-test-result="ok"]')).not.toBeNull());
+    const line = rowOf("brave").querySelector('[data-model-test-result="ok"]');
+    expect(line?.textContent).toContain("Ran a 1-result Brave search");
+    expect(line?.textContent).toContain("1 result");
+  });
+
+  it("tests the account of the provider a search runs on, not the search's own id (Gemini runs on Google)", async () => {
+    renderTab();
+    await waitFor(() => routable());
+    fireEvent.click(within(rowOf("gemini")).getByRole("button", { name: "Test Gemini 3.8 Flash" }));
+    await waitFor(() => expect(calls("providers.testAccount")).toEqual([{ provider: "google" }]));
+  });
+
+  it("offers no Test on a provider that runs on no account", async () => {
+    renderTab();
+    await waitFor(() => routable());
+    expect(within(rowOf("duckduckgo")).queryByRole("button", { name: /^Test / })).toBeNull();
   });
 });

@@ -1,5 +1,12 @@
-import { useModelPurposes } from "@/gateway/modelPurposesApi";
+import { useCallback, useState } from "react";
+import { useGateway } from "@/gateway/hooks";
+import { testAccount } from "@/gateway/accountTest";
+import { type PurposeListRow, useModelPurposes } from "@/gateway/modelPurposesApi";
+import { accountTestState } from "@/components/account-test/account-test-state";
 import { KindLists } from "@/components/settings/model-lists/KindLists";
+import { TestButton, TestResult } from "@/components/routing-list/TestControl";
+import { testAnswered } from "@/components/routing-list/test-state";
+import type { TestState } from "@/components/routing-list/types";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
@@ -12,7 +19,10 @@ import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 // a drag writes the order and a move across the line one switch (`KindLists`).
 // Every search provider runs on its provider's one connection from the Providers
 // page; a provider that was never connected has no row. A provider that needs
-// no key (DuckDuckGo) is a row like the others, last by default.
+// no key (DuckDuckGo) is a row like the others, last by default. A row that
+// runs on an account has Test, the Accounts page's own (`providers.testAccount`,
+// on the account that would serve): Brave's 1-result search, Tavily's usage,
+// a chat with Google's cheapest model, and its answer on the row's status line.
 
 const WEB_SEARCH_ASSIST_DEF = defineAssist({
   id: "settings-models-web-search",
@@ -50,7 +60,24 @@ const WEB_SEARCH_ASSIST_DEF = defineAssist({
 
 export function WebSearchSection() {
   useAssistDefinition(WEB_SEARCH_ASSIST_DEF, "tab");
+  const gw = useGateway();
   const { purposes, loading, error, refresh } = useModelPurposes();
+  // Each row's last Test, by the row's key (the search provider's id).
+  const [tests, setTests] = useState<Record<string, TestState>>({});
+
+  const test = useCallback(
+    async (row: PurposeListRow) => {
+      setTests((prev) => ({ ...prev, [row.key]: { status: "testing" } }));
+      let outcome: TestState;
+      try {
+        outcome = accountTestState(await testAccount(gw, { provider: row.provider }));
+      } catch (err) {
+        outcome = { status: "fail", title: "The test could not run", message: err instanceof Error ? err.message : String(err) };
+      }
+      setTests((prev) => ({ ...prev, [row.key]: outcome }));
+    },
+    [gw],
+  );
 
   if (error && !purposes) {
     return <p className="text-sm text-destructive">{error}</p>;
@@ -66,6 +93,16 @@ export function WebSearchSection() {
         use="Web search"
         label="Web search providers"
         rightNowEmpty="Nothing searches. Connect a search provider on the Accounts page, or move one up."
+        // Only a row that runs on an account has one to test; a row whose account cannot serve says why instead.
+        renderControls={(row) =>
+          row.accountKind && (row.usable || row.ignored) ? (
+            <TestButton label={`Test ${row.name}`} state={tests[row.key]} onTest={() => void test(row)} />
+          ) : null
+        }
+        renderStatus={(row) => {
+          const state = tests[row.key];
+          return testAnswered(state) ? <TestResult state={state} /> : null;
+        }}
       />
     </section>
   );
