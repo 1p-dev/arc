@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, ChevronRight, Expand, ExternalLink, MessageSquare, Plus, Shrink, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useGateway } from "@/gateway/hooks";
@@ -6,7 +6,6 @@ import { panelCommandBus } from "@/components/flowdown/panelCommandBus";
 import FilePreviewPane from "@/components/right-panel/FilePreviewPane";
 import { useFileTabSharing } from "@/components/sharing/useFileTabSharing";
 import UrlPreviewPane from "@/components/right-panel/UrlPreviewPane";
-import FlowdownPane from "@/components/right-panel/FlowdownPane";
 import ForgePane from "@/components/right-panel/ForgePane";
 import ProviderApprovalPane from "@/components/right-panel/ProviderApprovalPane";
 import { useRightPanel } from "@/components/right-panel/RightPanelContext";
@@ -23,6 +22,11 @@ import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-t
 import { PANEL_BAND_BUTTON, PanelBandControls, PanelBandPager, PanelControlsSlotProvider, usePanelControlsSlot } from "./panel-controls-slot";
 import type { PanelsApi } from "./usePanels";
 import type { PanelTab } from "./types";
+import { lazyWithRetry } from "@/lib/lazyWithRetry";
+
+// A flow tab's pane carries the Flowdown parser and the hand-drawn canvas (roughjs): it loads when a flow tab opens,
+// not with every chat that has tabs.
+const FlowdownPane = lazyWithRetry(() => import("@/components/right-panel/FlowdownPane"));
 
 /**
  * The tabs beside the chat (private-repo/1p/plans/panels/): the header band and the tabs
@@ -900,7 +904,11 @@ function FlowTab({
     if (visible && !showsThisFlow) openFlowdown({ workspaceId, path }, title);
   }, [visible, showsThisFlow, openFlowdown, workspaceId, path, title]);
   const frame = showsThisFlow ? flowdownTarget?.stack[flowdownTarget.stack.length - 1] : undefined;
-  return frame ? <FlowdownPane frame={frame} mode="wide" onClose={onClose} /> : null;
+  return frame ? (
+    <Suspense fallback={null}>
+      <FlowdownPane frame={frame} mode="wide" onClose={onClose} />
+    </Suspense>
+  ) : null;
 }
 
 /** The agent template catalogue. Opening it starts the forge session the catalogue's skills ride on. */

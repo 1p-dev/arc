@@ -3,7 +3,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { Context } from "react";
 import { MemoryRouter, useNavigate } from "react-router-dom";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as gatewayHooks from "@/gateway/hooks";
 import { patchCachedUiPrefs } from "@/gateway/uiPrefsCache";
 import type { GatewayClient } from "@/gateway/client";
@@ -149,6 +149,13 @@ async function settle(tab: Tab) {
 
 const NEWS = "**Two new models** are in the catalogue.\n\n- one\n- two";
 const dialog = () => screen.queryByRole("dialog", { name: "Model updates" });
+
+// The dialog is its own chunk, loaded the first time there is news (ModelNewsModal.tsx). Its first import transforms
+// the chat's whole Markdown stack, which outlasted findByRole's second on a runner; these tests are about the news, so
+// the module is in hand before they start.
+beforeAll(async () => {
+  await import("@/components/ModelNewsDialog");
+});
 
 beforeEach(() => {
   mocks.announcementPending = false;

@@ -2,7 +2,7 @@
 // states, the message list, and the composer + voice orb. Wires the message
 // callbacks and streaming flags into context for the message components.
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode, type RefObject } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode, type RefObject } from "react";
 import { ThreadPrimitive, ComposerPrimitive, useMessage } from "@assistant-ui/react";
 import { chatDebug } from "@/lib/chat-debug";
 import { useAuiState } from "@assistant-ui/store";
@@ -11,7 +11,7 @@ import { AlertCircle, ArrowDown, ArrowUp, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { avatarPopClass } from "@/lib/avatarPop";
 import { useNow } from "@/hooks/useNow";
-import VoiceOrb from "@/components/voice/VoiceOrb";
+import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
 import { OpenedChatLoadingState } from "@/components/chat/OpenedChatLoadingState";
 import { useThreadReveal } from "./useThreadReveal";
@@ -71,6 +71,9 @@ import { createBlockGrowthTracker, createBottomSpacer, createFollowSkip, holdsRe
 import { createThreadLanding } from "./thread-landing";
 import { listEndKeyOf, PrependAnchorHold, settlePrependHold } from "./prepend-anchor";
 import { registerScrollerHold } from "@/lib/keep-in-place";
+
+// The orb and the voice client it carries load the first time voice mode starts, not with every chat.
+const VoiceOrb = lazyWithRetry(() => import("@/components/voice/VoiceOrb"));
 
 /** Entrance bounce for genuinely-new messages. Gating on the shared, short
  *  avatar-arrival window -- not a global "live" flag -- means the
@@ -1914,6 +1917,7 @@ const Thread = ({
           }}
         >
           <div className="pointer-events-auto">
+            <Suspense fallback={null}>
             <VoiceOrb
               size={isMobile ? Math.min(140, Math.round(window.innerWidth * 0.5)) : 200}
               autoStart
@@ -1928,6 +1932,7 @@ const Thread = ({
               // "Listening." instead of the full connection line.
               resumed={messageCount > 0}
             />
+            </Suspense>
           </div>
         </div>
       )}
