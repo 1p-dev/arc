@@ -1,6 +1,6 @@
 /**
  * The shell gallery (private-repo/1p/plans/ui-shell/, Phase 3, Phase 4 and B14): the real desktop sidebar (`Sidebar.tsx`: the one
- * top-left icon, the title row, the project row, the nav, the real chat list, the person's card and its account menu)
+ * top-left icon, the title row, the project row, the nav, the real chat list, the person's card and its account panel)
  * beside the page column as `Layout.tsx` frames it today (the floating search pill's layer and the status corner's
  * layer with its anchor), over a fake gateway that answers every read with fixture data. Nothing here ships; it sits
  * outside the app's entry graph and is served by `vite` from `ui/` at `/dev-cards/gallery-shell.html`.
@@ -28,7 +28,7 @@
  * - `state=pinned|hidden|peek|account|corner`: how the shell starts. `pinned` (the default) and `hidden` seed the
  *   browser's remembered choice (`aa:sidebarHidden`, B8); `peek` starts hidden and shows the sidebar over the page as
  *   a rest on the icon would (the real controller then owns it: a pointer leaving the sidebar's box closes it);
- *   `account` starts pinned with the account menu open; `corner` starts pinned with the corner's chevron menu ("Show in
+ *   `account` starts pinned with the account panel open; `corner` starts pinned with the corner's chevron menu ("Show in
  *   this corner") open. Both menus are opened as a press opens them.
  * - `theme=dark`.
  * - `chats=0`: an empty chat list (the first-run look).
@@ -266,8 +266,8 @@ function pressOpen(selector: string) {
   trigger?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0, pointerType: "mouse" }));
 }
 
-/** The account menu, from the person's card. */
-const openAccountMenu = () => pressOpen('[data-sidebar-user-row] [title="Account menu"]');
+/** The account panel, from the person's card: a dialog, which opens on the click a press makes. */
+const openAccountMenu = () => document.querySelector<HTMLElement>('[data-sidebar-user-row] [aria-haspopup="dialog"]')?.click();
 /** The corner's "Show in this corner" menu, from its chevron. */
 const openCornerMenu = () => pressOpen("[data-shell-corner-chevron]");
 
@@ -322,7 +322,7 @@ function StateControls() {
         setHidden(true);
         setPeeking(true);
       })}
-      {button("Account menu", false, () => {
+      {button("Account panel", false, () => {
         setHidden(false);
         window.setTimeout(openAccountMenu, 0);
       })}

@@ -8,7 +8,7 @@
  *   - `hidden`: only the icon left at the top left, the page column the full width;
  *   - `peek`: hidden, with the sidebar shown over the page as a rest on the icon shows it (the pointer is parked
  *     inside the sidebar's box, so the real controller keeps it open);
- *   - `account`: pinned, with the person's account menu open;
+ *   - `account`: pinned, with the person's account panel open;
  *   - `corner`: pinned, with the corner's chevron menu ("Show in this corner") open;
  * - a chat (`/chat/...`, the real Thread at rest at its newest message, the full corner):
  *   - `hidden`: the chat's controls right of the sidebar icon (B34);
@@ -102,7 +102,7 @@ async function shoot(base, out) {
             if (pageName === "chat") await page.locator(".chat-thread-reveal").first().waitFor();
             await page.evaluate(() => document.fonts.ready);
             await sleep(pageName === "chat" ? 1500 : 1200);
-            if (MENU_STATES.has(state)) await page.getByRole("menu").waitFor();
+            if (MENU_STATES.has(state)) await page.locator('[role="menu"], [role="dialog"]').first().waitFor();
             // Park the pointer where no hover state shows: off the sidebar, or, for the peek, inside its box (the title
             // row, right of the wordmark), where the controller keeps it open.
             if (state === "peek") await page.mouse.move(150, 24);

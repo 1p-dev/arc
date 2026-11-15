@@ -161,10 +161,10 @@ describe("the operator's identity comes from their contact card", () => {
     expect(screen.getByText("Head of AI")).toBeInTheDocument();
     // The picture the frame resolved (card picture, Gravatar, initials) is
     // rendered as given, decorative beside the name, inside the card's
-    // account-menu trigger: nothing here hides the sidebar any more.
+    // account-panel trigger: nothing here hides the sidebar any more.
     const avatar = screen.getByText("AE").closest("[data-sidebar-user-avatar]");
     expect(avatar).toHaveAttribute("aria-hidden", "true");
-    expect(avatar?.closest("button")).toHaveAttribute("title", "Account menu");
+    expect(avatar?.closest("button")).toHaveAttribute("title", "Account and Admin");
     expect(screen.queryByRole("button", { name: /sidebar/i })).toBeNull();
     expect(screen.queryByRole("button", { name: "Admin" })).toBeNull();
   });

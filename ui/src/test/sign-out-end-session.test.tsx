@@ -64,10 +64,10 @@ vi.mock("@/gateway/device-identity", () => ({
   clearAllDeviceTokens: state.clearAllDeviceTokens, // secret-scan-ok: a mocked function, not a token
 }));
 
-// The account menu is a Radix dropdown that jsdom cannot open; the card's
-// own wiring is what this exercises, so the menu is one button.
-vi.mock("@/components/sidebar/AccountMenuContent", () => ({
-  AccountMenuContent: ({ onLogout }: { onLogout: () => void | Promise<void> }) => (
+// The card's own wiring is what this exercises, so the account panel is one
+// button that runs its Log out (account-panel.test.tsx has the real panel).
+vi.mock("@/components/sidebar/account-panel/AccountPanel", () => ({
+  AccountPanel: ({ onLogout }: { onLogout: () => void | Promise<void> }) => (
     <button type="button" onClick={() => void onLogout()}>
       Log out
     </button>
@@ -201,7 +201,7 @@ afterEach(() => {
   state.onClear = null;
 });
 
-describe("Log out from the account menu", () => {
+describe("Log out from the account panel", () => {
   it("leaves for the auth server's end-session page, then clears locally while the page is still here", async () => {
     state.logout.mockResolvedValue({ message: "Logged out", endSessionUrl: END_SESSION });
     renderCard();
@@ -274,7 +274,7 @@ describe("Sign out this browser on the Devices page", () => {
 });
 
 describe("the end-session page is the logout's last navigation (#68)", () => {
-  it("from the account menu: the login page the clear brings up waits, and never leaves for a sign-in", async () => {
+  it("from the account panel: the login page the clear brings up waits, and never leaves for a sign-in", async () => {
     state.logout.mockResolvedValue({ message: "Logged out", endSessionUrl: END_SESSION });
     await renderSignedIn(<Card />);
     fireEvent.click(screen.getByRole("button", { name: "Log out" }));

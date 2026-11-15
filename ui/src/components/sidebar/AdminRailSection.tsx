@@ -11,7 +11,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { PEEK_CLOSE_MS, PEEK_OPEN_MS } from "@/hooks/useSidebarPeek";
 
-/** A page in a section's quick menu: the account menu's rows (AccountMenuContent), the current page in semibold. */
+/** A page in a section's quick menu: the menus' 32px rows (B58), the current page in semibold. */
 const QUICK_ITEM = "h-8 gap-2.5 rounded-[9px] px-2 py-0 text-sm";
 /** The section's own row at the head of its quick menu: its name, a link to its hub page. */
 const QUICK_HEAD = "h-8 gap-2 rounded-[9px] px-2 py-0 text-sm font-semibold";

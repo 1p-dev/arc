@@ -2,18 +2,7 @@ import { useTheme } from "next-themes";
 import { SECTION_LIST_CLASS, SectionHeader } from "@/components/SectionHeader";
 import { SegmentedFilter } from "@/components/SegmentedFilter";
 import { AdminSettingRow } from "@/components/settings/AdminSettingRow";
-
-type ThemeChoice = "light" | "dark" | "system";
-
-const THEME_OPTIONS: ReadonlyArray<{ value: ThemeChoice; label: string }> = [
-  { value: "light", label: "Light" },
-  { value: "dark", label: "Dark" },
-  { value: "system", label: "System" },
-];
-
-function themeChoice(theme: string | undefined): ThemeChoice {
-  return theme === "dark" || theme === "system" ? theme : "light";
-}
+import { THEME_OPTIONS, themeChoice, type ThemeChoice } from "@/lib/theme-choice";
 
 /**
  * Theme: light, dark or the device's own, for the app in this browser (next-themes, stored in the browser). It

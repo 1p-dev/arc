@@ -214,9 +214,10 @@ test.describe("the sidebar's peek (rulings 15 to 17)", () => {
     expect(await page.evaluate(() => localStorage.getItem("aa:sidebarHidden"))).toBe("0");
   });
 
-  // Shell audit: Radix opens the account menu on pointerdown and sets pointer-events: none on body, so the click that
-  // pins never reached the aside, and a right-click raises no click at all. Leaving the sidebar's box then closed the
-  // peek under the open menu, over a hidden, inert sidebar. The press that opens a menu now pins first.
+  // Shell audit: Radix opened the account menu (since 2026-11-15 the account panel, a dialog) on pointerdown and set
+  // pointer-events: none on body, so the click that pins never reached the aside, and a right-click raises no click at
+  // all. Leaving the sidebar's box then closed the peek under the open menu, over a hidden, inert sidebar. The press
+  // on anything that opens a popup (aria-haspopup) now pins first.
   test("a menu opened from inside a peek pins the sidebar first, so the menu outlives leaving its box", async ({ page }) => {
     const aside = page.locator(ASIDE);
     const peek = async () => {
@@ -231,22 +232,23 @@ test.describe("the sidebar's peek (rulings 15 to 17)", () => {
       await expect(aside).toHaveAttribute("data-sidebar-state", "hidden");
     };
 
-    // The account menu.
+    // The account panel, a dialog the card opens.
     await hide();
     await peek();
-    const card = await box(page, "[data-sidebar-user-row] button[title='Account menu']");
+    const card = await box(page, "[data-sidebar-user-row] button[aria-haspopup='dialog']");
     await page.mouse.move(card.left + 40, card.top + card.height / 2, { steps: 6 });
     await page.mouse.down();
     await page.mouse.up();
     await expect(aside).toHaveAttribute("data-sidebar-state", "pinned");
-    const menu = page.getByRole("menu");
-    await expect(menu).toBeVisible();
+    const panel = page.getByRole("dialog", { name: "Your account" });
+    await expect(panel).toBeVisible();
     await page.mouse.move(900, card.top - 100, { steps: 6 });
     await page.waitForTimeout(CLOSE_MS + SLACK_MS);
     await expect(aside).toHaveAttribute("data-sidebar-state", "pinned");
-    await expect(menu).toBeVisible();
+    await expect(panel).toBeVisible();
     await page.keyboard.press("Escape");
-    await expect(menu).toBeHidden();
+    await expect(panel).toBeHidden();
+    const menu = page.getByRole("menu");
 
     // A chat row's right-click menu, which opens at the pointer and can reach past the sidebar's edge.
     await hide();
