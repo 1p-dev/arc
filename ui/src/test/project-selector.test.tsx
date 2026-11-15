@@ -746,6 +746,30 @@ describe("ProjectSelector", () => {
     expect(newProject.parentElement!.querySelectorAll("button")).toHaveLength(1);
   });
 
+  it.each([
+    ["the desktop column", false, "text-sidebar-foreground"],
+    ["the phone's popover", true, "text-popover-foreground"],
+  ])(
+    "in %s, pins New project under the list, bold in the full text colour, with the raised shadow along its top (Frank, 2026-11-15)",
+    async (_where, phone, textTone) => {
+      viewport.phone = phone;
+      renderSelector();
+
+      fireEvent.click(getPickerTrigger("Client Launch"));
+      const newProject = await screen.findByRole("button", { name: "New project" });
+      const footer = screen.getByTestId("project-picker-footer");
+      // Out of the list's scroll, so it stays in sight however far the list scrolls.
+      expect(footer).toContainElement(newProject);
+      expect(newProject.closest("[cmdk-list]")).toBeNull();
+      // The raised tier's shadow, clipped to the footer's top edge, and a hairline there in
+      // light (dark's comes with the tier).
+      expect(footer).toHaveClass("shrink-0", "shadow-raised", "[clip-path:inset(-3rem_0_0_0)]", "border-t", "dark:border-t-0");
+      // Bold in the full text colour, the + with it, and a thumb's 44px on a phone.
+      expect(newProject).toHaveClass("font-semibold", textTone, "min-h-11");
+      expect(newProject.querySelector("svg")).not.toHaveClass("text-muted-foreground");
+    },
+  );
+
   it("exposes the full selected project name through the compact trigger", () => {
     const longName = "Project with a selected name longer than forty characters";
     state.value = {

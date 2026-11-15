@@ -3,7 +3,9 @@
  * members, the chat pages, Trash's count, the operator's card, the site's settings, today's usage, the resources
  * snapshot and the provider accounts are fixtures; everything else answers an empty object, which every reader of the
  * shell treats as "nothing yet". With `sharing`, one chat shares: `shares.list` answers one live share bound to it,
- * with a member and the join requests waiting, so its Share control shows red (the galleries' `shared=1`). Shared by `gallery-shell.tsx` (the desktop sidebar, the corner and the chat page) and
+ * with a member and the join requests waiting, so its Share control shows red (the galleries' `shared=1`). With
+ * `projects`, that many more projects follow the two, so the project picker's list scrolls (the galleries'
+ * `projects=<n>`). Shared by `gallery-shell.tsx` (the desktop sidebar, the corner and the chat page) and
  * `gallery-shell-phone.tsx` (the phone drawer's sidebar, `?drawer=1`).
  * Nothing here ships; it sits outside the app's entry graph.
  */
@@ -35,6 +37,23 @@ const PROJECTS = [
     defaultWorkspaceId: null,
   },
 ];
+
+/** Names for the extra projects of `projects=<n>`, numbered once the list runs out. */
+const EXTRA_PROJECT_NAMES = [
+  "Autumn catalogue", "Bakery fit-out", "Board pack", "Brand refresh", "Client onboarding", "Community garden",
+  "Conference 2027", "Customer interviews", "Grant application", "Hiring", "Insurance renewal", "Kitchen supplier",
+  "Lease review", "Newsletter", "Office move", "Podcast", "Pricing study", "Recipe book", "Shop window",
+  "Summer school", "Supplier audit", "Tax return", "Volunteer rota", "Website", "Wedding fair",
+];
+
+/** `count` more projects after the two, for a list long enough to scroll. */
+function extraProjects(count: number): typeof PROJECTS {
+  return Array.from({ length: count }, (_, index) => ({
+    ...PROJECTS[1],
+    id: `project-extra-${index + 1}`,
+    name: EXTRA_PROJECT_NAMES[index] ?? `Project ${index + 1}`,
+  }));
+}
 
 const AGENTS = [
   { id: "main", name: "Mai", identity: { name: "Mai" } },
@@ -145,7 +164,13 @@ function shareRowFor({ sessionKey, pendingRequests }: GallerySharing) {
 }
 
 /** What each read answers over the chat list `CHATS`; anything else is `{}`. */
-function answer(method: string, params: Record<string, unknown>, CHATS: ChatRow[], sharing: GallerySharing | null): unknown {
+function answer(
+  method: string,
+  params: Record<string, unknown>,
+  CHATS: ChatRow[],
+  sharing: GallerySharing | null,
+  projects: typeof PROJECTS,
+): unknown {
   switch (method) {
     case "shares.list":
       // Only the chat that shares has any; the store reads one chat at a time.
@@ -163,7 +188,7 @@ function answer(method: string, params: Record<string, unknown>, CHATS: ChatRow[
     case "agent.sandbox.list":
       return { sandboxed: [] };
     case "project.list":
-      return { projects: PROJECTS, pinnedProjectIds: [] };
+      return { projects, pinnedProjectIds: [] };
     case "project.members.list":
       return { entityIds: AGENTS.map((a) => a.id), linkedEntityIds: AGENTS.map((a) => a.id) };
     case "sidebar.chats.list": {
@@ -269,10 +294,11 @@ class FakeGateway {
   constructor(
     private readonly chats: ChatRow[],
     private readonly sharing: GallerySharing | null,
+    private readonly projects: typeof PROJECTS,
   ) {}
 
   async request(method: string, params: Record<string, unknown> = {}): Promise<ResponseFrame> {
-    return { type: "res", id: method, ok: true, payload: answer(method, params, this.chats, this.sharing) };
+    return { type: "res", id: method, ok: true, payload: answer(method, params, this.chats, this.sharing, this.projects) };
   }
 
   on(event: string, handler: (payload: unknown) => void): () => void {
@@ -299,9 +325,17 @@ class FakeGateway {
   }
 }
 
-/** A connected stand-in gateway; `chats: false` gives the empty chat list (the first-run look), `sharing` one chat that shares. */
+/**
+ * A connected stand-in gateway; `chats: false` gives the empty chat list (the first-run look), `sharing` one chat that
+ * shares, `projects` that many more projects after the two.
+ */
 export function createShellGateway(
-  { chats = true, sharing = null }: { chats?: boolean; sharing?: GallerySharing | null } = {},
+  { chats = true, sharing = null, projects = 0 }: { chats?: boolean; sharing?: GallerySharing | null; projects?: number } = {},
 ): GatewayClient {
-  return new FakeGateway(chats ? ALL_CHATS : [], sharing) as unknown as GatewayClient;
+  return new FakeGateway(chats ? ALL_CHATS : [], sharing, [...PROJECTS, ...extraProjects(projects)]) as unknown as GatewayClient;
+}
+
+/** The galleries' `projects=<n>`: how many more projects the gateway lists, up to 200. */
+export function galleryExtraProjects(params: URLSearchParams): number {
+  return Math.max(0, Math.min(200, Number(params.get("projects") ?? 0) || 0));
 }

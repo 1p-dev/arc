@@ -24,6 +24,7 @@
  *   `SidebarToggle`, the drawer's trigger, and `MobileSidebarDrawer` brings its left-edge swipe region and the real
  *   sidebar, read from the shell gallery's stand-in gateway (gallery-shell-gateway.ts). The gateway and the providers
  *   the sidebar reads are scoped to the drawer, so the thread keeps its own. Lane shell-swipe swipes it open and shut.
+ *   `projects=<n>` gives its project picker n more projects after the two, so the list scrolls.
  * - `app=installed`: `<html>` carries the installed app's class (lib/installed-app.ts, as main.tsx sets it), so
  *   index.css makes `#root` the fixed page it is in the installed app (#873).
  *
@@ -68,7 +69,7 @@ import { TrashActionProvider } from "../src/contexts/TrashActionContext";
 import { SidebarCollapseProvider } from "../src/contexts/SidebarCollapseContext";
 import { SiteAssistProvider } from "../src/site-assist/SiteAssistContext";
 import { INSTALLED_APP_CLASS } from "../src/lib/installed-app";
-import { createShellGateway } from "./gallery-shell-gateway";
+import { createShellGateway, galleryExtraProjects } from "./gallery-shell-gateway";
 import { ChatHeaderControls } from "../src/components/assistant-ui/thread/ChatHeaderControls";
 import { NewChatControls } from "../src/components/assistant-ui/thread/NewChatControls";
 import { GALLERY_SESSION_KEY, GalleryChat, createGalleryThreads, gallerySharing, publishGalleryCall } from "./gallery-shell-thread";
@@ -120,7 +121,7 @@ function CornerStandIn() {
   );
 }
 
-const drawerGateway = createShellGateway({ sharing: gallerySharing(params) });
+const drawerGateway = createShellGateway({ sharing: gallerySharing(params), projects: galleryExtraProjects(params) });
 const drawerQueryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
 /** The stand-in gateway and the providers the sidebar and the chat's controls read (the shell gallery's stack). */

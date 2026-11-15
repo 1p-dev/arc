@@ -51,6 +51,7 @@ import { CORNER_POPOVER_SIDE_OFFSET, HEADER_POPOVER_MARKER } from "@/lib/header-
 import { cn } from "@/lib/utils";
 import {
   SIDEBAR_PANEL_CMDK_SELECTED,
+  SIDEBAR_PANEL_HAIRLINE_BORDER,
   SIDEBAR_PANEL_HAIRLINE_TONE,
   SIDEBAR_PANEL_ROW_HOVER,
   SIDEBAR_PANEL_TONE,
@@ -87,8 +88,21 @@ const INLINE_PICKER_HAIRLINE = `mx-1.5 my-2 h-px ${SIDEBAR_PANEL_HAIRLINE_TONE}`
  */
 const CURRENT_ROW =
   "!bg-primary !text-primary-foreground data-[selected=true]:!bg-primary data-[selected=true]:!text-primary-foreground";
+/**
+ * The footer New project sits in: pinned under the list, out of its scroll, and lifted off the rows
+ * by the raised tier's shadow along its top edge alone (the clip cuts the rest; 3rem clears the
+ * tier's 32px glow), with a hairline along that edge. In dark the tier draws its own white hairline
+ * there, so the border is light's alone. It stands over the list's own positioned layer, so the
+ * shadow falls on the rows (Frank, 2026-11-15: it was easy to miss).
+ */
+const PICKER_FOOTER =
+  "relative z-10 shrink-0 border-t shadow-raised [clip-path:inset(-3rem_0_0_0)] dark:border-t-0";
+/**
+ * New project: the rows' size, bold in the full text colour. Its focus ring is drawn inside, as a
+ * sidebar row's is, since the footer's clip would cut one standing outside.
+ */
 const FOOTER_ROW =
-  "flex min-h-11 w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-[9px] text-left text-sm tracking-normal md:min-h-8";
+  "flex min-h-11 w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-[9px] text-left text-sm font-semibold tracking-normal focus-visible:outline-offset-[-2px] md:min-h-8";
 /**
  * The row in the sidebar's title row (B75): it fills the row after the
  * sidebar icon, the 26px avatar 4px inside its hover shape and the name 7px
@@ -581,28 +595,34 @@ export function ProjectSelector({
         </div>
       </Command>
 
-      {/* The footer under the filter menu's hairline: one plain row at the
-          rows' own size, its icon on their inset. Managing the current
-          project is the nav's Manage > Project and the rows' pencils. */}
+      {/* The footer, pinned under the list with the raised shadow and a
+          hairline along its top, the hairline in the picker's own divider
+          tone: one row at the rows' own size, its icon on their inset. Inline
+          it spans the panel's whole width, so its edge runs side to side.
+          Managing the current project is the nav's Manage > Project and the
+          rows' pencils. */}
       <div
-        className={cn("shrink-0", inline ? "pr-1" : "px-1.5 pb-1.5")}
+        data-testid="project-picker-footer"
+        className={cn(
+          PICKER_FOOTER,
+          inline ? cn("-ml-1 px-1 pt-1", SIDEBAR_PANEL_HAIRLINE_BORDER) : "border-input p-1.5",
+        )}
         onMouseEnter={() => setHighlightedProjectId("")}
       >
-        <div className={cn(hairline, "mt-0")} aria-hidden="true" />
         <button
           type="button"
           className={cn(
             FOOTER_ROW,
             inline
-              ? cn("px-[9px]", SIDEBAR_PANEL_ROW_HOVER)
-              : "px-2 hover:bg-accent",
+              ? cn("px-[9px] text-sidebar-foreground", SIDEBAR_PANEL_ROW_HOVER)
+              : "px-2 text-popover-foreground hover:bg-accent",
           )}
           onClick={() => {
             close();
             setCreateOpen(true);
           }}
         >
-          <Plus className="h-4 w-4 text-muted-foreground" />
+          <Plus className="h-4 w-4 shrink-0" strokeWidth={2.5} aria-hidden="true" />
           New project
         </button>
       </div>
