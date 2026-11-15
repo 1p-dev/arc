@@ -39,6 +39,12 @@ exports[`tool catalogue: the built-in mirror as data > advertises exactly the pi
     "parameters": null,
   },
   {
+    "description": "Compare texts by meaning with the instance's embedding model: rank items against a query, find near-duplicates, or get the vectors",
+    "label": null,
+    "name": "embeddings",
+    "parameters": null,
+  },
+  {
     "description": "Run shell commands (pty available for TTY-required CLIs)",
     "label": null,
     "name": "exec",
