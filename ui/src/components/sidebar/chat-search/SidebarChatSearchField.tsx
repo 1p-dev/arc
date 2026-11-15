@@ -1,6 +1,5 @@
 import { Search } from "lucide-react";
 import { useRef, type KeyboardEvent } from "react";
-import { SIDEBAR_PANEL_TONE } from "@/components/sidebar/panel-tone";
 import { cn } from "@/lib/utils";
 
 /** The field's accessible name: it has no placeholder (Frank, 2026-11-15: "no watermark"). */
@@ -34,10 +33,14 @@ export interface SidebarChatSearchFieldProps {
 }
 
 /**
- * The sidebar's chat search field, under the agent scope row (Frank, 2026-11-15): a 30px row on the pickers'
- * recessed tone with the rows' 9px corners, the search glyph where the rows keep their icon, no placeholder, and
- * the clear button at the right only while there is text. The keyboard ring is the house's (--focus-ring, 2px,
- * 1px off), drawn round the whole field rather than the bare input.
+ * The sidebar's chat search field, under the agent scope row (Frank, 2026-11-15): an input, not a row. Filled
+ * edge to edge it read as a selected chat (Frank, 2026-11-16: "by making it full width it looks like a selected
+ * item"), so it is a 30px field with the inputs' hairline (--input) on no fill and the inputs' 8px corners, inset
+ * to the column's text: its left edge on the rows' words and the section headings (17px in), its right edge on the
+ * right of the icon column (the filter's sliders, the pins). No placeholder, the search glyph inside its left
+ * edge, and the clear button at the right only while there is text. Focused, by pointer or keyboard, the hairline
+ * steps to the focus ring's mid-grey (4:1 or better on the sidebar in both themes) and nothing else: the 2px ring
+ * standing 1px off read as a heavy double outline (Frank, 2026-11-16: "ugly select thing is showing").
  */
 export function SidebarChatSearchField({ value, onChange, onClear, disabled = false }: SidebarChatSearchFieldProps) {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -54,16 +57,15 @@ export function SidebarChatSearchField({ value, onChange, onClear, disabled = fa
     onClear();
   };
   return (
-    <div data-sidebar-chat-search className="px-2 pb-0.5 pt-1">
+    <div data-sidebar-chat-search className="px-2 pb-1 pt-1">
       <label
         className={cn(
-          "relative flex h-[30px] cursor-text items-center gap-2.5 rounded-[9px] pl-[9px] pr-[3px] transition-colors",
-          SIDEBAR_PANEL_TONE,
-          "has-[input:focus-visible]:outline has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-1 has-[input:focus-visible]:outline-[hsl(var(--focus-ring))]",
+          "relative mx-[9px] flex h-[30px] cursor-text items-center gap-2 rounded-xl border border-input bg-transparent pl-2 pr-[2px] transition-colors",
+          "focus-within:border-[hsl(var(--focus-ring))]",
           disabled && "cursor-default",
         )}
       >
-        <Search className="h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
+        <Search className="h-3.5 w-3.5 shrink-0 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
         <input
           ref={inputRef}
           type="search"

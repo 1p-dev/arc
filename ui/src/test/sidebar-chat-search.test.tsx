@@ -32,9 +32,9 @@ vi.mock("@/gateway/hooks", () => ({
 import { SEARCH_QUERY_SETTLE_MS } from "@/components/shell/useShellSearch";
 import { SidebarChatSearch } from "@/components/sidebar/chat-search/SidebarChatSearch";
 import { SIDEBAR_CHAT_SEARCH_LABEL } from "@/components/sidebar/chat-search/SidebarChatSearchField";
+import { chatRowClassName } from "@/components/sidebar/recent-chats/ChatRow";
 import {
   SIDEBAR_SEARCH_MAX_CHATS,
-  highlightParts,
   sidebarChatSearchFilter,
   sidebarChatSearchRows,
 } from "@/components/sidebar/chat-search/chat-search-results";
@@ -118,12 +118,8 @@ describe("the sidebar's chat search results", () => {
     ];
     const rows = sidebarChatSearchRows(hits);
     expect(rows.map((row) => row.sessionKey)).toEqual(["agent:main:chat-2", "agent:main:chat-3"]);
-    expect(rows[0]).toMatchObject({ title: "Pottery studio timetable" });
-    expect(rows[0].snippet).toEqual([
-      { text: "the ", match: false },
-      { text: "studio", match: true },
-      { text: " opens at nine", match: false },
-    ]);
+    // The title alone, without the index's highlight (Frank, 2026-11-16: "title only").
+    expect(rows[0]).toEqual({ sessionKey: "agent:main:chat-2", title: "Pottery studio timetable" });
 
     const many = Array.from({ length: 40 }, (_, index) => [
       message(`a${index}`, `agent:main:chat-${index}`, `Chat ${index}`, "<mark>x</mark>"),
@@ -136,7 +132,7 @@ describe("the sidebar's chat search results", () => {
     expect(capped.map((row) => row.title)).toEqual(Array.from({ length: 15 }, (_, index) => `Chat ${index}`));
   });
 
-  it("drop the turns nobody sees, and read the index's text as words, never as markup", () => {
+  it("drop the turns nobody sees, and keep the index's highlight out of the title", () => {
     const kickoff = (id: string, key: string) =>
       hit({ id, type: "session_message", session_key: key, session_title: "Setup", body: withHiddenKickoff("set up"), _formatted: { body: `${withHiddenKickoff("<mark>set up</mark>")}` } });
     // A chat whose only hit is a turn the chat never shows is no result; one with another hit keeps that one.
@@ -146,11 +142,11 @@ describe("the sidebar's chat search results", () => {
       message("m1", "agent:main:both", "Setup", "we <mark>set up</mark> the printer"),
     ]);
     expect(rows.map((row) => row.sessionKey)).toEqual(["agent:main:both"]);
-    expect(rows[0].snippet?.map((part) => part.text).join("")).toBe("we set up the printer");
-    expect(highlightParts("<b>bold</b> and <mark><img src=x></mark>")).toEqual([
-      { text: "<b>bold</b> and ", match: false },
-      { text: "<img src=x>", match: true },
+    const titled = sidebarChatSearchRows([
+      hit({ id: "s", type: "session", source_id: "agent:main:x", session_title: "<b>Notes</b> on <mark>setup</mark>", title: "" }),
     ]);
+    // Only the index's own `<mark>` tags go; the chat's own words, `<b>` included, are drawn as text.
+    expect(titled[0].title).toBe("<b>Notes</b> on setup");
   });
 
   it("ask for chats only, narrowed to the one agent the agent row shows, or to none under All agents", () => {
@@ -247,17 +243,21 @@ describe("the sidebar's chat search", () => {
     render(<Column onOpen={onOpen} />);
     fireEvent.change(field(), { target: { value: "plan" } });
     await settle();
-    const rows = document.querySelectorAll<HTMLElement>("[data-sidebar-chat-search-row]");
+    const rows = [...document.querySelectorAll<HTMLElement>("[data-sidebar-chat-search-row]")];
     expect(rows).toHaveLength(15);
-    expect([...rows].map((row) => row.getAttribute("title"))).toEqual(Array.from({ length: 15 }, (_, index) => `Chat ${index}`));
-    // No "more from this chat", no sub-rows: one button per chat and nothing else to press.
+    const buttons = rows.map((row) => row.querySelector("button")!);
+    expect(buttons.map((button) => button.textContent)).toEqual(Array.from({ length: 15 }, (_, index) => `Chat ${index}`));
+    // No "more from this chat", no sub-rows, no second line: one button per chat, its title and nothing else.
     const results = document.querySelector<HTMLElement>("[data-sidebar-chat-search-results]")!;
     expect(results.querySelectorAll("button")).toHaveLength(15);
-    // The open chat's row reads as the list's open row does.
-    expect(rows[2]).toHaveAttribute("aria-current", "page");
+    // Drawn as the list draws a chat: the chat row's own classes, and the open chat's row as the list's open row.
+    expect(rows[0].className).toBe(chatRowClassName({ selectionMode: false, selectionDisabled: false, isSelected: false, isActive: false, isParent: false, isDragged: false }));
+    expect(rows[2].className).toBe(chatRowClassName({ selectionMode: false, selectionDisabled: false, isSelected: false, isActive: true, isParent: false, isDragged: false }));
+    expect(rows[2]).toHaveAttribute("data-sidebar-navigation-row");
+    expect(buttons[2]).toHaveAttribute("aria-current", "page");
 
-    fireEvent.click(rows[4]);
-    expect(onOpen).toHaveBeenCalledWith("agent:main:chat-4", rows[4]);
+    fireEvent.click(buttons[4]);
+    expect(onOpen).toHaveBeenCalledWith("agent:main:chat-4", buttons[4]);
     expect(field()).toHaveValue("plan");
     expect(document.querySelector("[data-sidebar-chat-search-results]")).not.toBeNull();
   });
@@ -304,17 +304,37 @@ describe("the sidebar's chat search", () => {
     expect(scroller.scrollTop).toBe(120);
   });
 
-  it("waits under the agent switcher's list while it is open, and comes back when it closes", async () => {
+  it("hides under the agent switcher's list, field and results, in the render that opens it, and comes back with its text", async () => {
+    // Frank, 2026-11-16: "when i select all agents it should cover the search as well (the agents results)".
     vi.useFakeTimers();
-    const { rerender } = render(<Column />);
+    gateway.hits = [message("g1", "agent:main:chat-7", "Garden plan", "raised <mark>garden</mark> beds")];
+    const commits: string[] = [];
+    const onCommit = () => {
+      const fieldShown = !document.querySelector("[data-sidebar-chat-search-field-slot]")!.classList.contains("hidden");
+      const panel = document.querySelector("[data-sidebar-chat-search-panel]");
+      const results = Boolean(panel) && !panel!.classList.contains("hidden");
+      const picker = screen.getByTestId("list").textContent === "agent list" && !listHidden();
+      commits.push(`${fieldShown ? "field" : "no field"}, ${results ? "results" : "no results"}, ${picker ? "picker" : "no picker"}`);
+    };
+    const tree = (pickingAgent: boolean) => (
+      <Profiler id="sidebar" onRender={onCommit}>
+        <Column pickingAgent={pickingAgent} />
+      </Profiler>
+    );
+    const { rerender } = render(tree(false));
     fireEvent.change(field(), { target: { value: "garden" } });
-    rerender(<Column pickingAgent />);
-    expect(listHidden()).toBe(false);
-    expect(screen.getByTestId("list")).toHaveTextContent("agent list");
-    expect(document.querySelector("[data-sidebar-chat-search-panel]")).toHaveClass("hidden");
-    rerender(<Column pickingAgent={false} />);
-    expect(listHidden()).toBe(true);
-    expect(document.querySelector("[data-sidebar-chat-search-panel]")).toHaveClass("contents");
+    await settle();
+    expect(commits.at(-1)).toBe("field, results, no picker");
+
+    const opened = commits.length;
+    rerender(tree(true));
+    expect(commits.slice(opened)).toEqual(["no field, no results, picker"]);
+
+    const closed = commits.length;
+    rerender(tree(false));
+    expect(commits.slice(closed)).toEqual(["field, results, no picker"]);
+    expect(field()).toHaveValue("garden");
+    expect(document.querySelectorAll("[data-sidebar-chat-search-row]")).toHaveLength(1);
   });
 });
 

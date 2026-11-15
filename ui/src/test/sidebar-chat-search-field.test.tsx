@@ -34,6 +34,19 @@ describe("the sidebar's chat search field", () => {
     expect(screen.queryByRole("button", { name: "Clear search" })).toBeNull();
   });
 
+  it("reads as an input, not a selected row, and focus only steps its hairline (Frank, 2026-11-16)", () => {
+    // "by making it full width it looks like a selected item", and "ugly select thing is showing" on focus.
+    render(<Field />);
+    const box = screen.getByRole("searchbox", { name: SIDEBAR_CHAT_SEARCH_LABEL }).closest("label")!;
+    const classes = box.className.split(/\s+/);
+    // The inputs' hairline on no fill, 30px, the inputs' corners, inset to the rows' words and the icon column.
+    expect(classes).toEqual(expect.arrayContaining(["border", "border-input", "bg-transparent", "h-[30px]", "rounded-xl", "mx-[9px]"]));
+    expect(classes.some((name) => name.startsWith("bg-sidebar") || name.includes("color-mix"))).toBe(false);
+    // Focus: the hairline takes the focus ring's grey; no outline, no ring, no offset.
+    expect(classes).toContain("focus-within:border-[hsl(var(--focus-ring))]");
+    expect(classes.some((name) => /^(?:[\w-]+:)*-?(?:outline|ring|shadow)/.test(name))).toBe(false);
+  });
+
   it("shows the filled clear circle once there is text, and the circle empties it and keeps the caret", () => {
     const onClear = vi.fn();
     render(<Field onClear={onClear} />);

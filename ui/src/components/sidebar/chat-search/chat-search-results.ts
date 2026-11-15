@@ -7,8 +7,8 @@ import { groupSearchHits } from "@/lib/search-hit-groups";
 /**
  * What the sidebar's chat search asks for and what it draws (Frank, 2026-11-15): the /search page's search, chats
  * only, one row per chat in the search's own order, at most fifteen, with no "more from this chat", no related
- * items and no sub-links. The fold is the Search page's (`groupSearchHits`); this keeps each chat's head and drops
- * the rest.
+ * items and no sub-links, each row the chat's title alone as the list draws it (Frank, 2026-11-16: "i dont want the
+ * sub line, just show them like we show normal chats"). The fold is the Search page's (`groupSearchHits`).
  */
 
 /** The most chats the panel shows (Frank, 2026-11-15: "we'll show max 15 results"). */
@@ -41,35 +41,11 @@ export function sidebarChatSearchFilter(agentId: string | null): string {
   return `(${CHAT_TYPES_FILTER}) AND (agent_id = ${JSON.stringify(agentId)})`;
 }
 
-/** A run of a hit's text: the words the search matched (`<mark>` in the index's highlight) and the rest. */
-export interface HighlightPart {
-  text: string;
-  match: boolean;
-}
-
-/**
- * Splits the index's highlighted text into runs. The index marks matches with literal `<mark>` and `</mark>` and
- * leaves everything else as the chat's own words, `<` included, so nothing else is read as markup: the runs are
- * drawn as text, never as HTML.
- */
-export function highlightParts(formatted: string): HighlightPart[] {
-  const parts: HighlightPart[] = [];
-  let match = false;
-  for (const piece of formatted.split(/(<mark>|<\/mark>)/)) {
-    if (piece === "<mark>") match = true;
-    else if (piece === "</mark>") match = false;
-    else if (piece) parts.push({ text: piece, match });
-  }
-  return parts;
-}
-
 /** One chat in the panel. */
 export interface SidebarChatSearchRow {
   sessionKey: string;
   /** The chat's title as the index has it, without highlight. */
   title: string;
-  /** The best matching message's words, with the matched ones marked; null when only the title matched. */
-  snippet: HighlightPart[] | null;
 }
 
 const CHAT_HIT_TYPES: ReadonlySet<string> = new Set(["session", "session_message", "compaction_report"]);
@@ -81,6 +57,7 @@ function isHiddenTurn(hit: SearchHit): boolean {
   return isHiddenKickoffMessage(body) || isForgeBootstrapMessage(body);
 }
 
+/** The index marks matches with literal `<mark>` tags in otherwise plain text; a title is drawn without them. */
 function plain(text: string | undefined): string {
   return (text ?? "").replace(/<\/?mark>/g, "");
 }
@@ -90,17 +67,8 @@ function titleOf(hits: readonly SearchHit[]): string {
   return chatTitleOrDefault(...hits.map((hit) => plain(hit.session_title)), ...hits.map((hit) => plain(hit.title)));
 }
 
-function snippetOf(hits: readonly SearchHit[]): HighlightPart[] | null {
-  for (const hit of hits) {
-    if (hit.type === "session") continue;
-    const formatted = (hit._formatted?.body ?? hit.body ?? "").replace(/\s+/g, " ").trim();
-    if (formatted) return highlightParts(formatted);
-  }
-  return null;
-}
-
 /**
- * The panel's rows: one per chat, the chat placed where its best hit ranked, its snippet from its best message.
+ * The panel's rows: one per chat, the chat placed where its best hit ranked.
  * Hits outside a chat, and turns nobody sees, are dropped; a chat whose every hit was such a turn goes with them.
  * Keys that differ only in case are one chat, as the sidebar's rows compare them.
  */
@@ -114,7 +82,7 @@ export function sidebarChatSearchRows(hits: readonly SearchHit[]): SidebarChatSe
     const folded = sessionKey.toLowerCase();
     if (seen.has(folded)) continue;
     seen.add(folded);
-    rows.push({ sessionKey, title: titleOf(group.hits), snippet: snippetOf(group.hits) });
+    rows.push({ sessionKey, title: titleOf(group.hits) });
     if (rows.length === SIDEBAR_SEARCH_MAX_CHATS) break;
   }
   return rows;

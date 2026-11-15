@@ -8,8 +8,10 @@ export interface SidebarChatSearchProps extends Omit<SidebarChatSearchResultsPro
   /** The field greys while the list is in selection mode, as the agent switcher does. */
   disabled?: boolean;
   /**
-   * The agent switcher's list is open in the chat list's place: it shows, and the results wait under it, so a pick
-   * there scopes the search the field already holds.
+   * The agent switcher's list is open in the chat list's place: it covers the field and the results as well
+   * (Frank, 2026-11-16: "when i select all agents it should cover the search as well"), in the render that opens
+   * it. Both wait, hidden, with their text, and come back as it closes, so a pick there scopes the search the field
+   * already holds.
    */
   pickingAgent: boolean;
   /**
@@ -86,7 +88,9 @@ export function SidebarChatSearch({
   if (!enabled) return <>{children}</>;
   return (
     <>
-      <SidebarChatSearchField value={value} onChange={change} onClear={clear} disabled={disabled} />
+      <div data-sidebar-chat-search-field-slot className={pickingAgent ? "hidden" : "contents"}>
+        <SidebarChatSearchField value={value} onChange={change} onClear={clear} disabled={disabled} />
+      </div>
       {open ? (
         <div data-sidebar-chat-search-panel className={pickingAgent ? "hidden" : "contents"}>
           <SidebarChatSearchResults query={value} {...results} />
