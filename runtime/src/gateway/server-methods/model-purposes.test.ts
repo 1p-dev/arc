@@ -20,7 +20,7 @@ import {
   VOICE_CALL_PROVIDERS,
   VOICE_TUNNEL_CAPABILITY_TEXT_TO_DIALOGUE,
 } from "../../canon/voice-speech-models.js";
-import { curatedJudgementOptInRefs } from "../../catalog/curated-models.js";
+import { curatedJudgementOptInRefs, curatedRowsForProvider } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { BUNDLED_MEDIA_UNDERSTANDING_PROVIDERS } from "../../media-understanding/bundled-providers.js";
 import type { MediaUnderstandingProvider } from "../../media-understanding/types.js";
@@ -699,6 +699,30 @@ describe("models.purposes", () => {
       const cfg = { messages: { tts: { microsoft: { enabled: false } } } } as PlayerOneConfig;
       const lists = modelPurposesPayload(deps({ cfg, speechProviders: speechPlugins })).purposes.speech.lists;
       expect(lists?.routable.at(-1)).toMatchObject({ key: "microsoft", usable: false });
+    });
+  });
+
+  // Roll 60 on mai, 2026-11-15: Turned off on Image Models showed `openai/gpt-5.4-image-2`, a raw id, because the
+  // Generation list's providers were built from its two lists without the rows turned off.
+  describe("the rows turned off", () => {
+    it("are named as the lists' rows are, and kept when every row of their provider is off", () => {
+      const [first, second] = curatedRowsForProvider(IMAGE);
+      const keys = [first, second].map((row) => `${IMAGE}/${row.id}`);
+      const generation = (off: string[]) =>
+        modelPurposesPayload(
+          deps({
+            imageGenerationOrder: () =>
+              resolveKindOrder({
+                kind: "image-generation",
+                rows: keys.map((key) => ({ key, provider: IMAGE })),
+                stored: { routable: [], notRoutable: [], off },
+                facts: { providerOrder: [] },
+              }),
+            imageGenerationAccess: () => ({ ok: true }),
+          }),
+        ).purposes["image-generation"].lists;
+      expect(generation([keys[1]])?.off.map((row) => row.name)).toEqual([second.name]);
+      expect(generation(keys)?.off.map((row) => row.name)).toEqual([first.name, second.name]);
     });
   });
 

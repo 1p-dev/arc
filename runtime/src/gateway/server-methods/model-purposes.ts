@@ -667,9 +667,12 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
       },
     });
   const imageGenerationChoice = splitRef(imageGenerationOrder.placedFirst?.key);
-  const generationRows = [...imageGenerationOrder.routable, ...imageGenerationOrder.notRoutable].map(
-    (state) => state.row,
-  );
+  // The rows turned off too, so Turned off names each model as the lists do, and keeps a provider all of whose rows are off.
+  const generationRows = [
+    ...imageGenerationOrder.routable,
+    ...imageGenerationOrder.notRoutable,
+    ...imageGenerationOrder.off,
+  ].map((state) => state.row);
   const generationDefaults = new Map(
     curatedImageGenerationChain().map((ref) => [ref.slice(0, ref.indexOf("/")), ref.slice(ref.indexOf("/") + 1)]),
   );
@@ -791,7 +794,7 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
   });
   // A model the operator wrote by hand (Ollama, a custom connection) has no catalogue rows: it is a
   // provider with the one row it was placed as.
-  const handWritten = [...embeddingOrder.routable, ...embeddingOrder.notRoutable]
+  const handWritten = [...embeddingOrder.routable, ...embeddingOrder.notRoutable, ...embeddingOrder.off]
     .map((state) => state.row)
     .filter((row) => !embeddingProviders.some((entry) => entry.provider === row.provider))
     .map((row): PurposeProvider => {
@@ -831,7 +834,7 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
         deps.isSwitchedOff(provider) ? "switched-off" : deps.hasProviderAuth(provider) ? undefined : "not-connected",
     });
   const pdfProviders = [
-    ...new Set([...pdfOrder.routable, ...pdfOrder.notRoutable].map((state) => state.row.provider)),
+    ...new Set([...pdfOrder.routable, ...pdfOrder.notRoutable, ...pdfOrder.off].map((state) => state.row.provider)),
   ].map((provider): PurposeProvider => {
     const usable = deps.isSwitchedOff(provider)
       ? { usable: false, reason: "switched-off" as const }
