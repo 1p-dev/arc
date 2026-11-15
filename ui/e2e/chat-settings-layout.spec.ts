@@ -138,12 +138,14 @@ test.describe("on a desktop", () => {
     near(tabs[0].x - areas.x, 12, "pages' inset from the area choice");
     near(areas.x + areas.width, tabs[0].x + tabs[0].width, "area choice's and pages' right edge");
 
-    // This chat's four pages under their two titles: the sidebar's 34px rows, one left edge, one width, 2px apart in
-    // a section, a title between the sections, and the titles on the rows' text inset, never pressed.
-    expect(await dialog.getByRole("tab").allTextContents()).toEqual(["Settings", "History", "Pinned", "Add"]);
+    // This chat's five rows: four pages under their two titles and Messages, a section of one page, which stands
+    // alone as one item with no title. The sidebar's 34px rows, one left edge and one width for the titled pages, 2px
+    // apart in a section, a title between the sections, and the titles on the rows' text inset, never pressed.
+    expect(await dialog.getByRole("tab").allTextContents()).toEqual(["Settings", "History", "Pinned", "Add", "Messages"]);
     for (const tab of tabs) near(tab.height, 34, "tab height");
-    sameValue(tabs.map((tab) => tab.x), "tab left edge");
-    sameValue(tabs.map((tab) => tab.width), "tab width");
+    const titled = tabs.slice(0, 4);
+    sameValue(titled.map((tab) => tab.x), "titled pages' left edge");
+    sameValue(titled.map((tab) => tab.width), "titled pages' width");
     near(tabs[1].y - (tabs[0].y + tabs[0].height), 2, "gap between pages of a section");
     const titles = dialog.locator("[data-chat-settings-section-title]");
     expect(await titles.allTextContents()).toEqual(["Compaction", "Pinned items"]);
@@ -152,6 +154,12 @@ test.describe("on a desktop", () => {
     expect(second.y).toBeGreaterThan(tabs[1].y + tabs[1].height);
     expect(second.y + second.height).toBeLessThanOrEqual(tabs[2].y + 1);
     expect(await titles.first().evaluate((element) => element.closest("button, [role=tab]"))).toBeNull();
+    // Messages has no title over it and no sub-list inset: its row starts where the titles do, ends where the other
+    // rows end, and stands apart from Pinned items' pages as a title would set it.
+    const messages = tabs[4];
+    near(messages.x, tabs[0].x - 12, "Messages' left edge, the titles'");
+    near(messages.x + messages.width, tabs[0].x + tabs[0].width, "Messages' right edge");
+    expect(messages.y, "Messages stands apart from Pinned items").toBeGreaterThan(tabs[3].y + tabs[3].height + 2);
 
     // The pane's title is the page's place (the section, then the page), level with the close button.
     const title = await box(dialog.locator("[data-chat-settings-pane-title]"));
@@ -328,15 +336,15 @@ test.describe("on a phone", () => {
     near(areas.width, 390 - 32, "area choice's width");
 
     // A row per section, its title as the row's label at the left, its tabs beside it on one line; every page in
-    // view, none off the sheet's edge.
+    // view, none off the sheet's edge. Messages is a third row, one tab with no title, its tab at the others' edge.
     const rows = dialog.locator("[data-chat-settings-section]");
-    await expect(rows).toHaveCount(2);
+    await expect(rows).toHaveCount(3);
     const rowTitles = await boxes(dialog.locator("[data-chat-settings-section-title]"));
     sameValue(rowTitles.map((row) => row.x), "row label's left edge");
     expect(rowTitles[1].y).toBeGreaterThan(rowTitles[0].y);
-    for (let index = 0; index < 2; index += 1) {
+    for (let index = 0; index < 3; index += 1) {
       const tabs = await boxes(rows.nth(index).getByRole("tab"));
-      expect(tabs).toHaveLength(2);
+      expect(tabs).toHaveLength(index < 2 ? 2 : 1);
       sameValue(tabs.map((tab) => tab.y), "a section's tabs on one line");
       for (const tab of tabs) {
         expect(tab.height, "a tab is a 44px touch target").toBeGreaterThanOrEqual(44);
@@ -344,8 +352,8 @@ test.describe("on a phone", () => {
         expect(tab.x).toBeGreaterThan(rowTitles[0].x + rowTitles[0].width);
       }
     }
-    const firsts = await Promise.all([0, 1].map((index) => box(rows.nth(index).getByRole("tab").first())));
-    near(firsts[0].x, firsts[1].x, "every row's tabs start at one edge");
+    const firsts = await Promise.all([0, 1, 2].map((index) => box(rows.nth(index).getByRole("tab").first())));
+    sameValue(firsts.map((first) => first.x), "every row's tabs start at one edge");
     // The sheet's title is a page heading, above the 16px groups of the page under it.
     const sizes = await dialog.evaluate((element) => ({
       title: parseFloat(getComputedStyle(element.querySelector("h2")!).fontSize),
