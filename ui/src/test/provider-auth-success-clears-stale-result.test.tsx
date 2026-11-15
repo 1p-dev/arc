@@ -199,6 +199,7 @@ describe("ProvidersSection credential changes", () => {
     expect(await screen.findByText("ChatGPT sign-in expired")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Add an account" }));
+    fireEvent.click(await screen.findByRole("button", { name: "ChatGPT Subscription" }));
     fireEvent.click(await screen.findByRole("button", { name: "Complete provider sign-in" }));
 
     await waitFor(() => {

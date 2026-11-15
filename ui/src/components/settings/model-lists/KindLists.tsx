@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
 import { toast } from "sonner";
+import { AddProviderButton } from "@/components/add-account/AddProviderButton";
 import { BillingConfirmDialog } from "@/components/routing-list/BillingConfirmDialog";
 import { RoutingList } from "@/components/routing-list/RoutingList";
 import type { RoutingMove, RoutingRow } from "@/components/routing-list/types";
@@ -15,7 +15,7 @@ import {
 } from "@/gateway/kindLists";
 import type { PurposeListRow, PurposeLists } from "@/gateway/modelPurposesApi";
 import { writeForMove } from "./kind-moves";
-import { hasAccount, PROVIDERS_PATH, rowBilling, servingRows, shownListRows, toRoutingRow } from "./kind-rows";
+import { hasAccount, rowBilling, servingRows, shownListRows, toRoutingRow } from "./kind-rows";
 import { listRowProviderTitle, saveErrorText } from "./purposes";
 import { RightNow } from "./RightNow";
 
@@ -25,7 +25,8 @@ import { RightNow } from "./RightNow";
  * Models' list, with the line between what is used automatically and what is
  * used only when picked. The rows and their places are the runtime's answer
  * (`models.purposes`); a row whose provider was never connected is not drawn,
- * and "Add an account" sits under the list instead.
+ * and the kind's "Add a ... provider" sits under the list instead, opening the
+ * Add an account dialog on the kind's group (`AddProviderButton`).
  *
  * A move writes the kind's ORDER or one model's SWITCH, never both lists whole
  * (`kind-moves.ts`). Anything that can add to a bill asks once first. A bound
@@ -141,9 +142,7 @@ export function KindLists(props: Props) {
     anyHidden || shown.length === 0 ? (
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm text-muted-foreground" data-add-provider>
         <p>More models come with providers you have not connected.</p>
-        <Button asChild variant="secondary" size="sm" className="[@media(pointer:coarse)]:min-h-11">
-          <Link to={PROVIDERS_PATH}>Add an account</Link>
-        </Button>
+        <AddProviderButton kind={kind} onChanged={() => void refresh()} />
       </div>
     ) : undefined;
 

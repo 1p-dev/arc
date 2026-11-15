@@ -15,19 +15,14 @@ import {
 } from "@/gateway/providerUsage";
 import { useProviderCooldowns, useProviderHealth, useProviderUsage } from "@/gateway/jobsApi";
 import { ProviderDetailModal } from "@/components/ProviderDetailModal";
-import { ProviderSetupScreen, type ProviderConnected } from "@/components/setup/ProviderSetupScreen";
+import { AddAccountDialog, type AddAccountOpening } from "@/components/add-account/AddAccountDialog";
+import { setupIdForProvider } from "@/components/setup/provider-defs";
+import { providerDisplayName } from "@/lib/provider-display";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { usageBarColor } from "@/components/UsageBar";
 import { AccountKindLabel } from "@/components/AccountKindLabel";
 import { BillingChip } from "@/components/routing-list/BillingChip";
 import { AccountRowName } from "@/components/settings/AccountRowName";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { UpdateRoutingButton } from "@/components/settings/UpdateRoutingButton";
@@ -38,7 +33,6 @@ import { planReorder, type OrderWrite } from "@/lib/providerAccountLists";
 import { Notice, NoticeText } from "@/components/ui/notice";
 import { AccountUsedForPanel, SummaryWithChevron } from "@/components/settings/used-for/AccountUsedForPanel";
 import { groupUsedFor, usedForSummary } from "@/components/settings/used-for/usedForWords";
-import { AddProviderLastStep } from "@/components/settings/used-for/AddProviderLastStep";
 import { ProvidersBillLine } from "@/components/settings/used-for/ProvidersBillLine";
 import { kindsWithNothingAutomatic } from "@/components/settings/used-for/quietKinds";
 import {
@@ -251,61 +245,6 @@ export function formatCooldownRemaining(until: number, now: number = Date.now())
 // Display helpers
 // ---------------------------------------------------------------------------
 
-const PROVIDER_DISPLAY: Record<string, { name: string; color: string }> = {
-  // Names only: whether an account is an API key or a subscription is its own
-  // fact, shown beside the name by AccountKindLabel. "Claude Subscription"
-  // named an Anthropic API-key account a subscription.
-  anthropic: { name: "Claude", color: "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))]" },
-  "openai-codex": { name: "ChatGPT", color: "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))]" },
-  openai: { name: "OpenAI", color: "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))]" },
-  openrouter: { name: "OpenRouter", color: "bg-brand-icon/12 text-brand-icon" },
-  gemini: { name: "Google Gemini", color: "bg-blue-500/10 text-blue-600" },
-  google: { name: "Google", color: "bg-blue-500/10 text-blue-600" },
-  "google-vertex": { name: "Google Vertex", color: "bg-blue-500/10 text-blue-600" },
-  mistral: { name: "Mistral", color: "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))]" },
-  cohere: { name: "Cohere", color: "bg-pink-500/10 text-pink-600" },
-  together: { name: "Together", color: "bg-cyan-500/10 text-cyan-600" },
-  deepseek: { name: "DeepSeek", color: "bg-indigo-500/10 text-indigo-600" },
-  groq: { name: "Groq", color: "bg-destructive/12 text-destructive" },
-  perplexity: { name: "Perplexity", color: "bg-teal-500/10 text-teal-600" },
-  xai: { name: "xAI", color: "bg-neutral-500/10 text-neutral-600" },
-  "cloud-ollama": { name: "Ollama Cloud", color: "bg-[hsl(var(--status-running)/0.12)] text-[hsl(var(--status-running))]" },
-  fal: { name: "fal (image generation)", color: "bg-sky-500/10 text-sky-600" },
-  typesafe: { name: "TypeSafe (decision models)", color: "bg-emerald-500/10 text-emerald-600" },
-  voyage: { name: "Voyage AI (embedding models)", color: "bg-neutral-500/10 text-neutral-600" },
-  kimi: { name: "Kimi Code", color: "bg-teal-500/10 text-teal-600" },
-  "kimi-code": { name: "Kimi Code", color: "bg-teal-500/10 text-teal-600" },
-  "kimi-coding": { name: "Kimi Code", color: "bg-teal-500/10 text-teal-600" },
-  moonshot: { name: "Kimi API", color: "bg-teal-500/10 text-teal-600" },
-  "amazon-bedrock": { name: "Amazon Bedrock", color: "bg-orange-500/10 text-orange-600" },
-  // Transcription-only (no chat models): voice notes and audio files are transcribed on its connection.
-  deepgram: { name: "Deepgram", color: "bg-neutral-500/10 text-neutral-600" },
-  // Voice-only (no chat models): live calls, spoken replies and voice notes run on its connection.
-  elevenlabs: { name: "ElevenLabs", color: "bg-neutral-500/10 text-neutral-600" },
-  // Search-only (no chat models): web search runs on their connection.
-  brave: { name: "Brave Search", color: "bg-orange-500/10 text-orange-600" },
-  exa: { name: "Exa", color: "bg-indigo-500/10 text-indigo-600" },
-  tavily: { name: "Tavily", color: "bg-sky-500/10 text-sky-600" },
-  firecrawl: { name: "Firecrawl", color: "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))]" },
-};
-
-/** Map from ProviderInfo.provider to ProviderSetupScreen's ProviderDef id. */
-const PROVIDER_TO_SETUP_ID: Record<string, string> = {
-  anthropic: "claude-code",
-  "openai-codex": "codex",
-  openrouter: "openrouter",
-  openai: "openai-api",
-  gemini: "google-api",
-  google: "google-api",
-  xai: "xai-api",
-  fal: "fal",
-  typesafe: "typesafe",
-  kimi: "kimi",
-  "kimi-code": "kimi",
-  "kimi-coding": "kimi",
-  moonshot: "moonshot",
-};
-
 /** Subsidised subscriptions surfaced as one-tap chips in the empty state --
  *  the same four the cost warning calls out. `logo` is the ProviderLogo key;
  *  `setupId` is the ProviderSetupScreen def to open. */
@@ -318,30 +257,11 @@ const QUICK_ADD_PROVIDERS: { setupId: string; name: string; logo: string }[] = [
 
 const PROVIDER_REFRESH_DEBOUNCE_MS = 150;
 
-/** Pick the setup-screen def for re-authenticating an existing credential. The
- *  `xai` provider key is shared by the OAuth subscription def ("xai") and the
- *  API-key def ("xai-api"), so choose by credential type -- otherwise a
- *  SuperGrok/OAuth xAI provider would re-auth through the API-key flow. */
-/**
- * The setup card to reopen for an account. A generic catalogue card's id IS
- * its provider's id, and so is Z.AI's hand-written one, so a provider the
- * table does not name reopens under its own id; the setup screen falls back to
- * the chooser when no card has it.
- */
-export function setupIdForProvider(info: Pick<ProviderInfo, "provider" | "type">): string {
-  if (info.provider === "xai") return info.type === "api_key" ? "xai-api" : "xai";
-  return PROVIDER_TO_SETUP_ID[info.provider] ?? info.provider;
-}
-
 /** Credential-compatible aliases, tried only when the exact provider has no models. */
 const PROVIDER_FALLBACKS: Record<string, string[]> = {
   google: ["gemini"],
   gemini: ["google"],
 };
-
-export function providerDisplayName(provider: string): string {
-  return PROVIDER_DISPLAY[provider]?.name ?? provider;
-}
 
 /** Keep manual OAuth refresh account-scoped. Provider alone is ambiguous once
  *  more than one subscription of the same provider is connected. */
@@ -606,18 +526,10 @@ export function ProvidersSection({
   const [migrating, setMigrating] = useState<string | null>(null);
   // The env row whose Migrate is asking the data terms question first.
   const [migrateAsk, setMigrateAsk] = useState<ProviderInfo | null>(null);
-  const [modalProviderId, setModalProviderId] = useState<string | undefined>(undefined);
-  // Reconnect intent (#485): the profile row the flow was initiated from.
-  const [modalProfileId, setModalProfileId] = useState<string | undefined>(undefined);
-  const [showModal, setShowModal] = useState(false);
-  // Why the operator is being asked to sign in (a refresh the provider refused).
-  const [modalNotice, setModalNotice] = useState<string | undefined>(undefined);
-  // A sign-in's finishing call is in flight: the dialog stays open, or its
-  // answer would reach nobody.
-  const [modalBusy, setModalBusy] = useState(false);
-  const modalReturnFocusRef = useRef<HTMLElement | null>(null);
-  // Display name of the provider picked inside the add-modal, for its title.
-  const [addingName, setAddingName] = useState<string | null>(null);
+  // The Add an account dialog: open, and what it opens on (the chooser, a card's
+  // connect step with a reconnect's account and why, or an account's last step).
+  const [addOpen, setAddOpen] = useState(false);
+  const [addOpening, setAddOpening] = useState<AddAccountOpening>({ step: "choose" });
   const [testResults, setTestResults] = useState<Record<string, TestResult>>({});
   // Raw provider error strings, folded away by default. They are the text a
   // support thread needs and the text nobody reading the page wants: keeping
@@ -697,8 +609,6 @@ export function ProvidersSection({
       return null;
     }
   });
-  // The last step of adding an account, in the Add an account dialog.
-  const [lastStep, setLastStep] = useState<{ profileId: string; name: string } | null>(null);
   const purposes = useModelPurposes();
 
   const fetchProviders = useCallback(async () => {
@@ -1230,15 +1140,11 @@ export function ProvidersSection({
     }
   }, [gw]);
 
+  // `providerId` opens that card's connect step; a reconnect names the account and, when a refresh fell back to
+  // a sign-in, why.
   const openModal = useCallback((providerId?: string, profileId?: string, notice?: string) => {
-    modalReturnFocusRef.current = document.activeElement instanceof HTMLElement
-      ? document.activeElement
-      : null;
-    setLastStep(null);
-    setModalProviderId(providerId);
-    setModalProfileId(profileId);
-    setModalNotice(notice);
-    setShowModal(true);
+    setAddOpening(providerId ? { step: "connect", providerId, profileId, notice } : { step: "choose" });
+    setAddOpen(true);
   }, []);
 
   // The page title's own "Add an account" button (Settings.tsx's PageHeader
@@ -1254,27 +1160,10 @@ export function ProvidersSection({
   useRegisterProviderAddTrigger(addProviderTrigger);
   useRegisterAccountCount(embedded || loading || accountRows.length === 0 ? null : accountRows.length);
 
-  // The row of an account whose last step was closed early offers it again,
-  // in the same dialog.
+  // The row of an account whose last step was closed early offers it again, in the same dialog.
   const openStep = useCallback((p: ProviderInfo) => {
-    modalReturnFocusRef.current = document.activeElement instanceof HTMLElement
-      ? document.activeElement
-      : null;
-    setModalProviderId(undefined);
-    setModalProfileId(undefined);
-    setModalNotice(undefined);
-    setLastStep({ profileId: p.id, name: accountName(p) });
-    setShowModal(true);
-  }, []);
-
-  // The last step stays in the dialog while it closes, so the chooser never
-  // flashes in its place; opening the dialog again sets what it shows.
-  const closeModal = useCallback(() => {
-    setShowModal(false);
-    setModalProviderId(undefined);
-    setModalProfileId(undefined);
-    setModalNotice(undefined);
-    setAddingName(null);
+    setAddOpening({ step: "used-for", profileId: p.id, accountName: accountName(p) });
+    setAddOpen(true);
   }, []);
 
   const [refreshing, setRefreshing] = useState<string | null>(null);
@@ -1361,47 +1250,19 @@ export function ProvidersSection({
     if (onProviderAdded) setTimeout(onProviderAdded, 2000);
   }, [onProviderAdded]);
 
-  // The setup screen hands its result over after a short pause, by which time
-  // the operator may have closed the dialog: then there is no step to show, and
-  // the account's row offers it.
-  const showModalRef = useRef(showModal);
-  showModalRef.current = showModal;
-  const handleAddSuccess = useCallback(
-    (connected?: ProviderConnected) => {
-      modelsRef.current = null;
-      // Provider tests are point-in-time results tied to the old credential.
-      // OAuth reconnect can replace a credential without remounting this page,
-      // so discard those results at the same boundary as the usage/account
-      // snapshots. Otherwise the old structured auth error remains visible even
-      // though the newly issued credential is already working.
-      setTestResults({});
-      setRefreshMsg({});
-      // A new account ends with what it will be used for (routing experience,
-      // section 05). A reconnect of the same account keeps the places it has;
-      // if its last step is still open, its row offers it.
-      if (!showModalRef.current) {
-        announceAdded();
-        return;
-      }
-      if (connected?.profileId && connected.profileId !== modalProfileId) {
-        const provider = connected.profileId.split(":")[0] ?? connected.profileId;
-        setLastStep({
-          profileId: connected.profileId,
-          name: accountName({ provider }),
-        });
-        return;
-      }
-      closeModal();
-      announceAdded();
-    },
-    [announceAdded, closeModal, modalProfileId],
-  );
-
-  const finishLastStep = useCallback(() => {
-    closeModal();
+  // A connect or a sign-in went through: the dialog moves on to the last step
+  // itself, and the page reads its accounts again.
+  const handleConnected = useCallback(() => {
+    modelsRef.current = null;
+    // Provider tests are point-in-time results tied to the old credential.
+    // OAuth reconnect can replace a credential without remounting this page,
+    // so discard those results at the same boundary as the usage/account
+    // snapshots. Otherwise the old structured auth error remains visible even
+    // though the newly issued credential is already working.
+    setTestResults({});
+    setRefreshMsg({});
     void loadProviders();
-    announceAdded();
-  }, [announceAdded, closeModal, loadProviders]);
+  }, [loadProviders]);
 
   const handleRenameAccount = useCallback(
     async (profileId: string, name: string) => {
@@ -2351,77 +2212,20 @@ export function ProvidersSection({
         </button>
       )}
 
-      {/* Add/re-auth provider dialog. The Radix portal keeps this viewport-bound
-          when ProvidersSection is embedded inside another dialog. */}
-      <Dialog
-        open={showModal}
-        onOpenChange={(open) => {
-          if (open || modalBusy) return;
-          const stepShown = lastStep !== null;
-          closeModal();
-          // A sign-in that failed in the dialog is now on the card's record, and
-          // a last step closed early leaves its row offering it again.
+      {/* The Add an account dialog: every way in on this page opens this one. Closing it reads the accounts
+          again: a sign-in that failed in it is on the card's record, and a last step closed early leaves its row
+          offering it again. */}
+      <AddAccountDialog
+        open={addOpen}
+        opensOn={addOpening}
+        onClose={() => {
+          setAddOpen(false);
           void loadProviders();
-          if (stepShown) announceAdded();
         }}
-      >
-        <DialogContent
-          className={cn(
-            "flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0",
-            // The last step's rows lie on one line each from 30rem of room, as frame 2 draws them.
-            lastStep ? "sm:max-w-2xl" : "sm:max-w-lg",
-          )}
-          onInteractOutside={(event) => {
-            if (modalBusy) event.preventDefault();
-          }}
-          onEscapeKeyDown={(event) => {
-            if (modalBusy) event.preventDefault();
-          }}
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            if (modalReturnFocusRef.current?.isConnected) modalReturnFocusRef.current.focus();
-          }}
-        >
-          {lastStep ? (
-            /* The last step of adding: nothing that can bill is used until its
-               Done, and closing here writes nothing. */
-            <div className="min-h-0 overflow-y-auto p-6 pr-12">
-              <AddProviderLastStep
-                key={lastStep.profileId}
-                gateway={gw}
-                profileId={lastStep.profileId}
-                accountName={lastStep.name}
-                nameOf={nameOfAccount}
-                onFinished={finishLastStep}
-              />
-            </div>
-          ) : (
-            <>
-          <DialogHeader className="shrink-0 border-b border-border px-6 pb-4 pt-5 pr-12">
-            <DialogTitle className="text-base">
-              {modalProviderId ? "Re-authenticate" : addingName ? `Add ${addingName}` : "Add an account"}
-            </DialogTitle>
-            <DialogDescription className="sr-only">
-              Choose and connect an AI provider.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="min-h-0 overflow-y-auto p-6">
-            <ProviderSetupScreen
-              key={modalProviderId ?? "add"}
-              recheck={loadProviders}
-              embedded
-              onSuccess={handleAddSuccess}
-              onSelectedNameChange={setAddingName}
-              initialProviderId={modalProviderId}
-              initialProfileId={modalProfileId}
-              notice={modalNotice}
-              onBusyChange={setModalBusy}
-            />
-          </div>
-            </>
-          )}
-        </DialogContent>
-      </Dialog>
+        onConnected={handleConnected}
+        onAdded={announceAdded}
+        nameOf={nameOfAccount}
+      />
 
       {/* Migrate asks the data terms question before a key goes into use. */}
       {migrateAsk && (

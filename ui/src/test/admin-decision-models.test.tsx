@@ -38,6 +38,7 @@ vi.mock("@/site-assist/SiteAssistContext", () => ({ useAssistDefinition: vi.fn()
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import { DecisionModelsSection } from "@/components/settings/DecisionModelsSection";
+import { expectOpensOnGroup } from "@/test/helpers/add-account";
 
 const LEAD = listRow({ key: "fixture-media/judge-a", provider: "fixture-media", id: "judge-a", name: "Judge A", accountKind: "api", billing: "pay_per_use", decidedBy: "nothing" });
 const SECOND = listRow({ key: "fixture-media/judge-b", provider: "fixture-media", id: "judge-b", name: "Judge B", accountKind: "api", billing: "pay_per_use", decidedBy: "nothing" });
@@ -213,7 +214,7 @@ describe("Admin > Decision Models", () => {
     await waitFor(() => routable());
     expect(hasRow(never.key)).toBe(false);
     expect(screen.queryByText("Judge X")).toBeNull();
-    expect(screen.getByRole("link", { name: "Add an account" }).getAttribute("href")).toBe("/admin/accounts");
+    await expectOpensOnGroup(screen.getByRole("button", { name: "Add a decision provider" }), "decisions");
   });
 
   it("keeps a signed-out account's row, greyed with its fix and the way to Providers; the row still moves", async () => {
@@ -227,7 +228,7 @@ describe("Admin > Decision Models", () => {
     expect((within(row).getByRole("button", { name: "Only when I pick it: Judge A" }) as HTMLButtonElement).disabled).toBe(false);
     expect(within(rowOf(SECOND.key)).queryByText(/can't be used/)).toBeNull();
     // Nothing was left out, so nothing offers to add a provider.
-    expect(screen.queryByRole("link", { name: "Add an account" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add a decision provider" })).toBeNull();
   });
 
   it.each([

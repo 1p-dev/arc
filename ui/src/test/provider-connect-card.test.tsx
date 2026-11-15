@@ -11,6 +11,7 @@ import { isSubscriptionServed } from "@/components/modelProviders";
 import { parseAccountNotes, parseConnectableProviders } from "@/lib/providerConnectCards";
 import { dataTermsLinks, parseProviderLinks } from "@/lib/provider-links";
 import { fixtureModel, fixtureProviderAccount, fixtureProviderLinks } from "@/test/helpers/models";
+import { renderAddAccount } from "@/test/helpers/add-account";
 
 /**
  * The generic connect card (C3): a provider with no hand-written card is
@@ -132,14 +133,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function openMoreProviders() {
-  render(<ProviderSetupScreen embedded recheck={() => {}} />);
+/** The Add an account dialog's chooser, every provider in view. */
+async function openChooser() {
+  renderAddAccount();
   await waitFor(() => expect(mocks.request).toHaveBeenCalledWith("providers.available", {}));
-  fireEvent.click(screen.getByRole("button", { name: /More providers/ }));
 }
 
 async function openCard(name: RegExp) {
-  await openMoreProviders();
+  await openChooser();
   fireEvent.click(await screen.findByRole("button", { name }));
   await screen.findByRole("button", { name: "Save provider" });
 }
@@ -183,7 +184,7 @@ describe("reading the connectable list", () => {
 
 describe("the generic connect card", () => {
   it("is offered for each provider whose row carries a card, and for no other", async () => {
-    await openMoreProviders();
+    await openChooser();
     expect(await screen.findByRole("button", { name: /Fixture Plan/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Fixture Notes/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Fixture API/ })).not.toBeInTheDocument();
@@ -192,20 +193,20 @@ describe("the generic connect card", () => {
 
   it("never doubles a provider that has a hand-written card", async () => {
     mocks.rows = [...fixtureRows(), { id: "zai", label: "Z.AI generic", authKinds: ["api_key"], card: card() }];
-    await openMoreProviders();
+    await openChooser();
     await screen.findByRole("button", { name: /Fixture Plan/ });
     expect(screen.queryByRole("button", { name: /Z\.AI generic/ })).not.toBeInTheDocument();
   });
 
-  it("shows the terms and billing notes as plain text, and asks nothing about a plan the catalogue does not offer", async () => {
+  it("shows the terms and billing notes as plain text beside the form, and asks nothing about a plan the catalogue does not offer", async () => {
     await openCard(/Fixture Notes/);
-    const terms = screen.getByText(notesAccount.termsNote);
-    expect(terms.textContent).toBe(`Terms: ${notesAccount.termsNote}`);
-    expect(screen.getByText(notesAccount.billingNote).textContent).toBe(`Billing: ${notesAccount.billingNote}`);
+    const aside = document.querySelector("[data-connect-aside]") as HTMLElement;
+    expect(aside).toHaveTextContent(`Its terms${notesAccount.termsNote}`);
+    expect(aside).toHaveTextContent(notesAccount.billingNote);
     expect(screen.queryByRole("switch")).not.toBeInTheDocument();
     expect(screen.queryByRole("radio")).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Create a fixture key" })).toHaveAttribute("href", "https://fixture.invalid/keys");
-    expect(screen.getByRole("link", { name: /Fixture Notes documentation/ })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /Fixture Notes API reference/i })).toHaveAttribute(
       "href",
       "https://notes.fixture.invalid/docs",
     );
@@ -314,13 +315,13 @@ describe("a card whose catalogue offers the plan switch, with regional endpoints
 describe("a hand-written card", () => {
   it("shows its provider's catalogue notes, found by the id it connects as", async () => {
     mocks.rows = [{ id: "zai", label: "Z.AI", account: { billingNote: "Billed by the fixture." } }];
-    render(<ProviderSetupScreen embedded initialProviderId="zai" recheck={() => {}} />);
+    render(<ProviderSetupScreen initialProviderId="zai" recheck={() => {}} />);
     expect(await screen.findByText("Billed by the fixture.")).toBeInTheDocument();
   });
 
   it("takes its key link and the data-terms links from its provider's catalogue links", async () => {
     mocks.rows = [{ id: "zai", label: "Z.AI", links: linkedPages }];
-    render(<ProviderSetupScreen embedded initialProviderId="zai" recheck={() => {}} />);
+    render(<ProviderSetupScreen initialProviderId="zai" recheck={() => {}} />);
     expect(await screen.findByRole("link", { name: "Open your Z.AI API keys" })).toHaveAttribute(
       "href",
       linkedPages.keys,
@@ -330,7 +331,7 @@ describe("a hand-written card", () => {
 
   it("keeps its own key link where its provider's catalogue declares none", async () => {
     mocks.rows = [{ id: "zai", label: "Z.AI" }];
-    render(<ProviderSetupScreen embedded initialProviderId="zai" recheck={() => {}} />);
+    render(<ProviderSetupScreen initialProviderId="zai" recheck={() => {}} />);
     expect(await screen.findByRole("link", { name: "Open your Z.AI API keys" })).toHaveAttribute("href", "https://z.ai");
     expect(document.querySelector("[data-provider-data-terms-links]")).toBeNull();
   });
@@ -354,7 +355,7 @@ describe("a hand-written card whose provider's registry entry names regions (Kim
 
   it("starts on the Overseas service, with that service's key console", async () => {
     mocks.rows = [kimiRow()];
-    render(<ProviderSetupScreen embedded initialProviderId="kimi" recheck={() => {}} />);
+    render(<ProviderSetupScreen initialProviderId="kimi" recheck={() => {}} />);
     expect(await screen.findByRole("radio", { name: /Overseas/ })).toBeChecked();
     expect(screen.getByRole("radio", { name: /China/ })).not.toBeChecked();
     expect(screen.getByRole("link", { name: "Create a Kimi Code API key" })).toHaveAttribute(
@@ -365,7 +366,7 @@ describe("a hand-written card whose provider's registry entry names regions (Kim
 
   it("moves the key link with the region, and connects to the region chosen", async () => {
     mocks.rows = [kimiRow()];
-    render(<ProviderSetupScreen embedded initialProviderId="kimi" recheck={() => {}} />);
+    render(<ProviderSetupScreen initialProviderId="kimi" recheck={() => {}} />);
     fireEvent.click(await screen.findByRole("radio", { name: /China/ }));
     expect(screen.getByRole("link", { name: "Create a Kimi Code API key" })).toHaveAttribute(
       "href",
@@ -378,7 +379,7 @@ describe("a hand-written card whose provider's registry entry names regions (Kim
 
   it("sends the Overseas service when the operator keeps the default", async () => {
     mocks.rows = [kimiRow()];
-    render(<ProviderSetupScreen embedded initialProviderId="kimi" recheck={() => {}} />);
+    render(<ProviderSetupScreen initialProviderId="kimi" recheck={() => {}} />);
     await screen.findByRole("radio", { name: /Overseas/ });
     typeKeyAndConsent();
     fireEvent.click(screen.getByRole("button", { name: "Save provider" }));
@@ -390,9 +391,10 @@ describe("a card whose catalogue file links the provider's pages", () => {
   it("links the catalogue's key page, pricing and API reference, not the card's own", async () => {
     await openCard(/Fixture Links/);
     expect(screen.getByRole("link", { name: "Create a fixture key" })).toHaveAttribute("href", linkedPages.keys);
-    expect(screen.getByRole("link", { name: /Fixture Links pricing/ })).toHaveAttribute("href", linkedPages.pricing);
-    expect(screen.getByRole("link", { name: /Fixture Links API reference/ })).toHaveAttribute("href", linkedPages.docs);
-    expect(screen.queryByRole("link", { name: /Fixture Links documentation/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Fixture Links pricing/i })).toHaveAttribute("href", linkedPages.pricing);
+    expect(screen.getByRole("link", { name: /Fixture Links API reference/i })).toHaveAttribute("href", linkedPages.docs);
+    // One API reference: the catalogue's, never the card's own docs page beside it.
+    expect(screen.getAllByRole("link", { name: /API reference/i })).toHaveLength(1);
   });
 
   it("links the provider's API terms and data-use page from the data-terms box, opening each in a new tab", async () => {
@@ -416,29 +418,37 @@ describe("a card whose catalogue file links the provider's pages", () => {
   });
 });
 
-describe("what each card's provider offers", () => {
-  it("is listed on each API-key card, generic or hand-written, and on no subscription sign-in", async () => {
+describe("what each card says it is for", () => {
+  it("is the groups of what a new account would serve: a key's for a key card, a sign-in's for a sign-in card", async () => {
     mocks.rows = [
       ...fixtureRows().map((row) =>
-        (row as { id: string }).id === notes ? { ...(row as object), kinds: ["chat", "embedding"] } : row,
+        (row as { id: string }).id === notes
+          ? { ...(row as object), newAccount: { key: { serves: ["chat", "embedding"], phrase: "pay_per_use" } } }
+          : row,
       ),
-      { id: "openai", label: "OpenAI", authKinds: ["api_key"], kinds: ["chat", "embedding", "judgement"] },
-      { id: "openai-codex", label: "ChatGPT", authKinds: ["oauth"], kinds: ["chat"] },
+      {
+        id: "openai-codex",
+        label: "ChatGPT",
+        authKinds: ["oauth"],
+        newAccount: {
+          key: { serves: ["chat", "transcription"], phrase: "pay_per_use" },
+          signIn: { serves: ["chat", "image-generation", "image-description"], phrase: "in_your_plan" },
+        },
+      },
     ];
-    render(<ProviderSetupScreen embedded recheck={() => {}} />);
-    await waitFor(() => expect(mocks.request).toHaveBeenCalledWith("providers.available", {}));
-    // A subscription sign-in serves chat on its plan: its card lists nothing.
-    const chatgpt = await screen.findByRole("button", { name: /ChatGPT Subscription/ });
-    expect(chatgpt.querySelector("[data-provider-offers]")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /More providers/ }));
-    const generic = await screen.findByRole("button", { name: /Fixture Notes/ });
-    expect(generic.querySelector("[data-provider-offers]")?.textContent).toBe("Offers: Chat \u00b7 Embeddings");
-    const openai = screen.getByRole("button", { name: /OpenAI API key/ });
-    expect(openai.querySelector("[data-provider-offers]")?.textContent).toBe(
-      "Offers: Chat \u00b7 Embeddings \u00b7 Decisions",
+    await openChooser();
+    const groupsOf = (name: RegExp) =>
+      screen.getByRole("button", { name }).querySelector("[data-provider-groups]")?.textContent ?? null;
+    await waitFor(() => expect(groupsOf(/Fixture Notes/)).toBe("Chat \u00b7 Embeddings"));
+    // The ChatGPT card is the sign-in: what a sign-in serves, never what a key would.
+    expect(groupsOf(/ChatGPT Subscription/)).toBe("Chat \u00b7 Images");
+    expect(screen.getByRole("button", { name: /ChatGPT Subscription/ }).querySelector("[data-billing]")).toHaveAttribute(
+      "data-billing",
+      "in_your_plan",
     );
-    // A provider whose row carries no kinds shows no line.
-    expect(screen.getByRole("button", { name: /Fixture Plan/ }).querySelector("[data-provider-offers]")).toBeNull();
+    // A provider the runtime said nothing about shows no groups and no billing.
+    expect(groupsOf(/Fixture Plan/)).toBeNull();
+    expect(screen.getByRole("button", { name: /Fixture Plan/ }).querySelector("[data-billing]")).toBeNull();
   });
 
   it("reads a row's kinds as the page can name them", () => {

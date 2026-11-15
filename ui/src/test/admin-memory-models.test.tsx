@@ -43,6 +43,7 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import { MemoryModelsSection } from "@/components/settings/MemoryModelsSection";
 import { ADMIN_NAV } from "@/components/nav/nav-tree";
+import { expectOpensOnGroup } from "@/test/helpers/add-account";
 
 // The fixture's embedding provider, with its default and its other row as the two rows of the lists.
 function embedding() {
@@ -412,7 +413,7 @@ describe("Embedding Models", () => {
     renderPage();
     await waitFor(() => routable());
     expect(hasRow(key(other.id))).toBe(false);
-    expect(screen.getByRole("link", { name: "Add an account" })).toBeTruthy();
+    await expectOpensOnGroup(screen.getByRole("button", { name: "Add an embedding provider" }), "embeddings");
   });
 
   it("names neither memory nor Fold, on the page or in its menu row", async () => {

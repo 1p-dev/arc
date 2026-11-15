@@ -43,6 +43,7 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import AdminImages from "@/pages/admin/AdminImages";
 import { IMAGES_TAB_INFO, IMAGES_TABS, imagesTabPath } from "@/components/settings/image-tabs";
+import { expectOpensOnGroup } from "@/test/helpers/add-account";
 
 function patches(): Array<Record<string, unknown>> {
   return state.gateway.request.mock.calls
@@ -251,7 +252,7 @@ describe("Image Models: image generation, on the Generation tab", () => {
     const row = rowIn("image-generation", OPENAI.key);
     expect(within(row).getByText(/^Its accounts can't be used right now\./)).toBeTruthy();
     expect(within(row).getByRole("link", { name: "Open Accounts" }).getAttribute("href")).toBe("/admin/accounts");
-    expect(within(sectionOf("image-generation")).getByRole("link", { name: "Add an account" })).toBeTruthy();
+    await expectOpensOnGroup(within(sectionOf("image-generation")).getByRole("button", { name: "Add an image provider" }), "images");
   });
 
   it("says why a key's model is below the line, and asks before it is used automatically", async () => {

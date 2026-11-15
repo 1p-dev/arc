@@ -50,6 +50,7 @@ import AdminVoice from "@/pages/admin/AdminVoice";
 import { VoiceAgentsSection } from "@/components/settings/VoiceAgentsSection";
 import { VOICE_SUB_TABS, voiceSubTabFromPath } from "@/components/settings/voice-tabs";
 import { settingsSubTabPath } from "@/pages/agents/agent-settings-tabs";
+import { expectOpensOnGroup } from "@/test/helpers/add-account";
 
 function purposes(): ModelPurposes {
   return state.purposes as ModelPurposes;
@@ -267,7 +268,7 @@ describe("Admin > Voice Models > Speech", () => {
     await waitFor(() => upperList());
     expect(within(rowOf("fixture-voice")).getByText(/^Its accounts can't be used right now\./)).toBeTruthy();
     expect(hasRow("fixture-other")).toBe(false);
-    expect(screen.getByRole("link", { name: "Add an account" })).toBeTruthy();
+    await expectOpensOnGroup(screen.getByRole("button", { name: "Add a voice provider" }), "voice");
   });
 
   it("puts narration's model under the list, one per provider, and says when a saved pick was replaced", async () => {

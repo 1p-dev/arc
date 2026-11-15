@@ -14,7 +14,7 @@
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { apiKeyDataTermsId } from "@/components/setup/ProviderSetupScreen";
+import { apiKeyDataTermsId } from "@/components/setup/provider-defs";
 import { PROVIDER_DATA_TERMS_STORAGE_KEY, providerDataTermsId, setProviderDataTermsConfirmed } from "@/lib/provider-data-terms";
 import { fixtureModel } from "@/test/helpers/models";
 
@@ -61,7 +61,8 @@ vi.mock("@/components/ProviderLogo", () => ({ ProviderLogo: ({ name }: { name: s
 vi.mock("@/components/ProviderDetailModal", () => ({ ProviderDetailModal: () => null }));
 vi.mock("@/components/ModelPickerModal", () => ({ isModelFresh: () => true }));
 
-import { ProvidersSection, setupIdForProvider } from "@/components/settings/ProvidersSection";
+import { ProvidersSection } from "@/components/settings/ProvidersSection";
+import { setupIdForProvider } from "@/components/setup/provider-defs";
 
 /** The five environment keys the runtime can migrate, as onboard.status reports them. */
 const ENV_ROWS: EnvRow[] = [

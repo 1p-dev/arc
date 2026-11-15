@@ -214,3 +214,19 @@ export function placesPickedOnly(
 export function usesThatBill(rows: readonly UsedForRow[]): UsedForRow[] {
   return rows.filter((row) => row.routable && row.canBill);
 }
+
+/**
+ * The rows with the kinds the operator came for first (added from Image Models,
+ * making images leads), the rest in the runtime's order. Only the order moves:
+ * what each switch starts at, and what Done writes, are the same.
+ */
+export function rowsWithKindsFirst(rows: readonly UsedForRow[], first: readonly RoutingKind[] = []): UsedForRow[] {
+  const rank = (row: UsedForRow) => {
+    const at = first.indexOf(row.kind);
+    return at < 0 ? first.length : at;
+  };
+  return rows
+    .map((row, index) => ({ row, index }))
+    .sort((a, b) => rank(a.row) - rank(b.row) || a.index - b.index)
+    .map(({ row }) => row);
+}

@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ProviderSetupScreen } from "@/components/setup/ProviderSetupScreen";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { cardOf, renderAddAccount } from "@/test/helpers/add-account";
 
 const mocks = vi.hoisted(() => ({
   request: vi.fn(),
@@ -66,7 +67,6 @@ describe("provider redirect warning dialog", () => {
           <DialogTitle>Manage Provider</DialogTitle>
           <DialogDescription>Update the provider connection.</DialogDescription>
           <ProviderSetupScreen
-            embedded
             initialProviderId="codex"
             recheck={() => {}}
           />
@@ -102,7 +102,6 @@ describe("provider redirect warning dialog", () => {
   it("describes xAI's current authorization-code handoff", async () => {
     render(
       <ProviderSetupScreen
-        embedded
         initialProviderId="xai"
         recheck={() => {}}
       />,
@@ -121,21 +120,33 @@ describe("provider redirect warning dialog", () => {
   });
 });
 
+/** The two Kimi rows as `providers.available` sends them: what a new key of each would serve and how it would bill. */
+const KIMI_ROWS = [
+  { id: "kimi", label: "Kimi Code", newAccount: { key: { serves: ["chat"], phrase: "in_your_plan" } } },
+  { id: "moonshot", label: "Kimi API", newAccount: { key: { serves: ["chat", "web-search"], phrase: "pay_per_use" } } },
+];
+
+function answerConnectable(rows: unknown[]) {
+  const base = mocks.request.getMockImplementation();
+  mocks.request.mockImplementation(async (method: string, params?: { provider?: string }) =>
+    method === "providers.available" ? { ok: true, payload: { providers: rows } } : base?.(method, params),
+  );
+}
+
 describe("Kimi product guidance", () => {
-  it("surfaces Kimi Code with the subscription providers", () => {
-    render(<ProviderSetupScreen embedded recheck={() => {}} />);
-
-    expect(screen.getByRole("button", { name: /Kimi Code Subscription/ })).toBeVisible();
-    expect(screen.queryByRole("button", { name: /Kimi API Pay as you go/ })).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: /More providers/ }));
-    expect(screen.getByRole("button", { name: /Kimi API Pay as you go/ })).toBeVisible();
+  it("recommends Kimi Code with the subscriptions when its key bills inside the membership, and not Kimi API", async () => {
+    answerConnectable(KIMI_ROWS);
+    renderAddAccount();
+    await waitFor(() => expect(cardOf("kimi").querySelector("[data-billing]")).toHaveAttribute("data-billing", "in_your_plan"));
+    expect(cardOf("kimi")).toHaveAttribute("data-recommended", "true");
+    expect(cardOf("kimi")).toHaveTextContent("API key");
+    expect(cardOf("moonshot").querySelector("[data-billing]")).toHaveAttribute("data-billing", "pay_per_use");
+    expect(cardOf("moonshot")).not.toHaveAttribute("data-recommended");
   });
 
   it("identifies the Kimi Code key as membership-backed", async () => {
     render(
       <ProviderSetupScreen
-        embedded
         initialProviderId="kimi"
         recheck={() => {}}
       />,
@@ -149,13 +160,13 @@ describe("Kimi product guidance", () => {
     expect(
       screen.getByText(/Kimi API keys and credit are separate and will not work here/),
     ).toBeVisible();
-    expect(screen.queryByText("Agents burn through tokens fast.")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Agents use a lot of tokens/)).not.toBeInTheDocument();
   });
 
-  it("identifies Kimi API as separately billed", async () => {
+  it("identifies Kimi API as separately billed, and says a subscription costs less", async () => {
+    answerConnectable(KIMI_ROWS);
     render(
       <ProviderSetupScreen
-        embedded
         initialProviderId="moonshot"
         recheck={() => {}}
       />,
@@ -168,7 +179,7 @@ describe("Kimi product guidance", () => {
     expect(
       screen.getByText(/Kimi Code keys and membership allowance will not work here/),
     ).toBeVisible();
-    expect(screen.getByText("Agents burn through tokens fast.")).toBeVisible();
+    expect(await screen.findByText(/Agents use a lot of tokens/)).toBeVisible();
   });
 
   it("deletes a captured Kimi key when provider validation rejects it", async () => {
@@ -216,7 +227,7 @@ describe("Kimi product guidance", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    render(<ProviderSetupScreen embedded initialProviderId="kimi" recheck={() => {}} />);
+    render(<ProviderSetupScreen initialProviderId="kimi" recheck={() => {}} />);
     const input = await screen.findByPlaceholderText("Kimi Code API key");
     fireEvent.change(input, { target: { value: "wrong-surface-key" } });
     await confirmDataTerms();
@@ -254,7 +265,7 @@ describe("Kimi product guidance", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    render(<ProviderSetupScreen embedded initialProviderId="kimi" recheck={() => {}} />);
+    render(<ProviderSetupScreen initialProviderId="kimi" recheck={() => {}} />);
     fireEvent.change(await screen.findByPlaceholderText("Kimi Code API key"), {
       target: { value: "possibly-connected-key" },
     });

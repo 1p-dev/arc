@@ -158,6 +158,7 @@ describe("the sign-in dialog while its answer is on the way", () => {
       </ProviderAddTriggerProvider>,
     );
     fireEvent.click(await screen.findByRole("button", { name: "Add an account" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Claude Subscription" }));
     await screen.findByTestId("sign-in");
 
     fireEvent.click(screen.getByRole("button", { name: "Send the code" }));

@@ -33,6 +33,7 @@ vi.mock("@/site-assist/SiteAssistContext", () => ({ useAssistDefinition: vi.fn()
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import { WebSearchSection } from "@/components/settings/WebSearchSection";
+import { expectOpensOnGroup } from "@/test/helpers/add-account";
 
 const BRAVE = listRow({ key: "brave", provider: "brave", name: "Brave Search", label: "Brave Search", accountKind: "api", billing: "pay_per_use", decidedBy: "nothing" });
 const GEMINI = listRow({ key: "gemini", provider: "google", settingId: "gemini", name: "Gemini 3.8 Flash", accountKind: "api", billing: "pay_per_use", decidedBy: "nothing" });
@@ -108,7 +109,7 @@ describe("Agent Models: Web Search", () => {
     await waitFor(() => routable());
     expect(hasRow("brave")).toBe(false);
     expect(keysIn(routable())).toEqual(["gemini"]);
-    expect(screen.getByRole("link", { name: "Add an account" })).toBeTruthy();
+    await expectOpensOnGroup(screen.getByRole("button", { name: "Add a search provider" }), "search");
   });
 
   it("never says web search needs a key of its own", async () => {

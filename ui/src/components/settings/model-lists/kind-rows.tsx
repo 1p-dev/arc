@@ -16,7 +16,7 @@ export const PROVIDERS_PATH = "/admin/accounts";
 /**
  * A row is drawn only when its provider has an account: connected, signed out, cooling or switched off. A provider
  * that was never connected (the runtime's `not-connected`) is no row, even one the operator placed before; it is
- * offered once, under the list, as "Add an account" (Frank, 2026-11-14: "Why are we showing models that have no
+ * offered once, under the list, as the kind's "Add a ... provider" button (Frank, 2026-11-14: "Why are we showing models that have no
  * account?").
  */
 export function hasAccount(row: PurposeListRow): boolean {

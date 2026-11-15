@@ -4,7 +4,7 @@ import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { subscribeProviderUsageRefresh } from "@/gateway/providerUsage";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { providerStatusUrl } from "@/components/ProviderDetailModal";
-import { providerDisplayName } from "@/components/settings/ProvidersSection";
+import { providerDisplayName } from "@/lib/provider-display";
 import { parseProviderLinks } from "@/lib/provider-links";
 import { configEntryRunsWithoutKey } from "@/lib/keyless-config-provider";
 
