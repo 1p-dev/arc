@@ -40,6 +40,7 @@ export function harnessSessionInstructions(): string {
     "Player One started this session. manager_respond reaches whoever started it: your manager, or the chat that started you.",
     "Use it for results and real blockers, not progress chatter. Their answer comes to you as your next prompt.",
     "journal writes your task's entries in the shared journal, as this session and in its division: when you start, at real progress, and when you end (completed, or stopped before it was done), with the files you changed.",
-    "lock claims and releases the shared things your brief names a lock for: claim before you use one, release the moment you are done.",
+    "lock claims and releases the shared things your brief names a lock for: claim before you use one, release the moment you are done. When one is busy, wait queues you.",
+    "A prompt tagged as a system notice from Player One is the runtime telling you something, such as a lock now yours or timed out, or a timer: it is not the operator or your manager.",
   ].join("\n");
 }

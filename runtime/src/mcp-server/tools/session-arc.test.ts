@@ -14,8 +14,11 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { z } from "zod";
 import { setJournalDbPathForTests } from "../../journal/database.js";
 import { JOURNAL_LIMITS } from "../../journal/fields.js";
+import type { DeliverSessionInputParams } from "../../agents/session-input/types.js";
+import { claimLock, releaseLock } from "../../locks/service.js";
 import { setLockServiceDepsForTests } from "../../locks/service-state.js";
 import { stopLockService } from "../../locks/sweeper.js";
+import { readLockClaim } from "../../locks/validate.js";
 import { setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import type { HarnessSessionPrincipal } from "../harness-session/credential.js";
 import { runMcpSessionTool } from "../tool-runner.js";
@@ -67,6 +70,7 @@ const session: HarnessSessionPrincipal = {
 };
 
 let scratch = "";
+let delivered: DeliverSessionInputParams[] = [];
 
 beforeAll(() => {
   scratch = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-session-arc-"));
@@ -81,7 +85,13 @@ afterAll(() => {
 beforeEach(() => {
   arc.standing.ok = true;
   setPlayerOneDbPathForTests(path.join(scratch, `1p-${Date.now()}-${Math.random()}.db`));
-  setLockServiceDepsForTests({ deliver: async () => ({ deliveryId: "d", status: "queued" }) });
+  delivered = [];
+  setLockServiceDepsForTests({
+    deliver: async (params) => {
+      delivered.push(params);
+      return { deliveryId: `d${delivered.length}`, status: "queued" };
+    },
+  });
 });
 
 afterEach(() => {
@@ -173,11 +183,41 @@ describe("a harness session's lock on the MCP", () => {
     expect(after.structuredContent).toMatchObject({ holders: [], queue: [] });
   });
 
-  it("offers no wait and no break: nothing can wake a harness, and a harness's turn is never the operator's", () => {
+  it("waits for a busy lock in the harness's own name, and the grant is delivered to the harness's session", async () => {
+    const other = { sessionKey: "agent:main:subagent:other-coder", agentId: "main" };
+    const otherClaim = readLockClaim({ resource: "test-runner", reason: "other tests", ttl_minutes: 30 });
+    if ("error" in otherClaim) {
+      throw new Error(otherClaim.error);
+    }
+    await claimLock(other, otherClaim, { queue: false });
+
+    const waited = await call(SESSION_LOCK_TOOL, {
+      action: "wait",
+      resource: "test-runner",
+      reason: "parser tests",
+      ttl_minutes: 15,
+      wait_minutes: 30,
+    });
+    expect(waited.isError, JSON.stringify(waited)).toBeFalsy();
+    expect(waited.structuredContent).toMatchObject({ status: "queued", resource: "test-runner", position: 1 });
+    expect(delivered).toEqual([]);
+
+    await releaseLock(other.sessionKey, "test-runner");
+    expect(delivered).toHaveLength(1);
+    expect(delivered[0]).toMatchObject({
+      sessionKey: HARNESS,
+      input: { kind: "system", type: "lock", data: { event: "granted", resource: "test-runner" } },
+    });
+    const status = await call(SESSION_LOCK_TOOL, { action: "status", resource: "test-runner" });
+    expect((status.structuredContent as { holders: unknown[] }).holders).toEqual([
+      expect.objectContaining({ session: HARNESS, reason: "parser tests" }),
+    ]);
+  });
+
+  it("offers no break, a harness's turn never being the operator's, and no on_expire, since a notice never cuts its turn", () => {
     const schema = z.object(SESSION_LOCK_TOOL.inputSchema);
-    expect(schema.safeParse({ action: "wait", resource: "test-runner", reason: "x" }).success).toBe(false);
     expect(schema.safeParse({ action: "break", resource: "test-runner", reason: "x" }).success).toBe(false);
-    for (const left of ["wait_minutes", "on_expire", "claim_id"]) {
+    for (const left of ["on_expire", "claim_id"]) {
       expect(Object.keys(SESSION_LOCK_TOOL.inputSchema)).not.toContain(left);
     }
   });

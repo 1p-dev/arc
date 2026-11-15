@@ -15,6 +15,7 @@ import { onAgentEvent } from "../infra/agent-events.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { GatewayDrainingError, markGatewayDraining, resetAllLanes } from "../process/command-queue.js";
 import type { RuntimeEnv } from "../runtime.js";
+import { isTypedSystemEntry, readSystemEntryType } from "../sessions/system-entry-reader.js";
 import { onSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { agentCommand } from "./agent.js";
 
@@ -505,7 +506,52 @@ describe("agentCommand ACP runtime routing", () => {
     });
   });
 
-  it("fails closed before dispatching typed system-entry turns to ACP", async () => {
+  it("takes a typed system entry as a harness's prompt, tagged as Player One's notice and written as the system row", async () => {
+    // A lock's grant (or time-out, or a timer) reaches a harness as its prompt,
+    // never as the operator's words, and waits for a running turn rather than
+    // cutting it.
+    await withAcpSessionEnvInfo(async ({ storePath }) => {
+      const runTurn = createRunTurnFromTextDeltas(["Got it; running the tests now."]);
+      mockAcpManager({ runTurn: (input: unknown) => runTurn(input) });
+      const notice = 'You now hold the exclusive lock "test-runner".';
+
+      await agentCommand(
+        {
+          message: notice,
+          sessionKey: "agent:codex:acp:test",
+          inputSystemEntry: {
+            type: "lock",
+            text: notice,
+            data: { source: "lock", event: "granted", uiMessage: "Lock granted: test-runner" },
+            idempotencyKey: "lock:claim-1:granted",
+          },
+          deliver: false,
+        },
+        runtime,
+      );
+
+      expect(runTurn).toHaveBeenCalledWith(expect.objectContaining({ mode: "steer" }));
+      const prompt = (runTurn.mock.calls[0]?.[0] as { text: string }).text;
+      expect(prompt).toContain(`[System notice from Player One (lock). Not the operator, and not your manager.]\n\n${notice}`);
+
+      const persistedStore = loadSessionStore(storePath, "test") as Record<string, { sessionFile?: string }>;
+      const messages = readSessionMessages(
+        "acp-session-1",
+        storePath,
+        persistedStore["agent:codex:acp:test"]?.sessionFile,
+      );
+      expect(messages).toHaveLength(2);
+      expect(isTypedSystemEntry(messages[0])).toBe(true);
+      expect(readSystemEntryType(messages[0])).toBe("lock");
+      expect(messages[0]).toMatchObject({ role: "user", idempotencyKey: "lock:claim-1:granted" });
+      expect(messages[1]).toMatchObject({
+        role: "assistant",
+        content: [{ type: "text", text: "Got it; running the tests now." }],
+      });
+    });
+  });
+
+  it("still refuses a live voice start in an ACP session", async () => {
     await withAcpSessionEnv(async () => {
       const runTurn = vi.fn(async (_params: unknown) => {});
       mockAcpManager({ runTurn: (input: unknown) => runTurn(input) });

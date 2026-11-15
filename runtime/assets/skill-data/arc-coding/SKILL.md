@@ -52,7 +52,7 @@ The task and its brief are the ones `arc-hand-down` describes. For code the brie
 - **Repository and worktree:** the repository, the worktree's absolute path, its branch, and what the branch started from.
 - **Its rules:** where the repository's `AGENTS.md` and `CLAUDE.md` are. A coding worker's role tells it to read both. A harness loads by itself only the one its maker chose (Claude Code `CLAUDE.md`, Codex `AGENTS.md`), so name the other for it.
 - **How the work is checked:** the commands that must pass, taken from the repository's own rules, and that a session other than the author will check it.
-- **Which lock, when:** the shared things this work touches that `coding-setup.md` says take a lock, such as the test runner or a deploy target, named as `arc-hand-down` says. A harness takes and releases its own with `lock`, but cannot queue: nothing wakes it, so it claims again later when a lock is busy. *Why: two coders' test runs on one runner each fail for the other's reasons.*
+- **Which lock, when:** the shared things this work touches that `coding-setup.md` says take a lock, such as the test runner or a deploy target, named as `arc-hand-down` says. A harness takes, waits for and releases its own with `lock`, as any worker does; a grant or a time-out reaches it as a prompt tagged as Player One's system notice, after the turn it is in. *Why: two coders' test runs on one runner each fail for the other's reasons.*
 - **What it may do.** Inside its own worktree the brief is the confirmation, for deleting and resetting too. Say whether it pushes, as `coding-setup.md` allows; unless it does, the work stays as commits on its branch. Anything outside its worktree comes to you first. *Why: nobody is watching a coder, so one that waits to be asked waits for good, and one that reaches outside its lane breaks someone else's work.*
 
 ## Starting, and what comes back
@@ -99,7 +99,7 @@ The operator's word to every session that writes code in this arc.
 - No secret's value in a file, a commit or a message.
 - Commit as you go, on your branch, with your task's id in each message, so that git says who changed what.
 - Check your work the way your brief says before you report.
-- A shared thing your brief names a lock for, you take with `lock` before you use it, with a reason and the shortest expiry that covers the step, and release the moment the step is done. If it is held, wait for it with `wait`: you are woken when it is yours. A harness cannot be woken, so it claims again later.
+- A shared thing your brief names a lock for, you take with `lock` before you use it, with a reason and the shortest expiry that covers the step, and release the moment the step is done. If it is held, wait for it with `wait`: you are told when it is yours, and when a claim times out, so do not poll.
 - Report when you are done or blocked, in a few lines: the branch and its commits, what you ran and what it showed, what is unfinished or in doubt. One of Player One's own agents sends this to its manager with `teammate_send` (or `teammate`, if it holds that instead), loading it with tools_load first when it is not among its tools. A harness ends its turn with it, since its last message is what its manager receives, and asks its manager anything on the way with `manager_respond`.
 ```
 

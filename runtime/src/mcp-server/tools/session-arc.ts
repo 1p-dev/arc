@@ -22,26 +22,27 @@ import { requireHarnessSessionStanding } from "./session-standing.js";
  * worker. Nothing here decides anything: the arguments are the agent tool's
  * own schema, converted for the MCP server, and the answer is its answer.
  *
- * `lock` leaves out `wait` and `break`. A queued claim is granted by waking
- * its session with a typed system entry, which an ACP turn does not take (the
- * `agent` command refuses one), so a harness that queued would hold a lock it
- * was never told of; and `break` is the operator's, which a harness's turn
- * never is.
+ * `lock` has `wait`: a queued claim is granted, and a claim that times out
+ * is ended, by a typed system entry to its session, which a harness's turn
+ * takes as its prompt under Player One's notice tag
+ * (`acp/harness-system-notice.ts`), after any turn it is running. It leaves
+ * out `on_expire`, since a notice never cuts a harness's running turn, and
+ * `break`, which is the operator's, as a harness's turn never is.
  */
 
 const STANDING_REFUSAL =
   "This session no longer stands as Player One started it: the session has ended, its starter changed, or its harness was switched off. Nothing was written.";
 
-const HARNESS_LOCK_ACTIONS = ["claim", "release", "status"] as const;
+const HARNESS_LOCK_ACTIONS = ["claim", "wait", "release", "status"] as const;
 
-/** The lock tool's arguments a harness has no use for: `wait`'s and `break`'s. */
-const LOCK_FIELDS_LEFT_OUT: ReadonlySet<string> = new Set(["wait_minutes", "on_expire", "claim_id"]);
+/** The lock tool's arguments a harness has no use for: how a notice lands, and `break`'s. */
+const LOCK_FIELDS_LEFT_OUT: ReadonlySet<string> = new Set(["on_expire", "claim_id"]);
 
 const LOCK_DESCRIPTION =
   "Locks on things only one session may use at a time (a test runner, a deploy target, a file one writer at a time), or a few at once (a machine's seats: kind shared). One pool for this installation, shared with every Player One session, and a claim is held in this session's name. " +
-  "claim takes it now or says who holds it; release gives it back; status shows holders and queue. " +
-  "Give a reason and the shortest ttl_minutes that covers the job, and release the moment the work is done. A claim times out on its own and you are not told when it does. " +
-  "Nothing can wake you when a busy lock comes free, so when one is busy, do other work and claim it again later, or tell your manager with manager_respond if the work is blocked.";
+  "claim takes it now or says who holds it; wait takes it now or queues you; release gives it back or leaves the queue; status shows holders and queue. " +
+  "Give a reason and the shortest ttl_minutes that covers the job, and release the moment the work is done. " +
+  "When a lock you wait for is yours, when your claim times out, or when your wait_minutes run out, Player One tells you in a prompt tagged as its system notice, after your current turn ends, so do not poll: end your turn, or carry on with other work, and act on the notice when it comes.";
 
 /** An agent tool's TypeBox schema as the MCP server's raw zod shape, so the two cannot drift apart. */
 function zodShapeOf(schema: unknown): z.ZodRawShape {

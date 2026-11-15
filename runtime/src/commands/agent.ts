@@ -16,6 +16,7 @@ import {
   inputFromHarnessManager,
   teamChatFromHarnessManager,
 } from "../acp/harness-manager.js";
+import { buildHarnessSystemNoticeText, isVoiceSystemEntry } from "../acp/harness-system-notice.js";
 import { resolveAcpAgentPolicyError, resolveAcpDispatchPolicyError } from "../acp/policy.js";
 import { AcpRuntimeError, toAcpRuntimeError } from "../acp/runtime/errors.js";
 import { resolveAcpSessionCwd } from "../acp/runtime/session-identifiers.js";
@@ -193,7 +194,11 @@ import { applyModelOverrideToSessionEntry } from "../sessions/model-overrides.js
 import { reconcileSessionModelPin } from "../sessions/reconcile-model-pin.js";
 import { resolveSendPolicy } from "../sessions/send-policy.js";
 import { emitSessionLifecycleEvent } from "../sessions/session-lifecycle-events.js";
-import type { InboundSystemEntry } from "../sessions/system-entry.js";
+import {
+  buildSystemEntryMessage,
+  type InboundSystemEntry,
+  type InputSystemEntry,
+} from "../sessions/system-entry.js";
 import { buildTeamChatModelText } from "../sessions/team-chat.js";
 import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { sanitizeForLog } from "../terminal/ansi.js";
@@ -425,6 +430,8 @@ function createAcpTurnTranscriptWriter(
   params: Omit<Parameters<typeof openExternalTurnSessionManager>[0], "allowSyntheticToolResults"> & {
     runId: string;
     userText: string;
+    /** A system turn's typed entries, written as the system rows they are in place of a user message. */
+    systemEntries?: readonly InputSystemEntry[];
   },
 ) {
   type Opened = Awaited<ReturnType<typeof openExternalTurnSessionManager>>;
@@ -491,7 +498,7 @@ function createAcpTurnTranscriptWriter(
     get wroteUserTurn() {
       return wroteUserTurn;
     },
-    /** The turn took the session: open the transcript and write the user message. */
+    /** The turn took the session: open the transcript and write its input, a user message or system rows. */
     async start(): Promise<void> {
       try {
         opened = await openExternalTurnSessionManager({ ...params, allowSyntheticToolResults: false });
@@ -509,6 +516,26 @@ function createAcpTurnTranscriptWriter(
             entry.type === "message" && (entry.message as { idempotencyKey?: unknown }).idempotencyKey === params.runId,
         );
       if (already) {
+        wroteUserTurn = true;
+        return;
+      }
+      if (params.systemEntries) {
+        // Each entry is keyed by its own idempotency key, as an embedded run
+        // writes it, so the queue's delivery proof finds it and a redelivery
+        // writes it no second time.
+        const written = new Set(
+          opened.sessionManager
+            .getEntries()
+            .map((entry) =>
+              entry.type === "message" ? (entry.message as { idempotencyKey?: unknown }).idempotencyKey : undefined,
+            ),
+        );
+        for (const entry of params.systemEntries) {
+          if (!written.has(entry.idempotencyKey)) {
+            writer.begin(buildSystemEntryMessage(entry) as unknown as Record<string, unknown>);
+          }
+        }
+        await chain;
         wroteUserTurn = true;
         return;
       }
@@ -1445,7 +1472,12 @@ async function agentCommandInternalAdmitted(
 
     if (acpResolution?.kind === "ready" && sessionKey) {
       assertEngramEmbeddedRuntime({ agentId: sessionAgentId, runtime: "acp" });
-      if (opts.inputSystemEntry) {
+      // A typed system entry (a lock granted or timed out, a timer) is the
+      // harness's prompt, tagged as Player One's notice and written as the
+      // system row it is (`acp/harness-system-notice.ts`). Live voice is not:
+      // a harness has no voice.
+      const systemEntries = opts.inputSystemEntries ?? (opts.inputSystemEntry ? [opts.inputSystemEntry] : undefined);
+      if (systemEntries?.some(isVoiceSystemEntry)) {
         throw new Error("Live voice cannot start in an ACP coding session. Open a regular agent chat and try again.");
       }
       const startedAt = Date.now();
@@ -1481,6 +1513,7 @@ async function agentCommandInternalAdmitted(
         teamChat: opts.teamChat,
         expectedSessionId,
         userText: opts.message ?? body,
+        ...(systemEntries ? { systemEntries } : {}),
       });
       let stopReason: string | undefined;
       let turnCancelled = false;
@@ -1506,8 +1539,9 @@ async function agentCommandInternalAdmitted(
         const managerOutsideTeamChat = opts.teamChat
           ? undefined
           : inputFromHarnessManager({ entry: sessionEntry, provenance: opts.inputProvenance });
-        const acpPrompt =
-          opts.teamChat && !isToolsLoadContinuationInputProvenance(opts.inputProvenance)
+        const acpPrompt = systemEntries
+          ? buildHarnessSystemNoticeText(systemEntries)
+          : opts.teamChat && !isToolsLoadContinuationInputProvenance(opts.inputProvenance)
             ? buildTeamChatModelText(body, opts.teamChat.record, {
                 fromManager: teamChatFromHarnessManager({ entry: sessionEntry, record: opts.teamChat.record }),
               })
@@ -1541,7 +1575,10 @@ async function agentCommandInternalAdmitted(
           cfg,
           sessionKey,
           text: timedPrompt,
-          mode: "prompt",
+          // A notice waits for a running turn rather than cutting it, as a
+          // `wake` takes an agent's next turn: what the harness was given to
+          // do, by its manager or the operator, outranks the news.
+          mode: systemEntries ? "steer" : "prompt",
           requestId: runId,
           signal: opts.abortSignal,
           onEvent: (event) => {
@@ -1593,7 +1630,9 @@ async function agentCommandInternalAdmitted(
         // What the harness did before it failed or was stopped is written by the
         // turn's settled hook; a turn that never took the session wrote nothing.
         sessionEntry = turnTranscript.sessionEntry;
-        if (!turnTranscript.wroteUserTurn) {
+        // A system turn has no user message to keep: the queue that delivered
+        // it tries it again, as for an embedded run.
+        if (!turnTranscript.wroteUserTurn && !systemEntries) {
           try {
             const resolved = await resolveSessionTranscriptFile({
               sessionId,
