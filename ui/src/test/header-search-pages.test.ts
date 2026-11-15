@@ -60,6 +60,11 @@ describe("header search pages", () => {
     expect(headerSearchGroup("/manage/flows/providers")).toBe(headerSearchGroup("/manage/flows/runs"));
   });
 
+  it("keeps a query across the API keys tabs, which list keys of one kind each", () => {
+    expect(headerSearchGroup("/admin/api-keys")).toBe(headerSearchGroup("/admin/api-keys/mcp"));
+    expect(pageFilterFor("/admin/api-keys/mcp")?.placeholder).toBe("Search API keys...");
+  });
+
   it("reads the workspace list's views as the list, not as a workspace's files", () => {
     for (const path of ["/workspaces", "/workspaces/all", "/workspaces/manual", "/workspaces/agent", "/workspaces/job"]) {
       expect(headerSearchGroup(path)).toBe("workspaces");
@@ -79,6 +84,8 @@ describe("header search pages", () => {
       "/admin/skills",
       "/admin/fold",
       "/admin/webhooks",
+      "/admin/api-keys",
+      "/admin/api-keys/mcp",
       "/activity",
       "/workspaces",
       "/manage/memories",

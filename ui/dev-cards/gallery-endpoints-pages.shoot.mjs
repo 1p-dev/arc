@@ -68,6 +68,7 @@ async function checks(tab, tag, phone) {
     };
     const named = (el) =>
       (el.getAttribute("aria-label") ?? "").trim() ||
+      (el.labels && el.labels.length > 0 ? "label" : "") ||
       (el.getAttribute("aria-labelledby") ? "labelled" : "") ||
       (el.textContent ?? "").trim() ||
       (el.getAttribute("title") ?? "").trim();
@@ -76,11 +77,12 @@ async function checks(tab, tag, phone) {
       .filter((el) => !(el.tagName === "INPUT" ? el.getAttribute("aria-label") || el.id || el.getAttribute("placeholder") : named(el)))
       .map((el) => el.outerHTML.slice(0, 120));
     // The page body's buttons take a 44 px press on a phone and its links 24 px (WCAG 2.5.8). The page's own body is
-    // marked; the tab strip and the header's explain button are shared components, checked on their own pages.
+    // marked; the tab strip and the header's explain button are shared components, checked on their own pages. A
+    // switch is pressed through its label as well, which the row gives its whole height.
     const body = document.querySelector("[data-endpoints-page], [data-api-keys-page]") ?? document.querySelector("[data-assist-surface]");
     const floor = (el) => (el.tagName === "A" ? 23.5 : 43.5);
     const small = isPhone && body
-      ? [...body.querySelectorAll('button, a[href], [role="switch"]')]
+      ? [...body.querySelectorAll('button:not([role="switch"]), a[href]')]
           .filter(visible)
           .filter((el) => el.getBoundingClientRect().height < floor(el))
           .map((el) => `${el.getAttribute("aria-label") ?? el.textContent?.trim()} ${Math.round(el.getBoundingClientRect().width)}x${Math.round(el.getBoundingClientRect().height)}`)

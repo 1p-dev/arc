@@ -63,6 +63,8 @@ export const HEADER_SEARCH_PAGES: ReadonlyArray<HeaderSearchPage> = [
   { match: (p) => p === "/admin/skills", group: "skills", placeholder: "Search Skills..." },
   { match: (p) => p === "/admin/fold", group: "fold", placeholder: "Search Fold Community..." },
   { match: (p) => p === "/admin/webhooks", group: "webhooks", placeholder: "Search Webhooks..." },
+  // Both tabs, one group: a key's name means the same on either.
+  { match: (p) => p === "/admin/api-keys" || p === "/admin/api-keys/mcp", group: "api-keys", placeholder: "Search API keys..." },
   { match: (p) => p === "/activity", group: "activity", placeholder: "Search Messages..." },
   {
     match: (p) => p.startsWith("/workspaces/") && !WORKSPACE_LIST_ROUTES.includes(p),
