@@ -50,7 +50,7 @@ const {
   resolveHarnessSessionToken,
 } = await import("../../mcp-server/harness-session/credential.js");
 const { runMcpSessionTool } = await import("../../mcp-server/tool-runner.js");
-const { MCP_SESSION_TOOLS } = await import("../../mcp-server/tools/manager-respond.js");
+const { MANAGER_RESPOND_TOOL } = await import("../../mcp-server/tools/manager-respond.js");
 const { runGatewaySubagentFromSessionInput, setFallbackGatewayContext } = await import("../server-plugins.js");
 const { createGatewayBoundSessionInputRuntime } = await import("../session-input-runtime.js");
 const { ensureSessionInputTarget } = await import("../session-input-target.js");
@@ -118,11 +118,7 @@ function sessionPrincipal() {
 }
 
 function managerRespond() {
-  const tool = MCP_SESSION_TOOLS.find((candidate) => candidate.name === "manager_respond");
-  if (!tool) {
-    throw new Error("manager_respond is not registered");
-  }
-  return tool;
+  return MANAGER_RESPOND_TOOL;
 }
 
 async function settle(): Promise<void> {

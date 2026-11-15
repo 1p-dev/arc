@@ -133,12 +133,21 @@ async function initialize(token: string, headers: Record<string, string> = {}): 
 }
 
 describe("a harness session's credential on /mcp", () => {
-  it("sees manager_respond and nothing else, and is told what it is for", async () => {
+  it("sees manager_respond, journal and lock and nothing else, and is told what they are for", async () => {
     const client = await connect(sessionToken());
     const { tools } = await client.listTools();
 
-    expect(tools.map((tool) => tool.name)).toEqual(["manager_respond"]);
+    expect(tools.map((tool) => tool.name)).toEqual(["manager_respond", "journal", "lock"]);
     expect(Object.keys(tools[0]?.inputSchema.properties ?? {}).toSorted()).toEqual(["id", "message"]);
+    // The journal's arguments are the agent tool's own; the lock's leave out what needs a wake or the operator.
+    expect(Object.keys(tools[1]?.inputSchema.properties ?? {})).toEqual(
+      expect.arrayContaining(["action", "status", "kind", "scale", "urgency", "note", "files", "scope", "division"]),
+    );
+    expect((tools[2]?.inputSchema.properties as Record<string, { enum?: unknown }>).action?.enum).toEqual([
+      "claim",
+      "release",
+      "status",
+    ]);
     expect(client.getInstructions()).toBe(harnessSessionInstructions());
     await client.close();
     expect(dispatch).not.toHaveBeenCalled();

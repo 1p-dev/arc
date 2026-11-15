@@ -37,7 +37,8 @@ const DESCRIPTION =
   "Give a reason and the shortest ttl_minutes that covers the job: a claim times out on its own and you are told, by on_expire. Release the moment the work is done. " +
   "break (operator only) releases a holder, with a reason.";
 
-const LockInput = Type.Object(
+/** The tool's arguments, which a coding harness's `lock` on the Player One MCP narrows (`mcp-server/tools/session-arc.ts`). */
+export const LockInput = Type.Object(
   {
     action: stringEnum(ACTIONS, { description: "What to do." }),
     resource: Type.Optional(

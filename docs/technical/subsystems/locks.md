@@ -111,7 +111,7 @@ The backup census leaves the table behind (`leave` in `runtime/src/backup/census
 
 ## The skills
 
-Arc's skills say when to take which lock: `arc-manager` ("Shared things are locked, and which lock and when is yours to say"), `arc-hand-down` (a brief opens with which lock, when) and `arc-coding` (a coder's brief names the lock, and the manager holds it for a harness, which has no lock tool). The `machines` skill takes a seat with `lock` before starting work on a machine and gives it back after.
+Arc's skills say when to take which lock: `arc-manager` ("Shared things are locked, and which lock and when is yours to say"), `arc-hand-down` (a brief opens with which lock, when) and `arc-coding` (a coder's brief names the lock; a harness takes it with `lock` on the Player One MCP, which has no `wait` or `break`, since nothing can wake a harness and its turn is never the operator's). The `machines` skill takes a seat with `lock` before starting work on a machine and gives it back after.
 
 ## Related
 

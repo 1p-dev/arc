@@ -12,7 +12,7 @@ import { harnessSessionInstructions, mcpServerInstructions } from "./instruction
 import type { McpConnection } from "./tool-definition.js";
 import { runMcpSessionTool, runMcpTool } from "./tool-runner.js";
 import { MCP_TOOLS } from "./tools/index.js";
-import { MCP_SESSION_TOOLS } from "./tools/manager-respond.js";
+import { MCP_SESSION_TOOLS } from "./tools/session-tools.js";
 
 /**
  * The harness contact's short handle, read from the contacts directory only

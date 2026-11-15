@@ -1,0 +1,108 @@
+import { z } from "zod";
+import { ToolInputError } from "../../agents/tools/common.js";
+import {
+  createJournalTool,
+  JOURNAL_TOOL_DESCRIPTION,
+  JOURNAL_TOOL_NAME,
+  JournalInput,
+} from "../../agents/tools/journal-tool.js";
+import { createLockTool, LOCK_TOOL_NAME, LockInput } from "../../agents/tools/lock-tool.js";
+import { type McpSessionToolDefinition, McpToolError, type McpToolResult } from "../tool-definition.js";
+import { requireHarnessSessionStanding } from "./session-standing.js";
+
+/**
+ * `journal` and `lock` for a coding harness Player One started: Arc's own two
+ * tools, the ones its agents load, with the harness's session as the writer
+ * and the holder (private-repo coding-harness section 05, "The harness
+ * MCP": "its tools have the names the same tools have inside").
+ *
+ * Each is the agent tool itself, run for the session the credential was bound
+ * to, so an entry is stamped with that session, its manager and its division
+ * from its own row, and a claim is held in its name, exactly as for any
+ * worker. Nothing here decides anything: the arguments are the agent tool's
+ * own schema, converted for the MCP server, and the answer is its answer.
+ *
+ * `lock` leaves out `wait` and `break`. A queued claim is granted by waking
+ * its session with a typed system entry, which an ACP turn does not take (the
+ * `agent` command refuses one), so a harness that queued would hold a lock it
+ * was never told of; and `break` is the operator's, which a harness's turn
+ * never is.
+ */
+
+const STANDING_REFUSAL =
+  "This session no longer stands as Player One started it: the session has ended, its starter changed, or its harness was switched off. Nothing was written.";
+
+const HARNESS_LOCK_ACTIONS = ["claim", "release", "status"] as const;
+
+/** The lock tool's arguments a harness has no use for: `wait`'s and `break`'s. */
+const LOCK_FIELDS_LEFT_OUT: readonly string[] = ["wait_minutes", "on_expire", "claim_id"];
+
+const LOCK_DESCRIPTION =
+  "Locks on things only one session may use at a time (a test runner, a deploy target, a file one writer at a time), or a few at once (a machine's seats: kind shared). One pool for this installation, shared with every Player One session, and a claim is held in this session's name. " +
+  "claim takes it now or says who holds it; release gives it back; status shows holders and queue. " +
+  "Give a reason and the shortest ttl_minutes that covers the job, and release the moment the work is done. A claim times out on its own and you are not told when it does. " +
+  "Nothing can wake you when a busy lock comes free, so when one is busy, do other work and claim it again later, or tell your manager with manager_respond if the work is blocked.";
+
+/** An agent tool's TypeBox schema as the MCP server's raw zod shape, so the two cannot drift apart. */
+function zodShapeOf(schema: unknown): z.ZodRawShape {
+  // Through JSON, which drops TypeBox's own symbol-keyed marks and leaves the plain JSON Schema.
+  const converted = z.fromJSONSchema(JSON.parse(JSON.stringify(schema)) as Parameters<typeof z.fromJSONSchema>[0]);
+  if (!(converted instanceof z.ZodObject)) {
+    throw new Error("an agent tool's arguments are not an object schema");
+  }
+  return converted.shape;
+}
+
+type AgentToolAnswer = { content: Array<{ type: string; text?: string }>; details?: unknown };
+
+/**
+ * The agent tool's answer as an MCP result: its text, its details as the
+ * structured result, and a refusal it returns or throws as a tool error.
+ */
+async function answerOf(run: () => Promise<unknown>): Promise<McpToolResult> {
+  let answer: AgentToolAnswer;
+  try {
+    answer = (await run()) as AgentToolAnswer;
+  } catch (error) {
+    if (error instanceof ToolInputError) {
+      throw new McpToolError("invalid_argument", error.message);
+    }
+    throw error;
+  }
+  const details =
+    answer.details && typeof answer.details === "object" ? (answer.details as Record<string, unknown>) : undefined;
+  if (details?.status === "error") {
+    const message = typeof details.message === "string" ? details.message : "The call was refused.";
+    throw new McpToolError(details.error === "journal_unavailable" ? "unavailable" : "invalid_argument", message);
+  }
+  const text = answer.content.find((part) => part.type === "text")?.text ?? "";
+  return { text, ...(details ? { structured: details } : {}) };
+}
+
+export const SESSION_JOURNAL_TOOL: McpSessionToolDefinition = {
+  name: JOURNAL_TOOL_NAME,
+  description: JOURNAL_TOOL_DESCRIPTION,
+  inputSchema: zodShapeOf(JournalInput),
+  async run(ctx, args) {
+    requireHarnessSessionStanding(ctx.session, STANDING_REFUSAL);
+    // No call id: an MCP call is not replayed, so each write is written.
+    return await answerOf(() => createJournalTool({ sessionKey: ctx.session.sessionKey }).execute("", args));
+  },
+};
+
+export const SESSION_LOCK_TOOL: McpSessionToolDefinition = {
+  name: LOCK_TOOL_NAME,
+  description: LOCK_DESCRIPTION,
+  inputSchema: {
+    ...Object.fromEntries(
+      Object.entries(zodShapeOf(LockInput)).filter(([name]) => !LOCK_FIELDS_LEFT_OUT.includes(name)),
+    ),
+    action: z.enum(HARNESS_LOCK_ACTIONS).describe("What to do."),
+  },
+  async run(ctx, args) {
+    requireHarnessSessionStanding(ctx.session, STANDING_REFUSAL);
+    return await answerOf(() =>
+      createLockTool({ sessionKey: ctx.session.sessionKey, sandboxed: false, senderIsOwner: false }).execute("", args),
+    );
+  },
+};

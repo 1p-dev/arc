@@ -35,7 +35,7 @@ export const JOURNAL_TOOL_NAME = "journal";
 /** Bytes of entries one read hands the model, at most. */
 export const JOURNAL_TOOL_MAX_BYTES = 24_000;
 
-const DESCRIPTION =
+export const JOURNAL_TOOL_DESCRIPTION =
   "Arc's journal: the shared record of what each session in a tree is doing and has done. " +
   "action=write records one entry for THIS session: kind, scale, urgency, status (active, waiting, blocked, stopped, completed or failed; stopped is a task stopped or called off before it was done) and a short note are all required; taskId and files (paths you touched, as data) are optional. " +
   "kind is status (where your work stands) or event (something happened: a task in or out, blocked, handed off, escalated, a decision; one short plain line). " +
@@ -47,7 +47,8 @@ const DESCRIPTION =
   "Every entry is stamped with its writer's role and the division ids it belongs to (its own division, the one it leads, and every division above it); division reads a division and every division below it, across your whole tree unless scope says otherwise. " +
   "A result with next has more: pass it back as cursor.";
 
-const JournalInput = Type.Object(
+/** The tool's arguments, which a coding harness's `journal` on the Player One MCP takes too (`mcp-server/tools/session-arc.ts`). */
+export const JournalInput = Type.Object(
   {
     action: stringEnum(["write", "read"] as const, {
       description: "write: add an entry for this session. read: list entries.",
@@ -196,7 +197,7 @@ export function createJournalTool(ctx: { sessionKey?: string; runId?: string }, 
   return {
     name: JOURNAL_TOOL_NAME,
     label: "Journal",
-    description: DESCRIPTION,
+    description: JOURNAL_TOOL_DESCRIPTION,
     parameters: JournalInput,
     // `team`, the name of `division` before an arc's parts were divisions, read as it.
     prepareArguments: (args: unknown) => readOldParameterNames(args, { team: "division" }),

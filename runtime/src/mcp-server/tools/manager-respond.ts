@@ -3,20 +3,14 @@ import { z } from "zod";
 import { sendHarnessSessionReport } from "../../gateway/server-methods/chat-send-harness.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { MCP_BUDGET } from "../budget.js";
-import { revokeHarnessSessionCredential } from "../harness-session/credential.js";
-import { readHarnessSessionStanding } from "../harness-session/standing.js";
-import {
-  defineMcpSessionTool,
-  type McpSessionToolDefinition,
-  McpToolError,
-  type McpToolErrorCode,
-} from "../tool-definition.js";
+import { defineMcpSessionTool, McpToolError, type McpToolErrorCode } from "../tool-definition.js";
+import { requireHarnessSessionStanding } from "./session-standing.js";
 
 /**
- * `manager_respond`: the one tool a harness session Player One started sees on
- * `/mcp`. It tells the session that started it something, as a message from
- * that harness session (`sendHarnessSessionReport`). It takes no target: the
- * starter is the one the credential was bound to.
+ * `manager_respond`: a harness session Player One started tells the session
+ * that started it something, as a message from that harness session
+ * (`sendHarnessSessionReport`). It takes no target: the starter is the one the
+ * credential was bound to. The session's other tools are in `session-tools.ts`.
  */
 export const MANAGER_RESPOND_TOOL_NAME = "manager_respond";
 
@@ -29,7 +23,7 @@ function refusalCode(reason: unknown): McpToolErrorCode {
   return reason === "not_found" || reason === "invalid_argument" ? reason : "unavailable";
 }
 
-const managerRespond = defineMcpSessionTool({
+export const MANAGER_RESPOND_TOOL = defineMcpSessionTool({
   name: MANAGER_RESPOND_TOOL_NAME,
   description:
     "Send a message to whoever started you in Player One: your manager, or the chat that started this session. " +
@@ -46,18 +40,11 @@ const managerRespond = defineMcpSessionTool({
     id: z.string().trim().min(1).max(200).optional().describe("A retry key: the same id is delivered once."),
   },
   async run(ctx, args) {
-    const standing = readHarnessSessionStanding(ctx.session);
-    if (!standing.ok) {
-      revokeHarnessSessionCredential(ctx.session.sessionKey);
-      log.info(
-        `evt=mcp_harness_session_refused credential=${ctx.session.credentialId} reason=${standing.reason} session=${ctx.session.sessionKey}`,
-      );
-      throw new McpToolError("unavailable", STANDING_REFUSAL);
-    }
+    const displayName = requireHarnessSessionStanding(ctx.session, STANDING_REFUSAL);
     const outcome = await sendHarnessSessionReport(
       {
         principal: ctx.session,
-        displayName: standing.displayName,
+        displayName,
         message: args.message,
         idempotencyKey: args.id ?? randomUUID(),
       },
@@ -76,6 +63,3 @@ const managerRespond = defineMcpSessionTool({
     };
   },
 });
-
-/** Every tool a harness session's credential opens, in the order `tools/list` shows them. */
-export const MCP_SESSION_TOOLS: readonly McpSessionToolDefinition[] = [managerRespond];
