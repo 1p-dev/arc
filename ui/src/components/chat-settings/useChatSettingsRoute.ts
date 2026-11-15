@@ -16,7 +16,7 @@ import { CHAT_SETTINGS_AREAS, CHAT_SETTINGS_OPENS_ON } from "./tabs";
  * The modal is open while the parameter is present. What an address that names
  * no page exactly opens is `resolvePage`'s rule (`chat-settings-address.ts`):
  * the nearest page that applies, and an empty value the first page of This
- * chat. A link from before the sections (`?settings=compaction`,
+ * chat (of All chats on the new chat page, which has no chat yet). A link from before the sections (`?settings=compaction`,
  * `?settings=pinned-items`) opens that section's first page.
  */
 export const CHAT_SETTINGS_PARAM = "settings";
@@ -44,7 +44,7 @@ export type ChatSettingsRoute = {
   isOpen: boolean;
   /** The page on screen while the modal is open, as its address (`<section>/<page>`). */
   activePage: string | null;
-  /** Opens the modal on an address (a section or a page), This chat's first page by default. */
+  /** Opens the modal on an address (a section or a page), This chat's first page by default (All chats' with no chat). */
   open: (address?: string, returnFocusTo?: HTMLElement | null) => void;
   selectPage: (address: string) => void;
   close: () => void;

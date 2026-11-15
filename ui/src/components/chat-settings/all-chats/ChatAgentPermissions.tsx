@@ -39,10 +39,11 @@ function plural(count: number, one: string): string {
  * level asks first (`AllAgentsModeConfirm`) and then writes `planAllAgentsMode`'s one edit. The programs list and
  * the site default stay on the agent's Permissions page, which the link at the foot opens.
  */
-export function ChatAgentPermissions({ sessionKey }: { sessionKey: string }) {
+export function ChatAgentPermissions({ sessionKey, agentId: givenAgentId }: { sessionKey: string | null; agentId?: string }) {
   const headingId = useId();
   const { data: roster } = useAgentsMonitor();
-  const agentId = agentIdFromSessionKey(sessionKey) ?? roster?.defaultId ?? "main";
+  // The chat's agent; on the new chat page, which has no chat yet, the agent the next chat starts with.
+  const agentId = agentIdFromSessionKey(sessionKey ?? undefined) ?? givenAgentId ?? roster?.defaultId ?? "main";
   const agent = roster?.agents.find((entry) => entry.id === agentId);
   const name = agent?.name?.trim() || agentId;
   const surface = roster ? agentPermissionSurface(agent) : null;

@@ -13,13 +13,13 @@ import { ChatWideSettingRow } from "./ChatWideSettingRow";
  * (from Messages, where it stood until Security existed; kept in this browser, turned off from the warning's "Don't
  * warn me again", which still does).
  */
-export default function AllChatsSecurityPage({ sessionKey }: ChatSettingsPageProps) {
+export default function AllChatsSecurityPage({ sessionKey, agentId }: ChatSettingsPageProps) {
   const sendingHeading = useId();
   const [warn, setWarn] = useState(() => !readApiKeyWarningDisabled());
 
   return (
     <div data-all-chats-security className="space-y-10">
-      <ChatAgentPermissions sessionKey={sessionKey} />
+      <ChatAgentPermissions sessionKey={sessionKey} agentId={agentId} />
 
       <section aria-labelledby={sendingHeading} className="space-y-3">
         <SubsectionHeader headingId={sendingHeading} title="Before you send" />

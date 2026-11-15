@@ -95,6 +95,14 @@ import {
 } from "@/monitors/hooks";
 import { NowContext } from "./contexts";
 import { useChatControlsDock } from "./chat-controls-placement";
+import {
+  CHAT_CONTROLS_PILL,
+  CHAT_CONTROLS_STRIP,
+  FLOATING_REACH,
+  FLOATING_TRIGGER,
+  STRIP_REACH,
+  STRIP_TRIGGER,
+} from "./chat-controls-look";
 
 interface ChatHeaderControlsProps {
   sessionKey: string;
@@ -114,29 +122,6 @@ interface ChatHeaderControlsProps {
   flat?: boolean;
 }
 
-/**
- * The top-left bar's buttons, the mock's .chat-controls: 26px circles in the
- * muted tone, the hover tone under the pointer and while their panel is open.
- */
-const FLOATING_TRIGGER =
-  "relative h-[26px] w-[26px] rounded-full text-muted-foreground hover:bg-accent hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground";
-/**
- * The floating triggers' touch reach: 9px above and below the 26px circle
- * (44px tall), and only half the 4px gap to each side, so neighbours never
- * take each other's presses.
- */
-const FLOATING_REACH = "-bottom-[9px] -left-0.5 -right-0.5 -top-[9px]";
-/**
- * The strip's buttons beside the input (Share and the gear): the shell's 32px
- * round icon button in the same muted tone.
- */
-const STRIP_TRIGGER =
-  "relative h-8 w-8 rounded-full text-muted-foreground hover:bg-accent hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground";
-/**
- * Their touch reach: 6px out to each side (44px wide), none up or down, since
- * they touch: a neighbour never takes another's press.
- */
-const STRIP_REACH = "-left-1.5 -right-1.5 top-0 bottom-0";
 /** The Sidekick panel's chat bar keeps its own sizes (`flat`). */
 const BAR_TRIGGER =
   "h-9 w-9 rounded-full text-muted-foreground hover:bg-muted hover:text-foreground md:h-8 md:w-8";
@@ -481,7 +466,7 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
         role={readOnly || !chatSettingsAvailable ? undefined : "group"}
         aria-label={readOnly || !chatSettingsAvailable ? undefined : "Share and chat settings"}
         className={cn(
-          "shell-float pointer-events-auto flex h-auto w-8 flex-col",
+          CHAT_CONTROLS_STRIP,
           (inMenu || (readOnly && !chatSettingsAvailable)) && "hidden",
         )}
       >
@@ -551,7 +536,7 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
       // buttons, as the mock's .chat-controls.
       className={flat
         ? "pointer-events-auto flex items-center"
-        : "shell-float pointer-events-auto flex items-center gap-1 px-1"}
+        : CHAT_CONTROLS_PILL}
     >
       {liveCall ? <LiveCallBadge text="Live call" className="pl-2 pr-1.5" /> : null}
       {/* The Sidekick panel's bar keeps its own order, Share first. */}

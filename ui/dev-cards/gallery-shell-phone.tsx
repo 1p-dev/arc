@@ -7,8 +7,9 @@
  * `/dev-cards/gallery-shell-phone.html`. `ui/e2e/mobile-thread-bands.spec.ts` drives it.
  *
  * Query parameters:
- * - `thread=long|short`: a thread taller than any phone, ending on a long reply with a long footer (the default), or
- *   one exchange that fits.
+ * - `thread=long|short|new`: a thread taller than any phone, ending on a long reply with a long footer (the default),
+ *   one exchange that fits, or the new chat page: no messages yet, a stand-in greeting, and the page's own control,
+ *   the Chat settings gear alone (`NewChatControls`), in the lane's middle as ChatArtifactWorkspace hands it over.
  * - `theme=dark`.
  * - `controls=0`: no chat controls (a chat with no session key, the Bootstrap gate).
  * - `call=1`: a telephone call live on the chat, so the "Live call" badge leads the controls in the lane's middle.
@@ -69,11 +70,13 @@ import { SiteAssistProvider } from "../src/site-assist/SiteAssistContext";
 import { INSTALLED_APP_CLASS } from "../src/lib/installed-app";
 import { createShellGateway } from "./gallery-shell-gateway";
 import { ChatHeaderControls } from "../src/components/assistant-ui/thread/ChatHeaderControls";
+import { NewChatControls } from "../src/components/assistant-ui/thread/NewChatControls";
 import { GALLERY_SESSION_KEY, GalleryChat, createGalleryThreads, gallerySharing, publishGalleryCall } from "./gallery-shell-thread";
 
 const params = new URLSearchParams(window.location.search);
 const theme = params.get("theme") === "dark" ? "dark" : "light";
-const threadKind = params.get("thread") === "short" ? "short" : "long";
+const threadParam = params.get("thread");
+const threadKind = threadParam === "short" || threadParam === "new" ? threadParam : "long";
 const withControls = params.get("controls") !== "0";
 const ROUNDS = Math.max(0, Math.min(6, Number(params.get("rounds") ?? 2) || 0));
 const withDrawer = params.get("drawer") === "1";
@@ -241,14 +244,28 @@ function GalleryToaster() {
 }
 
 const noop = () => {};
+
+/** A stand-in for the new chat page's greeting (Index.tsx's hero), so `thread=new` reads as that page. */
+function NewChatGreeting() {
+  return (
+    <div className="w-full px-3 pb-10 text-center" style={{ paddingTop: "15vh" }}>
+      <p className="font-display font-normal tracking-[-0.025em]" style={{ fontSize: "1.85rem", lineHeight: 1.06, color: "hsl(var(--foreground))" }}>
+        How can Mai help today?
+      </p>
+    </div>
+  );
+}
+
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
 function Page() {
   const isMobile = useIsMobile();
   const controls = useMemo(
-    () => (withControls
-      ? <GatewayScope><ChatHeaderControls sessionKey={GALLERY_SESSION_KEY} readOnly={readOnly} onOpenPreview={noop} /></GatewayScope>
-      : undefined),
+    () => (!withControls
+      ? undefined
+      : threadKind === "new"
+        ? <GatewayScope><NewChatControls agentId="main" /></GatewayScope>
+        : <GatewayScope><ChatHeaderControls sessionKey={GALLERY_SESSION_KEY} readOnly={readOnly} onOpenPreview={noop} /></GatewayScope>),
     [],
   );
   return (
@@ -262,13 +279,14 @@ function Page() {
         <SessionProvider>
           <ChatModelProvider agentId="main">
           <Shell>
-            <GalleryChat messages={threadKind === "short" ? THREADS.short : THREADS.long}>
+            <GalleryChat messages={threadKind === "new" ? [] : threadKind === "short" ? THREADS.short : THREADS.long}>
               {/* ChatArtifactWorkspace's two mounts: `compact` on a phone, the plain desktop thread otherwise. */}
               <Thread
                 compact={isMobile}
                 topLeft={controls}
                 readOnly={readOnly}
                 placeholder="Write to Mai..."
+                welcomeMessage={threadKind === "new" ? <NewChatGreeting /> : undefined}
                 onForkAtMessage={noop}
                 onDeleteMessage={noop}
                 onRewindToMessage={noop}

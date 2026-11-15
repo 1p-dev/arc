@@ -11,7 +11,8 @@ import { PINNED_ITEMS_SECTION } from "./pinned/pinned-section";
  * and the address (`useChatSettingsRoute`) read this list and nothing else about the pages.
  *
  * All chats is the operator's own settings for every chat, there whoever can write in the chat; This chat is the
- * chat the modal was opened from, and what it shows is each page's `appliesTo`.
+ * chat the modal was opened from, and what it shows is each page's `appliesTo`. The new chat page has no chat yet, so
+ * it is shown All chats alone (`needsChat`), and its gear opens there.
  */
 export const CHAT_SETTINGS_AREAS: readonly ChatSettingsArea[] = [
   {
@@ -24,9 +25,13 @@ export const CHAT_SETTINGS_AREAS: readonly ChatSettingsArea[] = [
     id: "chat",
     label: "This chat",
     description: "These apply to this chat only.",
+    needsChat: true,
     sections: [COMPACTION_SECTION, PINNED_ITEMS_SECTION],
   },
 ];
 
-/** The area the gear, the menu item and the information panel's link open the modal on: This chat. */
+/**
+ * The area the gear, the menu item and the information panel's link open the modal on: This chat. Where it is not shown
+ * (the new chat page) the modal opens on the first area it is shown, All chats (`resolvePage`).
+ */
 export const CHAT_SETTINGS_OPENS_ON = "chat";

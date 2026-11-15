@@ -427,10 +427,17 @@ describe("the floating row's one surface (B34)", () => {
       for (const cls of OWNED) expect(tokens(classes), `${name}: ${cls}`).not.toContain(cls);
     }
     // The chat's top-left pill (the Live call badge, information, the ⋮), and the strip of Share and the gear beside
-    // the input: the surface as a column one 32px button wide (Frank, 2026-11-13).
-    const controls = read("components/assistant-ui/thread/ChatHeaderControls.tsx");
-    expect(controls).toContain('"shell-float pointer-events-auto flex items-center gap-1 px-1"');
-    expect(controls).toContain('"shell-float pointer-events-auto flex h-auto w-8 flex-col"');
+    // the input: the surface as a column one 32px button wide (Frank, 2026-11-13). The new chat page's gear wears the
+    // same two (Frank, 2026-11-15), from the one module that holds them.
+    const look = read("components/assistant-ui/thread/chat-controls-look.ts");
+    expect(look).toContain('CHAT_CONTROLS_PILL = "shell-float pointer-events-auto flex items-center gap-1 px-1"');
+    expect(look).toContain('CHAT_CONTROLS_STRIP = "shell-float pointer-events-auto flex h-auto w-8 flex-col"');
+    for (const file of ["components/assistant-ui/thread/ChatHeaderControls.tsx", "components/assistant-ui/thread/NewChatControls.tsx"]) {
+      const host = read(file);
+      expect(host, file).toContain("CHAT_CONTROLS_PILL");
+      expect(host, file).toContain("CHAT_CONTROLS_STRIP");
+      expect(host, file).not.toContain('"shell-float pointer-events-auto');
+    }
     // The search pill's round fallback and the corner's round items: the same surface as 32px circles.
     expect(read("components/shell/ShellSearch.tsx")).toContain('"shell-float pointer-events-auto flex w-8 shrink-0');
     for (const file of [

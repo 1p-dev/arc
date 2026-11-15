@@ -30,8 +30,8 @@ function CloseButton() {
  * The frame of the chat settings modal: the dialog, its title, the choice of area at the top of its side menu (All
  * chats or This chat), the area's sections and their pages (`ChatSettingsNav`), and the open page's body. It knows
  * nothing about any page but what the contract says (`contract.ts`): it draws one item per page of the open area's
- * sections, mounts the open page's component with the chat's session key and whether the chat is read-only, and
- * nothing else. The areas, and which page is open, come from the caller (`ChatSettingsButton` reads them from the list
+ * sections, mounts the open page's component with the chat's session key, whether the chat is read-only and, on the new
+ * chat page, the agent, and nothing else. The areas, and which page is open, come from the caller (`ChatSettingsButton` reads them from the list
  * in `tabs.ts` and the address). Choosing an area opens its first page.
  *
  * On a desktop it is a large dialog with the menu down a rail on its left and the open page's place over its pane
@@ -54,7 +54,7 @@ export function ChatSettingsDialog({
   chat: ChatSettingsChat;
   /** The areas this chat is shown, each with the sections and pages that apply to it. */
   areas: readonly ChatSettingsArea[];
-  /** The area an address that names no section opens (This chat). */
+  /** The area an address that names no section opens (This chat, or the first area shown where it is not). */
   opensOn: string;
   open: boolean;
   /** The open page's address (`<section>/<page>`); one that names no page opens the nearest (`resolvePage`). */
@@ -178,7 +178,12 @@ export function ChatSettingsDialog({
               {/* A page's code the first time it opens: nothing for a moment, then the line (`LoadingLine`). */}
               <Suspense fallback={<LoadingLine>Loading…</LoadingLine>}>
                 {/* Keyed on the chat and the page: a page's own state never carries to another chat or page. */}
-                <ActivePage key={`${chat.sessionKey} ${active.address}`} sessionKey={chat.sessionKey} readOnly={chat.readOnly} />
+                <ActivePage
+                  key={`${chat.sessionKey ?? chat.agentId} ${active.address}`}
+                  sessionKey={chat.sessionKey}
+                  readOnly={chat.readOnly}
+                  agentId={chat.agentId}
+                />
               </Suspense>
             </TabsContent>
           </div>

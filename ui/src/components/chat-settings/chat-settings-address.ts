@@ -18,10 +18,12 @@ export function pageAddress(section: ChatSettingsSection, page: ChatSettingsPage
 
 /**
  * The areas a chat is shown, each with only the sections that have a page that applies to it, and those with only
- * such pages. A section left with none is left out, and so is an area.
+ * such pages. A section left with none is left out, and so is an area. With no chat yet (the new chat page, no
+ * session key) an area that needs one (This chat) is left out whole.
  */
 export function applicableAreas(areas: readonly ChatSettingsArea[], chat: ChatSettingsChat): ChatSettingsArea[] {
   return areas.flatMap((area) => {
+    if (area.needsChat && !chat.sessionKey) return [];
     const sections = area.sections.flatMap((section) => {
       const pages = section.pages.filter((page) => page.appliesTo(chat));
       return pages.length > 0 ? [{ ...section, pages }] : [];

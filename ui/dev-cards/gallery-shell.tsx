@@ -21,7 +21,10 @@
  * readout, then the bell and the chevron.
  *
  * Query parameters:
- * - `page=landing|chat`: which page the column shows (default `landing`).
+ * - `page=landing|chat|new`: which page the column shows (default `landing`). `new` is the new chat page with the real
+ *   Thread, empty and centred, a stand-in greeting, and the page's own control, the Chat settings gear alone
+ *   (`NewChatControls`), in the top-left slot as ChatArtifactWorkspace hands it over: beside the input where the thread
+ *   has room, on its own pill at the top left where it has not. `settings=<page>` opens its modal too.
  * - `state=pinned|hidden|peek|account|corner`: how the shell starts. `pinned` (the default) and `hidden` seed the
  *   browser's remembered choice (`aa:sidebarHidden`, B8); `peek` starts hidden and shows the sidebar over the page as
  *   a rest on the icon would (the real controller then owns it: a pointer leaving the sidebar's box closes it);
@@ -81,10 +84,11 @@ import { chatPathForSessionKey } from "../src/lib/chat-routes";
 import { usePanelsOpen } from "../src/lib/panels-open-store";
 import { createShellGateway } from "./gallery-shell-gateway";
 import { ChatHeaderControls } from "../src/components/assistant-ui/thread/ChatHeaderControls";
+import { NewChatControls } from "../src/components/assistant-ui/thread/NewChatControls";
 import { GALLERY_SESSION_KEY, GalleryChat, createGalleryThreads, gallerySharing, publishGalleryCall } from "./gallery-shell-thread";
 
 type ShellState = "pinned" | "hidden" | "peek" | "account" | "corner";
-type ShellPage = "landing" | "chat";
+type ShellPage = "landing" | "chat" | "new";
 
 const STATES: readonly ShellState[] = ["pinned", "hidden", "peek", "account", "corner"];
 
@@ -92,7 +96,8 @@ const params = new URLSearchParams(window.location.search);
 const theme = params.get("theme") === "dark" ? "dark" : "light";
 const requested = params.get("state");
 const initialState: ShellState = STATES.find((state) => state === requested) ?? "pinned";
-const page: ShellPage = params.get("page") === "chat" ? "chat" : "landing";
+const pageParam = params.get("page");
+const page: ShellPage = pageParam === "chat" || pageParam === "new" ? pageParam : "landing";
 const withChats = params.get("chats") !== "0";
 const withControls = params.get("controls") !== "0";
 const readOnly = params.get("readonly") === "1";
@@ -116,9 +121,12 @@ const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false 
 
 /** The chat page's chat: the fixture list's "Pottery studio timetable", the conversation the fixture thread is. */
 const CHAT_SESSION_KEY = GALLERY_SESSION_KEY;
+const SETTINGS_QUERY = settings === null ? "" : `?settings=${encodeURIComponent(settings)}`;
 const INITIAL_ENTRY = page === "chat"
-  ? `${chatPathForSessionKey(CHAT_SESSION_KEY)}${settings === null ? "" : `?settings=${encodeURIComponent(settings)}`}`
-  : "/";
+  ? `${chatPathForSessionKey(CHAT_SESSION_KEY)}${SETTINGS_QUERY}`
+  : page === "new"
+    ? `/${SETTINGS_QUERY}`
+    : "/";
 /** What Layout reads from its header stats (runsActive, scheduledTasksEnabled) for the corner. */
 const ACTIVE_JOBS = 2;
 const SCHEDULED_TASKS = 3;
@@ -215,6 +223,39 @@ function ChatPage() {
   );
 }
 
+/** The new chat page: the real Thread with no messages, centred as Index.tsx has it on a desktop, and its one control. */
+function NewChatPage() {
+  const controls = useMemo(() => <NewChatControls agentId="main" />, []);
+  return (
+    <VoiceSettingsProvider>
+      <ChatModelProvider agentId="main">
+        <GalleryChat messages={[]}>
+          <div className="relative h-full min-h-0 min-w-0 w-full overflow-hidden">
+            <div className="flex h-full min-h-0 flex-col">
+              <Thread
+                topLeft={controls}
+                centerOnEmpty
+                welcomeMessage={
+                  <div className="w-full pb-10 text-center">
+                    <p
+                      className="font-display font-normal tracking-[-0.025em]"
+                      style={{ fontSize: "2.55rem", lineHeight: 1.02, color: "hsl(var(--foreground))" }}
+                    >
+                      How can Mai help today?
+                    </p>
+                  </div>
+                }
+                placeholder="Write to Mai..."
+                agentName="main"
+              />
+            </div>
+          </div>
+        </GalleryChat>
+      </ChatModelProvider>
+    </VoiceSettingsProvider>
+  );
+}
+
 /**
  * Opens a Radix menu as a press on its trigger does: Radix opens a menu on the primary button's pointerdown, and a
  * pointer open (unlike Enter) leaves no row highlighted, as the mock draws it.
@@ -272,6 +313,7 @@ function StateControls() {
     >
       {button("Landing", page === "landing", () => goToPage("landing"))}
       {button("Chat", page === "chat", () => goToPage("chat"))}
+      {button("New chat", page === "new", () => goToPage("new"))}
       <span aria-hidden="true" style={{ width: 6 }} />
       {button("Pinned", !hidden, () => setHidden(false))}
       {button("Hidden", hidden && !peeking, () => setHidden(true))}
@@ -305,7 +347,7 @@ function Shell() {
           never scrolls (B46). */}
       <div className="relative flex flex-1 min-h-0 overflow-clip">
         <Sidebar />
-        <PageColumn>{page === "chat" ? <ChatPage /> : <Landing />}</PageColumn>
+        <PageColumn>{page === "chat" ? <ChatPage /> : page === "new" ? <NewChatPage /> : <Landing />}</PageColumn>
       </div>
       <StateControls />
       {/* The app's Toaster, as App.tsx mounts it. */}

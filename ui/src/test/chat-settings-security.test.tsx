@@ -65,12 +65,12 @@ function fakeGateway(initial: ExecApprovalsFile) {
   return { client: client as unknown as GatewayClient, store, sets };
 }
 
-function renderPage(sessionKey = "agent:main:chat-2", file: ExecApprovalsFile = FILE) {
+function renderPage(sessionKey: string | null = "agent:main:chat-2", file: ExecApprovalsFile = FILE, agentId?: string) {
   const gateway = fakeGateway(file);
   render(
     <MemoryRouter>
       <GatewayContext.Provider value={gateway.client}>
-        <AllChatsSecurityPage sessionKey={sessionKey} readOnly={false} />
+        <AllChatsSecurityPage sessionKey={sessionKey} readOnly={false} agentId={agentId} />
       </GatewayContext.Provider>
     </MemoryRouter>,
   );
@@ -105,6 +105,12 @@ describe("Permissions for the chat's agent", () => {
     expect(await level("Most things")).toHaveAttribute("data-inherited", "true");
     expect(screen.getByText(/Mai follows the site default/)).toBeInTheDocument();
     expect(forAll()).toHaveAttribute("aria-checked", "false");
+  });
+
+  it("is, on the new chat page with no chat yet, for the agent the next chat starts with", async () => {
+    renderPage(null, FILE, "nova");
+    const tiles = await screen.findByRole("radiogroup", { name: "Permissions for Nova" });
+    expect(within(tiles).getByRole("radio", { name: /^Conservative/ })).toHaveAttribute("aria-checked", "true");
   });
 
   it("gives the chat's agent its own level at once, with no question, and touches no other agent", async () => {

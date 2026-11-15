@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { useJobsApi, type WorkspaceRef } from "@/gateway/jobsApi";
 import Thread from "@/components/assistant-ui/thread";
 import { ChatHeaderControls } from "@/components/assistant-ui/thread/ChatHeaderControls";
+import { NewChatControls } from "@/components/assistant-ui/thread/NewChatControls";
 import { AgentSlider } from "@/components/chat/AgentSlider";
 import type { WorkspaceOpenTarget } from "@/components/assistant-ui/thread";
 import {
@@ -1254,15 +1255,21 @@ function ChatArtifactWorkspaceView({
 
   // Hidden rather than disabled: with no workspace there are no files to
   // show, and the flap and the mobile tab bar stay away for the same reason.
-  const chatHeaderControls = !hideChatHeaderControls && sessionKey
-    ? (
-      <ChatHeaderControls
-        sessionKey={sessionKey}
-        readOnly={readOnly}
-        onOpenPreview={!hideRightPanel && hasWorkspace ? openWorkspaceBrowser : undefined}
-      />
-    )
-    : undefined;
+  // The new chat page has no chat yet, so its only control is the Chat
+  // settings gear, where a chat's stands, opening on All chats.
+  const chatHeaderControls = hideChatHeaderControls
+    ? undefined
+    : sessionKey
+      ? (
+        <ChatHeaderControls
+          sessionKey={sessionKey}
+          readOnly={readOnly}
+          onOpenPreview={!hideRightPanel && hasWorkspace ? openWorkspaceBrowser : undefined}
+        />
+      )
+      : readOnly
+        ? undefined
+        : <NewChatControls agentId={agentName} />;
 
   // Layout changes are instant and the motion is transform only (planning/
   // panels B7). The old expand and resize animated flex-basis, which laid out

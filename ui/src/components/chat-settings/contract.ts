@@ -2,17 +2,24 @@ import type { ComponentType } from "react";
 
 /**
  * What the chat settings frame gives a page, and the only thing it gives: the
- * chat's session key and whether the person can write in it. A page loads and
- * saves its own data, and pages share no state, so none can break another
+ * chat's session key, whether the person can write in it, and the agent when no
+ * chat names it yet. A page loads and saves its own data, and pages share no
+ * state, so none can break another
  * (private-repo/1p/plans/session-compaction-strategies/sections/08-the-session-modal.md).
  */
 export type ChatSettingsPageProps = {
-  sessionKey: string;
+  /**
+   * The chat's session key; null on the new chat page, before the chat exists, which is shown only the areas that
+   * need no chat (All chats; see `ChatSettingsArea.needsChat`).
+   */
+  sessionKey: string | null;
   /** The chat is a transcript the person cannot write in: a page shows its data and changes none of it. */
   readOnly: boolean;
+  /** The agent, where no session key names it: on the new chat page, the agent the next chat starts with. */
+  agentId?: string;
 };
 
-/** What `appliesTo` is asked about: the same two facts a page is given. */
+/** What `appliesTo` is asked about: the same facts a page is given. */
 export type ChatSettingsChat = ChatSettingsPageProps;
 
 /** One page of the modal: what the pane shows when its item in the side menu is chosen. */
@@ -68,5 +75,10 @@ export type ChatSettingsArea = {
   label: string;
   /** The line under the dialog's title while the area is open: what its settings apply to. */
   description: string;
+  /**
+   * Its settings belong to the chat the modal was opened from (This chat), so the new chat page, which has no chat
+   * yet, is not shown the area at all and opens on the others (Frank, 2026-11-15: a settings cog on the new chat page).
+   */
+  needsChat?: boolean;
   sections: readonly ChatSettingsSection[];
 };

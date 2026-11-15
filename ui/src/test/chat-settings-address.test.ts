@@ -153,4 +153,15 @@ describe("the modal's own list", () => {
     const reader = applicableAreas(CHAT_SETTINGS_AREAS, READER);
     expect(reader.find((area) => area.id === "all")?.sections[0].pages.map((entry) => entry.id)).toEqual(["display", "messages", "security"]);
   });
+
+  it("shows the new chat page, which has no chat yet, All chats alone, and opens there whatever the address names", () => {
+    const areas = applicableAreas(CHAT_SETTINGS_AREAS, { sessionKey: null, readOnly: false });
+    expect(areas.map((area) => area.id)).toEqual(["all"]);
+    const at = (requested: string | null) => resolvePage(areas, requested, CHAT_SETTINGS_OPENS_ON)?.address;
+    expect(at(null)).toBe("all/display");
+    expect(at("")).toBe("all/display");
+    expect(at("all/security")).toBe("all/security");
+    expect(at("compaction/history")).toBe("all/display");
+    expect(at("pinned/add")).toBe("all/display");
+  });
 });
