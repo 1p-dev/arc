@@ -311,7 +311,13 @@ describe("a turn on the dev-fake provider, on the keyless local endpoint alone",
     const message = `dev-fake-inline-key-${Date.now()}`;
     const settled = await sendTurn(DEV_FAKE_SESSION_KEY, message, `dev-fake-${Date.now()}`);
 
-    expect(settled?.status, `agent.wait error: ${JSON.stringify(settled?.error)}`).toBe("ok");
+    // The wire count says which half failed: 0 is a turn refused before the provider (its auth was never resolved),
+    // more is the provider's own answer. Once in a 46-file e2e lane on the NAS runner (2026-11-15) this case settled
+    // `error` 278 ms in with "credentials rejected", and it passed alone and five times in its lane order after.
+    expect(
+      settled?.status,
+      `agent.wait error: ${JSON.stringify(settled?.error)}; wire calls: ${wireCalls.length - before}`,
+    ).toBe("ok");
 
     // The wire is what separates a served turn from a refused one, and it says
     // which model served it: the keyless local endpoint served THIS provider.
