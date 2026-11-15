@@ -27,6 +27,16 @@ const state = vi.hoisted(() => {
     ]),
   };
 });
+// One answer for every render, as the real hook's memoised one is: a new `api` on each render would start a new voice
+// list read on each render, which never settles.
+const voiceConnections = vi.hoisted(() => ({
+  connections: [
+    { provider: "elevenlabs", connected: true as const, liveCalls: true as const },
+    { provider: "openai", connected: true as const, liveCalls: true as const },
+  ],
+  connected: ["elevenlabs", "openai"],
+  api: { listProviderVoices: (request: { provider: string }) => state.listProviderVoices(request) },
+}));
 
 vi.mock("@/monitors/hooks", () => ({
   useAgentsMonitor: () => ({ data: { defaultId: "main", mainKey: "agent:main:main", agents: state.agents }, loading: false, error: null }),
@@ -36,14 +46,7 @@ vi.mock("@/gateway/hooks", () => ({
   useGatewayStatus: () => ({ status: "connected", error: null }),
 }));
 vi.mock("@/hooks/useVoiceConnections", () => ({
-  useVoiceConnections: () => ({
-    connections: [
-      { provider: "elevenlabs", connected: true as const, liveCalls: true as const },
-      { provider: "openai", connected: true as const, liveCalls: true as const },
-    ],
-    connected: ["elevenlabs", "openai"],
-    api: { listProviderVoices: state.listProviderVoices },
-  }),
+  useVoiceConnections: () => voiceConnections,
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
@@ -79,7 +82,7 @@ beforeEach(() => {
       state.configs[params.agentId] = { ...(state.configs[params.agentId] ?? {}), ...params.config };
       return { ok: true, payload: { config: state.configs[params.agentId] } };
     }
-    if (method === "voice.models") return { ok: false, error: { message: "not in this test" } };
+    if (method === "voice.models") return { ok: true, payload: { revision: 1, providers: {} } };
     return { ok: false, error: { message: `unexpected ${method}` } };
   });
 });

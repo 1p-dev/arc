@@ -151,7 +151,7 @@ describe("the modal's own list", () => {
 
   it("shows All chats to every chat, read-only included", () => {
     const reader = applicableAreas(CHAT_SETTINGS_AREAS, READER);
-    expect(reader.find((area) => area.id === "all")?.sections[0].pages.map((entry) => entry.id)).toEqual(["display", "messages", "security"]);
+    expect(reader.find((area) => area.id === "all")?.sections[0].pages.map((entry) => entry.id)).toEqual(["display", "security", "messages"]);
   });
 
   it("shows the new chat page, which has no chat yet, All chats alone, and opens there whatever the address names", () => {
