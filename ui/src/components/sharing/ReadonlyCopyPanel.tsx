@@ -1,9 +1,10 @@
 /**
- * "Share a read-only copy": a page anyone with the link can read, made from
- * this chat as it is now (a snapshot, never live). Before there is one, what
- * the copy shows and how long its link works, and Make link; once there is
- * one, its link with Copy and New link, when it was taken and how often it
- * was read, and its settings, each of which takes a new copy. Update copy and
+ * "Share a read-only copy": a page people can read, made from this chat: a
+ * Copy (a snapshot until Update copy) or Live (taken again after each turn).
+ * Before there is one, its settings (Copy or Live, who can open it, what
+ * readers see, its files) and how long its link works, and Make link; once
+ * there is one, its link with Copy and New link, when it was taken and how
+ * often it was read, and its settings, each of which takes it again. Update copy and
  * End stand in the dialog's footer (`ReadonlyCopyFooter`).
  *
  * Making, updating and ending a copy are a person's own calls from this page
@@ -13,63 +14,17 @@
 
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Switch } from "@/components/ui/switch";
 import { createShare, endShare, updateReadonlyCopy, type ReadonlyCopySettings } from "@/gateway/sharesApi";
 import { ConfirmAction } from "./ConfirmAction";
 import { PeerText } from "./PeerText";
 import { ShareExpiryField } from "./ShareExpiryField";
+import { ReadonlyCopySettingsSections } from "./ReadonlyCopySettings";
 import { ShareLinkBlock } from "./ShareLinkBlock";
-import { SHARE_SMALL_BUTTON, ShareFailure, ShareSection, ShareSettingRow } from "./ShareSection";
+import { SHARE_SMALL_BUTTON, ShareFailure, ShareSection } from "./ShareSection";
 import { readonlyCopyFacts, type ReadonlyCopyDraft } from "./readonly-copy-words";
 import type { ShareView } from "./share-types";
 import { useRefreshShares } from "./useChatShares";
 import { useShareAction } from "./useShareAction";
-
-/** What the copy shows: the two switches, for a new copy or an existing one. */
-function CopySettings({
-  settings,
-  busy,
-  onChange,
-  existing,
-}: {
-  settings: ReadonlyCopySettings;
-  busy: boolean;
-  onChange: (next: Partial<ReadonlyCopySettings>) => void;
-  existing: boolean;
-}) {
-  return (
-    <ShareSection title="What readers see">
-      <ShareSettingRow
-        title="Include tool details"
-        description="Show each tool step's input and output, not only its name."
-        control={
-          <Switch
-            aria-label="Include tool details"
-            checked={settings.includeToolDetails}
-            disabled={busy}
-            onCheckedChange={(on) => onChange({ includeToolDetails: on })}
-          />
-        }
-      />
-      <ShareSettingRow
-        title="Show me as Operator"
-        description="Readers see Operator instead of your name."
-        control={
-          <Switch
-            aria-label="Show me as Operator"
-            checked={settings.operatorLabel === "operator"}
-            disabled={busy}
-            onCheckedChange={(on) => onChange({ operatorLabel: on ? "operator" : "name" })}
-          />
-        }
-      />
-      <p data-share-copy-note className="text-xs leading-4 text-muted-foreground">
-        Stored secrets are always hidden. Images and attached files are copied as they are.
-        {existing ? " Changing a setting takes a new copy." : ""}
-      </p>
-    </ShareSection>
-  );
-}
 
 export function ReadonlyCopyPanel({
   sessionKey,
@@ -91,7 +46,8 @@ export function ReadonlyCopyPanel({
   if (!copy) {
     return (
       <div data-share-copy-panel="new" className="min-w-0 divide-y divide-border">
-        <CopySettings
+        <ReadonlyCopySettingsSections
+          sessionKey={sessionKey}
           settings={draft.settings}
           busy={false}
           existing={false}
@@ -104,9 +60,14 @@ export function ReadonlyCopyPanel({
     );
   }
 
+  const slot = copy.readonlyCopy;
   const settings: ReadonlyCopySettings = {
-    includeToolDetails: copy.readonlyCopy?.includeToolDetails ?? false,
-    operatorLabel: copy.readonlyCopy?.operatorLabel ?? "name",
+    includeToolDetails: slot?.includeToolDetails ?? false,
+    operatorLabel: slot?.operatorLabel ?? "name",
+    live: slot?.live ?? false,
+    access: slot?.access ?? "anyone",
+    includeFiles: slot?.includeFiles ?? false,
+    files: slot?.files ?? null,
   };
   return (
     <div data-share-copy-panel="live" data-share-copy={copy.shareId} className="min-w-0 divide-y divide-border">
@@ -126,7 +87,8 @@ export function ReadonlyCopyPanel({
           }
         />
       </ShareSection>
-      <CopySettings
+      <ReadonlyCopySettingsSections
+        sessionKey={sessionKey}
         settings={settings}
         busy={action.busy}
         existing

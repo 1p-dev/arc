@@ -165,7 +165,7 @@ export function SharesByYouSection({
           headingId={copiesHeading}
           title="Read-only copies"
           count={count(copies, "copy", "copies")}
-          description="A copy of one of your chats, as it was when it was taken, that anyone with the link can read. They can't reply and see nothing else of yours. Stored secrets are always hidden."
+          description="A copy of one of your chats that people can read: a snapshot, or Live as the chat goes on. They can't reply and see nothing else of yours. Stored secrets are always hidden."
         >
           <ConnectionsList label="Your read-only copies">
             {copies.map((share) => (
@@ -180,6 +180,12 @@ export function SharesByYouSection({
                   void actions.run(share.shareId, async () => {
                     await updateReadonlyCopy(gateway, share.shareId);
                     return "Copy updated: it shows the chat as it is now.";
+                  })
+                }
+                onFollow={(live) =>
+                  void actions.run(share.shareId, async () => {
+                    await updateReadonlyCopy(gateway, share.shareId, { live });
+                    return live ? "Live: it follows the chat from now on." : "Frozen as a copy, as the chat is now.";
                   })
                 }
                 onEnd={() => void end(share)}

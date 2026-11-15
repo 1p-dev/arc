@@ -106,6 +106,13 @@ export type ReadonlyCopySlot = {
   lastViewedAt: number | null;
   includeToolDetails: boolean;
   operatorLabel: "name" | "operator";
+  /** Live follows the chat after each turn; false is a snapshot until Update copy. */
+  live: boolean;
+  /** Anyone with the link, or only people signed in to this instance. */
+  access: "anyone" | "signed_in";
+  includeFiles: boolean;
+  /** The files picked for preview, or null for the chat's own file tabs as they change. */
+  files: Array<{ workspaceId: string; path: string }> | null;
 };
 
 export function readReadonlyCopySlot(value: unknown): ReadonlyCopySlot | null {
@@ -118,6 +125,17 @@ export function readReadonlyCopySlot(value: unknown): ReadonlyCopySlot | null {
     lastViewedAt: readFinite(row.lastViewedAt),
     includeToolDetails: readBoolean(row.includeToolDetails),
     operatorLabel: row.operatorLabel === "operator" ? "operator" : "name",
+    live: row.live === true,
+    access: row.access === "signed_in" ? "signed_in" : "anyone",
+    includeFiles: row.includeFiles === true,
+    files: Array.isArray(row.files)
+      ? row.files.flatMap((item) => {
+          const file = asRow(item);
+          const workspaceId = file ? readId(file.workspaceId) : null;
+          const path = file ? readId(file.path) : null;
+          return workspaceId && path ? [{ workspaceId, path }] : [];
+        })
+      : null,
   };
 }
 

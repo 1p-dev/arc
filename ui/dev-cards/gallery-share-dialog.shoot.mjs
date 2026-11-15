@@ -32,6 +32,7 @@ const SCENES = [
   ["new", null],
   ["new", "agents"],
   ["copy", null],
+  ["live", null],
   ["agents", null],
   ["agents", "copy"],
   ["hosted", null],

@@ -45,7 +45,18 @@ const COPY = {
   documents: [],
   pendingRequests: 0,
   rev: 2,
-  readonlyCopy: { takenAt: 1_700_000_000_000, messages: 9, views: 4, lastViewedAt: null, includeToolDetails: false, operatorLabel: "name" },
+  readonlyCopy: {
+    takenAt: 1_700_000_000_000,
+    messages: 9,
+    views: 4,
+    lastViewedAt: null,
+    includeToolDetails: false,
+    operatorLabel: "name",
+    live: false,
+    access: "signed_in",
+    includeFiles: true,
+    files: null,
+  },
 };
 
 function answer(method: string, params: Record<string, unknown>) {
@@ -93,12 +104,24 @@ describe("a read-only copy on Shared by you", () => {
     expect(row.textContent ?? "").not.toContain("/__a2a__/read/");
   });
 
-  it("offers Open chat, Copy link, New link, Update copy and End", async () => {
+  it("offers Open chat, Copy link, New link, Update copy, Make it Live and End", async () => {
     const row = await renderPage();
     expect(within(row).getByRole("link", { name: /Open chat/ })).toBeInTheDocument();
-    for (const name of [/Copy link/, /New link/, /Update copy/, /^End$/]) {
+    for (const name of [/Copy link/, /New link/, /Update copy/, /Make it Live/, /^End$/]) {
       expect(within(row).getByRole("button", { name })).toBeInTheDocument();
     }
+  });
+
+  it("says whether it is Live or a Copy, who can open it and that it offers files, and switches to Live", async () => {
+    const row = await renderPage();
+    expect(row.querySelector("[data-share-copy-follow]")).toHaveTextContent("Copy");
+    expect(row.querySelector("[data-share-copy-access]")).toHaveTextContent(
+      "Only people signed in to this instance · Files included",
+    );
+    await act(async () => {
+      fireEvent.click(within(row).getByRole("button", { name: /Make it Live/ }));
+    });
+    expect(h.request).toHaveBeenCalledWith("shares.update", { shareId: COPY.shareId, readonly: { live: true } });
   });
 
   it("Update copy takes a new snapshot through shares.update", async () => {

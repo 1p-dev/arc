@@ -1,0 +1,215 @@
+/**
+ * A read-only copy's settings, for a new copy and an existing one alike:
+ * Copy or Live, who can open it, what readers see, and the files it offers to
+ * preview. On an existing copy each change takes the copy again at once (Live
+ * to Copy freezes it at that moment); on a new one they wait for Make link.
+ */
+
+import { useEffect, useId, useState } from "react";
+import { Checkbox } from "@/components/ui/checkbox";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Switch } from "@/components/ui/switch";
+import { SegmentedFilter } from "@/components/SegmentedFilter";
+import { useGateway } from "@/gateway/hooks";
+import { listReadonlyFiles, type ReadonlyCopySettings, type ReadonlyFileCandidate, type SharesGateway } from "@/gateway/sharesApi";
+import { READONLY_ACCESS_WORDS, READONLY_COPY_LINE, READONLY_LIVE_LINE } from "./readonly-copy-words";
+import { ShareSection, ShareSettingRow } from "./ShareSection";
+
+type Follow = "copy" | "live";
+type Access = ReadonlyCopySettings["access"];
+
+const SOURCE_WORDS: Readonly<Record<ReadonlyFileCandidate["source"], string>> = {
+  tab: "Open in a tab",
+  attachment: "Attached",
+  agent: "Written by the agent",
+};
+
+function key(file: { workspaceId: string; path: string }): string {
+  return `${file.workspaceId}\u0000${file.path}`;
+}
+
+/** The chat's files a copy may offer, read once the operator turns files on. */
+function useFileCandidates(sessionKey: string, wanted: boolean): ReadonlyFileCandidate[] | null {
+  const gateway = useGateway() as unknown as SharesGateway | null;
+  const [files, setFiles] = useState<ReadonlyFileCandidate[] | null>(null);
+  useEffect(() => {
+    if (!wanted || !gateway || typeof gateway.request !== "function") return;
+    let live = true;
+    listReadonlyFiles(gateway, sessionKey)
+      .then((found) => live && setFiles(found))
+      .catch(() => live && setFiles([]));
+    return () => {
+      live = false;
+    };
+  }, [gateway, sessionKey, wanted]);
+  return files;
+}
+
+function FilePicker({
+  sessionKey,
+  settings,
+  busy,
+  onChange,
+}: {
+  sessionKey: string;
+  settings: ReadonlyCopySettings;
+  busy: boolean;
+  onChange: (next: Partial<ReadonlyCopySettings>) => void;
+}) {
+  const candidates = useFileCandidates(sessionKey, settings.includeFiles);
+  if (!settings.includeFiles) return null;
+  if (candidates === null) return <p className="py-1 text-xs text-muted-foreground">Reading the chat's files…</p>;
+  if (candidates.length === 0) {
+    return <p className="py-1 text-xs text-muted-foreground">This chat has no files to offer yet: open one in a tab.</p>;
+  }
+  const following = settings.files === null;
+  const chosen = new Set((following ? candidates.filter((file) => file.inPanel) : (settings.files ?? [])).map(key));
+  const toggle = (file: ReadonlyFileCandidate, on: boolean) => {
+    const next = candidates.filter((candidate) => (key(candidate) === key(file) ? on : chosen.has(key(candidate))));
+    onChange({ files: next.map(({ workspaceId, path }) => ({ workspaceId, path })) });
+  };
+  return (
+    <div data-share-copy-files className="min-w-0 space-y-1 py-1">
+      <p className="text-xs leading-4 text-muted-foreground">
+        {following
+          ? "The files open in this chat's tabs, as they change."
+          : "The files ticked below."}{" "}
+        {following ? null : (
+          <button
+            type="button"
+            className="underline underline-offset-2 hover:text-foreground"
+            disabled={busy}
+            onClick={() => onChange({ files: null })}
+          >
+            Follow the chat's tabs instead
+          </button>
+        )}
+      </p>
+      <ul className="min-w-0 divide-y divide-border">
+        {candidates.map((file) => (
+          <li key={key(file)} data-share-copy-file={file.path} className="flex min-w-0 items-center gap-3 py-2">
+            <Checkbox
+              aria-label={`Offer ${file.name}`}
+              checked={chosen.has(key(file))}
+              disabled={busy}
+              onCheckedChange={(on) => toggle(file, on === true)}
+            />
+            <div className="min-w-0 flex-1">
+              <p className="min-w-0 truncate text-sm text-foreground" translate="no">
+                {file.name}
+              </p>
+              <p className="min-w-0 truncate text-xs text-muted-foreground" title={file.path} translate="no">
+                {SOURCE_WORDS[file.source]} · {file.path}
+              </p>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+export function ReadonlyCopySettingsSections({
+  sessionKey,
+  settings,
+  busy,
+  existing,
+  onChange,
+}: {
+  sessionKey: string;
+  settings: ReadonlyCopySettings;
+  busy: boolean;
+  /** An existing copy: each change takes it again at once. */
+  existing: boolean;
+  onChange: (next: Partial<ReadonlyCopySettings>) => void;
+}) {
+  const accessId = useId();
+  return (
+    <>
+      <ShareSection title="Copy or Live">
+        <SegmentedFilter<Follow>
+          label="Copy or Live"
+          value={settings.live ? "live" : "copy"}
+          onChange={(next) => onChange({ live: next === "live" })}
+          options={[
+            { value: "copy", label: "Copy" },
+            { value: "live", label: "Live" },
+          ]}
+        />
+        <p data-share-copy-follow className="text-xs leading-4 text-muted-foreground">
+          {settings.live ? READONLY_LIVE_LINE : READONLY_COPY_LINE}
+          {existing && settings.live ? " Switching to Copy freezes it as it is then." : ""}
+        </p>
+      </ShareSection>
+      <ShareSection title="Who can open it">
+        <RadioGroup
+          aria-labelledby={`${accessId}-label`}
+          value={settings.access}
+          disabled={busy}
+          onValueChange={(next) => onChange({ access: next === "signed_in" ? "signed_in" : "anyone" })}
+          className="gap-1"
+        >
+          <span id={`${accessId}-label`} className="sr-only">
+            Who can open it
+          </span>
+          {(["anyone", "signed_in"] as Access[]).map((mode) => (
+            <label key={mode} className="flex min-w-0 cursor-pointer items-start gap-3 py-1.5">
+              <RadioGroupItem value={mode} aria-label={READONLY_ACCESS_WORDS[mode]} className="mt-0.5" />
+              <span className="min-w-0">
+                <span className="block text-sm text-foreground">{READONLY_ACCESS_WORDS[mode]}</span>
+                <span className="block text-xs leading-4 text-muted-foreground">
+                  {mode === "anyone"
+                    ? "No sign-in. Whoever has the link can read it."
+                    : "They sign in to this Player One first, then read it."}
+                </span>
+              </span>
+            </label>
+          ))}
+        </RadioGroup>
+      </ShareSection>
+      <ShareSection title="What readers see">
+        <ShareSettingRow
+          title="Include tool details"
+          description="Show each tool step's input and output, not only its name."
+          control={
+            <Switch
+              aria-label="Include tool details"
+              checked={settings.includeToolDetails}
+              disabled={busy}
+              onCheckedChange={(on) => onChange({ includeToolDetails: on })}
+            />
+          }
+        />
+        <ShareSettingRow
+          title="Show me as Operator"
+          description="Readers see Operator instead of your name."
+          control={
+            <Switch
+              aria-label="Show me as Operator"
+              checked={settings.operatorLabel === "operator"}
+              disabled={busy}
+              onCheckedChange={(on) => onChange({ operatorLabel: on ? "operator" : "name" })}
+            />
+          }
+        />
+        <ShareSettingRow
+          title="Include files"
+          description="Readers can open the chat's files in a preview."
+          control={
+            <Switch
+              aria-label="Include files"
+              checked={settings.includeFiles}
+              disabled={busy}
+              onCheckedChange={(on) => onChange({ includeFiles: on })}
+            />
+          }
+        />
+        <FilePicker sessionKey={sessionKey} settings={settings} busy={busy} onChange={onChange} />
+        <p data-share-copy-note className="text-xs leading-4 text-muted-foreground">
+          Stored secrets are always hidden, at every update. Images and files other than text are copied as they are.
+          {existing ? " Changing a setting takes the copy again." : ""}
+        </p>
+      </ShareSection>
+    </>
+  );
+}

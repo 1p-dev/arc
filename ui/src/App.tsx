@@ -121,6 +121,7 @@ const Vault = lazyWithRetry(() => import("./pages/Vault"));
 const Projects = lazyWithRetry(() => import("./pages/Projects"));
 const SidekickPanel = lazyWithRetry(() => import("./pages/SidekickPanel"));
 const SidekickView = lazyWithRetry(() => import("./pages/SidekickView"));
+const ReadonlyCopyOpen = lazyWithRetry(() => import("./pages/ReadonlyCopyOpen"));
 const queryClient = new QueryClient();
 
 /**
@@ -348,6 +349,10 @@ export const appRoutes = (
         still loads (chat-routes.ts, LEGACY_SIDEKICK_ROUTE). */}
     <Route path={LEGACY_SIDEKICK_VIEW_ROUTE} element={<SidekickView />} />
     <Route path={`${LEGACY_SIDEKICK_ROUTE}/*`} element={<SidekickPanel />} />
+    {/* A read-only copy open only to people signed in here: behind the app's
+        sign-in, outside <Layout>, it asks for the copy's one-time code and
+        leaves for the copy's own page (sharing/readonly/signin.ts). */}
+    <Route path="/read/:token" element={<ReadonlyCopyOpen />} />
     <Route path="/test-bootstrap" element={<TestBootstrapChat />} />
     <Route path="*" element={<NotFound />} />
   </Routes>

@@ -2,7 +2,8 @@
  * The chat's Share dialog's gallery: the real dialog, open, over a fake gateway. `?scenario=`
  *
  * - `new`: nothing shared yet, two file tabs open (the dialog opens on the read-only copy);
- * - `copy`: a live read-only copy, read three times;
+ * - `copy`: a read-only copy, read three times;
+ * - `live`: that copy Live, open only to people signed in here, with its files;
  * - `agents`: a files share with two members and one join request waiting, and the copy too;
  * - `hosted`: a chat another installation started with a shared agent, nothing shared yet.
  *
@@ -101,7 +102,18 @@ const COPY = {
   members: [],
   documents: [],
   pendingRequests: 0,
-  readonlyCopy: { takenAt: NOW - 2 * 3_600_000, messages: 24, views: 3, lastViewedAt: NOW - 600_000, includeToolDetails: false, operatorLabel: "name" },
+  readonlyCopy: {
+    takenAt: NOW - 2 * 3_600_000,
+    messages: 24,
+    views: 3,
+    lastViewedAt: NOW - 600_000,
+    includeToolDetails: false,
+    operatorLabel: "name",
+    live: scenario === "live",
+    access: scenario === "live" ? "signed_in" : "anyone",
+    includeFiles: scenario === "live",
+    files: null,
+  },
 };
 
 const REQUEST = {
@@ -122,7 +134,7 @@ const REQUEST = {
 };
 
 const shares = scenario === "agents" ? [FILES_SHARE] : [];
-const copies = scenario === "copy" || scenario === "agents" ? [COPY] : [];
+const copies = scenario === "copy" || scenario === "agents" || scenario === "live" ? [COPY] : [];
 const TABS = [
   { id: "t1", kind: "file", title: "lease.md", source: { workspaceId: "ws-1", path: "docs/lease.md" }, openedBy: "operator", openedAt: NOW },
   { id: "t2", kind: "file", title: "notes.md", source: { workspaceId: "ws-1", path: "docs/notes.md" }, openedBy: "agent", openedAt: NOW },
@@ -141,6 +153,17 @@ function answer(method: string, p: Record<string, unknown>): unknown {
     };
   }
   if (method === "shares.requests.list") return { ok: true, requests: scenario === "agents" ? [REQUEST] : [] };
+  if (method === "shares.readonly.files") {
+    return {
+      ok: true,
+      files: [
+        { workspaceId: "ws-1", path: "docs/lease.md", name: "lease.md", source: "tab", inPanel: true },
+        { workspaceId: "ws-1", path: "docs/notes.md", name: "notes.md", source: "tab", inPanel: true },
+        { workspaceId: "ws-1", path: "uploads/site-map.png", name: "site-map.png", source: "attachment", inPanel: false },
+        { workspaceId: "ws-1", path: "out/call-sheet.pdf", name: "call-sheet.pdf", source: "agent", inPanel: false },
+      ],
+    };
+  }
   if (method === "panels.get") return { state: { v: 1, tabs: scenario === "hosted" ? [] : TABS, activeTabId: "t1", nextId: 3, rev: 1 } };
   if (method === "shares.get") {
     const copy = p.shareId === COPY.shareId;

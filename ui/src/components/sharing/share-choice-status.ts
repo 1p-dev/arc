@@ -36,7 +36,8 @@ function count(n: number, one: string, many: string): string {
 /** "Link active, 3 views", or "Not shared". */
 export function readonlyCopyStatus(copy: ShareView | null): ShareChoiceStatus {
   if (!copy || copy.state !== "active") return OFF;
-  return { tone: "on", text: `Link active, ${count(copy.readonlyCopy?.views ?? 0, "view", "views")}` };
+  const head = copy.readonlyCopy?.live ? "Live link active" : "Link active";
+  return { tone: "on", text: `${head}, ${count(copy.readonlyCopy?.views ?? 0, "view", "views")}` };
 }
 
 /**

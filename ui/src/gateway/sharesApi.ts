@@ -129,13 +129,7 @@ export async function createShare(
     | { sessionKey: string; kind: "files"; name?: string; documents: Array<{ tabId: string }>; expiresInDays: number | null }
     | { sessionKey: string; kind: "chat"; expiresInDays: number | null; maxUses: number | null }
     | { kind: "agent"; publicationId?: string; agentId?: string; terms?: AgentShareTerms }
-    | {
-        sessionKey: string;
-        kind: "readonly";
-        expiresInDays: number | null;
-        includeToolDetails: boolean;
-        operatorLabel: ReadonlyCopySettings["operatorLabel"];
-      },
+    | ({ sessionKey: string; kind: "readonly"; expiresInDays: number | null } & ReadonlyCopySettings),
 ): Promise<{ share: ShareView | null; link: string | null }> {
   const answer = await call(gateway, M.create, params);
   return { share: readShareFrom(answer), link: linkOf(answer) };
@@ -155,8 +149,45 @@ export async function updateShare(gateway: SharesGateway, shareId: string, patch
   return shareOrThrow(await call(gateway, M.update, { shareId, ...patch }));
 }
 
-/** How a read-only copy is taken: its tool steps' details or not, and how the operator is named. */
-export type ReadonlyCopySettings = { includeToolDetails: boolean; operatorLabel: "name" | "operator" };
+/** How a read-only copy is taken and opened: what it shows, whether it follows the chat, who may open it, its files. */
+export type ReadonlyCopySettings = {
+  includeToolDetails: boolean;
+  operatorLabel: "name" | "operator";
+  live: boolean;
+  access: "anyone" | "signed_in";
+  includeFiles: boolean;
+  /** The files picked for preview, or null for the chat's own file tabs as they change. */
+  files: Array<{ workspaceId: string; path: string }> | null;
+};
+
+/** A file of the chat a copy may offer for preview. */
+export type ReadonlyFileCandidate = {
+  workspaceId: string;
+  path: string;
+  name: string;
+  source: "tab" | "attachment" | "agent";
+  /** Open in the chat's tabs now: offered when nothing is picked. */
+  inPanel: boolean;
+};
+
+/** The chat's files a read-only copy may offer: its tabs, its attachments and the files its agent wrote. */
+export async function listReadonlyFiles(gateway: SharesGateway, sessionKey: string): Promise<ReadonlyFileCandidate[]> {
+  const answer = await call(gateway, M.readonlyFiles, { sessionKey });
+  return readRows(answer.files, (row) => {
+    const workspaceId = typeof row.workspaceId === "string" ? row.workspaceId : "";
+    const path = typeof row.path === "string" ? row.path : "";
+    if (!workspaceId || !path) return null;
+    const source = row.source === "attachment" || row.source === "agent" ? row.source : "tab";
+    return { workspaceId, path, name: typeof row.name === "string" ? row.name : path, source, inPanel: row.inPanel === true };
+  });
+}
+
+/** For a copy open only to people signed in here: the path, with a one-time code, this browser goes to. */
+export async function readonlySigninPath(gateway: SharesGateway, token: string): Promise<string | null> {
+  const answer = await call(gateway, M.readonlySignin, { token });
+  const path = answer.path;
+  return typeof path === "string" && path.startsWith("/__a2a__/read/") ? path : null;
+}
 
 /** Update copy: a new snapshot of the chat as it is now, with these settings when given. A person's alone. */
 export async function updateReadonlyCopy(

@@ -48,7 +48,18 @@ function copyRow(overrides: Record<string, unknown> = {}): Record<string, unknow
     name: "Quarterly plan",
     members: [],
     documents: [],
-    readonlyCopy: { takenAt: 1_700_000_000_000, messages: 12, views: 3, lastViewedAt: null, includeToolDetails: false, operatorLabel: "name" },
+    readonlyCopy: {
+      takenAt: 1_700_000_000_000,
+      messages: 12,
+      views: 3,
+      lastViewedAt: null,
+      includeToolDetails: false,
+      operatorLabel: "name",
+      live: false,
+      access: "anyone",
+      includeFiles: false,
+      files: null,
+    },
     ...overrides,
   });
 }
@@ -158,7 +169,17 @@ describe("a read-only copy", () => {
       fireEvent.click(within(dialog).getByRole("button", { name: "Make link" }));
     });
     expect(state.gateway.calls("shares.create")).toEqual([
-      { sessionKey: SESSION, kind: "readonly", expiresInDays: 7, includeToolDetails: true, operatorLabel: "operator" },
+      {
+        sessionKey: SESSION,
+        kind: "readonly",
+        expiresInDays: 7,
+        includeToolDetails: true,
+        operatorLabel: "operator",
+        live: false,
+        access: "anyone",
+        includeFiles: false,
+        files: null,
+      },
     ]);
   });
 
@@ -232,5 +253,65 @@ describe("Work with other agents with no files yet", () => {
       fireEvent.click(make);
     });
     expect(state.gateway.calls("shares.create")).toEqual([{ sessionKey: SESSION, kind: "files", documents: [], expiresInDays: 30 }]);
+  });
+});
+
+describe("Copy or Live, who can open it, and the files", () => {
+  it("a new copy can be Live, open only to people signed in here, and says so before it is made", async () => {
+    gatewayWith([], [], { "shares.create": () => ({ ok: true, share: copyRow(), link: COPY_LINK }) });
+    const dialog = await openDialog();
+    expect(dialog).toHaveTextContent("A snapshot of the chat as it is now.");
+    fireEvent.click(within(dialog).getByRole("radio", { name: "Live" }));
+    expect(dialog).toHaveTextContent("Live: new messages appear here as the chat goes on.");
+    fireEvent.click(within(dialog).getByRole("radio", { name: "Only people signed in to this instance" }));
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Make link" }));
+    });
+    expect(state.gateway.calls("shares.create")[0]).toMatchObject({ live: true, access: "signed_in" });
+  });
+
+  it("a Live copy says so on its choice, and switching it to Copy freezes it through shares.update", async () => {
+    gatewayWith([], [copyRow({ readonlyCopy: { ...(copyRow().readonlyCopy as object), live: true } })]);
+    const dialog = await openDialog();
+    await waitFor(() =>
+      expect(dialog.querySelector('[data-share-choice="copy"] [data-share-choice-status]')).toHaveTextContent(
+        "Live link active, 3 views",
+      ),
+    );
+    await within(dialog).findByText(COPY_LINK);
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("radio", { name: "Copy" }));
+    });
+    expect(state.gateway.calls("shares.update")).toEqual([{ shareId: COPY_ID, readonly: { live: false } }]);
+  });
+
+  it("Include files offers the chat's files, the ones in its tabs ticked, and a tick picks them", async () => {
+    gatewayWith([], [], {
+      "shares.readonly.files": () => ({
+        ok: true,
+        files: [
+          { workspaceId: "ws-1", path: "docs/plan.md", name: "plan.md", source: "tab", inPanel: true },
+          { workspaceId: "ws-1", path: "out/report.pdf", name: "report.pdf", source: "agent", inPanel: false },
+        ],
+      }),
+      "shares.create": () => ({ ok: true, share: copyRow(), link: COPY_LINK }),
+    });
+    const dialog = await openDialog();
+    fireEvent.click(within(dialog).getByRole("switch", { name: "Include files" }));
+    const plan = await within(dialog).findByRole("checkbox", { name: "Offer plan.md" });
+    expect(plan).toHaveAttribute("aria-checked", "true");
+    expect(within(dialog).getByRole("checkbox", { name: "Offer report.pdf" })).toHaveAttribute("aria-checked", "false");
+    expect(dialog).toHaveTextContent("The files open in this chat's tabs, as they change.");
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: "Offer report.pdf" }));
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Make link" }));
+    });
+    expect(state.gateway.calls("shares.create")[0]).toMatchObject({
+      includeFiles: true,
+      files: [
+        { workspaceId: "ws-1", path: "docs/plan.md" },
+        { workspaceId: "ws-1", path: "out/report.pdf" },
+      ],
+    });
   });
 });

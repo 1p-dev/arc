@@ -131,6 +131,8 @@ export const KNOWN_UI_ROUTE_PREFIXES = [
   "/manage",
   "/project",
   "/projects",
+  // A read-only copy's way in for people signed in to this instance (sharing/readonly/signin.ts).
+  "/read",
   LEGACY_SIDEKICK_ROUTE,
   "/search",
   "/sidekick",

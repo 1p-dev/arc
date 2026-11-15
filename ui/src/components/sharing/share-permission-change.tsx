@@ -41,7 +41,13 @@ export function ShareChangeWhat({ change }: { change: ShareChange }): ReactNode 
         );
       }
       if (change.shareKind === "readonly") {
-        return <>make a read-only copy of this chat that anyone with the link can read, as {named(change.name, "a copy")}</>;
+        return (
+          <>
+            make a {change.live ? "Live " : ""}read-only copy of this chat that{" "}
+            {change.access === "signed_in" ? "people signed in here" : "anyone with the link"} can read, as{" "}
+            {named(change.name, "a copy")}
+          </>
+        );
       }
       if (change.shareKind === "chat") {
         return <>make an invite link to this chat</>;
@@ -139,11 +145,21 @@ export function ShareChangeDetail({ change }: { change: ShareChange }) {
       }
       if (change.shareKind === "readonly") {
         return (
-          <div className="mt-1.5 flex flex-wrap gap-1">
-            <Chip>Read-only copy</Chip>
-            <Chip>{change.includeToolDetails ? "Tool details included" : "Tool steps by name only"}</Chip>
-            <Chip>{change.operatorLabel === "operator" ? "You are shown as Operator" : "Your name is shown"}</Chip>
-            <Chip>{expiryWords(change.expiresInDays)}</Chip>
+          <div className="mt-1.5">
+            <div className="flex flex-wrap gap-1">
+              <Chip>{change.live ? "Live: follows the chat" : "Read-only copy"}</Chip>
+              <Chip>{change.access === "signed_in" ? "Only people signed in here" : "Anyone with the link"}</Chip>
+              <Chip>{change.includeToolDetails ? "Tool details included" : "Tool steps by name only"}</Chip>
+              <Chip>{change.operatorLabel === "operator" ? "You are shown as Operator" : "Your name is shown"}</Chip>
+              <Chip>{expiryWords(change.expiresInDays)}</Chip>
+            </div>
+            {change.includeFiles && change.files.length > 0 ? (
+              <ul className="mt-1 space-y-0.5" aria-label="Files to preview">
+                {change.files.map((pick) => (
+                  <SharePickRow key={`${pick.workspaceId}:${pick.path}`} pick={pick} />
+                ))}
+              </ul>
+            ) : null}
           </div>
         );
       }

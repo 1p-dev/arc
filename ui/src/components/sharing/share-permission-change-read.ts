@@ -21,6 +21,10 @@ export type ShareChange =
       includeToolDetails: boolean;
       operatorLabel: "name" | "operator";
       expiresInDays: number | null;
+      live: boolean;
+      access: "anyone" | "signed_in";
+      includeFiles: boolean;
+      files: SharePick[];
     }
   | { action: "add"; shareName: string; documents: SharePick[] }
   | { action: "invite"; shareName: string; to: { kind: "member" | "paired"; name: string } }
@@ -97,6 +101,10 @@ export function readShareChange(value: unknown): ShareChange | null {
           includeToolDetails: raw.includeToolDetails === true,
           operatorLabel: raw.operatorLabel === "operator" ? "operator" : "name",
           expiresInDays: days(raw.expiresInDays),
+          live: raw.live === true,
+          access: raw.access === "signed_in" ? "signed_in" : "anyone",
+          includeFiles: raw.includeFiles === true,
+          files: readPicks(raw.files),
         };
       }
       if (raw.shareKind === "agent") {
