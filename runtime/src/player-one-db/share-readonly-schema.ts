@@ -51,7 +51,9 @@ export function ensureShareReadonlyTable(db: DatabaseSync): void {
  * Live or Copy, who may open it, and the files it offers for preview (Frank,
  * 2026-11-15): four columns added after the table first shipped, so each is a
  * PRAGMA-guarded ALTER that leaves every copy as it was (a snapshot, open to
- * anyone with the link, no files).
+ * anyone with the link, no files). A fifth, `taken_json`, keeps what the
+ * snapshot in place was taken with, so a Copy can hold a changed setting
+ * until Update copy applies it (`sharing/readonly/retake-rule.ts`).
  */
 function ensureShareReadonlyFollowColumns(db: DatabaseSync): void {
   const columns = new Set(
@@ -69,6 +71,9 @@ function ensureShareReadonlyFollowColumns(db: DatabaseSync): void {
   add("include_files", "include_files INTEGER NOT NULL DEFAULT 0 CHECK (include_files IN (0, 1))");
   // The files the operator picked, as a JSON array of { workspaceId, path }; NULL is the chat's own tabs.
   add("files_json", "files_json TEXT CHECK (files_json IS NULL OR json_valid(files_json))");
+  // The reader-facing settings the snapshot in place was taken with, as JSON; NULL on a copy from
+  // before this column, whose snapshot was taken with the row's own settings.
+  add("taken_json", "taken_json TEXT CHECK (taken_json IS NULL OR json_valid(taken_json))");
 }
 
 /** The table `ensureShareReadonlyTable` creates, for the census and the migration test. */

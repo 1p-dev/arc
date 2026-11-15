@@ -42,11 +42,18 @@ export function deriveReadonlyLink(
   return token && shareLinkDigest(token) === copy.linkDigest ? readonlyUrl(origin, token) : null;
 }
 
-/** What a request on the route asks for: the page, one file's bytes, one file's preview, or a signed-in reader's way in. */
+/** A file's address in a copy (`file-id.ts`), or the place an older snapshot's file has. */
+const FILE_ADDRESS_SHAPE = /^[A-Za-z0-9_-]{1,22}$/;
+
+/**
+ * What a request on the route asks for: the page, one file's bytes, one
+ * file's preview, or a signed-in reader's way in. A file is named by its
+ * address, never by its place in the snapshot.
+ */
 export type ReadonlyRequest =
   | { token: string; kind: "page" }
-  | { token: string; kind: "file"; index: number }
-  | { token: string; kind: "preview"; index: number }
+  | { token: string; kind: "file"; address: string }
+  | { token: string; kind: "preview"; address: string }
   | { token: string; kind: "signin" };
 
 /** A request path on the route, or null for anything else. */
@@ -57,18 +64,18 @@ export function parseReadonlyPath(rawUrl: string | undefined): ReadonlyRequest |
     return null;
   }
   const segments = path.slice(READONLY_ROUTE_PREFIX.length + 1).split("/");
-  const [token, kind, index, ...rest] = segments;
+  const [token, kind, address, ...rest] = segments;
   if (!token || !TOKEN_SHAPE.test(token) || rest.length > 0) {
     return null;
   }
-  if (kind === undefined || (kind === "" && index === undefined)) {
+  if (kind === undefined || (kind === "" && address === undefined)) {
     return { token, kind: "page" };
   }
-  if (kind === "signin" && index === undefined) {
+  if (kind === "signin" && address === undefined) {
     return { token, kind: "signin" };
   }
-  if ((kind === "f" || kind === "p") && index !== undefined && /^\d{1,4}$/.test(index)) {
-    return { token, kind: kind === "f" ? "file" : "preview", index: Number(index) };
+  if ((kind === "f" || kind === "p") && address !== undefined && FILE_ADDRESS_SHAPE.test(address)) {
+    return { token, kind: kind === "f" ? "file" : "preview", address };
   }
   return null;
 }

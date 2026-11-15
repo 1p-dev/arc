@@ -4,8 +4,10 @@
  * Before there is one, its settings (Copy or Live, who can open it, what
  * readers see, its files) and how long its link works, and Make link; once
  * there is one, its link with Copy and New link, when it was taken and how
- * often it was read, and its settings, each of which takes it again. Update copy and
- * End stand in the dialog's footer (`ReadonlyCopyFooter`).
+ * often it was read, and its settings: who can open it applies at once, and a
+ * change to what readers see applies at once to a Live copy and waits for
+ * Update copy on a Copy (the runtime's `retake-rule.ts`). Update copy and End
+ * stand in the dialog's footer (`ReadonlyCopyFooter`).
  *
  * Making, updating and ending a copy are a person's own calls from this page
  * (`shares.create`, `shares.update`, `shares.end`); an agent only suggests one
@@ -92,6 +94,7 @@ export function ReadonlyCopyPanel({
         settings={settings}
         busy={action.busy}
         existing
+        pending={slot?.pendingUpdate ?? false}
         onChange={(next) => void action.run((gw) => updateReadonlyCopy(gw, copy.shareId, next))}
       />
       <ShareFailure sentence={action.failure?.sentence} />
@@ -155,7 +158,7 @@ export function ReadonlyCopyFooter({
       <Button
         type="button"
         size="sm"
-        variant="outline"
+        variant={copy.readonlyCopy?.pendingUpdate ? "default" : "outline"}
         className={`${SHARE_SMALL_BUTTON} gap-1.5`}
         disabled={action.busy}
         onClick={() => void action.run((gw) => updateReadonlyCopy(gw, copy.shareId))}

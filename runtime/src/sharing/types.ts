@@ -365,6 +365,8 @@ export type ReadonlyShareViewSlot = {
   includeFiles: boolean;
   /** The files offered for preview, or null for the chat's own file tabs. */
   files: Array<{ workspaceId: string; path: string }> | null;
+  /** A Copy whose tool details, operator name or files changed since it was taken: Update copy applies them. */
+  pendingUpdate: boolean;
 };
 
 export type ShareView = {

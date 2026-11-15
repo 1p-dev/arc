@@ -35,6 +35,18 @@ export const READONLY_SHARED_FILES_MAX = 50;
 /** A file the operator picked to offer for preview, by its workspace path. */
 export type ReadonlyFilePick = { workspaceId: string; path: string };
 
+/**
+ * The settings that change what a copy holds, beyond the chat itself: what a
+ * Copy keeps as it was taken until Update copy (`retake-rule.ts`). Who may
+ * open it and how long its link works are read at each request instead.
+ */
+export type ReadonlyContentSettings = {
+  includeToolDetails: boolean;
+  operatorLabel: ReadonlyOperatorLabel;
+  includeFiles: boolean;
+  files: ReadonlyFilePick[] | null;
+};
+
 export const READONLY_STATES = ["active", "ended", "expired"] as const;
 export type ReadonlyState = (typeof READONLY_STATES)[number];
 
@@ -67,6 +79,12 @@ export const READONLY_INLINE_IMAGE_TYPES: ReadonlySet<string> = new Set([
 
 /** A file the snapshot carries, by its index; `bytes` 0 and `left` set when it was left out. */
 export type ReadonlyFile = {
+  /**
+   * Its address on the page (`/f/<id>`, `/p/<id>`), the same at every snapshot
+   * of the copy (`file-id.ts`). Absent on a snapshot an older build wrote,
+   * whose files are addressed by their place.
+   */
+  id?: string;
   name: string;
   mimeType: string;
   bytes: number;

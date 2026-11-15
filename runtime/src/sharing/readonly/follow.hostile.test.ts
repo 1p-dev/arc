@@ -6,8 +6,13 @@
  * - Live is taken again with the same rules and a fresh mask each time; Live
  *   to Copy freezes it, Copy to Live takes it at once; the page reloads itself
  *   by a meta refresh only while Live.
+ * - A Copy keeps its snapshot through a change of who can open it or its
+ *   expiry, and a change to what readers see waits for Update copy; a Live
+ *   copy shows that change at once (`retake-rule.ts`).
  * - "Include files" previews each picked file on the server, inert: Markdown
- *   rendered with raw HTML off, text as text, anything else a download.
+ *   rendered with raw HTML off, text as text, a PDF (even an all-ASCII one)
+ *   and anything else a download. A file's address is its own, the same at
+ *   every snapshot, and one that left the copy is the one 404.
  * - A copy for people signed in here needs its own cookie, set only by a
  *   one-time code; an anyone-link never reads a cookie at all.
  */
@@ -26,12 +31,18 @@ import { createReadonlyShare, refreshLiveReadonlyCopy, rotateReadonlyShare, upda
 import { readonlySigninPath } from "./reader.js";
 import { readonlyHttpHandler, resetReadonlyPageCacheForTests, resetReadonlyReadLimitForTests } from "./route.js";
 import { resetReadonlySigninForTests } from "./signin.js";
+import { getReadonlyCopy } from "./store.js";
 import type { TakeReadonlyDeps } from "./take.js";
 
 const ORIGIN = "https://p1.example";
 const CHAT = "agent:general:dashboard:followed-chat";
 const LATER_SECRET = "sk-live-later-stored-0123456789ABC"; // secret-scan-ok: a made-up value the mask must catch
 const PERSON: ShareAuthority = { kind: "operator", connection: { personDriven: true } };
+// A 1x1 PNG.
+const PNG =
+  /* secret-scan-ok: a 1x1 PNG */ "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+// A PDF written as plain ASCII, as a generator can: by its bytes alone it reads as text.
+const ASCII_PDF = "%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n";
 
 let env: A2aTestEnvironment;
 let server: Server;
@@ -73,6 +84,8 @@ beforeEach(async () => {
     path.join(workspace, "docs", "contract.pdf"),
     Buffer.concat([Buffer.from("%PDF-1.4\n%"), Buffer.from([0xe2, 0xe3, 0xcf, 0xd3, 0x00, 0x0a])]),
   );
+  fs.writeFileSync(path.join(workspace, "docs", "plain.pdf"), ASCII_PDF);
+  fs.writeFileSync(path.join(workspace, "docs", "header.txt"), "%PDF-1.4 is how a PDF starts, this is a note");
   messages = [];
   secrets = [];
   say("user", "Plan the shoot");
@@ -102,8 +115,8 @@ function tick(): number {
   return clock;
 }
 
-async function made(overrides: Partial<Parameters<typeof createReadonlyShare>[1]> = {}) {
-  const result = await createReadonlyShare(PERSON, { sessionKey: CHAT, ...overrides }, tick(), deps);
+async function made(overrides: Partial<Parameters<typeof createReadonlyShare>[1]> = {}, using = deps) {
+  const result = await createReadonlyShare(PERSON, { sessionKey: CHAT, ...overrides }, tick(), using);
   if (!result.ok || !result.link) {
     throw new Error(`no copy: ${JSON.stringify(result)}`);
   }
@@ -118,6 +131,21 @@ function get(urlPath: string, headers: Record<string, string> = {}) {
 
 async function page(urlPath: string, headers: Record<string, string> = {}) {
   return await (await get(urlPath, headers)).text();
+}
+
+/** A file's preview path on the page, by the name it shows. */
+function previewOf(body: string, name: string): string {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const found = new RegExp(`href="(/__a2a__/read/[^"/]+/p/[A-Za-z0-9_-]+)">${escaped} `).exec(body);
+  if (!found?.[1]) {
+    throw new Error(`no preview of ${name}`);
+  }
+  return found[1];
+}
+
+/** The same file's bytes, beside its preview. */
+function bytesOf(preview: string): string {
+  return preview.replace(/\/p\/([^/]+)$/, "/f/$1");
 }
 
 describe("Live", () => {
@@ -198,6 +226,16 @@ describe("Live", () => {
     expect(await page(copy.path)).not.toContain("tool output that must go");
   });
 
+  it("shows a change to what readers see at once, with nothing waiting for Update copy", async () => {
+    const copy = await made({ live: true });
+    say("assistant", "Said after it went Live.");
+    const changed = await updateReadonlyShare(PERSON, { shareId: copy.id, operatorLabel: "operator" }, tick(), deps);
+    expect(changed).toMatchObject({ ok: true, view: { readonlyCopy: { pendingUpdate: false } } });
+    const body = await page(copy.path);
+    expect(body).toContain("Operator with Mai");
+    expect(body).toContain("Said after it went Live.");
+  });
+
   it("is never taken again by the refresher once it is not Live", async () => {
     const copy = await made();
     say("assistant", "A turn the copy must not follow.");
@@ -206,12 +244,68 @@ describe("Live", () => {
   });
 });
 
+describe("A Copy keeps its snapshot until Update copy", () => {
+  it("through a change of who can open it or of its expiry (roll 61: 6 messages became 8)", async () => {
+    const copy = await made({ access: "signed_in" });
+    const before = getReadonlyCopy(copy.id);
+    say("user", "Asked after it was copied");
+    say("assistant", "Said after it was copied.");
+    const opened = await updateReadonlyShare(PERSON, { shareId: copy.id, access: "anyone" }, tick(), deps);
+    expect(opened).toMatchObject({
+      ok: true,
+      view: { readonlyCopy: { access: "anyone", messages: 2, takenAt: before?.snapshotAt, pendingUpdate: false } },
+    });
+    await updateReadonlyShare(PERSON, { shareId: copy.id, expiresInDays: 7 }, tick(), deps);
+    const body = await page(copy.path);
+    expect(body).toContain("Anyone with the link can read this");
+    expect(body).not.toContain("Said after it was copied.");
+    expect(getReadonlyCopy(copy.id)).toMatchObject({ snapshotAt: before?.snapshotAt, snapshotMessages: 2 });
+  });
+
+  it("and a change to what readers see waits for Update copy, which applies it with the chat as it is", async () => {
+    messages.push(
+      { role: "assistant", content: [{ type: "toolCall", id: "c1", name: "exec", arguments: { cmd: "ls" } }] },
+      {
+        role: "toolResult",
+        toolCallId: "c1",
+        toolName: "exec",
+        content: [{ type: "text", text: "tool output shown only once applied" }],
+      },
+    );
+    const copy = await made();
+    say("assistant", "Said after it was copied.");
+    const changed = await updateReadonlyShare(PERSON, { shareId: copy.id, includeToolDetails: true }, tick(), deps);
+    expect(changed).toMatchObject({ ok: true, view: { readonlyCopy: { includeToolDetails: true, pendingUpdate: true } } });
+    let body = await page(copy.path);
+    expect(body).not.toContain("tool output shown only once applied");
+    expect(body).not.toContain("Said after it was copied.");
+    // Put back as it was taken, nothing waits.
+    const back = await updateReadonlyShare(PERSON, { shareId: copy.id, includeToolDetails: false }, tick(), deps);
+    expect(back).toMatchObject({ ok: true, view: { readonlyCopy: { pendingUpdate: false } } });
+    // The operator's name and the files wait the same way.
+    for (const change of [{ operatorLabel: "operator" as const }, { includeFiles: true }]) {
+      const waiting = await updateReadonlyShare(PERSON, { shareId: copy.id, ...change }, tick(), deps);
+      expect(waiting, JSON.stringify(change)).toMatchObject({ ok: true, view: { readonlyCopy: { pendingUpdate: true } } });
+    }
+    await updateReadonlyShare(PERSON, { shareId: copy.id, includeToolDetails: true }, tick(), deps);
+    body = await page(copy.path);
+    expect(body).toContain("Frank with Mai");
+    expect(body).not.toContain("plan.md");
+    const applied = await updateReadonlyShare(PERSON, { shareId: copy.id }, tick(), deps);
+    expect(applied).toMatchObject({ ok: true, view: { readonlyCopy: { pendingUpdate: false } } });
+    body = await page(copy.path);
+    expect(body).toContain("tool output shown only once applied");
+    expect(body).toContain("Said after it was copied.");
+    expect(body).toContain("Operator with Mai");
+    expect(previewOf(body, "plan.md")).toMatch(/\/p\//);
+  });
+});
+
 describe("Include files", () => {
   it("offers the chat's file tabs by default, each previewed on the server and inert", async () => {
     const copy = await made({ includeFiles: true });
     const body = await page(copy.path);
-    expect(body).toMatch(/href="\/__a2a__\/read\/[^"]+\/p\/0">plan\.md/);
-    const preview = await get(`${copy.path}/p/0`);
+    const preview = await get(previewOf(body, "plan.md"));
     expect(preview.headers.get("content-security-policy")).toMatch(/default-src 'none'/);
     const html = await preview.text();
     expect(html).toContain("<h1>Shoot plan</h1>");
@@ -227,12 +321,35 @@ describe("Include files", () => {
         { workspaceId: "ws-1", path: "docs/contract.pdf" },
       ],
     });
-    expect(await page(`${copy.path}/p/0`)).toContain("<pre><code>&lt;b&gt;not bold&lt;/b&gt;</code></pre>");
-    expect(await page(`${copy.path}/p/1`)).toContain("This file cannot be shown here. Download it to open it.");
-    const raw = await get(`${copy.path}/f/1`);
+    const body = await page(copy.path);
+    expect(await page(previewOf(body, "notes.txt"))).toContain("<pre><code>&lt;b&gt;not bold&lt;/b&gt;</code></pre>");
+    const pdf = previewOf(body, "contract.pdf");
+    expect(await page(pdf)).toContain("This file cannot be shown here. Download it to open it.");
+    const raw = await get(bytesOf(pdf));
     expect(raw.headers.get("content-type")).toBe("application/octet-stream");
     expect(raw.headers.get("content-disposition")).toMatch(/^attachment/);
     expect(raw.headers.get("content-security-policy")).toContain("sandbox");
+  });
+
+  it("offers an all-ASCII PDF as a download too, by its first bytes and its name, never as its source text", async () => {
+    const copy = await made({
+      includeFiles: true,
+      files: [
+        { workspaceId: "ws-1", path: "docs/plain.pdf" },
+        { workspaceId: "ws-1", path: "docs/header.txt" },
+      ],
+    });
+    const body = await page(copy.path);
+    const pdf = previewOf(body, "plain.pdf");
+    const shown = await page(pdf);
+    expect(shown).toContain("This file cannot be shown here. Download it to open it.");
+    expect(shown).not.toContain("/Catalog");
+    const raw = await get(bytesOf(pdf));
+    expect(raw.headers.get("content-type")).toBe("application/octet-stream");
+    expect(raw.headers.get("content-disposition")).toMatch(/^attachment/);
+    expect(await raw.text()).toBe(ASCII_PDF);
+    // The bytes rule stands: a note that starts like a PDF under another name is text.
+    expect(await page(previewOf(body, "header.txt"))).toContain("<pre><code>%PDF-1.4 is how a PDF starts");
   });
 
   it("only offers what the files share's admission lets through", async () => {
@@ -256,9 +373,37 @@ describe("Include files", () => {
 
   it("follows the file in Live: its contents change with the next refresh", async () => {
     const copy = await made({ live: true, includeFiles: true });
+    const preview = previewOf(await page(copy.path), "plan.md");
     fs.writeFileSync(path.join(workspace, "docs", "plan.md"), "# Plan, version two");
     await refreshLiveReadonlyCopy(copy.id, tick(), deps);
-    expect(await page(`${copy.path}/p/0`)).toContain("<h1>Plan, version two</h1>");
+    expect(await page(preview)).toContain("<h1>Plan, version two</h1>");
+  });
+
+  it("keeps a file's address its own: a refresh that adds a file before it leaves the link on it (roll 61)", async () => {
+    let tabs = [{ workspaceId: "ws-1", path: "docs/plan.md" }];
+    const following: TakeReadonlyDeps = { ...deps, panelFiles: () => tabs };
+    const copy = await made({ live: true, includeFiles: true }, following);
+    const plan = previewOf(await page(copy.path), "plan.md");
+    // A turn brings an image in, and another tab opens before the plan: both come before it in the snapshot.
+    messages.push({ role: "assistant", content: [{ type: "image", data: PNG, mimeType: "image/png" }] });
+    tabs = [
+      { workspaceId: "ws-1", path: "docs/notes.txt" },
+      { workspaceId: "ws-1", path: "docs/plan.md" },
+    ];
+    await refreshLiveReadonlyCopy(copy.id, tick(), following);
+    const body = await page(copy.path);
+    expect(previewOf(body, "plan.md")).toBe(plan);
+    expect(await page(plan)).toContain("<h1>Shoot plan</h1>");
+    expect(previewOf(body, "notes.txt")).not.toBe(plan);
+    // A place is no address: the image's old place opens nothing.
+    expect((await get(`${copy.path}/p/0`)).status).toBe(404);
+    // The plan's tab closes: its links are the one 404 every miss gets.
+    tabs = [{ workspaceId: "ws-1", path: "docs/notes.txt" }];
+    await refreshLiveReadonlyCopy(copy.id, tick(), following);
+    const gone = await get(plan);
+    expect(gone.status).toBe(404);
+    expect(await gone.text()).toBe(await page(`/__a2a__/read/${"Z".repeat(43)}`));
+    expect((await get(bytesOf(plan))).status).toBe(404);
   });
 });
 

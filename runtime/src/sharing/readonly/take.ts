@@ -25,6 +25,7 @@ import { externalSenderLabel } from "../../sessions/chat-row-speaker.js";
 import { scrubExactValues } from "../../vault/exact-scrub.js";
 import { shareAgentName } from "../self-profile.js";
 import type { ShareRefusal } from "../types.js";
+import { readonlyFileId } from "./file-id.js";
 import { admitReadonlyFiles, panelFilePicks } from "./files.js";
 import { buildReadonlyItems, readonlyAgentMessagesOf } from "./snapshot-build.js";
 import { chatAgentAccess, stageReadonlyFiles } from "./snapshot-media.js";
@@ -160,10 +161,17 @@ export async function takeReadonlySnapshot(
   }
   const { stage, filesDir } = await openReadonlyStage(input.localId);
   try {
-    const files = await stageReadonlyFiles(stage, filesDir, built.files, mask, {
-      ...(deps.workspaceRoot ? { workspaceRoot: deps.workspaceRoot } : {}),
-      access: deps.access ?? chatAgentAccess(input.agentId, input.sessionKey),
-    });
+    const files = await stageReadonlyFiles(
+      stage,
+      filesDir,
+      built.files,
+      mask,
+      (request) => readonlyFileId(input.localId, request),
+      {
+        ...(deps.workspaceRoot ? { workspaceRoot: deps.workspaceRoot } : {}),
+        access: deps.access ?? chatAgentAccess(input.agentId, input.sessionKey),
+      },
+    );
     const snapshot: ReadonlySnapshot = {
       v: 1,
       title,

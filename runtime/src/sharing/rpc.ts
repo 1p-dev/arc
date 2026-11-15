@@ -213,7 +213,8 @@ export function createSharesHandlers(): GatewayRequestHandlers {
           : ({ ok: false, code: "share_not_found", message: "No such chat." } satisfies ShareRefusal);
       }
       if (getReadonlyCopy(p.shareId)) {
-        // Every change to a copy takes a new snapshot of the chat: widening, a person's alone.
+        // A change to a copy can publish more of the chat (Update copy, Live, tool details, files,
+        // who can open it): a person's alone. Which change takes it again is `readonly/retake-rule.ts`.
         if (!isPerson(authority)) {
           return HUMAN_REQUIRED;
         }

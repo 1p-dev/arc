@@ -7,7 +7,8 @@
  * Who may do what, by the share rules (`authority.ts`):
  * - Making a copy and updating it (a new snapshot, or new settings) publish
  *   more of the chat: widening, a person's own connection or an approved card,
- *   never an agent on its own say.
+ *   never an agent on its own say. Which change takes the copy again, and which
+ *   waits for Update copy, is `retake-rule.ts`.
  * - A new link and an end only narrow: any operator connection, an approved
  *   card, or the copied chat's own agent.
  * - The link is handed back only to a person or an approved card, never to a
@@ -25,6 +26,7 @@ import { expiryFromDays } from "../decide.js";
 import { emitSharesChanged } from "../events.js";
 import type { ShareAuthority, ShareRefusal, ShareView } from "../types.js";
 import { deriveReadonlyLink, mintReadonlyDigest } from "./link.js";
+import { readonlyContentOf, readonlyUpdatePending, retakesOnUpdate } from "./retake-rule.js";
 import { forgetReadonlySessions } from "./signin.js";
 import { deleteReadonlySnapshot, removeReadonlyLeftovers } from "./snapshot-store.js";
 import {
@@ -33,6 +35,7 @@ import {
   insertReadonlyCopy,
   listExpiredReadonlyCopies,
   updateReadonlyCopy,
+  type ReadonlyCopyPatch,
   type ReadonlyCopyRecord,
 } from "./store.js";
 import { takeReadonlySnapshot, type TakeReadonlyDeps } from "./take.js";
@@ -76,6 +79,7 @@ export function readonlyShareView(copy: ReadonlyCopyRecord, now: number): ShareV
       access: copy.access,
       includeFiles: copy.includeFiles,
       files: copy.files,
+      pendingUpdate: readonlyUpdatePending(readonlyContentOf(copy), copy.taken),
     },
     rev: copy.rev,
     createdAt: copy.createdAt,
@@ -199,6 +203,7 @@ export async function createReadonlyShare(
       access: input.access ?? "anyone",
       includeFiles,
       files,
+      taken: readonlyContentOf({ includeToolDetails, operatorLabel, includeFiles, files }),
       snapshotAt: taken.taken.takenAt,
       snapshotMessages: taken.taken.messages,
       now,
@@ -228,10 +233,27 @@ export type ReadonlyUpdateInput = {
   files?: ReadonlyFilePick[] | null;
 };
 
+/** Update copy is the change that names no setting at all. */
+function namesNoSetting(input: ReadonlyUpdateInput): boolean {
+  return (
+    input.includeToolDetails === undefined &&
+    input.operatorLabel === undefined &&
+    input.expiresInDays === undefined &&
+    input.live === undefined &&
+    input.access === undefined &&
+    input.includeFiles === undefined &&
+    input.files === undefined
+  );
+}
+
 /**
- * "Update copy": a new snapshot of the chat as it is now, with the settings
- * given (or the copy's own), in place of the old one. Widening, since it can
- * publish more of the chat. The link and the count of views stay.
+ * A change to a copy's settings, or "Update copy" (a change that names none):
+ * the settings given are kept, and the copy is taken again only as
+ * `retake-rule.ts` says. Update copy and a switch between Copy and Live take a
+ * new snapshot of the chat as it is now; a Copy keeps its snapshot through a
+ * change of who can open it, its expiry or what readers see (that one waits for
+ * Update copy). Widening, since it can publish more of the chat. The link and
+ * the count of views stay.
  */
 export async function updateReadonlyShare(
   authority: ShareAuthority,
@@ -263,9 +285,18 @@ async function updateLocked(
     includeFiles: input.includeFiles ?? copy.includeFiles,
     files: input.files !== undefined ? input.files : copy.files,
   };
-  const taken = await retake(copy, settings, now, deps);
-  if (!taken.ok) {
-    return taken;
+  const retaking = retakesOnUpdate(copy, settings, namesNoSetting(input));
+  let snapshot: Pick<ReadonlyCopyPatch, "taken" | "snapshotAt" | "snapshotMessages"> | null = null;
+  if (retaking) {
+    const taken = await retake(copy, settings, now, deps);
+    if (!taken.ok) {
+      return taken;
+    }
+    snapshot = {
+      taken: readonlyContentOf(settings),
+      snapshotAt: taken.taken.takenAt,
+      snapshotMessages: taken.taken.messages,
+    };
   }
   if (settings.access !== copy.access) {
     // A change of who may open it ends every signed-in reader's way in.
@@ -275,15 +306,16 @@ async function updateLocked(
     copy.localId,
     {
       ...settings,
-      snapshotAt: taken.taken.takenAt,
-      snapshotMessages: taken.taken.messages,
+      ...snapshot,
       ...(input.expiresInDays !== undefined ? { expiresAt: expiryFromDays(input.expiresInDays, now) } : {}),
     },
     now,
   );
   if (!updated || updated.state !== "active") {
     // Ended while the snapshot was being taken: the snapshot just put in place goes too.
-    await deleteReadonlySnapshot(copy.localId);
+    if (retaking) {
+      await deleteReadonlySnapshot(copy.localId);
+    }
     return NOT_FOUND;
   }
   emitSharesChanged({ shareId: copy.localId, sessionKey: copy.sessionKey });
@@ -339,7 +371,7 @@ async function refreshLocked(localId: string, now: number, deps?: TakeReadonlyDe
   }
   const updated = await updateReadonlyCopy(
     copy.localId,
-    { snapshotAt: taken.taken.takenAt, snapshotMessages: taken.taken.messages },
+    { taken: readonlyContentOf(copy), snapshotAt: taken.taken.takenAt, snapshotMessages: taken.taken.messages },
     now,
   );
   if (!updated || updated.state !== "active") {

@@ -1,6 +1,8 @@
 /**
  * The read-only copy's public page: `GET /__a2a__/read/<token>` draws the
- * snapshot, and `GET /__a2a__/read/<token>/f/<index>` serves one of its files.
+ * snapshot, `GET /__a2a__/read/<token>/f/<id>` serves one of its files and
+ * `/p/<id>` previews it. A file's id is the same at every snapshot of the copy
+ * (`file-id.ts`), so a saved link never opens a different file.
  *
  * THIS ROUTE SERVES ONE SNAPSHOT AND NOTHING ELSE. It resolves a copy only by
  * its token's digest in the copies' own table, reads only that copy's folder,
@@ -38,6 +40,7 @@ import { createAuthRateLimiter, type AuthRateLimiter } from "../../gateway/auth-
 import { buildContentDisposition } from "../../gateway/player-one-http/content-disposition.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { shareLinkDigest } from "../link.js";
+import { findReadonlyFile } from "./file-id.js";
 import { parseReadonlyPath, readonlySigninCode, type ReadonlyRequest } from "./link.js";
 import { READONLY_PAGE_STYLE_HASH } from "./page-style.js";
 import { renderReadonlyPage, renderReadonlyPreview } from "./render.js";
@@ -293,8 +296,10 @@ export async function readonlyHttpHandler(req: IncomingMessage, res: ServerRespo
   if (parsed.kind === "signin") {
     return notFound(req, res, head, false);
   }
-  const file = snapshot.files[parsed.index];
-  const bytes = file && !file.left ? await readReadonlyFile(copy.localId, parsed.index, snapshot.filesDir) : null;
+  // A file that left the copy, or was never in it, is the same 404 as any miss.
+  const index = findReadonlyFile(snapshot.files, parsed.address);
+  const file = snapshot.files[index];
+  const bytes = file ? await readReadonlyFile(copy.localId, index, snapshot.filesDir) : null;
   if (!file || !bytes) {
     return notFound(req, res, head, false);
   }
@@ -303,7 +308,7 @@ export async function readonlyHttpHandler(req: IncomingMessage, res: ServerRespo
       res,
       200,
       { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": PAGE_CSP },
-      renderReadonlyPreview(snapshot, parsed.index, parsed.token, bytes, mode),
+      renderReadonlyPreview(snapshot, index, parsed.token, bytes, mode),
       head,
     );
   }

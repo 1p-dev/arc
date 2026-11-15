@@ -14,6 +14,7 @@ import {
   READONLY_OPERATOR_LABELS,
   READONLY_STATES,
   type ReadonlyAccess,
+  type ReadonlyContentSettings,
   type ReadonlyFilePick,
   type ReadonlyOperatorLabel,
   type ReadonlyState,
@@ -36,6 +37,11 @@ export type ReadonlyCopyRecord = {
   includeFiles: boolean;
   /** The files the operator picked, or null for the chat's own file tabs at each snapshot. */
   files: ReadonlyFilePick[] | null;
+  /**
+   * What the snapshot in place was taken with; a Copy's settings above can be
+   * newer, waiting for Update copy. Null on a copy from before it was kept.
+   */
+  taken: ReadonlyContentSettings | null;
   snapshotAt: number | null;
   snapshotMessages: number;
   views: number;
@@ -57,25 +63,52 @@ function text(value: unknown): string | null {
   return typeof value === "string" ? value : null;
 }
 
-/** The stored picks, each a workspace and a path; anything else in the column reads as none. */
-function readPicks(value: unknown): ReadonlyFilePick[] | null {
+function parseJson(value: unknown): unknown {
   if (typeof value !== "string") {
     return null;
   }
   try {
-    const parsed = JSON.parse(value) as unknown;
-    if (!Array.isArray(parsed)) {
-      return null;
-    }
-    return parsed.flatMap((item) => {
-      const pick = item as Partial<ReadonlyFilePick> | null;
-      return pick && typeof pick.workspaceId === "string" && typeof pick.path === "string"
-        ? [{ workspaceId: pick.workspaceId, path: pick.path }]
-        : [];
-    });
+    return JSON.parse(value) as unknown;
   } catch {
     return null;
   }
+}
+
+function picksOf(parsed: unknown): ReadonlyFilePick[] | null {
+  if (!Array.isArray(parsed)) {
+    return null;
+  }
+  return parsed.flatMap((item) => {
+    const pick = item as Partial<ReadonlyFilePick> | null;
+    return pick && typeof pick.workspaceId === "string" && typeof pick.path === "string"
+      ? [{ workspaceId: pick.workspaceId, path: pick.path }]
+      : [];
+  });
+}
+
+/** The stored picks, each a workspace and a path; anything else in the column reads as none. */
+function readPicks(value: unknown): ReadonlyFilePick[] | null {
+  return picksOf(parseJson(value));
+}
+
+/** What the snapshot was taken with; anything this build cannot read is null, as a copy from before it. */
+function readTaken(value: unknown): ReadonlyContentSettings | null {
+  const parsed = parseJson(value) as Partial<Record<keyof ReadonlyContentSettings, unknown>> | null;
+  if (
+    !parsed ||
+    typeof parsed !== "object" ||
+    typeof parsed.includeToolDetails !== "boolean" ||
+    !oneOf(READONLY_OPERATOR_LABELS, parsed.operatorLabel) ||
+    typeof parsed.includeFiles !== "boolean"
+  ) {
+    return null;
+  }
+  return {
+    includeToolDetails: parsed.includeToolDetails,
+    operatorLabel: parsed.operatorLabel,
+    includeFiles: parsed.includeFiles,
+    files: picksOf(parsed.files),
+  };
 }
 
 function rowToCopy(row: Row | undefined): ReadonlyCopyRecord | null {
@@ -109,6 +142,7 @@ function rowToCopy(row: Row | undefined): ReadonlyCopyRecord | null {
     access: row.access,
     includeFiles: row.include_files === 1,
     files: readPicks(row.files_json),
+    taken: readTaken(row.taken_json),
     snapshotAt: num(row.snapshot_at),
     snapshotMessages: num(row.snapshot_messages) ?? 0,
     views: num(row.views) ?? 0,
@@ -177,6 +211,7 @@ export type NewReadonlyCopy = {
   access: ReadonlyAccess;
   includeFiles: boolean;
   files: ReadonlyFilePick[] | null;
+  taken: ReadonlyContentSettings;
   snapshotAt: number;
   snapshotMessages: number;
   now: number;
@@ -188,9 +223,9 @@ export async function insertReadonlyCopy(copy: NewReadonlyCopy): Promise<void> {
       .prepare(
         `INSERT INTO share_readonly_copies
            (local_id, session_key, agent_id, name, state, link_digest, link_generation, expires_at,
-            include_tool_details, operator_label, live, access, include_files, files_json,
+            include_tool_details, operator_label, live, access, include_files, files_json, taken_json,
             snapshot_at, snapshot_messages, created_at, updated_at)
-         VALUES (?, ?, ?, ?, 'active', ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, 'active', ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         copy.localId,
@@ -205,6 +240,7 @@ export async function insertReadonlyCopy(copy: NewReadonlyCopy): Promise<void> {
         copy.access,
         copy.includeFiles ? 1 : 0,
         copy.files === null ? null : JSON.stringify(copy.files),
+        JSON.stringify(copy.taken),
         copy.snapshotAt,
         copy.snapshotMessages,
         copy.now,
@@ -225,6 +261,7 @@ export type ReadonlyCopyPatch = Partial<{
   access: ReadonlyAccess;
   includeFiles: boolean;
   files: ReadonlyFilePick[] | null;
+  taken: ReadonlyContentSettings;
   snapshotAt: number;
   snapshotMessages: number;
 }>;
@@ -241,6 +278,7 @@ const PATCH_COLUMNS: Readonly<Record<keyof ReadonlyCopyPatch, string>> = {
   access: "access",
   includeFiles: "include_files",
   files: "files_json",
+  taken: "taken_json",
   snapshotAt: "snapshot_at",
   snapshotMessages: "snapshot_messages",
 };
@@ -258,7 +296,7 @@ export async function updateReadonlyCopy(
       continue;
     }
     sets.push(`${PATCH_COLUMNS[key]} = ?`);
-    if (key === "files") {
+    if (key === "files" || key === "taken") {
       values.push(value === null ? null : JSON.stringify(value));
       continue;
     }

@@ -12,9 +12,11 @@
  *
  * What a file IS is decided from its bytes, never from the type a message
  * declared: a file is an image the page shows only when its bytes start like
- * that image, and text when they read as text. Text is masked like every
- * other text in the copy, and text too large to mask is left out. Images and
- * other binaries cannot be masked, which the dialog's words say.
+ * that image, a PDF when its bytes start `%PDF-` and its name ends `.pdf`
+ * (a download, even when every byte is ASCII), and text when they read as
+ * text. Text is masked like every other text in the copy, and text too large
+ * to mask is left out. Images and other binaries cannot be masked, which the
+ * dialog's words say.
  */
 
 import { constants as fsConstants } from "node:fs";
@@ -65,6 +67,23 @@ export function sniffImageType(bytes: Buffer): string | null {
     return "image/avif";
   }
   return null;
+}
+
+const PDF_NAME = /\.pdf$/i;
+
+/**
+ * A PDF by its first bytes and its name together: an all-ASCII PDF reads as
+ * text by its bytes alone, and was previewed as its source (roll 61). Asked
+ * before the text check, so it is a download like every other PDF. A text
+ * file that happens to start `%PDF-` under another name is still text.
+ */
+function isPdf(bytes: Buffer, names: readonly string[]): boolean {
+  return bytes.subarray(0, 5).toString("latin1") === "%PDF-" && names.some((name) => PDF_NAME.test(name));
+}
+
+/** The names a file goes by: the one the copy shows, and an upload's own path. */
+function namesOf(request: ReadonlyFileRequest): string[] {
+  return request.kind === "ref" ? [request.name, request.ref.path] : [request.name];
 }
 
 /** Whether the bytes read as text: no NUL, and valid UTF-8, in the first few KB. */
@@ -150,11 +169,18 @@ function inlineBytes(data: string): Bytes {
   return bytes.length > 0 ? { ok: true, bytes } : { ok: false, left: "missing" };
 }
 
-/** What a file is to the page, from its bytes: an image to show, text (masked) or a download. */
-function settle(bytes: Buffer, mask: (text: string) => string): { bytes: Buffer; mimeType: string } | null {
+/** What a file is to the page, from its bytes: an image to show, a PDF or other download, or text (masked). */
+function settle(
+  bytes: Buffer,
+  names: readonly string[],
+  mask: (text: string) => string,
+): { bytes: Buffer; mimeType: string } | null {
   const image = sniffImageType(bytes);
   if (image) {
     return { bytes, mimeType: image };
+  }
+  if (isPdf(bytes, names)) {
+    return { bytes, mimeType: "application/pdf" };
   }
   if (looksLikeText(bytes)) {
     // Text is masked whole or not copied: a mask cut short would publish the rest.
@@ -167,20 +193,27 @@ function settle(bytes: Buffer, mask: (text: string) => string): { bytes: Buffer;
 
 /**
  * Write each requested file into the stage under its index, and answer what
- * the snapshot says about each. A file past one of the caps is left out and
- * named, never a reason to refuse the copy.
+ * the snapshot says about each, with the id its address is (`idOf`). A file
+ * past one of the caps is left out and named, never a reason to refuse the
+ * copy.
  */
 export async function stageReadonlyFiles(
   stage: string,
   filesDir: string,
   requests: readonly ReadonlyFileRequest[],
   mask: (text: string) => string,
+  idOf: (request: ReadonlyFileRequest) => string,
   deps: ReadonlyMediaDeps = {},
 ): Promise<ReadonlyFile[]> {
   const files: ReadonlyFile[] = [];
   let total = 0;
   for (const [index, request] of requests.entries()) {
-    const entry: ReadonlyFile = { name: request.name, mimeType: "application/octet-stream", bytes: 0 };
+    const entry: ReadonlyFile = {
+      id: idOf(request),
+      name: request.name,
+      mimeType: "application/octet-stream",
+      bytes: 0,
+    };
     if (index >= READONLY_FILES_MAX_COUNT) {
       files.push({ ...entry, left: "too_large" });
       continue;
@@ -190,7 +223,7 @@ export async function stageReadonlyFiles(
       files.push({ ...entry, left: read.left });
       continue;
     }
-    const settled = settle(read.bytes, mask);
+    const settled = settle(read.bytes, namesOf(request), mask);
     if (!settled || total + settled.bytes.length > READONLY_FILES_MAX_BYTES) {
       files.push({ ...entry, left: "too_large" });
       continue;

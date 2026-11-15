@@ -8,6 +8,7 @@
  */
 
 import MarkdownIt from "markdown-it";
+import { readonlyFileAddress } from "./file-id.js";
 import { READONLY_PAGE_CSS } from "./page-style.js";
 import {
   READONLY_INLINE_IMAGE_TYPES,
@@ -87,12 +88,13 @@ function who(name: string): string {
   return `<div class="who"><span class="face" aria-hidden="true">${initial(name)}</span><span>${escapeHtml(name)}</span></div>`;
 }
 
-function fileHref(token: string, index: number): string {
-  return `${READONLY_ROUTE_PREFIX}/${token}/f/${index}`;
+/** A file's bytes and its preview, by its address: the same at every snapshot, never its place. */
+function fileHref(token: string, address: string): string {
+  return `${READONLY_ROUTE_PREFIX}/${token}/f/${address}`;
 }
 
-function previewHref(token: string, index: number): string {
-  return `${READONLY_ROUTE_PREFIX}/${token}/p/${index}`;
+function previewHref(token: string, address: string): string {
+  return `${READONLY_ROUTE_PREFIX}/${token}/p/${address}`;
 }
 
 function renderFiles(indexes: readonly number[], files: readonly ReadonlyFile[], token: string): string {
@@ -104,13 +106,14 @@ function renderFiles(indexes: readonly number[], files: readonly ReadonlyFile[],
       continue;
     }
     const name = escapeHtml(file.name);
+    const address = readonlyFileAddress(files, index);
     if (file.left) {
       others.push(`<span class="file">${name} <span class="size">(not included)</span></span>`);
     } else if (READONLY_INLINE_IMAGE_TYPES.has(file.mimeType)) {
-      images.push(`<img src="${fileHref(token, index)}" alt="${name}" loading="lazy" decoding="async">`);
+      images.push(`<img src="${fileHref(token, address)}" alt="${name}" loading="lazy" decoding="async">`);
     } else {
       others.push(
-        `<a class="file" href="${previewHref(token, index)}">${name} <span class="size">${formatBytes(file.bytes)}</span></a>`,
+        `<a class="file" href="${previewHref(token, address)}">${name} <span class="size">${formatBytes(file.bytes)}</span></a>`,
       );
     }
   }
@@ -203,7 +206,7 @@ function renderShared(snapshot: ReadonlySnapshot, token: string): string {
       return [];
     }
     return [
-      `<a class="file" href="${previewHref(token, index)}">${escapeHtml(file.name)} <span class="size">${formatBytes(file.bytes)}</span></a>`,
+      `<a class="file" href="${previewHref(token, readonlyFileAddress(snapshot.files, index))}">${escapeHtml(file.name)} <span class="size">${formatBytes(file.bytes)}</span></a>`,
     ];
   });
   return rows.length > 0
@@ -261,11 +264,12 @@ export function renderReadonlyPreview(
   mode: ReadonlyPageMode = { live: false, access: "anyone" },
 ): string {
   const file = snapshot.files[index];
+  const address = readonlyFileAddress(snapshot.files, index);
   const name = escapeHtml(file?.name ?? "File");
-  const download = `<a class="file" href="${fileHref(token, index)}" download="${name}">Download ${name} <span class="size">${formatBytes(file?.bytes ?? bytes.length)}</span></a>`;
+  const download = `<a class="file" href="${fileHref(token, address)}" download="${name}">Download ${name} <span class="size">${formatBytes(file?.bytes ?? bytes.length)}</span></a>`;
   let body: string;
   if (file && READONLY_INLINE_IMAGE_TYPES.has(file.mimeType)) {
-    body = `<div class="images"><img src="${fileHref(token, index)}" alt="${name}"></div>`;
+    body = `<div class="images"><img src="${fileHref(token, address)}" alt="${name}"></div>`;
   } else if (file?.mimeType === "text/plain" && MARKDOWN_NAME.test(file.name)) {
     body = `<div class="agent"><div class="body">${markdown.render(bytes.toString("utf8"))}</div></div>`;
   } else if (file?.mimeType === "text/plain") {

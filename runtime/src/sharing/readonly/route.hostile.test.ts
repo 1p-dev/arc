@@ -3,7 +3,7 @@
  * real `1p.db`: the public page serves the copy's snapshot and nothing else,
  * needs and honors no sign-in, answers every miss with one 404, never runs an
  * uploaded file on this origin, and End deletes it while New link kills the
- * old link.
+ * old link. A file is addressed by its own id, never by its place.
  */
 
 import fs from "node:fs";
@@ -27,6 +27,7 @@ import { readonlyHttpHandler, resetReadonlyReadLimitForTests } from "./route.js"
 import { readonlyRoot } from "./snapshot-store.js";
 import { getReadonlyCopy } from "./store.js";
 import type { TakeReadonlyDeps } from "./take.js";
+import type { ReadonlySnapshot } from "./types.js";
 
 const ORIGIN = "https://p1.example";
 const CHAT = "agent:general:dashboard:copied-chat";
@@ -133,6 +134,18 @@ async function made(overrides: Partial<Parameters<typeof createReadonlyShare>[1]
   return { id: result.view.shareId, path: new URL(result.link).pathname, link: result.link };
 }
 
+/** A file's address in the copy's snapshot, by its name: left-out files have one too, and serve nothing. */
+function addressOf(copyId: string, name: string): string {
+  const snapshot = JSON.parse(
+    fs.readFileSync(path.join(readonlyRoot(), copyId, "snapshot.json"), "utf8"),
+  ) as ReadonlySnapshot;
+  const id = snapshot.files.find((file) => file.name === name)?.id;
+  if (!id) {
+    throw new Error(`no file named ${name}`);
+  }
+  return id;
+}
+
 function get(urlPath: string, headers: Record<string, string> = {}) {
   return fetch(`${base}${urlPath}`, { headers, redirect: "manual" });
 }
@@ -206,10 +219,10 @@ describe("the page", () => {
 describe("its files", () => {
   it("serve an image inline and anything else as a sandboxed download", async () => {
     const copy = await made();
-    const image = await get(`${copy.path}/f/0`);
+    const image = await get(`${copy.path}/f/${addressOf(copy.id, "dot.png")}`);
     expect(image.status).toBe(200);
     expect(image.headers.get("content-type")).toBe("image/png");
-    const svg = await get(`${copy.path}/f/1`);
+    const svg = await get(`${copy.path}/f/${addressOf(copy.id, "chart.svg")}`);
     expect(svg.status).toBe(200);
     expect(svg.headers.get("content-type")).toBe("application/octet-stream");
     expect(svg.headers.get("content-disposition")).toMatch(/^attachment/);
@@ -218,7 +231,7 @@ describe("its files", () => {
 
   it("are what their bytes are, not what the message said: an HTML file named as a PNG is a download", async () => {
     const copy = await made();
-    const fake = await get(`${copy.path}/f/6`);
+    const fake = await get(`${copy.path}/f/${addressOf(copy.id, "fake.png")}`);
     expect(fake.status).toBe(200);
     expect(fake.headers.get("content-type")).toBe("application/octet-stream");
     expect(fake.headers.get("content-disposition")).toMatch(/^attachment/);
@@ -226,23 +239,35 @@ describe("its files", () => {
 
   it("leave out an upload the copied chat's agent may not use", async () => {
     const copy = await made();
-    expect((await get(`${copy.path}/f/7`)).status).toBe(404);
+    expect((await get(`${copy.path}/f/${addressOf(copy.id, "refused.txt")}`)).status).toBe(404);
   });
 
   it("mask a text attachment", async () => {
     const copy = await made();
-    const notes = await (await get(`${copy.path}/f/2`)).text();
+    const notes = await (await get(`${copy.path}/f/${addressOf(copy.id, "notes.txt")}`)).text();
     expect(notes).toBe("remember [masked]");
   });
 
   it("leave out a hidden file, a symbolic link out of the workspace and a traversal, and serve none of them", async () => {
     const copy = await made();
-    for (const index of [3, 4, 5]) {
-      expect((await get(`${copy.path}/f/${index}`)).status, `file ${index}`).toBe(404);
+    for (const name of ["env", "link.txt", "passwd"]) {
+      const address = addressOf(copy.id, name);
+      expect((await get(`${copy.path}/f/${address}`)).status, name).toBe(404);
+      expect((await get(`${copy.path}/p/${address}`)).status, name).toBe(404);
     }
     const page = await (await get(copy.path)).text();
     expect(page).toContain("(not included)");
     expect(page).not.toContain("outside the workspace");
+  });
+
+  it("have addresses of their own: the page links them, the same file has another in another copy", async () => {
+    const copy = await made();
+    const address = addressOf(copy.id, "dot.png");
+    expect(address).toMatch(/^[A-Za-z0-9_-]{16}$/);
+    expect(await (await get(copy.path)).text()).toContain(`/f/${address}"`);
+    const other = await made();
+    expect(addressOf(other.id, "dot.png")).not.toBe(address);
+    expect((await get(`${other.path}/f/${address}`)).status).toBe(404);
   });
 });
 
@@ -253,6 +278,8 @@ describe("one answer for every miss", () => {
     ["a dot-dot path", (p: string) => `${p}/f/../../../1p.db`],
     ["an encoded traversal", (p: string) => `${p}/f/%2e%2e%2f1p.db`],
     ["an encoded slash in the token", (p: string) => `${p.replace(/\/[^/]+$/, "")}/..%2F..%2Fsharing`],
+    ["a file's place, not its address", (p: string) => `${p}/f/0`],
+    ["a file's place on the preview", (p: string) => `${p}/p/1`],
     ["a file out of range", (p: string) => `${p}/f/99`],
     ["a negative file", (p: string) => `${p}/f/-1`],
     ["another path under the copy", (p: string) => `${p}/snapshot.json`],

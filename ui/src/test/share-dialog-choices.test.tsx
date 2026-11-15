@@ -202,7 +202,7 @@ describe("a read-only copy", () => {
     expect(state.gateway.calls("shares.update")).toEqual([{ shareId: COPY_ID, readonly: {} }]);
   });
 
-  it("a setting changed on a live copy takes a new copy with it", async () => {
+  it("a setting changed on an existing copy is saved at once", async () => {
     gatewayWith([], [copyRow()]);
     const dialog = await openDialog();
     await within(dialog).findByText(COPY_LINK);
@@ -210,6 +210,29 @@ describe("a read-only copy", () => {
       fireEvent.click(within(dialog).getByRole("switch", { name: "Include tool details" }));
     });
     expect(state.gateway.calls("shares.update")).toEqual([{ shareId: COPY_ID, readonly: { includeToolDetails: true } }]);
+  });
+
+  it("a Copy says a change to what readers see waits for Update copy", async () => {
+    gatewayWith([], [copyRow()]);
+    const dialog = await openDialog();
+    await within(dialog).findByText(COPY_LINK);
+    expect(dialog.querySelector("[data-share-copy-note]")).toHaveTextContent("A change here waits for Update copy.");
+    expect(dialog.querySelector("[data-share-copy-pending]")).toBeNull();
+  });
+
+  it("a Copy with a change waiting asks for Update copy", async () => {
+    gatewayWith([], [copyRow({ readonlyCopy: { ...(copyRow().readonlyCopy as object), includeToolDetails: true, pendingUpdate: true } })]);
+    const dialog = await openDialog();
+    await within(dialog).findByText(COPY_LINK);
+    expect(dialog.querySelector("[data-share-copy-pending]")).toHaveTextContent("Update copy to apply your changes.");
+  });
+
+  it("a Live copy says a change shows at once, and never that one waits", async () => {
+    gatewayWith([], [copyRow({ readonlyCopy: { ...(copyRow().readonlyCopy as object), live: true, pendingUpdate: true } })]);
+    const dialog = await openDialog();
+    await within(dialog).findByText(COPY_LINK);
+    expect(dialog.querySelector("[data-share-copy-note]")).toHaveTextContent("A change here shows at once.");
+    expect(dialog.querySelector("[data-share-copy-pending]")).toBeNull();
   });
 
   it("New link asks first, says the old link stops, and shows the new one", async () => {

@@ -113,6 +113,8 @@ export type ReadonlyCopySlot = {
   includeFiles: boolean;
   /** The files picked for preview, or null for the chat's own file tabs as they change. */
   files: Array<{ workspaceId: string; path: string }> | null;
+  /** A Copy whose tool details, operator name or files changed since it was taken: Update copy applies them. */
+  pendingUpdate: boolean;
 };
 
 export function readReadonlyCopySlot(value: unknown): ReadonlyCopySlot | null {
@@ -136,6 +138,7 @@ export function readReadonlyCopySlot(value: unknown): ReadonlyCopySlot | null {
           return workspaceId && path ? [{ workspaceId, path }] : [];
         })
       : null,
+    pendingUpdate: row.pendingUpdate === true,
   };
 }
 

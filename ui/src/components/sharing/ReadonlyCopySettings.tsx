@@ -1,8 +1,11 @@
 /**
  * A read-only copy's settings, for a new copy and an existing one alike:
  * Copy or Live, who can open it, what readers see, and the files it offers to
- * preview. On an existing copy each change takes the copy again at once (Live
- * to Copy freezes it at that moment); on a new one they wait for Make link.
+ * preview. On a new one they wait for Make link. On an existing one each is
+ * saved at once: Copy or Live takes it again (Live to Copy freezes it at that
+ * moment), who can open it applies without taking it again, and what readers
+ * see applies at once to a Live copy but waits for Update copy on a Copy,
+ * which then says so.
  */
 
 import { useEffect, useId, useState } from "react";
@@ -114,13 +117,16 @@ export function ReadonlyCopySettingsSections({
   settings,
   busy,
   existing,
+  pending = false,
   onChange,
 }: {
   sessionKey: string;
   settings: ReadonlyCopySettings;
   busy: boolean;
-  /** An existing copy: each change takes it again at once. */
+  /** An existing copy: each change is saved at once. */
   existing: boolean;
+  /** An existing Copy whose reader-facing settings changed since it was taken. */
+  pending?: boolean;
   onChange: (next: Partial<ReadonlyCopySettings>) => void;
 }) {
   const accessId = useId();
@@ -210,8 +216,13 @@ export function ReadonlyCopySettingsSections({
         <FilePicker sessionKey={sessionKey} settings={settings} busy={busy} onChange={onChange} />
         <p data-share-copy-note className="text-xs leading-4 text-muted-foreground">
           Stored secrets are always hidden, at every update. Images and files other than text are copied as they are.
-          {existing ? " Changing a setting takes the copy again." : ""}
+          {existing ? (settings.live ? " A change here shows at once." : " A change here waits for Update copy.") : ""}
         </p>
+        {existing && pending && !settings.live ? (
+          <p data-share-copy-pending className="text-xs font-medium leading-4 text-foreground">
+            Update copy to apply your changes. Readers still see the copy as it was taken.
+          </p>
+        ) : null}
       </ShareSection>
     </>
   );
