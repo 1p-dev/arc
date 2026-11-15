@@ -1,0 +1,283 @@
+/**
+ * How smoothly the Add an account dialog's cards scroll (`gallery-add-account.html`), measured with a Chrome trace.
+ * For each case it opens the chooser on All providers, reads how the card list is composited (its layers and why, the
+ * scroll listeners on the document), then scrolls the list down and back up while tracing, and prints one JSON line:
+ *
+ * - `frames`: the compositor's frames in the scroll (`PipelineReporter`): presented, dropped, and the share dropped.
+ * - `raf`: the page's own frames (requestAnimationFrame): intervals over 20, 33 and 50 ms, the 95th centile and the
+ *   longest, and frames in which the list did not move while the scroll was still going.
+ * - `main` and `raster`: milliseconds per presented frame on the renderer's main thread (paint, pre-paint, layout,
+ *   style, layerize, events) and on the raster workers, and the main thread's long tasks (over 50 ms).
+ *
+ * The cases are a desktop at 100 % (`dsf1`, scrolled by wheel notches as a mouse does and by a touchpad-like
+ * gesture), the same with Chrome preferring sharp text to compositing as Windows does at 100 % (`lcd`), a desktop at
+ * 200 %, and a phone at 390 px by touch. Run vite from `ui/` on a free port, then:
+ *
+ *   node dev-cards/gallery-add-account.scroll.mjs http://127.0.0.1:3434 [case ...]
+ *
+ * Meant for a runner (RUN_ON_IMAGE=browser): never start vite on the dev machine. Vite serves React's development
+ * build, so main-thread numbers are higher than a production build's; compare runs with each other, not with mai.
+ */
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const { chromium } = require("@playwright/test");
+
+const base = process.argv[2] ?? "http://127.0.0.1:3434";
+const only = new Set(process.argv.slice(3));
+const PREFER_LCD = "--disable-prefer-compositing-to-lcd-text";
+const PHONE_FLAGS = "--blink-settings=primaryPointerType=2,availablePointerTypes=2,primaryHoverType=1,availableHoverTypes=1";
+const CASES = [
+  { name: "desktop-dsf1-wheel", width: 1280, height: 860, dsf: 1, input: "wheel", args: [] },
+  { name: "desktop-dsf1-gesture", width: 1280, height: 860, dsf: 1, input: "mouse", args: [] },
+  { name: "desktop-lcd-wheel", width: 1280, height: 860, dsf: 1, input: "wheel", args: [PREFER_LCD] },
+  { name: "desktop-lcd-gesture", width: 1280, height: 860, dsf: 1, input: "mouse", args: [PREFER_LCD] },
+  { name: "desktop-dsf2-wheel", width: 1280, height: 860, dsf: 2, input: "wheel", args: [] },
+  { name: "phone-touch", width: 390, height: 844, dsf: 3, input: "touch", touch: true, args: [PHONE_FLAGS] },
+].filter((entry) => only.size === 0 || only.has(entry.name));
+
+const CATEGORIES = [
+  "-*",
+  "toplevel",
+  "benchmark",
+  "cc",
+  "viz",
+  "input",
+  "blink.user_timing",
+  "devtools.timeline",
+  "disabled-by-default-devtools.timeline",
+  "disabled-by-default-devtools.timeline.frame",
+];
+/** Main-thread work that a scroll should not need. */
+const MAIN_WORK = ["Paint", "PrePaint", "Layout", "UpdateLayoutTree", "Layerize", "UpdateLayer", "EventDispatch", "FunctionCall", "FireAnimationFrame", "HitTest"];
+const RASTER_WORK = ["RasterTask", "TileManager::FlushAndIssueSignals"];
+
+const round = (value, digits = 2) => Math.round(value * 10 ** digits) / 10 ** digits;
+const centile = (values, p) => {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.min(sorted.length - 1, Math.floor((p / 100) * sorted.length))];
+};
+
+/** How the card list is drawn before it moves: its styles, its compositor layers and the scroll listeners. */
+async function inspect(page, cdp) {
+  const styles = await page.evaluate(() => {
+    const list = document.querySelector("[data-add-account-results]")?.parentElement;
+    if (!list) return null;
+    const style = getComputedStyle(list);
+    const card = document.querySelector("[data-provider-card]");
+    return {
+      scrollHeight: list.scrollHeight,
+      clientHeight: list.clientHeight,
+      cards: document.querySelectorAll("[data-provider-card]").length,
+      overflowY: style.overflowY,
+      overscroll: style.overscrollBehaviorY,
+      background: style.backgroundColor,
+      mask: style.maskImage || style.webkitMaskImage,
+      contain: style.contain,
+      cardShadow: card ? getComputedStyle(card).boxShadow : null,
+    };
+  });
+  await cdp.send("DOM.enable");
+  await cdp.send("DOM.getDocument", { depth: 0 });
+  const { result } = await cdp.send("Runtime.evaluate", {
+    expression: "document.querySelector('[data-add-account-results]').parentElement",
+  });
+  const { node } = await cdp.send("DOM.describeNode", { objectId: result.objectId });
+  const layers = await new Promise((resolve) => {
+    const done = (event) => event.layers && resolve(event.layers);
+    cdp.on("LayerTree.layerTreeDidChange", done);
+    void cdp.send("LayerTree.enable");
+    setTimeout(() => resolve([]), 3000);
+  });
+  const own = layers.filter((layer) => layer.backendNodeId === node.backendNodeId);
+  const reasons = [];
+  for (const layer of own) {
+    const answer = await cdp.send("LayerTree.compositingReasons", { layerId: layer.layerId }).catch(() => ({}));
+    reasons.push(...(answer.compositingReasonIds ?? answer.compositingReasons ?? []));
+  }
+  await cdp.send("LayerTree.disable");
+  const listeners = [];
+  for (const expression of ["document", "window"]) {
+    const target = await cdp.send("Runtime.evaluate", { expression });
+    const { listeners: found } = await cdp.send("DOMDebugger.getEventListeners", { objectId: target.result.objectId });
+    for (const entry of found) {
+      if (["wheel", "mousewheel", "touchmove", "touchstart", "scroll"].includes(entry.type)) {
+        listeners.push(`${expression}:${entry.type}${entry.passive ? ":passive" : ""}`);
+      }
+    }
+  }
+  return {
+    ...styles,
+    layers: layers.length,
+    listComposited: own.length > 0,
+    listLayerReasons: [...new Set(reasons)],
+    listeners,
+  };
+}
+
+/** Scrolls the card list down and back up. Wheel notches are 100 px apart in time like a quick turn of a mouse wheel. */
+async function scroll(page, cdp, input, box) {
+  const x = Math.round(box.x + box.width / 2);
+  const y = Math.round(box.y + box.height / 2);
+  if (input === "wheel") {
+    await page.mouse.move(x, y);
+    for (const direction of [1, -1]) {
+      for (let notch = 0; notch < 24; notch += 1) {
+        await page.mouse.wheel(0, 100 * direction);
+        await page.waitForTimeout(60);
+      }
+      await page.waitForTimeout(400);
+    }
+    return;
+  }
+  for (const direction of [1, -1]) {
+    await cdp.send("Input.synthesizeScrollGesture", {
+      x,
+      y,
+      xDistance: 0,
+      yDistance: -2400 * direction,
+      speed: 1600,
+      gestureSourceType: input,
+      preventFling: true,
+    });
+    await page.waitForTimeout(300);
+  }
+}
+
+function summarise(trace, samples) {
+  const events = trace.traceEvents ?? trace;
+  const marks = Object.fromEntries(
+    events.filter((event) => event.name === "scroll-start" || event.name === "scroll-end").map((event) => [event.name, event.ts]),
+  );
+  const from = marks["scroll-start"];
+  const to = marks["scroll-end"];
+  const inWindow = (event) => event.ts >= from && event.ts <= to;
+  const threads = new Map();
+  for (const event of events) {
+    if (event.ph === "M" && event.name === "thread_name") threads.set(`${event.pid}:${event.tid}`, event.args.name);
+  }
+  const pageMark = events.find((event) => event.name === "scroll-start");
+  const rendererPid = pageMark?.pid;
+  const threadOf = (event) => threads.get(`${event.pid}:${event.tid}`) ?? "";
+
+  // The compositor's frames: PipelineReporter's async slices, each ending presented or dropped.
+  const states = {};
+  const scrollStates = {};
+  for (const event of events) {
+    if (event.name !== "PipelineReporter" || event.ph !== "b" || !inWindow(event)) continue;
+    const reporter = event.args?.chrome_frame_reporter ?? {};
+    const state = reporter.state ?? "unknown";
+    states[state] = (states[state] ?? 0) + 1;
+    if (reporter.scroll_state) scrollStates[reporter.scroll_state] = (scrollStates[reporter.scroll_state] ?? 0) + 1;
+  }
+  const presented = (states.STATE_PRESENTED_ALL ?? 0) + (states.STATE_PRESENTED_PARTIAL ?? 0);
+  const dropped = states.STATE_DROPPED ?? 0;
+
+  const main = {};
+  const raster = {};
+  const longTasks = [];
+  let mainBusy = 0;
+  for (const event of events) {
+    if (event.ph !== "X" || !inWindow(event) || event.pid !== rendererPid) continue;
+    const thread = threadOf(event);
+    const ms = (event.dur ?? 0) / 1000;
+    if (thread === "CrRendererMain") {
+      if (event.name === "RunTask" || event.name === "ThreadControllerImpl::RunTask") {
+        mainBusy += ms;
+        if (ms > 50) longTasks.push(round(ms, 1));
+      }
+      if (MAIN_WORK.includes(event.name)) {
+        const key = event.name === "EventDispatch" ? `EventDispatch:${event.args?.data?.type ?? "?"}` : event.name;
+        main[key] = (main[key] ?? 0) + ms;
+      }
+    } else if (thread.startsWith("CompositorTileWorker") && RASTER_WORK.includes(event.name)) {
+      raster[event.name] = (raster[event.name] ?? 0) + ms;
+    }
+  }
+  const perFrame = (table) =>
+    Object.fromEntries(
+      Object.entries(table)
+        .filter(([, ms]) => ms >= 0.05)
+        .sort((a, b) => b[1] - a[1])
+        .map(([name, ms]) => [name, round(ms / Math.max(1, presented))]),
+    );
+
+  // The page's own frames while the list moved.
+  const moving = samples.filter((sample, index) => index > 0 && sample.top !== samples[index - 1].top);
+  const first = moving.length ? samples.indexOf(moving[0]) : 0;
+  const last = moving.length ? samples.indexOf(moving.at(-1)) : 0;
+  const span = samples.slice(Math.max(0, first - 1), last + 1);
+  const intervals = span.slice(1).map((sample, index) => sample.t - span[index].t);
+  const still = span.slice(1).filter((sample, index) => sample.top === span[index].top).length;
+  return {
+    frames: { presented, dropped, droppedShare: round(dropped / Math.max(1, presented + dropped), 3), states, scrollStates },
+    raf: {
+      frames: intervals.length,
+      over20: intervals.filter((ms) => ms > 20).length,
+      over33: intervals.filter((ms) => ms > 33.4).length,
+      over50: intervals.filter((ms) => ms > 50).length,
+      p95: round(centile(intervals, 95), 1),
+      max: round(Math.max(0, ...intervals), 1),
+      stillWhileScrolling: still,
+    },
+    main: { busyPerFrame: round(mainBusy / Math.max(1, presented)), longTasks, ...perFrame(main) },
+    raster: perFrame(raster),
+  };
+}
+
+let failures = 0;
+for (const entry of CASES) {
+  const browser = await chromium.launch({ args: ["--no-first-run", ...entry.args] });
+  try {
+    const context = await browser.newContext({
+      viewport: { width: entry.width, height: entry.height },
+      deviceScaleFactor: entry.dsf,
+      hasTouch: Boolean(entry.touch),
+      isMobile: Boolean(entry.touch),
+    });
+    const page = await context.newPage();
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(String(error)));
+    await page.goto(`${base}/dev-cards/gallery-add-account.html?theme=light`, { waitUntil: "networkidle" });
+    await page.waitForSelector("body[data-gallery-ready]");
+    await page.getByRole("button", { name: "Add an account" }).first().click();
+    await page.locator("[data-provider-card]").first().waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    await page.waitForTimeout(900);
+    const cdp = await context.newCDPSession(page);
+    const before = await inspect(page, cdp);
+    const box = await page.locator("[data-add-account-results]").evaluate((el) => {
+      const rect = el.parentElement.getBoundingClientRect();
+      return { x: rect.x, y: rect.y, width: rect.width, height: Math.min(rect.height, window.innerHeight - rect.y) };
+    });
+    // The page's frames, sampled with the list's scroll position, from before the first notch to after the last.
+    await page.evaluate(() => {
+      const list = document.querySelector("[data-add-account-results]").parentElement;
+      window.__scrollSamples = [];
+      const tick = (t) => {
+        window.__scrollSamples.push({ t, top: list.scrollTop });
+        if (!window.__scrollSamplesDone) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    await browser.startTracing(page, { categories: CATEGORIES });
+    await page.evaluate(() => performance.mark("scroll-start"));
+    await scroll(page, cdp, entry.input, box);
+    await page.evaluate(() => performance.mark("scroll-end"));
+    const trace = JSON.parse((await browser.stopTracing()).toString("utf8"));
+    const samples = await page.evaluate(() => {
+      window.__scrollSamplesDone = true;
+      return window.__scrollSamples;
+    });
+    const reached = Math.max(...samples.map((sample) => sample.top));
+    console.log(JSON.stringify({ case: entry.name, list: before, reached, ...summarise(trace, samples), errors }));
+    await context.close();
+  } catch (error) {
+    failures += 1;
+    console.log(JSON.stringify({ case: entry.name, error: String(error?.stack ?? error) }));
+  }
+  await browser.close();
+}
+console.log(JSON.stringify({ failures }));
+process.exit(failures > 0 ? 1 : 0);
