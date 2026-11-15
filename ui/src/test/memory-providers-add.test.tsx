@@ -48,6 +48,7 @@ const PROVIDERS = [
     runs: "outside",
     bills: "free",
     takesSaves: false,
+    savesFromAgents: false,
     connect: "address-and-key",
   },
   {
@@ -57,6 +58,7 @@ const PROVIDERS = [
     runs: "outside",
     bills: "pay_per_use",
     takesSaves: true,
+    savesFromAgents: false,
     connect: "token",
   },
 ];
@@ -71,6 +73,7 @@ const FOLD_ACCOUNT = {
   runs: "outside",
   bills: "pay_per_use",
   takesSaves: true,
+  savesFromAgents: false,
   place: "when-picked",
   stepOpen: true,
   connected: 0,
@@ -116,6 +119,8 @@ describe("the Memory group of the Add an account dialog", () => {
     expect(cardOf("memory:fold-cloud").querySelector("[data-billing]")).toHaveAttribute("data-billing", "pay_per_use");
     expect(cardOf("memory:fold-community").querySelector("[data-billing]")).toHaveAttribute("data-billing", "free");
     expect(cardOf("memory:fold-community")).toHaveTextContent("Address and key");
+    // Fold's form asks for a personal access token, so its card says so.
+    expect(cardOf("memory:fold-cloud")).toHaveTextContent("Personal access token");
   });
 
   it("adds Fold with a token sent to the vault, then holds the paying use until the operator says so", async () => {
@@ -136,6 +141,8 @@ describe("the Memory group of the Add an account dialog", () => {
     // The token never travels to the runtime method itself.
     expect(JSON.stringify(calls("memory_accounts.add"))).not.toContain("fold-pat-secret");
     expect(screen.getByRole("button", { name: "Done: 1 use will bill per use" })).toBeInTheDocument();
+    // Fold takes no saves from Player One yet, and the step says so rather than offering it as a place to save.
+    expect(screen.getByText(/Saving to it from Player One is still to come/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Use it only when I pick it" }));
     await waitFor(() =>
       expect(calls("memory_accounts.set_place")).toEqual([{ id: "fold-cloud:1", place: "when-picked", confirm: true }]),
@@ -146,7 +153,7 @@ describe("the Memory group of the Add an account dialog", () => {
     mocks.request.mockImplementation(async (method: string) =>
       method === "memory_accounts.list"
         ? { ok: true, payload: { accounts: [], providers: PROVIDERS, memories: [] } }
-        : { ok: false, payload: { error: "fold_space_token_refused", message: "Fold Spaces refused the token." } },
+        : { ok: false, payload: { error: "fold_space_token_refused", message: "Fold refused the token." } },
     );
     renderAddAccount({ step: "choose", group: "memory" });
     await waitFor(() => expect(hasCard("memory:fold-cloud")).toBe(true));
@@ -154,17 +161,17 @@ describe("the Memory group of the Add an account dialog", () => {
     fireEvent.change(await screen.findByLabelText("Query address"), { target: { value: "https://query.fold.example" } });
     fireEvent.change(screen.getByLabelText("Personal access token"), { target: { value: "bad" } });
     fireEvent.click(screen.getByRole("button", { name: "Connect Fold" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Fold Spaces refused the token.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Fold refused the token.");
     expect(mocks.vaultDelete).toHaveBeenCalledWith(TOKEN_REF);
   });
 });
 
 describe("connecting a memory from an account", () => {
-  function open(account: { takesSaves: boolean }) {
+  function open(account: { takesSaves: boolean; savesFromAgents?: boolean }) {
     render(
       <MemoryRouter>
         <ConnectMemorySheet
-          account={{ id: "fold-cloud:1", name: "Fold", providerName: "Fold", ...account }}
+          account={{ id: "fold-cloud:1", name: "Fold", providerName: "Fold", savesFromAgents: false, ...account }}
           onClose={() => {}}
           onConnected={() => {}}
         />
@@ -174,6 +181,9 @@ describe("connecting a memory from an account", () => {
 
   it("connects a chosen space to the chosen projects, as use and update", async () => {
     open({ takesSaves: true });
+    // The projects are found by the shared search.
+    fireEvent.change(await screen.findByRole("searchbox", { name: "Search projects" }), { target: { value: "sup" } });
+    expect(screen.queryByRole("checkbox", { name: "Launches" })).toBeNull();
     fireEvent.click(await screen.findByRole("radio", { name: /Launch notes/ }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Support" }));
     fireEvent.click(screen.getByRole("radio", { name: /Use and update/ }));
@@ -202,13 +212,23 @@ describe("connecting a memory from an account", () => {
 });
 
 describe("what the pages say about where a memory is kept", () => {
-  it("names the provider outside the instance and what leaves for it", () => {
-    const fold = { runs: "outside" as const, providerName: "Fold", provider: "fold-cloud", takesSaves: true };
+  it("names the provider outside the instance and what leaves for it, saves only where agents can make them", () => {
+    const fold = { runs: "outside" as const, providerName: "Fold", provider: "fold-cloud", takesSaves: true, savesFromAgents: false };
     expect(memoryKeptAt(fold)).toBe("Kept at Fold, outside this instance.");
-    expect(memoryLeavesLine(fold)).toBe("Searches in its projects send their text to Fold, and saves send their notes.");
-    const server = { runs: "outside" as const, providerName: "Fold Community", provider: "fold-community", host: "fold.example.org", takesSaves: false };
+    expect(memoryLeavesLine(fold)).toBe("Searches in its projects send their text to Fold.");
+    expect(memoryLeavesLine({ ...fold, savesFromAgents: true })).toBe(
+      "Searches in its projects send their text to Fold, and saves send their notes.",
+    );
+    const server = {
+      runs: "outside" as const,
+      providerName: "Fold Community",
+      provider: "fold-community",
+      host: "fold.example.org",
+      takesSaves: false,
+      savesFromAgents: false,
+    };
     expect(memoryKeptAt(server)).toBe("Kept on your Fold Community server at fold.example.org.");
     expect(memoryLeavesLine(server)).toBe("Searches in its projects send their text to fold.example.org.");
-    expect(memoryLeavesLine({ runs: "instance", providerName: "Chat index", takesSaves: false })).toBeNull();
+    expect(memoryLeavesLine({ runs: "instance", providerName: "Chat index", takesSaves: false, savesFromAgents: false })).toBeNull();
   });
 });

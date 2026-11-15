@@ -23,7 +23,10 @@ export type MemoryAccess = "use" | "update";
 type AccountFacts = {
   runs: "instance" | "outside";
   bills: BillingPhrase;
+  /** The provider takes saves into these memories. */
   takesSaves: boolean;
+  /** Agents can save to them from Player One now; false where that is still to come (Fold). */
+  savesFromAgents: boolean;
 };
 
 export type MemoryAccount = AccountFacts & {

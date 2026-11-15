@@ -176,7 +176,7 @@ function MemoryAccountRow({
           ) : (
             <>
               <span className="font-medium text-foreground">Memory: {MEMORY_PLACE_WORDS[account.place]}.</span>{" "}
-              {memoryPlaceLine(account.place, account.takesSaves)}{" "}
+              {memoryPlaceLine(account.place, account)}{" "}
               {account.connected > 0 ? (
                 <Link to="/manage/memories" className="text-primary hover:underline">
                   {account.connected === 1 ? "1 memory connected" : `${account.connected} memories connected`}
@@ -219,7 +219,7 @@ function MemoryAccountRow({
               <AlertDialogHeader>
                 <AlertDialogTitle>Use {account.name} automatically?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  {memoryUseLine(account.takesSaves)} Each search and each save is billed per use by {account.providerName}.
+                  {memoryUseLine(account)} Each search{account.savesFromAgents ? " and each save" : ""} is billed per use by {account.providerName}.
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>

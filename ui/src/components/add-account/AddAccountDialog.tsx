@@ -20,7 +20,7 @@ import type { RoutingKind } from "@/lib/provider-kinds";
 import { cn } from "@/lib/utils";
 import { AddAccountChooser } from "./AddAccountChooser";
 import {
-  CONNECT_METHOD_LABELS,
+  connectLabelOf,
   connectedByChoice,
   memoryProviderChoices,
   providerChoices,
@@ -388,7 +388,7 @@ function AddAccountSteps({
 function ConnectHeader({ choice, providerId, reconnecting }: { choice?: ProviderChoice; providerId: string; reconnecting: boolean }) {
   const name = choice?.name ?? providerId;
   const facts: ReactNode[] = [];
-  if (choice) facts.push(<span key="method" className={cn(CHIP_BASE, CHIP_NEUTRAL)}>{CONNECT_METHOD_LABELS[choice.method]}</span>);
+  if (choice) facts.push(<span key="method" className={cn(CHIP_BASE, CHIP_NEUTRAL)}>{connectLabelOf(choice)}</span>);
   if (choice?.phrase) facts.push(<BillingChip key="bills" phrase={choice.phrase} />);
   return (
     <div className="flex min-w-0 items-start gap-3.5">

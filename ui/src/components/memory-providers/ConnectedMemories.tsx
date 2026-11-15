@@ -124,7 +124,7 @@ function ConnectedMemoryCard({
   const [busy, setBusy] = useState(false);
   const leaves = memoryLeavesLine(memory);
   const where = memory.everyProject
-    ? "Every project"
+    ? "All projects"
     : memory.projectIds.map(projectName).join(", ") || "No project";
 
   const disconnect = async () => {

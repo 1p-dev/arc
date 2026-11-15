@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { ShellSearchField } from "@/components/shell/ShellSearchField";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
@@ -14,7 +15,7 @@ import {
   type MemoryAccess,
   type MemoryAccount,
 } from "@/gateway/memoryAccountsApi";
-import { MEMORY_ACCESS_LINES, MEMORY_ACCESS_WORDS } from "@/lib/memory-providers";
+import { MEMORY_ACCESS_WORDS, memoryAccessLine } from "@/lib/memory-providers";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
@@ -33,7 +34,7 @@ export function ConnectMemorySheet({
   onConnected,
 }: {
   /** The account to connect a memory from; null closes the sheet. */
-  account: Pick<MemoryAccount, "id" | "name" | "takesSaves" | "providerName"> | null;
+  account: Pick<MemoryAccount, "id" | "name" | "takesSaves" | "savesFromAgents" | "providerName"> | null;
   /** A connected memory to edit rather than a new one. */
   memory?: ConnectedMemory | null;
   onClose: () => void;
@@ -67,7 +68,7 @@ function ConnectMemoryForm({
   memory,
   onDone,
 }: {
-  account: Pick<MemoryAccount, "id" | "name" | "takesSaves" | "providerName">;
+  account: Pick<MemoryAccount, "id" | "name" | "takesSaves" | "savesFromAgents" | "providerName">;
   memory: ConnectedMemory | null;
   onDone: (memory: ConnectedMemory) => void;
 }) {
@@ -185,21 +186,11 @@ function ConnectMemoryForm({
         </legend>
         <Label className="flex min-h-11 cursor-pointer items-center gap-3 font-normal">
           <Checkbox checked={everyProject} onCheckedChange={(next) => setEveryProject(next === true)} />
-          <span className="text-sm">Every project</span>
+          <span className="text-sm">All projects</span>
         </Label>
-        <div className={cn("space-y-0.5", everyProject && "opacity-60")}>
-          {projects.map((project) => (
-            <Label key={project.id} className="flex min-h-11 cursor-pointer items-center gap-3 font-normal">
-              <Checkbox
-                checked={chosen.includes(project.id)}
-                onCheckedChange={(next) =>
-                  setChosen((prev) => (next === true ? [...prev, project.id] : prev.filter((id) => id !== project.id)))
-                }
-              />
-              <span className="min-w-0 truncate text-sm">{project.name}</span>
-            </Label>
-          ))}
-        </div>
+        {everyProject ? null : (
+          <ProjectChoices projects={projects} chosen={chosen} onChange={setChosen} />
+        )}
       </fieldset>
 
       <fieldset className="space-y-2" aria-labelledby={ids.access}>
@@ -224,7 +215,7 @@ function ConnectMemoryForm({
                   <span className="block text-xs text-muted-foreground">
                     {unavailable
                       ? `${account.providerName} on a server you run is searched and read, not saved to.`
-                      : MEMORY_ACCESS_LINES[level]}
+                      : memoryAccessLine(level, account)}
                   </span>
                 </span>
               </Label>
@@ -243,6 +234,63 @@ function ConnectMemoryForm({
           {busy ? "Saving…" : memory ? "Save" : "Connect"}
         </Button>
       </div>
+    </div>
+  );
+}
+
+/**
+ * The projects a memory is used in: the shared search over a list that
+ * scrolls, the chosen ones first, so an instance with two hundred projects
+ * is one word away from the one it wants.
+ */
+function ProjectChoices({
+  projects,
+  chosen,
+  onChange,
+}: {
+  projects: ReadonlyArray<{ id: string; name: string }>;
+  chosen: readonly string[];
+  onChange: (next: string[]) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const shown = useMemo(() => {
+    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const matching = projects.filter((project) => words.every((word) => project.name.toLowerCase().includes(word)));
+    return [
+      ...matching.filter((project) => chosen.includes(project.id)),
+      ...matching.filter((project) => !chosen.includes(project.id)),
+    ];
+  }, [chosen, projects, query]);
+  return (
+    <div className="space-y-2" data-connect-memory-projects>
+      <ShellSearchField
+        type="text"
+        role="searchbox"
+        enterKeyHint="search"
+        value={query}
+        onChange={setQuery}
+        placeholder="Search projects"
+        aria-label="Search projects"
+      />
+      <div className="max-h-72 space-y-0.5 overflow-y-auto overscroll-contain">
+        {shown.map((project) => (
+          <Label key={project.id} className="flex min-h-11 cursor-pointer items-center gap-3 font-normal">
+            <Checkbox
+              checked={chosen.includes(project.id)}
+              onCheckedChange={(next) =>
+                onChange(next === true ? [...chosen, project.id] : chosen.filter((id) => id !== project.id))
+              }
+            />
+            <span className="min-w-0 truncate text-sm">{project.name}</span>
+          </Label>
+        ))}
+        {shown.length === 0 ? <p className="py-2 text-sm text-muted-foreground">No project matches.</p> : null}
+      </div>
+      {chosen.length > 0 ? (
+        <p className="text-xs text-muted-foreground">
+          {chosen.length === 1 ? "1 project chosen" : `${chosen.length} projects chosen`}
+        </p>
+      ) : null}
     </div>
   );
 }

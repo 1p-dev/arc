@@ -77,7 +77,7 @@ export function MemoryLastStep({
             row={{ kind: "memory", phrase: account.bills }}
             on={on}
             accountName={account.name}
-            note={on ? memoryUseLine(account.takesSaves) : "Off: its memories are used only when a search or a save names them."}
+            note={on ? memoryUseLine(account) : "Off: its memories are used only when a search names them."}
             disabled={saving !== null || !canBill}
             onChange={setOn}
           />

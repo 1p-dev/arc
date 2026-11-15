@@ -13,7 +13,7 @@ import {
 } from "@/gateway/memoryAccountsApi";
 import { createVaultApi, type VaultRef } from "@/gateway/vaultApi";
 import { BILLING_MEANINGS } from "@/lib/billingPhrase";
-import { memoryKeptAt, memoryLeavesLine } from "@/lib/memory-providers";
+import { memoryKeptAt, memoryLeavesLine, memorySaves } from "@/lib/memory-providers";
 
 /**
  * The connect step of a memory provider in the Add an account dialog: a Fold
@@ -174,7 +174,8 @@ export function MemoryAccountForm({
         <div className="space-y-1 text-xs text-muted-foreground">
           <p>{memoryKeptAt({ ...provider, providerName: provider.name, provider: provider.id })}</p>
           {leaves ? <p>{leaves}</p> : null}
-          {!provider.takesSaves ? <p>Its projects are searched and read; agents do not save to them.</p> : null}
+          {memorySaves(provider) === "never" ? <p>Its projects are searched and read; agents do not save to them.</p> : null}
+          {memorySaves(provider) === "later" ? <p>Its spaces are searched and read; saving to them from Player One is still to come.</p> : null}
         </div>
       </aside>
     </div>

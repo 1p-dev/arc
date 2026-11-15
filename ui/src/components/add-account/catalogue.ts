@@ -35,6 +35,8 @@ export interface ProviderChoice {
   groups: ProviderGroupId[];
   /** A memory provider's card: the runtime's declaration of it, which the connect step reads. */
   memory?: MemoryProviderChoice;
+  /** How it connects, where the method's own words would mislead: Fold takes a personal access token. */
+  connectLabel?: string;
 }
 
 /** One stored account, as `onboard.status` lists it: enough to say which card it came from. */
@@ -88,6 +90,7 @@ export function memoryProviderChoices(providers: readonly MemoryProviderChoice[]
     description: provider.description,
     logo: { providerId: provider.id, colorClass: "bg-primary/10 text-primary" },
     method: provider.connect === "token" ? "key" : "endpoint",
+    ...(provider.connect === "token" ? { connectLabel: "Personal access token" } : {}),
     serves: [],
     phrase: provider.bills,
     groups: ["memory"],
@@ -106,6 +109,11 @@ export function connectedByChoice(accounts: readonly ConnectedAccount[]): Map<st
 }
 
 /** What a card's way of connecting is called on the card and in the connect step's header. */
+export function connectLabelOf(choice: ProviderChoice): string {
+  return choice.connectLabel ?? CONNECT_METHOD_LABELS[choice.method];
+}
+
+/** The words for each way of connecting. */
 export const CONNECT_METHOD_LABELS: Readonly<Record<ConnectMethod, string>> = {
   "sign-in": "Sign in",
   key: "API key",

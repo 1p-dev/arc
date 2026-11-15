@@ -6,7 +6,7 @@ import { ProviderCapabilities } from "@/components/ProviderCapabilities";
 import { BillingChip } from "@/components/routing-list/BillingChip";
 import { providerGroup } from "@/lib/provider-groups";
 import { cn } from "@/lib/utils";
-import { CONNECT_METHOD_LABELS, type ProviderChoice } from "./catalogue";
+import { connectLabelOf, type ProviderChoice } from "./catalogue";
 
 /**
  * One provider in the chooser: a surface card that rises a tier on hover
@@ -76,7 +76,7 @@ export function ProviderChoiceCard({
             {choice.description}
           </span>
           <span className="mt-2 flex flex-wrap items-center gap-1.5">
-            <span className={cn(CHIP_BASE, CHIP_NEUTRAL)}>{CONNECT_METHOD_LABELS[choice.method]}</span>
+            <span className={cn(CHIP_BASE, CHIP_NEUTRAL)}>{connectLabelOf(choice)}</span>
             <BillingChip phrase={choice.phrase} />
             {recommended ? <span className="sr-only">Recommended.</span> : null}
           </span>

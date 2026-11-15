@@ -6,7 +6,7 @@ import {
   type ProviderGroupView,
 } from "@/lib/provider-groups";
 import { ROUTING_KIND_LABELS } from "@/lib/provider-kinds";
-import { CONNECT_METHOD_LABELS, CUSTOM_CHOICE_ID, type ProviderChoice } from "./catalogue";
+import { CUSTOM_CHOICE_ID, connectLabelOf, type ProviderChoice } from "./catalogue";
 
 /**
  * What the chooser shows for a search and a group, as pure functions: which
@@ -40,7 +40,7 @@ function haystack(choice: ProviderChoice): string {
       choice.name,
       choice.description,
       choice.id,
-      CONNECT_METHOD_LABELS[choice.method],
+      connectLabelOf(choice),
       METHOD_WORDS[choice.method],
       ...choice.groups.map((id) => providerGroup(id).label),
       ...choice.serves.map((kind) => ROUTING_KIND_LABELS[kind]),
