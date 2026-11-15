@@ -379,7 +379,7 @@ describe("startGatewayMaintenanceTimers", () => {
       sinceStart: { runs: 1, failures: 0 },
       lastRun: { result: "ok" },
     });
-    expect(listed.summary).toMatchObject({ tasks: 7, running: 0, paused: 0, sinceStart: { runs: 4 } });
+    expect(listed.summary).toMatchObject({ tasks: 8, running: 0, paused: 0, sinceStart: { runs: 4 } });
 
     const refused = await call("maintenance.tasks.pause", { name: "gateway-health-refresh" });
     expect(refused.error).toMatchObject({ code: "INVALID_REQUEST", details: { reason: "not_pausable" } });
