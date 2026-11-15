@@ -174,7 +174,7 @@ describe("Engram run history", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: /Load more/ }));
     expect(await screen.findByText("older-loaded-memory")).toBeInTheDocument();
-    expect(screen.getByText("health reply missed")).toBeInTheDocument();
+    expect(screen.getByText("Health reply missed")).toBeInTheDocument();
 
     emitCoordinatorUpdate();
 
@@ -255,8 +255,8 @@ describe("Engram run history", () => {
     );
 
     expect(await screen.findByRole("heading", { name: "Daily activity" })).toBeInTheDocument();
-    expect(screen.getByText("2 / 3")).toBeInTheDocument();
-    expect(screen.getByText("Avg 45s · Max 1m")).toBeInTheDocument();
+    expect(screen.getByText("2 of 3 inbox files cleared")).toBeInTheDocument();
+    expect(screen.getByText("Average 45s, longest 1m")).toBeInTheDocument();
     expect(screen.getByText("1 completed · 1 faulted")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Show details for legal-memory" }));

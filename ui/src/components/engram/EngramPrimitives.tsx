@@ -9,37 +9,43 @@ import type {
 import { cn } from "@/lib/utils";
 import { formatEngramTime } from "@/lib/engram-format";
 import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
-import { SectionCount, SectionHeader } from "@/components/SectionHeader";
+import { SECTION_LIST_CLASS, SectionCount, SectionHeader } from "@/components/SectionHeader";
+import { Skeleton } from "@/components/ui/skeleton";
+import { ENGRAM_TONE_CLASSES, type EngramTone } from "./engram-tones";
 
-/** Amber, because a Space pauses itself: nobody chose this state. */
-export function EngramPausedBadge({ until }: { until: number }) {
+/** A short state word on a tinted pill. */
+export function EngramBadge({ tone, children }: { tone: EngramTone; children: ReactNode }) {
   return (
-    <span className="inline-flex rounded-full bg-[hsl(var(--status-warn)/0.12)] px-2 py-0.5 text-[10px] font-semibold text-[hsl(var(--status-warn))]">
-      Paused until {formatEngramTime(until)}
+    <span className={cn("inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[10px] font-semibold", ENGRAM_TONE_CLASSES[tone])}>
+      {children}
     </span>
   );
 }
+
+/** Amber, because a Space pauses itself: nobody chose this state. */
+export function EngramPausedBadge({ until }: { until: number }) {
+  return <EngramBadge tone="warning">Paused until {formatEngramTime(until)}</EngramBadge>;
+}
+
+const STATE_PRESENTATION: Record<EngramRunStatus | EngramQueueItem["status"], { label: string; tone: EngramTone }> = {
+  completed: { label: "Completed", tone: "success" },
+  running: { label: "Running", tone: "info" },
+  launching: { label: "Starting", tone: "info" },
+  queued: { label: "Waiting", tone: "neutral" },
+  partial: { label: "Partial", tone: "warning" },
+  faulted: { label: "Faulted", tone: "danger" },
+  failed: { label: "Failed", tone: "danger" },
+  timed_out: { label: "Health reply missed", tone: "danger" },
+  cancelled: { label: "Cancelled", tone: "neutral" },
+};
 
 export function EngramStateBadge({
   status,
 }: {
   status: EngramRunStatus | EngramQueueItem["status"];
 }) {
-  const tone = status === "completed"
-    ? "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))]"
-    : status === "running" || status === "launching"
-      ? "bg-[hsl(var(--status-running)/0.12)] text-[hsl(var(--status-running))]"
-      : status === "queued" || status === "partial"
-        ? "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))]"
-        : status === "cancelled"
-          ? "bg-muted text-muted-foreground"
-          : "bg-destructive/10 text-destructive";
-  const label = status === "timed_out" ? "health reply missed" : status.replaceAll("_", " ");
-  return (
-    <span className={cn("inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize", tone)}>
-      {label}
-    </span>
-  );
+  const presentation = STATE_PRESENTATION[status] ?? { label: String(status).replaceAll("_", " "), tone: "neutral" as const };
+  return <EngramBadge tone={presentation.tone}>{presentation.label}</EngramBadge>;
 }
 
 /**
@@ -57,7 +63,7 @@ export function EngramSection({
   className,
 }: {
   title: string;
-  description: string;
+  description?: string;
   /** A list's count (`SectionCount`), shown beside the heading; left out where a count says nothing. */
   count?: ReactNode;
   action?: ReactNode;
@@ -66,17 +72,15 @@ export function EngramSection({
 }) {
   const headingId = useId();
   return (
-    <section aria-labelledby={headingId} className={className}>
-      <div className="mb-3">
-        <SectionHeader
-          headingId={headingId}
-          title={title}
-          count={count}
-          description={description}
-          actions={action}
-          testId="engram-section-header"
-        />
-      </div>
+    <section aria-labelledby={headingId} className={cn("space-y-4", className)}>
+      <SectionHeader
+        headingId={headingId}
+        title={title}
+        count={count}
+        description={description}
+        actions={action}
+        testId="engram-section-header"
+      />
       {children}
     </section>
   );
@@ -98,6 +102,20 @@ export function RunsCount({ total }: { total: number }) {
   return <SectionCount value={total} label={total === 1 ? "run" : "runs"} />;
 }
 
+/** Rows of a list while it loads, shaped like the rows that are coming (ui-design: after 300 ms, never at once). */
+export function EngramRowsSkeleton({ rows = 3, label }: { rows?: number; label: string }) {
+  return (
+    <div className={SECTION_LIST_CLASS} aria-busy="true" aria-label={label}>
+      {Array.from({ length: rows }, (_, row) => (
+        <div key={row} className="space-y-2 px-4 py-4 sm:px-5">
+          <Skeleton className="h-4 w-48 max-w-full rounded-md" />
+          <Skeleton className="h-3 w-80 max-w-full rounded-md" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function EngramPauseBanner({
   snapshot,
   action,
@@ -113,7 +131,7 @@ export function EngramPauseBanner({
         <ShieldAlert aria-hidden="true" />
         <NoticeTitle>Engram is safety-locked</NoticeTitle>
         <NoticeText>
-          Seven consecutive Engram runs failed. An operator must review the cause and explicitly re-enable Engram.
+          Seven sleep runs in a row failed, so Engram stopped. Find the cause, then re-enable Engram on Settings.
         </NoticeText>
         {settings.circuitDisabledReason ? (
           <p className="mt-1 break-words text-xs">{settings.circuitDisabledReason}</p>
@@ -126,7 +144,7 @@ export function EngramPauseBanner({
       <Notice role="status">
         <CirclePause aria-hidden="true" />
         <NoticeTitle>Engram is switched off</NoticeTitle>
-        <NoticeText>No new sleep runs will start until an operator switches it on.</NoticeText>
+        <NoticeText>No new sleep runs start until it is switched on in Settings.</NoticeText>
       </Notice>
     );
   }
@@ -134,9 +152,9 @@ export function EngramPauseBanner({
     return (
       <Notice role="alert" tone="warning" accent>
         <AlertTriangle aria-hidden="true" />
-        <NoticeTitle>Safety cooldown in progress</NoticeTitle>
+        <NoticeTitle>Safety cooldown</NoticeTitle>
         <NoticeText>
-          New runs are paused until {formatEngramTime(settings.cooldownUntil)}. The next run will start alone as a probation check.
+          New runs wait until {formatEngramTime(settings.cooldownUntil)}. The next one then runs alone, as a check.
         </NoticeText>
         {settings.lastFailureReason ? (
           <p className="mt-1 break-words text-xs">{settings.lastFailureReason}</p>
@@ -149,7 +167,7 @@ export function EngramPauseBanner({
       <Notice role="status" tone="warning" accent>
         <CirclePause aria-hidden="true" />
         <NoticeTitle>New runs are paused</NoticeTitle>
-        <NoticeText>{pause.reason ?? "Engram will resume when the pause clears."}</NoticeText>
+        <NoticeText>{pause.reason ?? "Engram resumes when the pause clears."}</NoticeText>
         {action ? <div className="mt-3">{action}</div> : null}
       </Notice>
     );

@@ -68,6 +68,7 @@ async function checks(tab, tag, phone) {
       return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden";
     };
     const named = (el) =>
+      (el.labels && el.labels.length > 0 ? "labelled" : "") ||
       (el.getAttribute("aria-label") ?? "").trim() ||
       (el.getAttribute("aria-labelledby") ? "labelled" : "") ||
       (el.textContent ?? "").trim() ||
@@ -79,7 +80,9 @@ async function checks(tab, tag, phone) {
     // Buttons and fields take a 44 px press on a phone, through their own height or the house's invisible press
     // layer (`[@media(pointer:coarse)]` spans, measured here as the control's own box grown by its children); links
     // in a row's text take 24 px (WCAG 2.5.8). A switch is pressed through its row's label, so it is left out.
-    const pressHeight = (el) => {
+    const pressHeight = (control) => {
+      // The house search field's press layer sits in its label, beside the input.
+      const el = control.closest("[data-shell-search-field]") ?? control;
       const own = el.getBoundingClientRect();
       let top = own.top;
       let bottom = own.bottom;
@@ -193,7 +196,7 @@ await step("history-open-run", async () => {
 
 await step("settings-no-match", async () => {
   const { tab } = await open(context, "tab=settings");
-  const search = tab.getByLabel("Find a Memory Space");
+  const search = tab.getByLabel(/Find a Memory Space|Search Memory Spaces/);
   await search.fill("zzz");
   await search.scrollIntoViewIfNeeded();
   await tab.waitForTimeout(300);

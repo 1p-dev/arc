@@ -135,11 +135,11 @@ describe("Engram settings", () => {
 
     const files = screen.getByLabelText("Files");
     fireEvent.change(files, { target: { value: "12" } });
-    fireEvent.change(screen.getByLabelText("Find a Memory Space"), {
+    fireEvent.change(screen.getByLabelText("Search Memory Spaces"), {
       target: { value: "no-match" },
     });
 
-    expect(screen.getByText("No Memory Spaces match this search.")).toBeInTheDocument();
+    expect(screen.getByText("No Memory Spaces match “no-match”")).toBeInTheDocument();
     expect(files).toHaveValue(12);
     const unload = new Event("beforeunload", { cancelable: true });
     window.dispatchEvent(unload);

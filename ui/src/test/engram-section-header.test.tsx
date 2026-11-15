@@ -215,29 +215,31 @@ describe("the Engram pages' section headers", () => {
 
     const memory = headerOf("Memory Spaces");
     expect(countOf(memory.header)).toHaveTextContent("2 Memory Spaces");
-    expect(memory.header).toHaveTextContent("Normal run failures remain eligible for retry after the global safety pause.");
+    expect(memory.header).toHaveTextContent("Each Memory Space Engram looks after, and when it sleeps.");
     // The count moved out of the sentence into the header.
     expect(memory.header).not.toHaveTextContent(/registered space/);
 
     const work = headerOf("Current work");
-    expect(work.header).toHaveTextContent("Active and queued Memory Space sleep runs.");
+    expect(work.header).toHaveTextContent("Sleep runs in progress and waiting to start.");
     // The queue's count arrives with the queue, never as a guess before it.
     expect(countOf(work.header)).toBeNull();
     await waitFor(() => expect(countOf(headerOf("Current work").header)).toHaveTextContent("1 run"));
   });
 
-  it("History: Sleep run history counts the runs once they have loaded", async () => {
+  it("History: Sleep runs counts the runs once they have loaded", async () => {
     render(
       <MemoryRouter>
         <EngramHistory snapshot={snapshot} />
       </MemoryRouter>,
     );
 
-    expect(countOf(headerOf("Sleep run history").header)).toBeNull();
-    await waitFor(() => expect(countOf(headerOf("Sleep run history").header)).toHaveTextContent("3 runs"));
-    expect(headerOf("Sleep run history").header).toHaveTextContent("Verified outcomes from the durable coordinator record.");
-    // The filter and refresh still sit in the header's row.
-    expect(within(headerOf("Sleep run history").header).getByRole("button", { name: "Refresh run history" })).toBeInTheDocument();
+    expect(countOf(headerOf("Sleep runs").header)).toBeNull();
+    await waitFor(() => expect(countOf(headerOf("Sleep runs").header)).toHaveTextContent("3 runs"));
+    expect(headerOf("Sleep runs").header).toHaveTextContent("Every run Engram has finished and how it ended.");
+    // The filter follows the header (ui-design: header, then filter, then the list); Refresh is the page header's.
+    const filter = screen.getByRole("combobox", { name: "Memory Space" });
+    expect(headerOf("Sleep runs").header.contains(filter)).toBe(false);
+    expect(within(headerOf("Sleep runs").header).queryByRole("button")).toBeNull();
   });
 
   it("Settings: every section has a real heading and one line, and only the Memory Space list counts", () => {
@@ -247,7 +249,7 @@ describe("the Engram pages' section headers", () => {
       </MemoryRouter>,
     );
 
-    const names = ["Coordinator", "Safety circuit", "Engram agent", "Memory Space schedules"];
+    const names = ["Scheduling", "Safety circuit", "Memory Space schedules"];
     expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(names);
     for (const name of names) {
       const { heading, header } = headerOf(name);
@@ -255,11 +257,11 @@ describe("the Engram pages' section headers", () => {
       expect(header.querySelector("p:not([data-section-count])")?.textContent?.length).toBeGreaterThan(10);
       expect(screen.getByRole("region", { name })).toBeInTheDocument();
     }
-    for (const name of names.slice(0, 3)) expect(countOf(headerOf(name).header)).toBeNull();
+    for (const name of names.slice(0, 2)) expect(countOf(headerOf(name).header)).toBeNull();
     expect(countOf(headerOf("Memory Space schedules").header)).toHaveTextContent("2 Memory Spaces");
 
     // A search shows how many it leaves.
-    fireEvent.change(screen.getByLabelText("Find a Memory Space"), { target: { value: "travel" } });
+    fireEvent.change(screen.getByLabelText("Search Memory Spaces"), { target: { value: "travel" } });
     expect(countOf(headerOf("Memory Space schedules").header)).toHaveTextContent("1 of 2 Memory Spaces");
   });
 });

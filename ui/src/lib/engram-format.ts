@@ -1,4 +1,4 @@
-import type { EngramMemorySpaceSnapshot } from "@/gateway/engramCoordinatorApi";
+import type { EngramMemorySpaceSnapshot, EngramQueueReason } from "@/gateway/engramCoordinatorApi";
 
 export function formatEngramTime(value: number | string | null): string {
   if (value === null) return "Never";
@@ -76,6 +76,12 @@ export function formatEngramPauseDetail(
   return parts.join(" ");
 }
 
+/** A recorded reason as a sentence, so the guidance after it does not run on from it. */
+export function asEngramSentence(reason: string): string {
+  const trimmed = reason.trim();
+  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
+}
+
 export function formatEngramMemoryFaultGuidance(
   space: Pick<EngramMemorySpaceSnapshot, "sleepEnabled" | "faultScope" | "faultPermanence">,
 ): string {
@@ -87,4 +93,36 @@ export function formatEngramMemoryFaultGuidance(
   return space.sleepEnabled
     ? "Sleep remains enabled unless you switch it off."
     : "Sleep is switched off.";
+}
+
+/** A threshold in minutes as the operator would say it: "2 days", "12 hours", "90 minutes". */
+export function formatEngramInterval(minutes: number): string {
+  const unit = (value: number, word: string) => `${value.toLocaleString()} ${word}${value === 1 ? "" : "s"}`;
+  if (minutes >= 1_440 && minutes % 1_440 === 0) return unit(minutes / 1_440, "day");
+  if (minutes >= 60 && minutes % 60 === 0) return unit(minutes / 60, "hour");
+  return unit(minutes, "minute");
+}
+
+const QUEUE_REASON_LABELS: Record<EngramQueueReason, string> = {
+  files: "Inbox threshold",
+  minutes: "Time threshold",
+  zone: "Files to organise",
+  manual: "Queued by hand",
+};
+
+/** Why a run was queued, in words: the inbox reached its file threshold, its time came, a zone has files, or a person asked. */
+export function formatEngramQueueReason(reason: EngramQueueReason): string {
+  return QUEUE_REASON_LABELS[reason] ?? reason;
+}
+
+/** A run's recorded duration: "45s", "3m 20s", "1h 5m". */
+export function formatEngramMilliseconds(value: number): string {
+  const seconds = Math.max(0, Math.round(value / 1_000));
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  const remainingSeconds = seconds % 60;
+  if (minutes < 60) return remainingSeconds === 0 ? `${minutes}m` : `${minutes}m ${remainingSeconds}s`;
+  const hours = Math.floor(minutes / 60);
+  const remainingMinutes = minutes % 60;
+  return remainingMinutes === 0 ? `${hours}h` : `${hours}h ${remainingMinutes}m`;
 }
