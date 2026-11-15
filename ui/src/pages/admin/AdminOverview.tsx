@@ -1,7 +1,7 @@
 import { LayoutDashboard } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
 import PageShell from "@/components/PageShell";
-import { adminSections } from "@/components/nav/admin-sections";
+import { overviewSections } from "@/components/nav/admin-sections";
 import { useAdminNavTree } from "@/components/nav/use-admin-nav-tree";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
@@ -17,7 +17,8 @@ const OVERVIEW_ASSIST = defineAssist({
   },
   summary:
     "Admin > Overview: the landing page of the Admin menu. A strip with the installation's name, whether the " +
-    "runtime is connected and the runtime's version; then every Admin section as a panel: its name (a link to the " +
+    "runtime is connected and the runtime's version; then every Admin section as a panel, AI Providers first, then " +
+    "Installation, Communications, Security and Memory (the menu keeps its own order): its name (a link to the " +
     "section's own page), a line on what it holds, its most-used pages as tiles, some with a live state such as " +
     "requests waiting or an account that needs signing in, and the rest of its pages under \"More in <section>\".",
   skills: ["ui-admin"],
@@ -33,13 +34,14 @@ const OVERVIEW_ASSIST = defineAssist({
  * The Admin landing page (operator, 2026-11-15, option C). Still a directory,
  * not a dashboard: the strip names the installation, says whether the runtime
  * is up and gives its version, as the Overview always has; then each section
- * of the Admin tree is a panel with its most-used pages as tiles and the rest
+ * of the Admin tree, in the Overview's own order (AI Providers, Installation,
+ * Communications, then the rest; `overviewSections`), is a panel with its most-used pages as tiles and the rest
  * as a short list, every panel's title linking to the section's hub page. The
  * sections, their summaries and their tiles all come from the Admin tree.
  */
 export default function AdminOverview() {
   useAssistDefinition(OVERVIEW_ASSIST, "page");
-  const sections = adminSections(useAdminNavTree());
+  const sections = overviewSections(useAdminNavTree());
   return (
     <PageShell
       pageHeader={

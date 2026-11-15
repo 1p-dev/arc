@@ -55,7 +55,7 @@ vi.mock("@/hooks/usePromptCaptureEnabled", () => ({
   usePromptCaptureEnabled: () => ({ enabled: false }),
 }));
 
-import { adminSections, sectionPages } from "@/components/nav/admin-sections";
+import { adminSections, overviewSectionPages, sectionPages } from "@/components/nav/admin-sections";
 import { ADMIN_NAV } from "@/components/nav/nav-tree";
 import { DevModeProvider } from "@/contexts/DevModeContext";
 import { isAdminPath } from "@/lib/admin-routes";
@@ -250,6 +250,25 @@ describe("the tiles' live hints", () => {
 });
 
 describe("the Admin Overview", () => {
+  it("puts AI Providers first, then Installation with Runtime its first tile, then Communications, and leaves the menu's order alone", () => {
+    // Frank, 2026-11-15: "put ai providers first, then runtime, then communications".
+    document.cookie = "aa-dev-mode=1; path=/";
+    renderAt("/admin", <AdminOverview />);
+    const panels = [...document.querySelectorAll("[data-admin-overview-section]")] as HTMLElement[];
+    expect(panels.map((panel) => panel.getAttribute("data-admin-overview-section"))).toEqual([
+      "admin-models", "admin-instance", "admin-connections", "admin-security", "admin-memory", "admin-developer",
+    ]);
+    const installation = panels[1];
+    expect([...installation.querySelectorAll("[data-admin-hub-tile]")].map((el) => el.getAttribute("data-admin-hub-tile"))).toEqual([
+      "admin-maintenance", "admin-resources", "admin-usage",
+    ]);
+    // The menu, the rail and the hubs keep the tree's order.
+    expect(SECTIONS.map((section) => section.key)).toEqual([
+      "admin-instance", "admin-models", "admin-connections", "admin-security", "admin-memory", "admin-developer",
+    ]);
+    expect(sectionPages(SECTIONS[0]).common.map((page) => page.key)).toEqual(["admin-resources", "admin-maintenance", "admin-usage"]);
+  });
+
   it("heads the page with the installation's name, the runtime's state and its version", async () => {
     renderAt("/admin", <AdminOverview />);
     const strip = document.querySelector("[data-admin-overview-strip]") as HTMLElement;
@@ -277,12 +296,10 @@ describe("the Admin Overview", () => {
     renderAt("/admin", <AdminOverview />);
     const panels = [...document.querySelectorAll("[data-admin-overview-section]")] as HTMLElement[];
     // Developer's pages are all behind Advanced, so its panel is not shown.
-    expect(panels.map((panel) => panel.getAttribute("data-admin-overview-section"))).toEqual([
-      "admin-instance", "admin-models", "admin-connections", "admin-security", "admin-memory",
-    ]);
+    expect(panels.length).toBe(5);
     for (const panel of panels) {
       const section = SECTIONS.find((node) => node.key === panel.getAttribute("data-admin-overview-section"))!;
-      const { common, rest } = sectionPages(section);
+      const { common, rest } = overviewSectionPages(section);
       expect(within(panel).getByRole("heading", { level: 2, name: section.label }).querySelector("a")).toHaveAttribute("href", section.to);
       expect([...panel.querySelectorAll("[data-admin-hub-tile]")].map((el) => el.getAttribute("data-admin-hub-tile"))).toEqual(common.map((page) => page.key));
       const more = within(panel).getByRole("list", { name: `More in ${section.label}` });

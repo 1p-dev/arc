@@ -1,6 +1,6 @@
 import { useId } from "react";
 import { Link } from "react-router-dom";
-import { sectionPages } from "@/components/nav/admin-sections";
+import { overviewSectionPages } from "@/components/nav/admin-sections";
 import type { NavNode } from "@/components/nav/nav-tree";
 import { HUB_WELL, WELL_ROW } from "../hub/hub-classes";
 import { HubTile } from "../hub/HubTile";
@@ -15,7 +15,7 @@ import { HubTile } from "../hub/HubTile";
 export function SectionPanel({ section }: { section: NavNode }) {
   const headingId = useId();
   const moreId = useId();
-  const { common, rest } = sectionPages(section);
+  const { common, rest } = overviewSectionPages(section);
   return (
     <section
       aria-labelledby={headingId}
