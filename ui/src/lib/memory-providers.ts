@@ -13,8 +13,11 @@ type Where = { runs: "instance" | "outside"; providerName: string; host?: string
 
 /** The one use a memory account has, as its last step and its row name it. */
 export const MEMORY_USE_LABEL = "Memory";
-export const MEMORY_USE_LINE =
-  "Searched in every search of the projects its memories are connected to, and offered to agents as a place to save.";
+export function memoryUseLine(takesSaves: boolean): string {
+  return takesSaves
+    ? "Searched in every search of the projects its memories are connected to, and offered to agents as a place to save."
+    : "Searched in every search of the projects its memories are connected to.";
+}
 
 export const MEMORY_PLACE_WORDS: Readonly<Record<MemoryAccountPlace, string>> = {
   automatic: "Used automatically",

@@ -18,7 +18,7 @@ import { Switch } from "@/components/ui/switch";
 import { useGateway } from "@/gateway/hooks";
 import { memoryAccountsApi, useMemoryAccounts, type MemoryAccount } from "@/gateway/memoryAccountsApi";
 import { billingCanCost } from "@/lib/billingPhrase";
-import { MEMORY_PLACE_WORDS, MEMORY_USE_LINE, memoryKeptAt, memoryLeavesLine, memoryPlaceLine } from "@/lib/memory-providers";
+import { MEMORY_PLACE_WORDS, memoryKeptAt, memoryLeavesLine, memoryPlaceLine, memoryUseLine } from "@/lib/memory-providers";
 import { toast } from "sonner";
 import { ConnectMemorySheet } from "./ConnectMemorySheet";
 
@@ -219,7 +219,7 @@ function MemoryAccountRow({
               <AlertDialogHeader>
                 <AlertDialogTitle>Use {account.name} automatically?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  {MEMORY_USE_LINE} Each search and each save is billed per use by {account.providerName}.
+                  {memoryUseLine(account.takesSaves)} Each search and each save is billed per use by {account.providerName}.
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>

@@ -5,7 +5,7 @@ import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/co
 import { useGateway } from "@/gateway/hooks";
 import { memoryAccountsApi, useRefreshMemoryAccounts, type MemoryAccount } from "@/gateway/memoryAccountsApi";
 import { billingCanCost } from "@/lib/billingPhrase";
-import { MEMORY_USE_LINE, memoryKeptAt, memoryLeavesLine } from "@/lib/memory-providers";
+import { memoryKeptAt, memoryLeavesLine, memoryUseLine } from "@/lib/memory-providers";
 
 /**
  * The last step of adding a memory account, the same step every account has
@@ -77,7 +77,7 @@ export function MemoryLastStep({
             row={{ kind: "memory", phrase: account.bills }}
             on={on}
             accountName={account.name}
-            note={on ? MEMORY_USE_LINE : "Off: its memories are used only when a search or a save names them."}
+            note={on ? memoryUseLine(account.takesSaves) : "Off: its memories are used only when a search or a save names them."}
             disabled={saving !== null || !canBill}
             onChange={setOn}
           />
