@@ -154,7 +154,8 @@ Everything the operator configures or supervises about their installation lives 
 
 | Route | Page | What the user does here |
 |-------|------|------------------------|
-| `/admin` | Admin | The Admin landing page, and a directory of every page under it. |
+| `/admin` | Admin | The Admin landing page: the installation's name, runtime and version, then every section as a panel of its most-used pages and the rest. |
+| `/admin/<section>` | A section's hub | Each section's own page, with its most-used pages as tiles and every page of the section: `/admin/installation`, `/admin/ai-providers`, `/admin/communications`, `/admin/security`, `/admin/memory`, `/admin/developer`. Send the operator here when they want a section rather than one page. |
 | `/admin/accounts` | Accounts | Connect an account with each AI provider (OAuth or API key) and manage it. Drag to set the order, which decides which is tried first. |
 | `/admin/models` | Agent Models | The models agents use when no rule matches: the first answers, the rest are fallbacks. Sub-tabs `effort`, `routing`, `simulate` and `web-search` are their own routes. |
 | `/admin/images` | Image Models | Generation: the model that creates new images. Its Vision tab, the models that describe the images, videos and PDFs agents are sent, is its own route, `/admin/images/vision`. |

@@ -49,6 +49,8 @@ import { lazyWithRetry } from "./lib/lazyWithRetry";
 import { preloadRouteChunks } from "./lib/route-preload";
 import { PROJECT_ROUTE } from "./lib/project-routes";
 import { adminRouteForLegacyPath, LEGACY_ROUTE_MAP } from "./lib/legacy-routes";
+import { ADMIN_NAV } from "./components/nav/nav-tree";
+import { adminSections } from "./components/nav/admin-sections";
 // Route pages are lazy-loaded so each one (and its heavy deps — recharts on
 // Usage, the Plate editor on notes, the xlsx/mammoth/plyr file viewers under
 // workspaces) ships as its own chunk rather than bloating the initial bundle.
@@ -68,6 +70,7 @@ const NotFound = lazyWithRetry(() => import("./pages/NotFound"));
 const SearchPage = lazyWithRetry(() => import("./pages/Search"));
 const Trash = lazyWithRetry(() => import("./pages/Trash"));
 const AdminOverview = lazyWithRetry(() => import("./pages/admin/AdminOverview"));
+const AdminSectionHub = lazyWithRetry(() => import("./pages/admin/AdminSectionHub"));
 const AdminSite = lazyWithRetry(() => import("./pages/admin/AdminSite"));
 const AdminUser = lazyWithRetry(() => import("./pages/admin/AdminUser"));
 const AdminRuntime = lazyWithRetry(() => import("./pages/admin/AdminRuntime"));
@@ -248,6 +251,12 @@ export const appRoutes = (
           below a page is a real route too, so deep links and the
           browser Back button both work. */}
       <Route path="/admin" element={<AdminOverview />} />
+      {/* Each Admin section's hub page (/admin/installation and its
+          siblings), one for every group of the Admin tree, which owns
+          the paths: the routes cannot drift from the menu. */}
+      {adminSections(ADMIN_NAV).map((section) => (
+        <Route key={section.key} path={section.to} element={<AdminSectionHub route={section.to ?? "/admin"} />} />
+      ))}
       <Route path="/admin/skills" element={<Skills />} />
       <Route path="/admin/branding" element={<AdminSite />} />
       <Route path="/admin/user" element={<AdminUser />} />

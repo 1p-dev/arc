@@ -39,13 +39,16 @@ function renderMenu(path: string) {
   );
 }
 
-/** Each group row's name and whether it is open. */
+/** Each group's name and whether it is open, from the chevron beside its heading ("Security pages"). */
 function groups(): Record<string, boolean> {
   return Object.fromEntries(
     screen
       .getAllByRole("button")
       .filter((button) => button.hasAttribute("data-sidebar-navigation-parent-key"))
-      .map((button) => [button.textContent?.trim() ?? "", button.getAttribute("aria-expanded") === "true"]),
+      .map((button) => [
+        (button.getAttribute("aria-label") ?? "").replace(/ pages$/, ""),
+        button.getAttribute("aria-expanded") === "true",
+      ]),
   );
 }
 
@@ -89,8 +92,8 @@ describe("the Admin menu's groups", () => {
 
   it("store the operator's press, open or closed, and close the current page's group when asked", () => {
     renderMenu("/admin/mcp");
-    fireEvent.click(screen.getByRole("button", { name: "Security" }));
-    fireEvent.click(screen.getByRole("button", { name: "Communications" }));
+    fireEvent.click(screen.getByRole("button", { name: "Security pages" }));
+    fireEvent.click(screen.getByRole("button", { name: "Communications pages" }));
     expect(groups()).toMatchObject({ Security: true, Communications: false });
     expect(JSON.parse(localStorage.getItem(ADMIN_MENU_GROUPS_KEY)!)).toEqual({
       "admin-security": true,
@@ -108,6 +111,38 @@ describe("the Admin menu's groups", () => {
       expect(row.className, row.textContent ?? "").not.toMatch(/(^|\s)(hover:)?bg-/);
       expect(row.className, row.textContent ?? "").not.toMatch(/shadow/);
     }
+  });
+});
+
+describe("the Admin menu's section headings", () => {
+  it("link to each section's hub page, beside the chevron that opens or closes the group", () => {
+    renderMenu("/admin/accounts");
+    for (const [name, href] of [
+      ["Installation", "/admin/installation"],
+      ["AI Providers", "/admin/ai-providers"],
+      ["Communications", "/admin/communications"],
+      ["Security", "/admin/security"],
+      ["Memory", "/admin/memory"],
+    ]) {
+      expect(screen.getByRole("link", { name })).toHaveAttribute("href", href);
+      expect(screen.getByRole("button", { name: `${name} pages` })).toHaveAttribute("aria-expanded");
+    }
+  });
+
+  it("mark the section's heading as the current page on its hub page, and open its group", () => {
+    renderMenu("/admin/security");
+    const current = screen.getAllByRole("link").filter((link) => link.getAttribute("aria-current") === "page");
+    expect(current.map((link) => link.textContent?.trim())).toEqual(["Security"]);
+    expect(current[0]).toHaveClass("font-semibold", "text-sidebar-foreground");
+    expect(groups()).toMatchObject({ Security: true });
+    expect(screen.getByRole("link", { name: "Vault" })).toBeInTheDocument();
+  });
+
+  it("go to the hub when pressed, and leave the group as it was", () => {
+    renderMenu("/admin/accounts");
+    fireEvent.click(screen.getByRole("link", { name: "Communications" }));
+    expect(screen.getByRole("link", { name: "Communications" })).toHaveAttribute("aria-current", "page");
+    expect(localStorage.getItem(ADMIN_MENU_GROUPS_KEY)).toBeNull();
   });
 });
 

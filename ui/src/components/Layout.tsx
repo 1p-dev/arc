@@ -42,6 +42,8 @@ import { PhoneLaneSlotContext } from "./shell/phone-lane";
 import { ResponsiveTab } from "./ui/responsive-tab-header";
 import { useProject } from "@/contexts/ProjectContext";
 import { finishSidebarNavigation } from "@/lib/sidebar-navigation";
+import { ADMIN_NAV } from "@/components/nav/nav-tree";
+import { adminSections } from "@/components/nav/admin-sections";
 
 
 
@@ -116,6 +118,8 @@ const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/admin/backups": { title: "Backups", subtitle: "Export and restore platform state" },
   "/debug/sessions": { title: "Conversations", subtitle: "Conversation inspector" },
   "/admin/logs": { title: "System Logs", subtitle: "Runtime and plugin logs" },
+  // Each Admin section's hub page, named as the Admin tree names the section.
+  ...Object.fromEntries(adminSections(ADMIN_NAV).map((section) => [section.to as string, { title: section.label, subtitle: section.summary }])),
 };
 
 /**

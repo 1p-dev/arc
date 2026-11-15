@@ -54,9 +54,17 @@ import { PROJECT_ROUTE } from "@/lib/project-routes";
  * sidebar's third level (Manage > System > *) is gone -- everything that lived
  * under System or Advanced now lives in the Admin menu.
  *
- * A group with `to` is a link AND a section (Dashboard): clicking the row
- * navigates, and a chevron zone on its right toggles the section. A group
- * without `to` is a pure toggle (Manage, and every Admin group).
+ * A group with `to` is a link AND a section: Dashboard, whose row navigates
+ * and on its own page opens or closes the section, and every Admin group,
+ * whose `to` is its hub page (/admin/communications) and whose heading links
+ * there while the chevron beside it opens or closes the group. A group without
+ * `to` is a pure toggle (Manage).
+ *
+ * The Admin tree is the one source for the Admin menu, the rail and its quick
+ * menus, the hub pages, their routes and the Overview: each section's summary
+ * and its most-used pages (`common`) are said here, so none of them can drift
+ * from the others (operator, 2026-11-15: a hub page per section, and the
+ * Overview as every section's panel).
  */
 /**
  * `promptCapture` is the runtime switch `diagnostics.promptCapture`, off by
@@ -74,12 +82,32 @@ export interface NavNode {
   to?: string;
   children?: NavNode[];
   gate?: NavGate | readonly NavGate[];
-  /** One line on what the page is for. Feeds Admin search, not the menu row. */
+  /** One line on what the page is for: the hub pages' lists, not the menu row. */
   description?: string;
+  /**
+   * An Admin section's one line on what it holds. Its hub page says it under
+   * the title, and the Overview under the section's panel title.
+   */
+  summary?: string;
+  /**
+   * One of its section's most-used pages: the section's hub page and the Admin
+   * Overview show it as a big tile, in the tree's order, before the list of the
+   * rest. Every common page carries `tileLine`.
+   */
+  common?: true;
+  /** The tile's line: shorter than `description`, which a tile has no room for. */
+  tileLine?: string;
   /** Named live count rendered as a pill; resolved by the sidebar, not here. */
   badge?: "activeFlowRuns";
   /** Desktop-only rows. The mobile drawer drops these (the bottom bar has them). */
   hideInDrawer?: boolean;
+  /**
+   * The row is current on its own route only, never on a longer one: Overview
+   * (/admin) is the prefix of every Admin path, so a page the tree hides (a
+   * gated section's hub, a gated page) would otherwise show Overview as the
+   * page the operator is on.
+   */
+  end?: true;
 }
 
 export interface NavGates {
@@ -125,65 +153,75 @@ export const MAIN_NAV: NavNode[] = [
 ];
 
 export const ADMIN_NAV: NavNode[] = [
-  { key: "admin-overview", to: "/admin", label: "Overview", description: "Installation name, runtime state and version, and every Admin page", icon: LayoutDashboard },
+  { key: "admin-overview", to: "/admin", end: true, label: "Overview", description: "The installation's name, runtime and version, then every section with its most-used pages", icon: LayoutDashboard },
   {
     key: "admin-instance",
+    to: "/admin/installation",
     label: "Installation",
+    summary: "This installation itself: its health, runtime, look, spend and backups.",
     icon: Server,
     children: [
-      { key: "admin-resources", to: "/admin/resources", label: "Resources", description: "Live machine health: memory, CPU, disk, pressure, browser processes and top processes", icon: Cpu },
-      { key: "admin-maintenance", to: "/admin/gateway", label: "Runtime", icon: Wrench, description: "The connection and its live status, each part's version, Flush caches and Restart runtime, and the Advanced and Development switches" },
+      { key: "admin-resources", to: "/admin/resources", label: "Resources", description: "Live machine health: memory, CPU, disk, pressure, browser processes and top processes", icon: Cpu, common: true, tileLine: "Live machine health: memory, CPU and disk" },
+      { key: "admin-maintenance", to: "/admin/gateway", label: "Runtime", icon: Wrench, description: "The connection and its live status, each part's version, Flush caches and Restart runtime, and the Advanced and Development switches", common: true, tileLine: "Status, versions, Flush caches and Restart runtime" },
       { key: "admin-background-tasks", to: "/admin/background-tasks", label: "Tasks", icon: Timer, description: "The maintenance the runtime does on its own schedule: when each task last ran and how it went, with Pause, Resume and Run now" },
       { key: "admin-site", to: "/admin/branding", label: "Branding", icon: Globe, description: "How this installation looks to everyone: its name, logo and app icon" },
       { key: "admin-user", to: "/admin/user", label: "User", icon: UserRound, description: "Your name and picture as your contact card has them, with the way to the card, and the light or dark theme for this browser" },
-      { key: "admin-usage", to: "/admin/usage", label: "Usage", description: "Token and cost usage across providers, agents and sessions: where the spend is going", icon: BarChart3 },
+      { key: "admin-usage", to: "/admin/usage", label: "Usage", description: "Token and cost usage across providers, agents and sessions: where the spend is going", icon: BarChart3, common: true, tileLine: "Where the token and cost spend is going" },
       { key: "admin-backups", to: "/admin/backups", label: "Backups", description: "Back up everything, restore a backup, move to another Player One, or export chosen items", icon: Archive },
     ],
   },
   {
     key: "admin-models",
+    to: "/admin/ai-providers",
     label: "AI Providers",
+    summary: "The AI accounts this installation uses, and which model does each job.",
     icon: Layers,
     children: [
-      { key: "admin-providers", to: "/admin/accounts", label: "Accounts", description: "Connected AI services, what each account is used for and what can add to a bill", icon: Plug },
-      { key: "admin-agent-models", to: "/admin/models", label: "Agent Models", description: "Model routing for agents: default chain, effort defaults, rules and simulate", icon: Bot },
+      { key: "admin-providers", to: "/admin/accounts", label: "Accounts", description: "Connected AI services, what each account is used for and what can add to a bill", icon: Plug, common: true, tileLine: "Connected AI services and what can add to a bill" },
+      { key: "admin-agent-models", to: "/admin/models", label: "Agent Models", description: "Model routing for agents: default chain, effort defaults, rules and simulate", icon: Bot, common: true, tileLine: "The default chain, effort and routing rules" },
       { key: "admin-decision-models", to: "/admin/decision-models", label: "Decision Models", description: "The model the decide tool asks typed questions with, answered with probabilities, when a call names none", icon: Scale },
       { key: "admin-image-models", to: "/admin/images", label: "Image Models", description: "Generation, the model that creates new images, and Vision, the model that describes images agents are sent", icon: ImageIcon },
       { key: "admin-memory-models", to: "/admin/embedding-models", label: "Embedding Models", description: "The model that turns text into embeddings, so text can be compared by meaning", icon: Binary },
-      { key: "admin-voice", to: "/admin/voice", label: "Voice Models", description: "Speech, Transcription and Live calls, each in the order it is tried; voice health and each agent's voice", icon: Mic },
+      { key: "admin-voice", to: "/admin/voice", label: "Voice Models", description: "Speech, Transcription and Live calls, each in the order it is tried; voice health and each agent's voice", icon: Mic, common: true, tileLine: "Speech, transcription and live calls" },
       { key: "admin-endpoints", to: "/admin/endpoints", label: "LLM Endpoints", description: "The addresses other apps use to call your models directly, in OpenAI or Anthropic format", icon: PlugZap },
     ],
   },
   {
     key: "admin-connections",
+    to: "/admin/communications",
     label: "Communications",
+    summary: "How people, apps and phones reach your agents, and how this installation reaches you.",
     icon: PlugZap,
     children: [
-      { key: "admin-agent-connections", to: "/admin/agent-sharing", label: CONNECTIONS_PAGE_LABEL, description: "Everything you share: files shared from a chat, public links to a sandboxed agent, chat invites, join requests to answer, and agents paired with other installations", icon: Share },
+      { key: "admin-agent-connections", to: "/admin/agent-sharing", label: CONNECTIONS_PAGE_LABEL, description: "Everything you share: files shared from a chat, public links to a sandboxed agent, chat invites, join requests to answer, and agents paired with other installations", icon: Share, common: true, tileLine: "What you share, and the requests to answer" },
       { key: "admin-mcp", to: "/admin/mcp", label: "MCP", description: "Connect coding harnesses such as Claude Code to this instance, and let its agents sign in to outside services and their MCP servers", icon: TerminalSquare },
-      { key: "admin-channels", to: "/admin/channels", label: "Messaging", description: "Messaging and email connections: connect, disconnect, test and inspect status", icon: MessageCircle },
-      { key: "admin-phone-lines", to: "/admin/phone-lines", label: "Phone lines", description: "Telephone lines your agents answer and call from, and the calls they have taken", icon: Phone },
+      { key: "admin-channels", to: "/admin/channels", label: "Messaging", description: "Messaging and email connections: connect, disconnect, test and inspect status", icon: MessageCircle, common: true, tileLine: "Messaging and email connections" },
+      { key: "admin-phone-lines", to: "/admin/phone-lines", label: "Phone lines", description: "Telephone lines your agents answer and call from, and the calls they have taken", icon: Phone, common: true, tileLine: "Lines your agents answer and call from" },
       { key: "admin-webhooks", to: "/admin/webhooks", label: "Webhooks", description: "Inbound webhook endpoints that trigger flows and agents", icon: Webhook },
       { key: "admin-alerts", to: "/admin/alerts", label: "Alerts", description: "Operator alert rules: how and where the platform reaches you", icon: Bell },
     ],
   },
   {
     key: "admin-security",
+    to: "/admin/security",
     label: "Security",
+    summary: "Secrets, the keys outside apps use, and the devices allowed in.",
     icon: ShieldCheck,
     children: [
-      { key: "admin-vault", to: "/admin/vault", label: "Vault", description: "Encrypted API keys, private keys, passwords, bundles and secure notes", icon: FileKey2 },
+      { key: "admin-vault", to: "/admin/vault", label: "Vault", description: "Encrypted API keys, private keys, passwords, bundles and secure notes", icon: FileKey2, common: true, tileLine: "Encrypted keys, passwords and secure notes" },
       { key: "admin-api-keys", to: "/admin/api-keys", label: "API keys", description: "The keys external apps use to reach this installation: for its LLM endpoints, and for coding harnesses over MCP", icon: KeyRound },
-      { key: "admin-devices", to: "/admin/devices", label: "Devices", description: "Paired devices: pair a new one or revoke access", icon: MonitorSmartphone },
+      { key: "admin-devices", to: "/admin/devices", label: "Devices", description: "Paired devices: pair a new one or revoke access", icon: MonitorSmartphone, common: true, tileLine: "Pair a new device or revoke access" },
     ],
   },
   {
     key: "admin-memory",
+    to: "/admin/memory",
     label: "Memory",
+    summary: "What agents remember and can do: memory upkeep, skills and indexes.",
     icon: Brain,
     children: [
-      { key: "admin-engram", to: "/admin/engram", label: "Engram", description: "Memory Space sleep queue, run history, scheduling, health checks and recovery", icon: MoonStar },
-      { key: "admin-skills", to: "/admin/skills", label: "Skills", description: "The catalogue of skills agents can use: browse, search, install", icon: Sparkles },
+      { key: "admin-engram", to: "/admin/engram", label: "Engram", description: "Memory Space sleep queue, run history, scheduling, health checks and recovery", icon: MoonStar, common: true, tileLine: "Memory sleep queue, run history and health" },
+      { key: "admin-skills", to: "/admin/skills", label: "Skills", description: "The catalogue of skills agents can use: browse, search, install", icon: Sparkles, common: true, tileLine: "The catalogue of skills agents can use" },
       { key: "admin-fold", to: "/admin/fold", label: "Fold Community", description: "The open-source Fold this instance runs or connects to: its indexes' health, contents, token usage and controls", icon: Network },
       { key: "admin-chat-meaning", to: "/admin/chat-meaning", label: "Search chats by meaning", description: "Embed chat titles and summaries so agents find chats by meaning: the switch, its progress and the model it is built on", icon: TextSearch },
       { key: "admin-search", to: "/admin/search", label: "Chat Index", description: "Chat cache and full-text index diagnostics, and rebuild controls", icon: Search, gate: "advanced" },
@@ -191,7 +229,9 @@ export const ADMIN_NAV: NavNode[] = [
   },
   {
     key: "admin-developer",
+    to: "/admin/developer",
     label: "Developer",
+    summary: "For looking inside the runtime: its logs, prompt traces and test pages.",
     icon: FlaskConical,
     children: [
       { key: "admin-logs", to: "/admin/logs", label: "System Logs", description: "Live-tailing platform log viewer with filters and time ranges", icon: FileText, gate: "advanced" },
@@ -288,7 +328,7 @@ export function activeNavNode(tree: readonly NavNode[], pathname: string): NavNo
   let best: NavNode | null = null;
   const visit = (nodes: readonly NavNode[]) => {
     for (const node of nodes) {
-      if (node.to && navPathMatches(pathname, node.to)) {
+      if (node.to && (node.end ? pathname === node.to : navPathMatches(pathname, node.to))) {
         if (!best?.to || node.to.length > best.to.length) best = node;
       }
       if (node.children) visit(node.children);

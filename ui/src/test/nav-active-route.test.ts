@@ -34,6 +34,20 @@ describe("active nav route", () => {
     expect(openGroupForPath(ADMIN_NAV, "/admin/decision-models")).toBe("admin-models");
   });
 
+  it("puts each section's hub page in its section, so the menu and the rail mark it there", () => {
+    expect(activeNavRoute(ADMIN_NAV, "/admin/communications")).toBe("/admin/communications");
+    expect(openGroupForPath(ADMIN_NAV, "/admin/communications")).toBe("admin-connections");
+    expect(openGroupForPath(ADMIN_NAV, "/admin/installation")).toBe("admin-instance");
+    // The hub's path is no page's prefix: /admin/memory does not claim /admin/memory-models.
+    expect(activeNavRoute(ADMIN_NAV, "/admin/memory-models")).toBeNull();
+  });
+
+  it("never shows Overview as the page on an Admin path the tree does not show", () => {
+    const shown = ADMIN_NAV.filter((node) => node.key !== "admin-developer");
+    expect(activeNavRoute(shown, "/admin/developer")).toBeNull();
+    expect(activeNavRoute(shown, "/admin")).toBe("/admin");
+  });
+
   it("lists Decision Models straight after Agent Models in the AI Providers group", () => {
     // Operator, 2026-11-12: the model pages the operator reaches for most come first.
     const group = ADMIN_NAV.find((node) => node.key === "admin-models");

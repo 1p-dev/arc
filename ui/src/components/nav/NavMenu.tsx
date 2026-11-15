@@ -5,7 +5,9 @@ import { activeNavRoute, navPathMatches, type NavNode } from "./nav-tree";
 
 /**
  * The sidebar nav rows, shared by the main menu and the Admin menu. It owns the
- * row styling, the active and section-active states and the open groups. The
+ * row styling, the active and section-active states and the open groups. An
+ * Admin section's heading is a link to its hub page with its own chevron
+ * beside it, which opens or closes the group. The
  * Admin menu's icon rail is its own (sidebar/AdminRail.tsx). The two menus differ in the tree they pass, the
  * ground they sit on (the `--sidebar-*` tokens) and the rows' shape: the Admin
  * menu's quiet rows, or the main sidebar's single column, which takes the
@@ -59,6 +61,9 @@ export const INACTIVE =
   "font-normal text-[color:hsl(var(--admin-row-foreground))] transition-colors duration-150 hover:text-[color:color-mix(in_srgb,hsl(var(--sidebar-foreground))_50%,hsl(var(--admin-row-foreground)))]";
 export const LEAF_ACTIVE = "font-semibold text-sidebar-foreground";
 const GROUP_HEAD = "group/head font-normal text-sidebar-foreground";
+/** An Admin section's open-or-close control beside its heading, the keyboard ring inside it as the rows draw theirs. */
+const SECTION_CHEVRON =
+  "flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] text-muted-foreground hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-ring";
 
 // The single column's rows (shape "row"), the mock's geometry. Exported so the
 // pinned New chat row, which lives outside the tree, is the same row.
@@ -148,6 +153,46 @@ export default function NavMenu({
         const childBlock = children && column
           ? <div data-sidebar-navigation-children className="flex flex-col gap-px pl-[26px]">{children}</div>
           : children;
+
+        // An Admin section: its heading is a link to the section's hub page,
+        // and the chevron beside it opens or closes the group, so the menu
+        // still folds without leaving the page (operator, 2026-11-15).
+        if (isGroup && node.to && !column) {
+          return (
+            <div key={node.key}>
+              <div className="group/head flex items-center gap-0.5">
+                <NavLink
+                  to={node.to}
+                  data-sidebar-navigation-row
+                  data-sidebar-navigation-current={ownPage ? "true" : undefined}
+                  data-admin-section-heading={node.key}
+                  end={!ownPage}
+                  onClick={(event) => onNavigate(event, node, node.to ?? "/admin")}
+                  className={`${TOP_ROW} ${ROW_BASE} min-w-0 flex-1 ${ownPage ? LEAF_ACTIVE : GROUP_HEAD}`}
+                >
+                  <node.icon className={iconClasses} strokeWidth={iconStroke} aria-hidden="true" />
+                  <span className="flex-1 min-w-0 truncate">{node.label}</span>
+                </NavLink>
+                <button
+                  type="button"
+                  data-sidebar-navigation-parent-key={node.key}
+                  data-sidebar-touch-target
+                  aria-expanded={open}
+                  aria-label={`${node.label} pages`}
+                  onClick={() => onToggle(node.key)}
+                  className={SECTION_CHEVRON}
+                >
+                  <ChevronRight
+                    className={`w-4 h-4 shrink-0 transition-[transform,color] duration-150 group-hover/head:text-sidebar-foreground ${open ? "rotate-90" : ""}`}
+                    strokeWidth={iconStroke}
+                    aria-hidden="true"
+                  />
+                </button>
+              </div>
+              {children}
+            </div>
+          );
+        }
 
         // A pure group (no `to`) is a button. A group that is also a destination
         // (Dashboard) is a link with a chevron zone on its right edge.

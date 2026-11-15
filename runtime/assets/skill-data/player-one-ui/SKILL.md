@@ -39,13 +39,15 @@ One flat list, two levels deep at most. This is the work you do with the platfor
 
 ## The Admin menu
 
-Admin owns everything you configure or supervise about the installation. It is a separate menu, not a section of the main one: entering it replaces the sidebar with a menu on a shade a little darker than the sidebar's. It starts compact, as an icon rail: **Return to app** at the top, then one icon per section, where a group's icon opens a small menu of its pages; **Expand menu** at the top left widens it, and the choice is remembered in this browser. The wide menu is headed by a **Return to app** row, which returns, and the title **Admin**, and it resizes. **Installation** and **AI Providers** start open and the other groups closed, the group holding the current page opens by itself, and a group the operator opens or closes stays that way in this browser. The current page shows in the full text colour and bold, with nothing highlighted behind it. The **Help** panel opens by itself here in a window 1280px or wider; in a narrower one it waits for its button, so the page keeps its room.
+Admin owns everything you configure or supervise about the installation. It is a separate menu, not a section of the main one: entering it replaces the sidebar with a menu on a shade a little darker than the sidebar's. It starts compact, as an icon rail: **Return to app** at the top, then one icon per section. A section's icon opens the section's own page (its hub); resting the pointer on it, or the down arrow on it, opens a small quick menu of the section's pages, headed by the section's name, which goes to the hub. **Expand menu** at the top left widens it, and the choice is remembered in this browser. The wide menu is headed by a **Return to app** row, which returns, and the title **Admin**, and it resizes; a section's heading there goes to its hub, and the arrow beside it opens or closes the group. **Installation** and **AI Providers** start open and the other groups closed, the group holding the current page opens by itself, and a group the operator opens or closes stays that way in this browser. The current page shows in the full text colour and bold, with nothing highlighted behind it. The **Help** panel opens by itself here in a window 1280px or wider; in a narrower one it waits for its button, so the page keeps its room.
 
 | Entry | Route | What the user does here |
 |-------|-------|------------------------|
-| **Overview** | `/admin` | The Admin landing page: installation name, runtime connection state and version, then every Admin page grouped as the menu groups them. |
+| **Overview** | `/admin` | The Admin landing page: a strip with the installation's name, whether the runtime is connected and its version, then every section as a panel: its name (a link to its hub), a line on what it holds, its most-used pages as tiles and the rest under **More in <section>**. |
 
-**Installation**
+Each section below has its own hub page at the route beside its name: the section's line, its most-used pages as big tiles (some with a live state in words, such as **2 requests to answer** on Sharing, **1 account signed out** on Accounts, **1 pairing request** on Devices, or **Healthy** on Resources), then every page of the section with a line on what it is for.
+
+**Installation** (`/admin/installation`)
 
 | Entry | Route | What the user does here |
 |-------|-------|------------------------|
@@ -57,7 +59,7 @@ Admin owns everything you configure or supervise about the installation. It is a
 | **Usage** | `/admin/usage` | Token and cost usage, broken down by model and by agent, over rolling windows (Today, last 7 / 30 / 90 days, all time). Its **API calls** tab (`/admin/usage/calls`) lists the individual calls external apps made through the LLM endpoints. Use to answer "where is the spend going?". |
 | **Backups** | `/admin/backups` | Back up, move or restore the whole instance: the **Backup** tab (**Back up now**, then **Download a backup**, into a folder or as one file, or **Move to another Player One**, and Past backups below) and the **Restore** tab (`/admin/backups/restore`: Pull from another Player One, or drop the files), the **Log** tab (`/admin/backups/log`), and per-type sections and Import chosen items in its "..." menu. |
 
-**AI Providers**
+**AI Providers** (`/admin/ai-providers`)
 
 | Entry | Route | What the user does here |
 |-------|-------|------------------------|
@@ -69,7 +71,7 @@ Admin owns everything you configure or supervise about the installation. It is a
 | **Voice Models** | `/admin/voice` | Four tabs, each its own route: Speech (`/admin/voice`, the voice providers spoken replies and narration are tried in, each with its voice model), Transcription (`/admin/voice/transcription`, the models voice notes and recordings are transcribed with), Live calls (`/admin/voice/calls`, the providers a call starts on, with the models each listens and speaks with, and Fast voice) and Health and agents (`/admin/voice/health`, the voice checks and each agent's voice). An agent's own voice is set on its page. |
 | **LLM Endpoints** | `/admin/endpoints` | Private OpenAI-compatible and Anthropic-compatible endpoints for external apps. The keys they authenticate with are on **API keys**, under Security. |
 
-**Communications**
+**Communications** (`/admin/communications`)
 
 | Entry | Route | What the user does here |
 |-------|-------|------------------------|
@@ -80,7 +82,7 @@ Admin owns everything you configure or supervise about the installation. It is a
 | **Webhooks** | `/admin/webhooks` | Inbound webhook endpoints that trigger flows / agents. |
 | **Alerts** | `/admin/alerts` | Operator alert rules — how the platform reaches the operator. Its tabs are routes: `/admin/alerts/channels`, `/admin/alerts/history`. |
 
-**Security**
+**Security** (`/admin/security`)
 
 | Entry | Route | What the user does here |
 |-------|-------|------------------------|
@@ -88,7 +90,7 @@ Admin owns everything you configure or supervise about the installation. It is a
 | **Vault** | `/admin/vault` | Search and manage encrypted API keys, private keys, passwords, bundles and secure notes. Shows safe metadata, created/updated dates, access, status and deletion controls, never stored values. |
 | **Devices** | `/admin/devices` | Paired devices — pair a new one or revoke access. |
 
-**Memory**
+**Memory** (`/admin/memory`)
 
 | Entry | Route | What the user does here |
 |-------|-------|------------------------|
@@ -98,7 +100,7 @@ Admin owns everything you configure or supervise about the installation. It is a
 | **Search chats by meaning** | `/admin/chat-meaning` | One switch that embeds chat titles and summaries so agents find chats by meaning, with a progress bar (Embedding and the time left, Up to date, or Paused with why), the model it is built on and **Rebuild on <model>…**. |
 | **Chat Index** *(Advanced)* | `/admin/search` | The sidebar's chat list cache and what agents can search, plus rebuild controls. |
 
-**Developer** — gated by the Advanced and Development toggles on Runtime.
+**Developer** (`/admin/developer`) — gated by the Advanced and Development toggles on Runtime; until Advanced is on, its hub says so, with the way to Runtime.
 
 | Entry | Route | What the user does here |
 |-------|-------|------------------------|

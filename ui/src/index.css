@@ -226,6 +226,11 @@
      * text is a bit faint"), while the current page keeps the full text
      * colour in semibold (focus-ring-contrast.test.ts measures both). */
     --admin-row-foreground: 40 2% 30%;         /* #4E4D4B                  */
+    /* The icon's chip on a big tile (the Admin hub pages and the Overview): a
+     * step off the white tile, as the hub mockups draw it (operator,
+     * 2026-11-15). The tiles' track and the hub's page list sit on
+     * --admin-surface, the Admin menu's own ground. */
+    --tile-chip: 50 9% 92%;                    /* #ECEBE7                  */
 
     --warning: var(--status-warn);
     --warning-foreground: 0 0% 100%;
@@ -349,6 +354,8 @@
     --admin-surface: 60 4% 10%;                /* #1B1B19                  */
     --admin-surface-hover: 30 2% 19%;          /* #323130                  */
     --admin-row-foreground: 45 4% 76%;         /* #C4C2BE                  */
+    /* A step above the dark tile, which is the card's own tone. */
+    --tile-chip: 40 3% 22%;                    /* #3A3937                  */
     --highlight: oklch(0.852 0.199 91.936);
     --brand: oklch(0.943 0.004 91.45);         /* #EDECE9 as oklch         */
     --brand-icon: 45 10% 92%;                  /* #EDECE9, the dark primary */

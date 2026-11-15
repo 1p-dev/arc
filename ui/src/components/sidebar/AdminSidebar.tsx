@@ -2,25 +2,18 @@ import { useCallback, useId, useMemo, useState } from "react";
 import { ArrowLeft, PanelLeft } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import NavMenu, { INACTIVE } from "@/components/nav/NavMenu";
-import {
-  ADMIN_NAV,
-  filterNavTree,
-  openGroupForPath,
-  type NavNode,
-} from "@/components/nav/nav-tree";
+import { openGroupForPath, type NavNode } from "@/components/nav/nav-tree";
+import { useAdminNavTree } from "@/components/nav/use-admin-nav-tree";
 import {
   ADMIN_SIDEBAR_MAX_WIDTH,
   ADMIN_SIDEBAR_MIN_WIDTH,
   ADMIN_SIDEBAR_WIDTH_KEY,
   useAdminSidebar,
 } from "@/contexts/AdminSidebarContext";
-import { useDevMode } from "@/contexts/DevModeContext";
-import { DEVELOPMENT_ENABLED, useDevelopmentMode } from "@/contexts/DevelopmentModeContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { SIDEBAR_RAIL_WIDTH } from "@/components/nav/sidebar-tab";
 import { AdminRail } from "./AdminRail";
 import { SidebarResizeSeam } from "./SidebarResizeSeam";
-import { usePromptCaptureEnabled } from "@/hooks/usePromptCaptureEnabled";
 import {
   isAdminGroupOpen,
   readAdminGroupChoices,
@@ -50,7 +43,11 @@ export interface AdminSidebarProps {
  * "Admin", which also names the menu's navigation for a screen reader.
  *
  * Narrowed, it is an icon rail with one icon per section (AdminRail), and that
- * is how it starts until the operator widens it (AdminSidebarContext).
+ * is how it starts until the operator widens it (AdminSidebarContext). In
+ * both forms a section leads to its hub page (/admin/communications): the
+ * rail's icon, with its quick menu of pages on a rest or the down arrow, and
+ * the full menu's section heading, with the chevron beside it folding the
+ * group (operator, 2026-11-15).
  *
  * Deliberately simpler than the main sidebar: no chat list and no agent scope.
  * The route-driven collapse that used to fire on /settings was removed with
@@ -64,22 +61,9 @@ export default function AdminSidebar({
   const location = useLocation();
   const navigate = useNavigate();
   const { width, setWidth, collapsed, setCollapsed } = useAdminSidebar();
-  const { devMode } = useDevMode();
-  const { developmentMode } = useDevelopmentMode();
-  const { enabled: promptCaptureEnabled } = usePromptCaptureEnabled();
   const { enabled: projectsEnabled, allProjects } = useProject();
   const titleId = useId();
-
-  const tree = useMemo(
-    () => filterNavTree(ADMIN_NAV, {
-      projects: projectsEnabled,
-      concreteProject: true,
-      advanced: devMode,
-      development: DEVELOPMENT_ENABLED && developmentMode,
-      promptCapture: promptCaptureEnabled,
-    }),
-    [devMode, developmentMode, projectsEnabled, promptCaptureEnabled],
-  );
+  const tree = useAdminNavTree();
 
   // Installation and AI Providers start open and the rest closed, and the
   // operator's own choice for a group wins over that (admin-menu-groups.ts).
@@ -217,7 +201,7 @@ export default function AdminSidebar({
         data-sidebar-navigation-scope
         data-nav-variant="admin"
         data-mobile-sidebar-drawer
-        className="relative flex h-full min-h-0 w-full shrink-0 flex-col overflow-hidden bg-sidebar text-sidebar-foreground overscroll-contain [&_[data-sidebar-navigation-row]]:min-h-11"
+        className="relative flex h-full min-h-0 w-full shrink-0 flex-col overflow-hidden bg-sidebar text-sidebar-foreground overscroll-contain [&_[data-sidebar-navigation-row]]:min-h-11 [&_[data-sidebar-touch-target]]:min-h-11 [&_[data-sidebar-touch-target]]:min-w-11"
       >
         {content}
       </aside>

@@ -6,7 +6,7 @@ This page lists every route the web UI serves, where it sits in the menus, what 
 
 The web UI is a single-page React application. Its route table is `ui/src/App.tsx`, and the two menus are one shared tree in `ui/src/components/nav/nav-tree.ts`.
 
-**Two menus.** The main menu on the left holds the work surfaces: chat, the Dashboard (a link and a section) and Manage. The Admin menu holds everything you configure or supervise about your installation, and every route under it starts `/admin`. The main menu's Manage row is a group with no route of its own, and its Dashboard row is both a link and a group.
+**Two menus.** The main menu on the left holds the work surfaces: chat, the Dashboard (a link and a section) and Manage. The Admin menu holds everything you configure or supervise about your installation, and every route under it starts `/admin`. The main menu's Manage row is a group with no route of its own, and its Dashboard row is both a link and a group. Every Admin group is a link and a group too: its heading, and its icon on the compact rail, open the section's hub page (`/admin/installation` and its siblings), which the tree declares as the group's own route.
 
 **Gates hide menu rows, not routes.** Every route below is registered unconditionally, so a URL you have been given always resolves, with one exception, `promptCapture`, noted below. A gate decides whether the menu shows the row for it. There are five:
 
@@ -52,13 +52,13 @@ Generated from commit `28ac56937` by `scripts/docs/generate-ui-routes.py`, which
 
 ## Admin routes
 
-32 rows, grouped as the Admin menu groups them. Sorted by route within each group.
+38 rows, grouped as the Admin menu groups them. Sorted by route within each group.
 
 ### Admin landing
 
 | Route | Menu | Gate | Page |
 |---|---|---|---|
-| `/admin` | Admin > Overview | none | The Admin landing page and a directory of every page under it. |
+| `/admin` | Admin > Overview | none | The Admin landing page: the installation's name, runtime state and version, then every section as a panel with its most-used pages as tiles and the rest listed, each panel's title linking to its hub. |
 
 ### Installation
 
@@ -68,6 +68,7 @@ Generated from commit `28ac56937` by `scripts/docs/generate-ui-routes.py`, which
 | `/admin/backups` | Admin > Installation > Backups | none | The Backup tab: one backup of the whole instance, to move to another Player One by code or to download. |
 | `/admin/branding` | Admin > Installation > Branding | none | The name, logo and app icon everyone sees. |
 | `/admin/gateway` | Admin > Installation > Runtime | none | Connection details, live status, the Advanced and Development toggles, cache flush, restart and component versions. |
+| `/admin/installation` | Admin > Installation | none | The section's hub page: Resources, Runtime and Usage as tiles, some with a live state, then every page of the section with its line. |
 | `/admin/resources` | Admin > Installation > Resources | none | Live machine health: memory, CPU, storage, pressure and processes. |
 | `/admin/usage` | Admin > Installation > Usage | none | Token and cost usage by provider, model and agent. |
 | `/admin/user` | Admin > Installation > User | none | A link to your contact card, where your name, line, picture, timezone and the notes your agents read live, and the theme for this browser. |
@@ -77,10 +78,11 @@ Generated from commit `28ac56937` by `scripts/docs/generate-ui-routes.py`, which
 | Route | Menu | Gate | Page |
 |---|---|---|---|
 | `/admin/accounts` | Admin > AI Providers > Accounts | none | Your accounts with AI providers, what each is used for, and the order they are tried in. |
+| `/admin/ai-providers` | Admin > AI Providers | none | The section's hub page: Accounts, Agent Models and Voice Models as tiles, some with a live state, then every page of the section with its line. |
+| `/admin/decision-models` | Admin > AI Providers > Decision Models | none | The model the decide tool answers typed questions with when a call names none. |
 | `/admin/embedding-models` | Admin > AI Providers > Embedding Models | none | The installation's default embedding model, the model that turns text into embeddings so text can be compared by meaning. |
 | `/admin/endpoints` | Admin > AI Providers > LLM Endpoints | none | The OpenAI-compatible and Anthropic-compatible endpoints external apps call for raw model access. |
 | `/admin/images` | Admin > AI Providers > Image Models | none | Generation: the model that creates new images, separate from the agent chain. |
-| `/admin/decision-models` | Admin > AI Providers > Decision Models | none | The model the decide tool answers typed questions with when a call names none. |
 | `/admin/models` | Admin > AI Providers > Agent Models | none | The model chain agents use when no routing rule matches. |
 | `/admin/voice` | Admin > AI Providers > Voice Models | none | Speech: the voice providers spoken replies and narration are tried in, each with the model it speaks with. |
 
@@ -91,6 +93,7 @@ Generated from commit `28ac56937` by `scripts/docs/generate-ui-routes.py`, which
 | `/admin/agent-sharing` | Admin > Communications > Sharing | none | Everything this installation shares: files other agents work on with yours in a chat, read-only copies of chats for people, public links to a sandboxed agent and chat invites with their links; join requests to answer; the shares it joined; agents paired with other installations (publish, ask from a link, approve with a code, the agents that arrived); and everybody who has talked to your agents from outside. |
 | `/admin/alerts` | Admin > Communications > Alerts | none | What the platform contacts you about, and where it arrives. |
 | `/admin/channels` | Admin > Communications > Messaging | none | Messaging and email connections: connect, test and inspect status. |
+| `/admin/communications` | Admin > Communications | none | The section's hub page: Sharing, Messaging and Phone lines as tiles, some with a live state, then every page of the section with its line. |
 | `/admin/mcp` | Admin > Communications > MCP | none | The Access tab: the server address and a key (create one, or paste or reissue an existing one, held in the page's memory only) a coding harness connects to this installation with. The other tabs are `/admin/mcp/:tab`. |
 | `/admin/phone-lines` | Admin > Communications > Phone lines | none | Telephone lines connected to this installation, and the calls they carried. |
 | `/admin/webhooks` | Admin > Communications > Webhooks | none | Inbound webhook endpoints that trigger flows and agents. |
@@ -101,6 +104,7 @@ Generated from commit `28ac56937` by `scripts/docs/generate-ui-routes.py`, which
 |---|---|---|---|
 | `/admin/api-keys` | Admin > Security > API keys | none | Two tabs: LLM endpoints (this route), the keys external apps authenticate with to reach the LLM endpoints, and MCP, the harness keys a coding harness uses to reach `/mcp`. Below the LLM endpoints tab's keys, Seat keys: the operator's switch that lets agents make seat keys, and the seat keys they made, each with its machine, holder, team, task and expiry (`ui/src/components/api-keys/SeatKeysSection.tsx`). |
 | `/admin/devices` | Admin > Security > Devices | none | Every browser and Sidekick computer holding a credential: pairing requests to approve (replacing the old row after a reinstall), rename, Forget (it may pair again) or Revoke (banned for good), stale housekeeping, sign this browser out. |
+| `/admin/security` | Admin > Security | none | The section's hub page: Vault and Devices as tiles, some with a live state, then every page of the section with its line. |
 | `/admin/vault` | Admin > Security > Vault | none | Encrypted keys, passwords, bundles and secure notes. Stored values are never shown. |
 
 ### Memory
@@ -109,6 +113,7 @@ Generated from commit `28ac56937` by `scripts/docs/generate-ui-routes.py`, which
 |---|---|---|---|
 | `/admin/engram` | Admin > Memory > Engram | none | The Memory Space sleep coordinator: queue, runs and health. |
 | `/admin/fold` | Admin > Memory > Fold | none | Search indexing across Fold items: health, contents and controls. |
+| `/admin/memory` | Admin > Memory | none | The section's hub page: Engram and Skills as tiles, some with a live state, then every page of the section with its line. |
 | `/admin/search` | Admin > Memory > Chat Index | `advanced` | Chat cache and full-text index diagnostics, and the rebuild controls. |
 | `/admin/skills` | Admin > Memory > Skills | none | The shared skill catalogue: browse, search and preview. |
 
@@ -116,12 +121,13 @@ Generated from commit `28ac56937` by `scripts/docs/generate-ui-routes.py`, which
 
 | Route | Menu | Gate | Page |
 |---|---|---|---|
+| `/admin/developer` | Admin > Developer | none | The section's hub page: every Developer page with its line, or, while Advanced is off, a note that they are hidden with a link to Runtime. |
 | `/admin/development-testing` | Admin > Developer > Development Testing | `development` | Internal test surfaces, including disk-health simulation. |
 | `/admin/logs` | Admin > Developer > System Logs | `advanced` | Live-tailing log viewer with filters and time ranges. |
 | `/admin/observe` | Admin > Developer > Observe | `development` and `promptCapture` | Read-only trace viewer: prompts, tools loaded and token counts per turn. A debug surface: it appears when `diagnostics.promptCapture` is on, and there is nothing to view when it is off. |
 | `/admin/voice-harness` | Admin > Developer > Voice Harness | `advanced` | A standalone voice chat page for voice-only use and diagnostics. |
 
-The Admin menu, the Admin overview page and the Admin search box are all rendered from the same tree, so a gated row is absent from all three at once. Vault is declared as `/admin/vault/*`; its tabs and item routes are listed under Routes with no menu row.
+The Admin menu, its compact rail with each section's quick menu, the Admin Overview, the section hub pages and their routes are all rendered from the same tree (`ADMIN_NAV`, with each section's `summary` and its most-used pages marked `common`), so a gated row is absent from all of them at once. Vault is declared as `/admin/vault/*`; its tabs and item routes are listed under Routes with no menu row.
 
 ## Routes with no menu row
 

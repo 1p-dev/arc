@@ -21,7 +21,8 @@ Every page below is its own route, and so is every sub-tab, so a link opens exac
 
 | Route | Page | What the operator does here |
 |-------|------|------------------------------|
-| `/admin` | Overview | The Admin landing page: installation name, runtime state and version, and a directory of every Admin page. |
+| `/admin` | Overview | The Admin landing page: the installation's name, whether the runtime is connected and its version, then every section as a panel with its most-used pages and the rest, each panel's title linking to its section's hub. |
+| `/admin/installation` | Installation (hub) | The section's own page: Resources, Runtime and Usage as big tiles (Resources says whether the machine is healthy), then every Installation page. |
 | `/admin/resources` | Resources | Live machine health: memory against the limit, CPU, a storage breakdown per disk, pressure state and history, managed browser processes and the heaviest processes. Read-only. |
 | `/admin/resources#memory` | Resources: Memory | The memory reading and its history graph. |
 | `/admin/resources#cpu` | Resources: CPU | CPU use, its core allowance, and throttling history. |
@@ -44,6 +45,7 @@ Every page below is its own route, and so is every sub-tab, so a link opens exac
 
 | Route | Page | What the operator does here |
 |-------|------|------------------------------|
+| `/admin/ai-providers` | AI Providers (hub) | The section's own page: Accounts, Agent Models and Voice Models as big tiles (Accounts says how many accounts need signing in again, when any do), then every AI Providers page. |
 | `/admin/accounts` | Accounts | Connect an account with each AI provider (OAuth or API key) and manage it. Drag to set the order, which decides which is tried first. Keys are held in the vault. |
 | `/admin/models` | Agent Models: Default | The models agents use when no rule matches: the first answers, the rest are fallbacks. Edits auto-save. |
 | `/admin/models/effort` | Agent Models: Effort | Installation-wide thinking defaults, global and per-model. An explicit chat setting still wins. |
@@ -64,6 +66,7 @@ Every page below is its own route, and so is every sub-tab, so a link opens exac
 
 | Route | Page | What the operator does here |
 |-------|------|------------------------------|
+| `/admin/communications` | Communications (hub) | The section's own page: Sharing, Messaging and Phone lines as big tiles (Sharing says how many requests wait to be answered, when any do), then every Communications page. |
 | `/admin/agent-sharing` | Sharing: Shared by you | Every share this installation owns, by kind: files other agents work on with yours in one of your chats, with their documents and members, public links to a sandboxed agent (open one with optional limits; suspend, resume, change limits, new address, close) and chat invites, each with Copy link, New link and End. |
 | `/admin/agent-sharing/requests` | Sharing: Requests | People asking to join a share, to approve or refuse; and pairing requests: check who is asking, paste the code they sent and approve, or turn the request down. |
 | `/admin/agent-sharing/shared-with-you` | Sharing: Shared with you | The shares this installation joined or asked to join, with Open and Leave, and joining a chat another installation invited you to. |
@@ -84,6 +87,7 @@ Every page below is its own route, and so is every sub-tab, so a link opens exac
 
 | Route | Page | What the operator does here |
 |-------|------|------------------------------|
+| `/admin/security` | Security (hub) | The section's own page: Vault and Devices as big tiles (Devices says how many devices ask to pair, when any do), then every Security page. |
 | `/admin/vault` | Vault | Encrypted API keys, private keys, passwords, bundles and secure notes. Stored values are never displayed. |
 | `/admin/vault/items` | Vault: Items | The searchable inventory of secure items. |
 | `/admin/vault/requests` | Vault: Requests | Sharing changes waiting for an operator to approve or refuse. |
@@ -97,6 +101,7 @@ Every page below is its own route, and so is every sub-tab, so a link opens exac
 
 | Route | Page | What the operator does here |
 |-------|------|------------------------------|
+| `/admin/memory` | Memory (hub) | The section's own page: Engram and Skills as big tiles, then every Memory page. |
 | `/admin/engram` | Engram: Overview | The memory sleep coordinator: what is queued, what is running, and whether it is healthy. |
 | `/admin/engram/history` | Engram: History | Past sleep runs and how each ended. |
 | `/admin/engram/settings` | Engram: Settings | When sleep runs, its health checks, and the operator-only recovery controls: clear a safety cooldown early, and re-enable a safety-locked coordinator. Overview shows that state; only here can it be changed. |
@@ -114,6 +119,7 @@ Hidden unless the operator has turned on Advanced or Development. Do not send an
 
 | Route | Page | What the operator does here |
 |-------|------|------------------------------|
+| `/admin/developer` | Developer (hub) | The section's own page: every Developer page, or, until Advanced is on, a line saying they are hidden, with the way to Runtime. |
 | `/admin/logs` | System Logs | Live-tailing platform log viewer with filters and time ranges (Advanced). |
 | `/admin/observe` | Observe | Read-only LLM trace viewer: prompts, tools loaded and token counts per turn (Development). A debug surface: it appears only while `diagnostics.promptCapture` is on, which it is not by default. |
 | `/admin/observe/conversations` | Observe: Conversations | Conversation-level diagnostics inside Observe (Development, and `diagnostics.promptCapture`). The same raw-transcript viewer is always at `/debug/sessions`. |

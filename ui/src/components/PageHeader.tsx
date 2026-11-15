@@ -36,6 +36,11 @@ import { pageFilterFor } from "@/components/shell/header-search-pages";
 export interface PageHeaderProps {
   icon: LucideIcon;
   title: ReactNode;
+  /**
+   * A short line over the title naming where the page sits, such as "Admin"
+   * over an Admin section's hub page, often a link back there.
+   */
+  eyebrow?: ReactNode;
   description?: ReactNode;
   /** Right-aligned action area (buttons, badges). */
   actions?: ReactNode;
@@ -59,6 +64,7 @@ export interface PageHeaderProps {
 export function PageHeader({
   icon: Icon,
   title,
+  eyebrow,
   description,
   actions,
   titleAction,
@@ -77,6 +83,7 @@ export function PageHeader({
           <Icon className="w-[25px] h-[25px] text-brand-icon" strokeWidth={2} />
         </div>
         <div className="min-w-0 flex-1">
+          {eyebrow ? <p className="mb-0.5 text-xs font-medium text-muted-foreground">{eyebrow}</p> : null}
           {titleAction ? (
             /* Wraps rather than shrinking the heading: a long title on a narrow
                page pushes the adornment to the next line instead of chopping
