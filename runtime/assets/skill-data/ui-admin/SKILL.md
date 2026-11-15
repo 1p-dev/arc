@@ -47,7 +47,7 @@ Match the page in front of the operator to its skill -- one hop, not the family:
 | Devices (`/admin/devices`) | the `ui-devices` skill | every paired browser and Sidekick computer: pairing requests to approve, Rename, Forget against Revoke, stale housekeeping |
 | Skills (`/admin/skills`) | the `ui-skills` skill | the skill catalogue: browse, search, preview, and install a missing dependency. Sits under **Memory** |
 | Engram (`/admin/engram`) | the `ui-engram` skill | global Memory Space sleep queue, run history, scheduling, health checks and safety recovery |
-| Fold (`/admin/fold`) | the `ui-fold` skill | global health, indexed contents, memory counts, token usage, search, pause or resume, and indexing controls |
+| Fold Community (`/admin/fold`) | the `ui-fold` skill | the open-source Fold's server state, global health, indexed contents, memory counts, token usage, search, pause or resume, and indexing controls |
 | Chat Index (`/admin/search`) | the `ui-search-index` skill (Advanced) | the sidebar's chat cache, the full-text index behind `context_search`, how to read a running rebuild, and what the rebuild buttons do |
 | System Logs (`/admin/logs`) | -- (Advanced) | live-tailing platform log viewer |
 | Observe (`/admin/observe`) | -- (development only, and `diagnostics.promptCapture`) | read-only LLM trace viewer: per agent turn, the system prompt, last user turn, tools loaded and token counts. A debug surface -- prompt capture is off by default, and the page is absent until it is switched on. For platform-wide token spend use Usage, not Observe |

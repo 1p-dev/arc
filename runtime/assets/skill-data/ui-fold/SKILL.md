@@ -1,7 +1,7 @@
 ---
 name: ui-fold
-description: "The global Fold page (/admin/fold): health, indexed content, memory counts, token usage, search, pause or resume, and incremental or full re-index across every accessible Fold item. Load when the operator asks whether Fold is healthy, what it indexed, or wants indexing paused or rerun."
-tags: [indexing, index, reindex, re-index, full-reindex, index-changes, incremental, health, skipped-files, token-usage, memory-count, pause, resume, search]
+description: "The Fold Community page (/admin/fold): the open-source Fold this instance runs or connects to, with its server state and every index's health, indexed content, memory counts, token usage, pause or resume, and incremental or full re-index. Load when the operator asks whether Fold Community or Fold is healthy, what it indexed, or wants indexing paused or rerun."
+tags: [fold-community, community, self-hosted, open-source, server, version, indexing, index, reindex, re-index, full-reindex, index-changes, incremental, health, skipped-files, token-usage, memory-count, pause, resume, pause-all, resume-all, search]
 parent: ui-admin
 metadata:
   player-one:
@@ -9,11 +9,11 @@ metadata:
 disable-model-invocation: true
 ---
 
-# Fold (/admin/fold)
+# Fold Community (/admin/fold)
 
-Fold keeps searchable memory and knowledge up to date. This Advanced page is the global overview across every Fold item the operator can access. It is not limited by the project selected in the sidebar.
+Fold Community is the open-source, self-hosted Fold that this instance bundles or connects to, and it keeps searchable memory and knowledge up to date. "Fold" on its own is the cloud service; this page is about Fold Community only. The page is Admin › Memory › Fold Community, the overview across every index the operator can access, and it is not limited by the project selected in the sidebar.
 
-Items are deduplicated, grouped by their Player One projects and connections, and identified to tools by an opaque `runtime_id`. Search filters the visible rows only. **Pause all** and **Resume all** still apply to the full accessible inventory, so state that scope clearly before confirming.
+**Status** comes first: whether the server answers ("Running" or "Not answering"), its version and its host, then the number of indexes, how many are updating, paused or need attention, and the tokens used over the period chosen beside it (24 hours or 7 days). **Pause all** sits there, and **Resume all** shows only while something is paused. **Indexes** follows: every index once, grouped under its one project, "Shared across projects" or "Unassigned", and identified to tools by an opaque `runtime_id`. The filter in the page header narrows the visible rows only. **Pause all** and **Resume all** still apply to the full accessible inventory, so state that scope clearly before confirming.
 
 ## Acting on this page
 

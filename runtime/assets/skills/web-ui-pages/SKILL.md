@@ -166,7 +166,7 @@ Everything the operator configures or supervises about their installation lives 
 | `/admin/user` | User | A link to the operator's contact card (their name, line, picture, timezone and notes for agents), plus the browser-local theme. |
 | `/admin/vault` | Vault | Encrypted keys, passwords and secure notes. Stored values are never displayed. |
 | `/admin/skills` | Skills | The catalogue of skills agents can use: browse, search and preview, and install a missing dependency. Creating, importing and editing skills happens through the assistant and on a project's Skills tab. |
-| `/admin/fold` | Fold | Search indexing across Fold items: health, contents, usage and controls. `?project=<canonical-id>` focuses one item. |
+| `/admin/fold` | Fold Community | The open-source Fold this instance runs or connects to: its server, and search indexing across its items: health, contents, usage and controls. `?project=<canonical-id>` focuses one item. |
 | `/admin/backups` | Backups | Back up, move or restore the whole instance. Restore is `/admin/backups/restore`, the Log is `/admin/backups/log`, and each section of its "..." menu is its own route. |
 
 ## Deep-link patterns — quick reference
@@ -181,7 +181,7 @@ Common ID-bearing routes the agent will want to build on the fly. Substitute the
 - **Scheduled job** — `/cron/<jobId>` (its own page, with its runs); one specific run `/cron/<jobId>/<runTs>`
 - **Memory system** — `/manage/memories/<slug>` (opens one system directly; use the `slug` from the `memory_system_list` tool, not the title) · its Fold tab `/manage/memories/<slug>/fold`
 - **Restore**: one import at its current state `/admin/backups/restore?import=<importId>`, using an id from the `backup_status` tool
-- **Fold** — `/admin/fold` · one canonical Fold item `/admin/fold?project=<canonical-id>` using an ID from the `fold_status` tool
+- **Fold Community** — `/admin/fold` · one canonical Fold item `/admin/fold?project=<canonical-id>` using an ID from the `fold_status` tool
 - **Resources** — `/admin/resources` · Memory `/admin/resources#memory` · CPU `/admin/resources#cpu` · Storage `/admin/resources#disk` · Browser `/admin/resources#browser-processes` · Top processes `/admin/resources#top-processes`
 - **Project** — Agents `/project/agents` · Automations `/project/automations` · Knowledge `/project/knowledge` (Memory Spaces), `/project/knowledge/workspaces`, `/project/knowledge/fold-sources`
 - **Active conversations**: current global scope `/manage/active-agents/by-project` · seed All projects `/manage/active-agents/by-project?scope=all` · seed one exact project `/manage/active-agents/by-project/<projectId>` · one agent add `?agent=<agentId>`
