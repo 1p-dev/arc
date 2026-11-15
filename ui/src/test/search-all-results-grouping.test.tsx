@@ -176,4 +176,19 @@ describe("Search All tab results", () => {
 
     expect(document.activeElement?.textContent).toContain("third refund match");
   });
+
+  it("shows an agent reply without its progress notes, and a file's text as written", () => {
+    state.hits = [
+      {
+        ...message(1, chatA, "[*] Checking whether the refund is due\nThe refund is due in full."),
+        message_role: "assistant",
+      },
+      { id: "file-1", type: "workspace_file", title: "notes.md", body: "[*] a file's own line", source_id: "f", workspace_id: "ws" },
+    ];
+    renderSearch("?q=refund");
+
+    expect(screen.getByText("The refund is due in full.")).toBeTruthy();
+    expect(screen.queryByText(/Checking whether the refund is due/)).toBeNull();
+    expect(screen.getByText("[*] a file's own line")).toBeTruthy();
+  });
 });

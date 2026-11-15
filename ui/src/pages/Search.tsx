@@ -25,6 +25,7 @@ import { GatewayContext } from "@/gateway/store";
 import { useSession, parseAgentIdFromKey } from "@/contexts/SessionContext";
 import { isForgeBootstrapMessage } from "@/lib/forgeBootstrap";
 import { isHiddenKickoffMessage } from "@/lib/hiddenKickoff";
+import { PROGRESS_NOTE_MARKER, splitProgressNotes } from "@/lib/progress-entries";
 import {
   chatTitleOrDefault,
   NEW_CHAT_TITLE,
@@ -166,6 +167,17 @@ function hitTitle(hit: SearchHit): string {
   return hit._formatted?.title ?? hit.title;
 }
 
+/**
+ * An agent reply's text without its progress notes ("[*] Checking..."), which
+ * the chat keeps out of the answer. The index leaves them out from version 8;
+ * this covers rows indexed before it rebuilds. Any other hit's text, a file's
+ * included, is shown as written.
+ */
+function withoutProgressNotes(hit: SearchHit, text: string): string {
+  if (hit.type !== "session_message" || hit.message_role !== "assistant") return text;
+  return text.includes(PROGRESS_NOTE_MARKER) ? splitProgressNotes(text).text : text;
+}
+
 function hitBody(hit: SearchHit): string {
   // Don't leak a hidden bootstrap turn's prose as a body snippet.
   const rawUnformatted = hit.body ?? "";
@@ -173,7 +185,7 @@ function hitBody(hit: SearchHit): string {
   const raw = hit._formatted?.body
     ? stripHtml(hit._formatted.body)
     : (hit.body ?? "");
-  return raw.slice(0, 240);
+  return withoutProgressNotes(hit, raw).slice(0, 240);
 }
 
 /** Build a date-range MeiliSearch filter using numeric epoch timestamps. */
@@ -948,7 +960,7 @@ function ResolvedSearchPage() {
                       <div className="mt-2 ml-5 space-y-1.5 border-l-2 border-border/60 pl-3.5">
                         {result.messages.slice(0, 3).map((msg) => {
                           const rawBody = msg._formatted?.body ?? msg.body ?? "";
-                          const msgBody = rawBody.slice(0, 280);
+                          const msgBody = withoutProgressNotes(msg, rawBody).slice(0, 280);
                           const msgTs = msg.entry_ts ?? msg.message_created_at ?? msg.updated_at;
                           const turnNo = displayTurnNo(msg);
                           const canNavigate = hitRoute(msg) !== null;
