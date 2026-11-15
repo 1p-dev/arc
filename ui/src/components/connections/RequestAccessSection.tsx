@@ -1,9 +1,10 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useId, useMemo, useState } from "react";
 import { Send } from "lucide-react";
 import { toast } from "sonner";
 
 import { AskForAccessForm } from "@/components/connections/AskForAccessForm";
-import { ConnectionsEmpty, ConnectionsSection } from "@/components/connections/ConnectionsSection";
+import { SectionCount } from "@/components/SectionHeader";
+import { ConnectionsEmpty, ConnectionsList, ConnectionsSection } from "@/components/connections/ConnectionsSection";
 import { OutgoingRequestRow } from "@/components/connections/OutgoingRequestRow";
 import { isIncomingRequest } from "@/components/connections/tabs";
 import {
@@ -89,6 +90,7 @@ export function RequestAccessSection({
    */
   const importProjectId = project?.enabled ? project.requireProjectId() : null;
   const now = useNow(15_000).getTime();
+  const headingId = useId();
   const [url, setUrl] = useState("");
   const [label, setLabel] = useState("");
   const [asking, setAsking] = useState(false);
@@ -262,8 +264,10 @@ export function RequestAccessSection({
 
   return (
     <ConnectionsSection
+      headingId={headingId}
       title="Agents you have asked for"
-      description="Paste a link someone sent you. Player One gives you a code to copy and send to them, in a message only they will read. They paste it in on their side, and the agent arrives here by itself. A link that leads anywhere but their installation cannot finish, because only the person you sent the code to can enter it."
+      count={outgoing.length > 0 ? <SectionCount value={outgoing.length} label="waiting" /> : undefined}
+      description="Paste a pairing link someone sent you. Player One gives you a code to send them, in a message only they will read. They paste it in on their side, and the agent arrives here by itself. A link that leads anywhere but their installation cannot finish, because only the person you sent the code to can enter it."
     >
       <AskForAccessForm
         url={url}
@@ -293,7 +297,7 @@ export function RequestAccessSection({
           Paste a link above and ask. The request waits here, with its code, until the other person approves it.
         </ConnectionsEmpty>
       ) : (
-        <ul className="space-y-2">
+        <ConnectionsList label="Agents you have asked for">
           {outgoing.map((row) => {
             // The installation that was ASKED. A request we started names no
             // publication and no peer until the other side has proved itself,
@@ -303,22 +307,22 @@ export function RequestAccessSection({
             const hostPeerId = counterpartPeerId(row, publication);
             const peer = peerById.get(hostPeerId);
             return (
-            <OutgoingRequestRow
-              key={row.requestId}
-              row={row}
-              hostName={peerName(peer, peerHostById.get(hostPeerId) ?? hostOfOrigin(row.askedOrigin))}
-              publication={publication}
-              now={now}
-              askedUrl={askedUrls[row.requestId] ?? row.askedOrigin}
-              shown={codes[row.requestId]}
-              warning={warnings[row.requestId]}
-              busy={busyId === row.requestId}
-              onReveal={() => void revealCode(row.requestId)}
-              onPoll={() => void poll(row.requestId)}
-            />
+              <OutgoingRequestRow
+                key={row.requestId}
+                row={row}
+                hostName={peerName(peer, peerHostById.get(hostPeerId) ?? hostOfOrigin(row.askedOrigin))}
+                publication={publication}
+                now={now}
+                askedUrl={askedUrls[row.requestId] ?? row.askedOrigin}
+                shown={codes[row.requestId]}
+                warning={warnings[row.requestId]}
+                busy={busyId === row.requestId}
+                onReveal={() => void revealCode(row.requestId)}
+                onPoll={() => void poll(row.requestId)}
+              />
             );
           })}
-        </ul>
+        </ConnectionsList>
       )}
     </ConnectionsSection>
   );

@@ -1,14 +1,16 @@
-import { useMemo, useState, type ReactNode } from "react";
-import { Globe } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { AlertTriangle, Globe } from "lucide-react";
 
+import { SharingStateBadge } from "@/components/connections/ConnectionsSection";
 import { RowAction } from "@/components/connections/RowAction";
+import { Notice, NoticeText } from "@/components/ui/notice";
 import { useGateway } from "@/gateway/hooks";
 import { createShare } from "@/gateway/sharesApi";
-import { isSharedPublication, publicationName, type A2aPublicationRow } from "@/lib/a2a-connections";
+import { publicationName, type A2aPublicationRow } from "@/lib/a2a-connections";
 import { useAgentList } from "@/monitors/hooks";
 
 import { NO_LIMITS, OpenLinkLimitsForm, type OpenLinkLimits } from "./OpenLinkLimitsForm";
-import { openLinkEligibility } from "./openLinkEligibility";
+import { SHARING_ROW_ACTIONS_CLASS, SHARING_ROW_CLASS } from "./sharing-page-classes";
 
 /**
  * Open to anyone: a public link for a sandboxed agent that has none yet, made
@@ -29,16 +31,13 @@ import { openLinkEligibility } from "./openLinkEligibility";
  * be shared"). The limits are asked first, every one off unless the operator
  * says otherwise.
  */
-export function PublicLinkMaker({
-  publications,
-  linkedPublicationIds,
+export function PublicLinkCandidates({
+  candidates,
   faceOf,
   onOpened,
   onChanged,
 }: {
-  publications: A2aPublicationRow[];
-  /** Publications that already have a public link: not offered again. */
-  linkedPublicationIds: ReadonlySet<string>;
+  candidates: A2aPublicationRow[];
   faceOf: (publicationId: string) => ReactNode;
   onOpened: (opened: { shareId: string; link: string; name: string }) => void;
   onChanged: () => Promise<void>;
@@ -47,18 +46,8 @@ export function PublicLinkMaker({
   const roster = useAgentList();
   const [opening, setOpening] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ publicationId: string; sentence: string } | null>(null);
   const [limits, setLimits] = useState<OpenLinkLimits>(NO_LIMITS);
-
-  const candidates = useMemo(
-    () =>
-      publications
-        .filter((row) => isSharedPublication(row) && !linkedPublicationIds.has(row.publicationId))
-        .filter((row) => openLinkEligibility(roster, row.hostAgentId).allowed),
-    [publications, linkedPublicationIds, roster],
-  );
-
-  if (candidates.length === 0) return null;
 
   const create = async (row: A2aPublicationRow) => {
     setBusyId(row.publicationId);
@@ -73,40 +62,39 @@ export function PublicLinkMaker({
       await onChanged();
     } catch (error) {
       // The runtime's refusal, in the page's own words, kept on screen.
-      setFailure(error instanceof Error ? error.message : String(error));
+      setFailure({ publicationId: row.publicationId, sentence: error instanceof Error ? error.message : String(error) });
     } finally {
       setBusyId(null);
     }
   };
 
   return (
-    <div className="space-y-2" data-a2a-open-maker="true">
-      <p className="text-xs text-muted-foreground">
-        A public link lets anyone talk to a sandboxed agent, with no pairing and no approval of each visitor. Only
-        sandboxed agents you already publish are offered.
-      </p>
-      <ul className="space-y-2">
-        {candidates.map((row) => (
-          <li
-            key={row.publicationId}
-            className="space-y-2 rounded-lg border border-border bg-card p-3"
-            data-a2a-open-candidate={row.publicationId}
-          >
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-2.5">
-                {faceOf(row.publicationId)}
-                <p className="truncate text-sm font-medium text-foreground">{publicationName(row, roster)}</p>
+    <>
+      {candidates.map((row) => (
+        <li key={row.publicationId} className={SHARING_ROW_CLASS} data-a2a-open-candidate={row.publicationId}>
+          <div className="flex min-w-0 items-start gap-3">
+            {faceOf(row.publicationId)}
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <p className="min-w-0 break-words text-sm font-semibold text-foreground">{publicationName(row, roster)}</p>
+                <SharingStateBadge tone="neutral">No public link</SharingStateBadge>
               </div>
-              <RowAction
-                icon={Globe}
-                disabled={busyId === row.publicationId}
-                aria-expanded={opening === row.publicationId}
-                onClick={() => setOpening((current) => (current === row.publicationId ? null : row.publicationId))}
-              >
-                Open to anyone
-              </RowAction>
+              <p className="text-xs text-muted-foreground">Sandboxed and published on Pairing, so it can be opened to anyone.</p>
             </div>
-            {opening === row.publicationId ? (
+          </div>
+          <div className={SHARING_ROW_ACTIONS_CLASS}>
+            <RowAction
+              icon={Globe}
+              className="col-span-2 sm:col-span-1"
+              disabled={busyId === row.publicationId}
+              aria-expanded={opening === row.publicationId}
+              onClick={() => setOpening((current) => (current === row.publicationId ? null : row.publicationId))}
+            >
+              Open to anyone
+            </RowAction>
+          </div>
+          {opening === row.publicationId ? (
+            <div className="min-w-0 border-t border-border pt-4 lg:col-span-2">
               <OpenLinkLimitsForm
                 value={limits}
                 onChange={setLimits}
@@ -114,20 +102,23 @@ export function PublicLinkMaker({
                 submitLabel="Open the link"
                 busy={busyId === row.publicationId}
               >
-                <p className="text-[11px] text-muted-foreground">
-                  Anyone with the address can talk to this agent. Nobody asks you first, and you will not know who
-                  they are.
-                </p>
+                <Notice tone="warning" accent>
+                  <AlertTriangle aria-hidden="true" />
+                  <NoticeText>
+                    Anyone with the address can talk to this agent. Nobody asks you first, and you will not know who
+                    they are.
+                  </NoticeText>
+                </Notice>
               </OpenLinkLimitsForm>
-            ) : null}
-          </li>
-        ))}
-      </ul>
-      {failure ? (
-        <p role="alert" className="text-xs text-destructive">
-          {failure}
-        </p>
-      ) : null}
-    </div>
+            </div>
+          ) : null}
+          {failure?.publicationId === row.publicationId ? (
+            <p role="alert" className="text-xs text-destructive lg:col-span-2">
+              {failure.sentence}
+            </p>
+          ) : null}
+        </li>
+      ))}
+    </>
   );
 }

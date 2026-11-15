@@ -10,6 +10,8 @@ import {
 } from "@/lib/a2a-open";
 import { Notice, NoticeText } from "@/components/ui/notice";
 
+import { SHARING_HINT_CLASS, SHARING_INPUT_CLASS, SHARING_LABEL_CLASS } from "./sharing-page-classes";
+
 /**
  * The three questions an operator is asked before a link is opened, and the
  * same three when they change a live one.
@@ -77,18 +79,20 @@ export function OpenLinkLimitsForm({
   onSubmit: () => void;
   submitLabel: string;
   busy: boolean;
-  /** Anything the caller wants between the summary and the button. */
+  /** Anything the caller wants said first, above the three questions: the public form's warning. */
   children?: React.ReactNode;
 }) {
   const baseId = useId();
   const summary = describeA2aOpenBusinessLimits(value as A2aOpenBusinessCaps);
 
   return (
-    <div className="space-y-3">
-      <div className="grid gap-2 sm:grid-cols-3">
+    <div className="space-y-4">
+      {children}
+
+      <div className="grid gap-4 sm:grid-cols-3">
         {QUESTIONS.map((question) => (
-          <div key={question.key} className="space-y-1">
-            <Label htmlFor={`${baseId}-${question.key}`} className="text-[11px] font-medium text-foreground">
+          <div key={question.key} className="space-y-1.5">
+            <Label htmlFor={`${baseId}-${question.key}`} className={SHARING_LABEL_CLASS}>
               {question.label}
             </Label>
             <Input
@@ -101,9 +105,9 @@ export function OpenLinkLimitsForm({
               placeholder="No limit"
               aria-describedby={`${baseId}-${question.key}-hint`}
               disabled={busy}
-              className="h-11 w-full text-xs sm:h-8"
+              className={SHARING_INPUT_CLASS}
             />
-            <p id={`${baseId}-${question.key}-hint`} className="text-[11px] text-muted-foreground">
+            <p id={`${baseId}-${question.key}-hint`} className={SHARING_HINT_CLASS}>
               {question.hint}
             </p>
           </div>
@@ -121,8 +125,6 @@ export function OpenLinkLimitsForm({
         {summary.off.length > 0 ? <NoticeText className="text-muted-foreground">Off: {summary.off.join("; ")}.</NoticeText> : null}
         <NoticeText className="text-muted-foreground">{A2A_OPEN_GUARDS_BEFORE_OPENING}</NoticeText>
       </Notice>
-
-      {children}
 
       <div className="flex justify-end">
         <RowAction primary busy={busy} disabled={busy} onClick={onSubmit}>

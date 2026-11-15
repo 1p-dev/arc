@@ -11,9 +11,10 @@ import {
   describeA2aOpenBusinessLimits,
 } from "@/lib/a2a-open";
 import { a2aRefusalSentence } from "@/lib/a2a-refusals";
-import { cn } from "@/lib/utils";
 
+import { SharingStateBadge } from "./ConnectionsSection";
 import { OpenLinkLimitsForm, type OpenLinkLimits } from "./OpenLinkLimitsForm";
+import { SHARING_ROW_ACTIONS_CLASS, SHARING_ROW_CLASS } from "./sharing-page-classes";
 
 /**
  * One public link, with everything an operator needs to judge it: a share of
@@ -75,122 +76,131 @@ export function OpenLinkCard({
   const lastRefusal = a2aOpenDenialSentence(row.counters.lastRefusalReason);
   const live = row.state === "open";
 
+  const stateTone = live ? "success" : row.suspensionReason === "not_sandboxed" ? "warning" : "neutral";
+
   return (
-    <li
-      className={cn(
-        "space-y-2 rounded-lg border border-border p-3",
-        live ? "bg-card" : "bg-muted/30",
-      )}
-      data-a2a-open={row.publicationId}
-    >
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="flex min-w-0 items-start gap-2.5">
-          {face}
-          <div className="min-w-0">
-            <p className="truncate text-sm font-medium text-foreground">{name}</p>
-            <p className="text-[11px] text-muted-foreground" data-a2a-open-state={row.state}>
-              {a2aOpenStateWords(row.state)}
-              {row.hasLink ? " · anyone with the address can talk to it" : " · no address exists yet"}
+    <li className={SHARING_ROW_CLASS} data-a2a-open={row.publicationId}>
+      <div className="flex min-w-0 items-start gap-3">
+        {face}
+        <div className="min-w-0 flex-1">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <p className="min-w-0 break-words text-sm font-semibold text-foreground">{name}</p>
+              <SharingStateBadge tone={stateTone} data-a2a-open-state={row.state}>
+                {a2aOpenStateWords(row.state)}
+              </SharingStateBadge>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {row.hasLink
+                ? "Anyone with the address can talk to it. Nobody asks you first."
+                : "No address exists yet."}
             </p>
           </div>
         </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-          {live ? (
-            <RowAction icon={PauseCircle} disabled={busy} onClick={onSuspend}>
-              Suspend
-            </RowAction>
-          ) : null}
-          {row.state === "suspended" ? (
-            // Disabled with its reason rather than hidden: a control that
-            // vanishes produces "where did it go". The reason is the suspension
-            // sentence under the row, in words, because a tooltip on a disabled
-            // control is unreachable by keyboard and absent on a phone.
-            <RowAction icon={PlayCircle} disabled={busy || !row.eligible} onClick={onResume}>
-              Resume
-            </RowAction>
-          ) : null}
-          {row.hasLink && onCopyLink ? (
-            <RowAction icon={Copy} disabled={busy} onClick={onCopyLink}>
-              Copy link
-            </RowAction>
-          ) : null}
-          {row.hasLink ? (
-            // What it costs is said by the confirmation, not by a tooltip.
-            <RowAction icon={RefreshCw} disabled={busy} onClick={onRotate}>
-              New address
-            </RowAction>
-          ) : null}
-          <RowAction icon={Sliders} disabled={busy} onClick={() => setEditing((open) => !open)} aria-expanded={editing}>
-            {editing ? "Done" : "Change limits"}
-          </RowAction>
-          <RowAction destructive icon={Trash2} disabled={busy} onClick={onClose}>
-            Close
-          </RowAction>
-        </div>
       </div>
 
-      {suspension ? (
-        <p className="text-[11px] text-foreground" data-a2a-open-suspension={row.suspensionReason}>
-          {suspension}
-        </p>
-      ) : null}
-      {!row.eligible && row.state !== "suspended" ? (
-        <p className="text-[11px] text-foreground" data-a2a-open-ineligible={row.publicationId}>
-          {notSandboxed}
-        </p>
-      ) : null}
-      {row.originAllowlistUnreadable ? (
-        <p className="text-[11px] text-destructive">
-          The list of websites allowed to use this could not be read, so the link is turning everyone away. Set it
-          again.
-        </p>
-      ) : null}
+      <div className={SHARING_ROW_ACTIONS_CLASS}>
+        {live ? (
+          <RowAction icon={PauseCircle} disabled={busy} onClick={onSuspend}>
+            Suspend
+          </RowAction>
+        ) : null}
+        {row.state === "suspended" ? (
+          // Disabled with its reason rather than hidden: a control that
+          // vanishes produces "where did it go". The reason is the suspension
+          // sentence in the row, in words, because a tooltip on a disabled
+          // control is unreachable by keyboard and absent on a phone.
+          <RowAction icon={PlayCircle} disabled={busy || !row.eligible} onClick={onResume}>
+            Resume
+          </RowAction>
+        ) : null}
+        {row.hasLink && onCopyLink ? (
+          <RowAction icon={Copy} disabled={busy} onClick={onCopyLink}>
+            Copy link
+          </RowAction>
+        ) : null}
+        {row.hasLink ? (
+          // What it costs is said by the confirmation, not by a tooltip.
+          <RowAction icon={RefreshCw} disabled={busy} onClick={onRotate}>
+            New address
+          </RowAction>
+        ) : null}
+        <RowAction icon={Sliders} disabled={busy} onClick={() => setEditing((open) => !open)} aria-expanded={editing}>
+          {editing ? "Done" : "Change limits"}
+        </RowAction>
+        <RowAction destructive icon={Trash2} disabled={busy} onClick={onClose}>
+          Close
+        </RowAction>
+      </div>
 
-      {/* The counters, and the last refusal worded. Window-scoped and not yet
-          reset by anything (`runtime/src/a2a/open/refusal-tally.ts`), so they
-          are labelled as a running total rather than as a rate. */}
-      <dl className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
-        <div className="flex gap-1">
-          <dt>Conversations</dt>
-          <dd className="font-medium text-foreground" data-a2a-open-counter="conversations">
-            {row.counters.conversations}
-          </dd>
-        </div>
-        <div className="flex gap-1">
-          <dt>Turns</dt>
-          <dd className="font-medium text-foreground" data-a2a-open-counter="turns">
-            {row.counters.turnsUsed}
-          </dd>
-        </div>
-        <div className="flex gap-1">
-          <dt>Turned away</dt>
-          <dd className="font-medium text-foreground" data-a2a-open-counter="refusals">
-            {row.counters.refusals}
-          </dd>
-        </div>
-      </dl>
-      {lastRefusal && row.counters.refusals > 0 ? (
-        <p className="text-[11px] text-muted-foreground">Last time, because {lastRefusal}.</p>
-      ) : null}
+      {/* The row's details run under its name across the whole row, so the
+          sentences are not squeezed beside a row of five buttons. */}
+      <div className="min-w-0 space-y-2 sm:pl-12 lg:col-span-2">
+        {suspension ? (
+          <p className="text-xs text-foreground" data-a2a-open-suspension={row.suspensionReason}>
+            {suspension}
+          </p>
+        ) : null}
+        {!row.eligible && row.state !== "suspended" ? (
+          <p className="text-xs text-foreground" data-a2a-open-ineligible={row.publicationId}>
+            {notSandboxed}
+          </p>
+        ) : null}
+        {row.originAllowlistUnreadable ? (
+          <p className="text-xs text-destructive">
+            The list of websites allowed to use this could not be read, so the link is turning everyone away. Set it
+            again.
+          </p>
+        ) : null}
 
-      <div className="text-[11px] text-muted-foreground">
-        <p className="text-foreground">
-          {summary.on.length > 0 ? `Limits you chose: ${summary.on.join("; ")}.` : "You chose no limits."}
-        </p>
-        {summary.off.length > 0 ? <p>Off: {summary.off.join("; ")}.</p> : null}
-        <p>{describeA2aOpenAlwaysOnGuards(row.caps)}</p>
+        {/* The counters, and the last refusal worded. Window-scoped and not yet
+            reset by anything (`runtime/src/a2a/open/refusal-tally.ts`), so they
+            are labelled as a running total rather than as a rate. */}
+        <dl className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          <div className="flex gap-1">
+            <dt>Conversations</dt>
+            <dd className="font-medium tabular-nums text-foreground" data-a2a-open-counter="conversations">
+              {row.counters.conversations}
+            </dd>
+          </div>
+          <div className="flex gap-1">
+            <dt>Turns</dt>
+            <dd className="font-medium tabular-nums text-foreground" data-a2a-open-counter="turns">
+              {row.counters.turnsUsed}
+            </dd>
+          </div>
+          <div className="flex gap-1">
+            <dt>Turned away</dt>
+            <dd className="font-medium tabular-nums text-foreground" data-a2a-open-counter="refusals">
+              {row.counters.refusals}
+            </dd>
+          </div>
+        </dl>
+        {lastRefusal && row.counters.refusals > 0 ? (
+          <p className="text-xs text-muted-foreground">Last time, because {lastRefusal}.</p>
+        ) : null}
+
+        <div className="space-y-0.5 text-xs text-muted-foreground">
+          <p className="text-foreground">
+            {summary.on.length > 0 ? `Limits you chose: ${summary.on.join("; ")}.` : "You chose no limits."}
+          </p>
+          {summary.off.length > 0 ? <p>Off: {summary.off.join("; ")}.</p> : null}
+          <p>{describeA2aOpenAlwaysOnGuards(row.caps)}</p>
+        </div>
       </div>
 
       {editing ? (
-        <OpenLinkLimitsForm
-          value={limits}
-          onChange={setLimits}
-          onSubmit={() => {
-            void onUpdateLimits(limits).then(() => setEditing(false));
-          }}
-          submitLabel="Save limits"
-          busy={busy}
-        />
+        <div className="min-w-0 border-t border-border pt-4 lg:col-span-2">
+          <OpenLinkLimitsForm
+            value={limits}
+            onChange={setLimits}
+            onSubmit={() => {
+              void onUpdateLimits(limits).then(() => setEditing(false));
+            }}
+            submitLabel="Save limits"
+            busy={busy}
+          />
+        </div>
       ) : null}
     </li>
   );

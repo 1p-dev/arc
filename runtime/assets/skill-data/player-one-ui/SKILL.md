@@ -73,7 +73,7 @@ Admin owns everything you configure or supervise about the installation. It is a
 
 | Entry | Route | What the user does here |
 |-------|-------|------------------------|
-| **Sharing** | `/admin/agent-sharing` | Everything this installation shares: files shared from a chat, public links to a sandboxed agent, chat invites, join requests to answer, shares joined, agents paired with other installations, and who has talked to your agents. The `ui-sharing` skill has it tab by tab. |
+| **Sharing** | `/admin/agent-sharing` | Everything this installation shares: files other agents work on with yours in a chat, public links to a sandboxed agent, chat invites, join requests to answer, shares joined, agents paired with other installations, and who has talked to your agents. The `ui-sharing` skill has it tab by tab. |
 | **MCP** | `/admin/mcp` | Connect a coding harness (Claude Code, Codex, Cursor, VS Code) to Player One in three steps: a key (create, paste or reissue), the harness with one prompt that has it set itself up or the lines by hand, and the watch line. What a harness can do sits in a closed panel. |
 | **Messaging** | `/admin/channels` | Messaging channels (Telegram, Slack, WhatsApp, email, Discord, Signal, iMessage, LINE, in-app). Connect or disconnect channels, test, route urgency tiers, see inbound / outbound activity. |
 | **Phone lines** | `/admin/phone-lines` | The telephone lines agents answer and call from: numbers, the model and webhook URLs to copy into the provider, Test, Edit and Remove, and the recent calls with Open chat and Hang up on a live one. A new line is registered by asking the assistant. |

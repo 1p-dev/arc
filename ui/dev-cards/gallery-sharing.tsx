@@ -186,7 +186,7 @@ const SHARES = [
       state: "open",
       hasLink: true,
       caps: { ...GUARDS, dailyAllowance: 400, turnsPerConversation: null, retentionDays: 30 },
-      counters: { conversations: 128, turnsUsed: 912, refusals: 3, lastRefusalReason: "daily_allowance" },
+      counters: { conversations: 128, turnsUsed: 912, refusals: 3, lastRefusalReason: "unknown_open_token" },
       originAllowlist: [],
       eligible: true,
       openedAtMs: NOW - 14 * DAY,

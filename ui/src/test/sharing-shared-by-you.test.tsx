@@ -80,7 +80,8 @@ describe("a files share on Shared by you", () => {
     await waitFor(() => expect(document.querySelector('[data-share-row="share_files"]')).not.toBeNull());
     const row = document.querySelector('[data-share-row="share_files"]') as HTMLElement;
     expect(row).toHaveTextContent("Contract review");
-    expect(row).toHaveTextContent("Files");
+    // Its kind is the section it is in, not a word on every row.
+    expect(screen.getByRole("region", { name: "Files" })).toContainElement(row);
     expect(row).toHaveTextContent("1 member");
     expect(row.querySelector('[data-share-document="Agreement.md"]')).not.toBeNull();
     expect(row.querySelector('[data-share-document="Notes.txt"]')).not.toBeNull();
@@ -173,7 +174,7 @@ describe("a chat invite on Shared by you", () => {
     renderWith(INVITE);
     await waitFor(() => expect(document.querySelector('[data-share-row="share_invite"]')).not.toBeNull());
     const row = document.querySelector('[data-share-row="share_invite"]') as HTMLElement;
-    expect(row).toHaveTextContent("Chat invite");
+    expect(screen.getByRole("region", { name: "Chat invites" })).toContainElement(row);
     expect(row).toHaveTextContent("1 of 3 joins used");
     expect(row).toHaveTextContent("Expires in 5 days");
     expect(within(row).getByRole("link", { name: /Open chat/ })).toBeInTheDocument();

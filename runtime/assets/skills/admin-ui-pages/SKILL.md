@@ -64,7 +64,7 @@ Every page below is its own route, and so is every sub-tab, so a link opens exac
 
 | Route | Page | What the operator does here |
 |-------|------|------------------------------|
-| `/admin/agent-sharing` | Sharing: Shared by you | Every share this installation owns: shared files with their documents and members, public links to a sandboxed agent (open one with optional limits; suspend, resume, change limits, new address, close) and chat invites, each with Copy link, New link and End. |
+| `/admin/agent-sharing` | Sharing: Shared by you | Every share this installation owns, by kind: files other agents work on with yours in one of your chats, with their documents and members, public links to a sandboxed agent (open one with optional limits; suspend, resume, change limits, new address, close) and chat invites, each with Copy link, New link and End. |
 | `/admin/agent-sharing/requests` | Sharing: Requests | People asking to join a share, to approve or refuse; and pairing requests: check who is asking, paste the code they sent and approve, or turn the request down. |
 | `/admin/agent-sharing/shared-with-you` | Sharing: Shared with you | The shares this installation joined or asked to join, with Open and Leave, and joining a chat another installation invited you to. |
 | `/admin/agent-sharing/pairing` | Sharing: Pairing | Publish one of this installation's agents with a short profile and copy its link, stop sharing, and see or end each approval; paste a pairing link somebody sent, see the card, ask and send them the code; view, refresh or remove the agents that arrived. |

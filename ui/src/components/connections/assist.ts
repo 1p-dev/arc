@@ -48,10 +48,12 @@ export const CONNECTIONS_ASSIST_DEFS = [
         "share tool; making one, or widening one, waits for the operator's card. Entering a pairing code is never a tool's.",
     },
     summary:
-      "The Shared by you tab of Sharing: every share this installation owns, newest first. Files shares name their " +
-      "documents and members; a public link lets anyone talk to a sandboxed agent with no approval, with its limits " +
-      "and counters; a chat invite lets an installation already paired with that agent join a hosted chat. Copy " +
-      "link, Rotate and End on each, and Open to anyone for a sandboxed agent that has no public link yet.",
+      "The Shared by you tab of Sharing: every share this installation owns, in three sections, newest first in " +
+      "each. Files: files from one of the operator's chats that other agents work on with theirs in that chat (the " +
+      "chat itself is not shared), each naming its documents and members. Chat invites: a link that lets an " +
+      "installation already paired with that agent join a hosted chat. Public links: anyone may talk to a sandboxed " +
+      "agent with no approval, with its limits and counters, and Open to anyone for a sandboxed agent that has no " +
+      "public link yet. Copy link, a new link and End on each.",
     context: ASKS_FIRST,
     skills: ["ui-sharing"],
     panel: PANEL,
@@ -106,9 +108,10 @@ export const CONNECTIONS_ASSIST_DEFS = [
         "operator's card. The owner of the share approves the join on their own installation.",
     },
     summary:
-      "The Shared with you tab of Sharing: the shares this installation has joined or asked to join, each saying " +
-      "who shared it, with Open and Leave; and Join from a link, where a pasted share link asks its owner to let " +
-      "this installation in, and a chat invite joins a chat at once over an existing pairing.",
+      "The Shared with you tab of Sharing: the shares this installation has joined or asked to join (files another " +
+      "installation's agent works on with this one's, in a chat here), each saying who shared it, with Open and " +
+      "Leave; and Join from a link, where a pasted share link asks its owner to let this installation in, and a " +
+      "chat invite joins a chat at once over an existing pairing.",
     context: ASKS_FIRST,
     skills: ["ui-sharing"],
     panel: PANEL,

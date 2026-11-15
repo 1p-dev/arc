@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import type { A2aShareCard as A2aShareCardData } from "@/lib/a2a-connections";
 
 import { RowAction } from "./RowAction";
+import { SHARING_FORM_CLASS, SHARING_HINT_CLASS, SHARING_INPUT_CLASS, SHARING_LABEL_CLASS } from "./sharing-page-classes";
 
 /**
  * The paste box: a link somebody sent, the card behind it, and the ask.
@@ -45,9 +46,9 @@ export function AskForAccessForm({
   const empty = !url.trim();
 
   return (
-    <div className="space-y-2 rounded-lg border border-border bg-card p-3">
-      <div className="space-y-1">
-        <Label htmlFor={urlId} className="text-xs font-medium text-foreground">
+    <div className={SHARING_FORM_CLASS} data-a2a-ask-form="true">
+      <div className="space-y-1.5">
+        <Label htmlFor={urlId} className={SHARING_LABEL_CLASS}>
           Link they sent you
         </Label>
         <Input
@@ -59,20 +60,21 @@ export function AskForAccessForm({
           autoComplete="off"
           spellCheck={false}
           disabled={asking}
-          className="h-11 w-full text-xs sm:h-8"
+          className={SHARING_INPUT_CLASS}
         />
       </div>
 
       {/* THE CARD, BEFORE THE ASK. Present as an empty live region before it
           has anything to say, so a screen reader announces the card when it
           arrives rather than mounting silently with it. */}
-      <div role="status" aria-live="polite">
+      <div role="status" aria-live="polite" className="!mt-0">
         {previewing ? (
-          <p className="text-[11px] text-muted-foreground">Looking at that link…</p>
+          <p className={`${SHARING_HINT_CLASS} mt-4`}>Looking at that link…</p>
         ) : preview ? (
           <ShareCard
             card={preview}
             compact
+            className="mt-4 rounded-lg border-0 bg-muted p-3"
             footnote="Asking sends them a request. Nothing happens until somebody there approves it with a code you send them."
           />
         ) : null}
@@ -80,8 +82,8 @@ export function AskForAccessForm({
 
       {/* Its own line, like the link. Beside the buttons it was squeezed to a few
           characters whenever the assist panel was open, and its label wrapped. */}
-      <div className="space-y-1">
-        <Label htmlFor={labelId} className="text-xs font-medium text-foreground">
+      <div className="space-y-1.5 sm:max-w-md">
+        <Label htmlFor={labelId} className={SHARING_LABEL_CLASS}>
           Your name for them <span className="font-normal text-muted-foreground">(optional)</span>
         </Label>
         <Input
@@ -90,17 +92,24 @@ export function AskForAccessForm({
           onChange={(event) => onLabelChange(event.target.value)}
           placeholder="So you recognise them later"
           disabled={asking}
-          className="h-11 w-full text-xs sm:h-8"
+          className={SHARING_INPUT_CLASS}
         />
       </div>
 
-      <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+      <div className="grid grid-cols-2 gap-2 sm:flex sm:justify-end">
         {preview ? null : (
           <RowAction icon={Eye} busy={previewing} disabled={empty || previewing || asking} onClick={onLook}>
             Look at the link
           </RowAction>
         )}
-        <RowAction primary icon={Send} busy={asking} disabled={empty || asking} onClick={onAsk}>
+        <RowAction
+          primary
+          icon={Send}
+          className={preview ? "col-span-2 sm:col-span-1" : undefined}
+          busy={asking}
+          disabled={empty || asking}
+          onClick={onAsk}
+        >
           Ask for access
         </RowAction>
       </div>

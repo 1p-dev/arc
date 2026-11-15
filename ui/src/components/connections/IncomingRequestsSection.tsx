@@ -1,9 +1,15 @@
-import { useId, useMemo, useRef, useState } from "react";
-import { Check, Inbox, X } from "lucide-react";
+import { useId, useMemo, useState } from "react";
+import { Check, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { ShareCard } from "@/components/a2a/ShareCard";
-import { ConnectionsEmpty, ConnectionsSection } from "@/components/connections/ConnectionsSection";
+import { SectionCount } from "@/components/SectionHeader";
+import {
+  ConnectionsList,
+  ConnectionsSection,
+  SharingStateBadge,
+} from "@/components/connections/ConnectionsSection";
+import { refocusSection } from "@/components/connections/refocus-section";
 import { RowAction } from "@/components/connections/RowAction";
 import { isIncomingRequest } from "@/components/connections/tabs";
 import { useConfirmDialog, type ConfirmQuestion } from "@/components/connections/useConfirmDialog";
@@ -26,7 +32,8 @@ import {
 } from "@/lib/a2a-connections";
 import { formatLocalInstant, formatTimeUntil } from "@/lib/duration";
 import { useAgentList } from "@/monitors/hooks";
-import { NoticeTitle, noticeClassName } from "@/components/ui/notice";
+
+import { SHARING_HINT_CLASS, SHARING_INPUT_CLASS, SHARING_LABEL_CLASS } from "./sharing-page-classes";
 
 /**
  * Requests waiting on a person here: the approve half of pairing.
@@ -52,8 +59,8 @@ import { NoticeTitle, noticeClassName } from "@/components/ui/notice";
  * used in every language, and a UI that branched on "expired" would work in one
  * of them (`AGENTS.md`, never gate behaviour on English).
  *
- * The only block on its tab, so its heading is for screen readers and for
- * focus: the page header already says Requests.
+ * Shown only while somebody is waiting; the Requests tab says what it is for
+ * when nobody is.
  */
 export function IncomingRequestsSection({
   requests,
@@ -70,37 +77,37 @@ export function IncomingRequestsSection({
 }) {
   const incoming = useMemo(() => requests.filter(isIncomingRequest), [requests]);
   const { confirm, dialog } = useConfirmDialog();
-  const heading = useRef<HTMLHeadingElement>(null);
+  const headingId = useId();
 
   // An answered request leaves the list and takes the focused control with it.
   const answered = async () => {
     await onChanged();
-    heading.current?.focus();
+    refocusSection(headingId);
   };
 
+  if (incoming.length === 0) return <>{dialog}</>;
+
   return (
-    <ConnectionsSection title="Waiting for you" headingHidden headingRef={heading}>
-      {incoming.length === 0 ? (
-        <ConnectionsEmpty icon={Inbox} title="Nothing is waiting for you">
-          When somebody opens a link you sent them and asks for access, their request appears here. They send you a
-          code, and you paste it in to let them in.
-        </ConnectionsEmpty>
-      ) : (
-        <ul className="space-y-2">
-          {incoming.map((row) => (
-            <IncomingRequestRow
-              key={row.requestId}
-              row={row}
-              peer={peerById.get(row.granteePeerId)}
-              host={peerHostById.get(row.granteePeerId)}
-              publication={publicationById.get(row.publicationId)}
-              confirm={confirm}
-              onChanged={onChanged}
-              onAnswered={answered}
-            />
-          ))}
-        </ul>
-      )}
+    <ConnectionsSection
+      headingId={headingId}
+      title="Pairing requests"
+      count={<SectionCount value={incoming.length} label="waiting" />}
+      description="Somebody opened a pairing link you sent and asked for the agent. They send you a code in a message: paste it here and approve, or turn the request down. Only you can let them in."
+    >
+      <ConnectionsList label="Pairing requests waiting for you">
+        {incoming.map((row) => (
+          <IncomingRequestRow
+            key={row.requestId}
+            row={row}
+            peer={peerById.get(row.granteePeerId)}
+            host={peerHostById.get(row.granteePeerId)}
+            publication={publicationById.get(row.publicationId)}
+            confirm={confirm}
+            onChanged={onChanged}
+            onAnswered={answered}
+          />
+        ))}
+      </ConnectionsList>
       {dialog}
     </ConnectionsSection>
   );
@@ -176,41 +183,51 @@ function IncomingRequestRow({
   };
 
   return (
-    <li className={noticeClassName({ tone: "warning", accent: true })} data-a2a-request={row.requestId}>
-      <NoticeTitle>{who} wants this agent</NoticeTitle>
-      {/* WHAT THEY WILL GET, as the card they were shown when they opened the
-          link. The same component the publish preview drew, so an operator
-          approving somebody is looking at what that person is looking at.
-          The agent they are asking for is OURS, so it wears its own face and
-          the name the roster gives it, with the name they were shown beside
-          it when that is a different one. */}
-      <ShareCard
-        card={{ ...publicationCard(publication), displayName: what }}
-        agent={ownPublicationAgent(publication, roster)}
-        direction="export"
-        compact
-        className="mt-1.5"
-        footnote={sharedAsWords(publication, what)}
-      />
-      <p className="mt-1.5 text-[11px] text-muted-foreground">{directionWords(row.direction).sentence}</p>
-      <p className="text-[11px] text-muted-foreground" title={formatLocalInstant(row.expiresAtMs)}>
-        {remaining ? `Their code is good for another ${remaining}` : "Their code has run out"}
-        {` · ${attemptsLeftWords(row)}`}
-      </p>
-      {/* WHAT ELSE APPROVING DOES, said before they press it. A grant lets this
-          installation send later messages in those conversations back to the
-          other one, and that needs an address the other side gave in its signed
-          request. The person is told which address, or that there is none and
-          what that costs, because "approve" should not quietly also mean
-          "and you may call us". */}
-      <p className="text-[11px] text-muted-foreground">
-        {row.returnOrigin
-          ? `Approving also lets this installation send later messages in those conversations back to ${row.returnOrigin}.`
-          : "They gave no address to reply to, so this installation will not be able to send them anything after a conversation goes quiet. They can still start one and get answers."}
-      </p>
-      <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-end">
-        <div className="min-w-0 flex-1 space-y-1">
-          <Label htmlFor={inputId} className="text-xs font-medium text-foreground">
+    <li
+      className="grid gap-5 px-4 py-5 first:rounded-t-xl last:rounded-b-xl sm:px-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] lg:gap-8"
+      data-a2a-request={row.requestId}
+    >
+      <div className="min-w-0 space-y-3">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <h3 className="min-w-0 break-words text-sm font-semibold text-foreground">{who} wants this agent</h3>
+          <SharingStateBadge tone={remaining ? "warning" : "neutral"}>{remaining ? "Waiting for you" : "Code run out"}</SharingStateBadge>
+        </div>
+        {/* WHAT THEY WILL GET, as the card they were shown when they opened the
+            link. The same component the publish preview drew, so an operator
+            approving somebody is looking at what that person is looking at.
+            The agent they are asking for is OURS, so it wears its own face and
+            the name the roster gives it, with the name they were shown beside
+            it when that is a different one. */}
+        <ShareCard
+          card={{ ...publicationCard(publication), displayName: what }}
+          agent={ownPublicationAgent(publication, roster)}
+          direction="export"
+          compact
+          className="rounded-lg border-0 bg-muted p-3"
+          footnote={sharedAsWords(publication, what)}
+        />
+        <div className="space-y-1 text-xs text-muted-foreground">
+          <p>{directionWords(row.direction).sentence}</p>
+          <p title={formatLocalInstant(row.expiresAtMs)}>
+            {remaining ? `Their code is good for another ${remaining}` : "Their code has run out"}
+            {` · ${attemptsLeftWords(row)}`}
+          </p>
+          {/* WHAT ELSE APPROVING DOES, said before they press it. A grant lets
+              this installation send later messages in those conversations back
+              to the other one, and that needs an address the other side gave
+              in its signed request. The person is told which address, or that
+              there is none and what that costs, because "approve" should not
+              quietly also mean "and you may call us". */}
+          <p>
+            {row.returnOrigin
+              ? `Approving also lets this installation send later messages in those conversations back to ${row.returnOrigin}.`
+              : "They gave no address to reply to, so this installation will not be able to send them anything after a conversation goes quiet. They can still start one and get answers."}
+          </p>
+        </div>
+      </div>
+      <div className="min-w-0 space-y-3 lg:pt-7">
+        <div className="space-y-1.5">
+          <Label htmlFor={inputId} className={SHARING_LABEL_CLASS}>
             Code they sent you
           </Label>
           <Input
@@ -225,24 +242,26 @@ function IncomingRequestRow({
             disabled={busy !== null}
             aria-describedby={refusal ? `${hintId} ${errorId}` : hintId}
             aria-invalid={refusal !== null}
-            className="h-11 w-full font-mono text-sm sm:h-8"
+            className={`${SHARING_INPUT_CLASS} font-mono`}
           />
-          <p id={hintId} className="text-[11px] text-muted-foreground">
+          <p id={hintId} className={SHARING_HINT_CLASS}>
             Paste it as it came. Spaces, hyphens and capitals do not matter.
           </p>
         </div>
-        <RowAction primary icon={Check} busy={busy === "approve"} disabled={busy !== null} onClick={() => void approve()}>
-          Approve
-        </RowAction>
-        <RowAction destructive icon={X} busy={busy === "reject"} disabled={busy !== null} onClick={() => void reject()}>
-          Turn down
-        </RowAction>
+        {refusal ? (
+          <p id={errorId} role="alert" className="text-xs text-destructive">
+            {refusal}
+          </p>
+        ) : null}
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:justify-end">
+          <RowAction destructive icon={X} busy={busy === "reject"} disabled={busy !== null} onClick={() => void reject()}>
+            Turn down
+          </RowAction>
+          <RowAction primary icon={Check} busy={busy === "approve"} disabled={busy !== null} onClick={() => void approve()}>
+            Approve
+          </RowAction>
+        </div>
       </div>
-      {refusal ? (
-        <p id={errorId} role="alert" className="mt-2 text-xs text-destructive">
-          {refusal}
-        </p>
-      ) : null}
     </li>
   );
 }

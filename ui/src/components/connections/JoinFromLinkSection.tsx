@@ -14,9 +14,14 @@ import { useAgentList } from "@/monitors/hooks";
 
 import { ConnectionsSection } from "./ConnectionsSection";
 import { RowAction } from "./RowAction";
+import {
+  SHARING_FORM_CLASS,
+  SHARING_HINT_CLASS,
+  SHARING_INPUT_CLASS,
+  SHARING_LABEL_CLASS,
+  SHARING_SELECT_CLASS,
+} from "./sharing-page-classes";
 
-const SELECT_CLASS =
-  "h-11 min-w-0 max-w-full rounded-full border border-border bg-card px-3 text-xs focus:outline-none focus:ring-1 focus:ring-ring sm:h-8";
 
 /**
  * Join from a link: one paste box for every kind of share link another
@@ -34,8 +39,10 @@ export function JoinFromLinkSection({ onChanged }: { onChanged: () => Promise<vo
   const gateway = useGateway();
   const navigate = useNavigate();
   const roster = useAgentList();
+  const headingId = useId();
   const linkId = useId();
   const agentId = useId();
+  const agentHintId = useId();
   const [link, setLink] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
   const [joining, setJoining] = useState(false);
@@ -84,12 +91,13 @@ export function JoinFromLinkSection({ onChanged }: { onChanged: () => Promise<vo
 
   return (
     <ConnectionsSection
+      headingId={headingId}
       title="Join from a link"
-      description="Paste a link another installation sent you: a shared set of files, or an invite to a chat with an agent you are already connected to."
+      description="Paste a link another installation sent you: files their agent and yours will work on together, or an invite into a chat with an agent you are already paired with."
     >
-      <div className="space-y-2 rounded-lg border border-border bg-card p-3">
-        <div className="space-y-1">
-          <Label htmlFor={linkId} className="text-xs font-medium text-foreground">
+      <div className={SHARING_FORM_CLASS}>
+        <div className="space-y-1.5">
+          <Label htmlFor={linkId} className={SHARING_LABEL_CLASS}>
             Link
           </Label>
           <Input
@@ -100,20 +108,21 @@ export function JoinFromLinkSection({ onChanged }: { onChanged: () => Promise<vo
             autoComplete="off"
             spellCheck={false}
             disabled={joining}
-            className="h-11 w-full text-xs sm:h-8"
+            className={SHARING_INPUT_CLASS}
           />
         </div>
         {local.length > 1 ? (
-          <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <label htmlFor={agentId} className="shrink-0">
-              Shared files go to:
+          <div className="space-y-1.5">
+            <label htmlFor={agentId} className={SHARING_LABEL_CLASS}>
+              Shared files go to
             </label>
             <select
               id={agentId}
               value={holder}
               onChange={(event) => setPicked(event.target.value)}
               disabled={joining}
-              className={SELECT_CLASS}
+              aria-describedby={agentHintId}
+              className={`${SHARING_SELECT_CLASS} block w-full sm:w-72`}
             >
               {local.map((agent) => (
                 <option key={agent.id} value={agent.id}>
@@ -121,6 +130,9 @@ export function JoinFromLinkSection({ onChanged }: { onChanged: () => Promise<vo
                 </option>
               ))}
             </select>
+            <p id={agentHintId} className={SHARING_HINT_CLASS}>
+              The agent here that keeps the files and works on them. A chat invite ignores it.
+            </p>
           </div>
         ) : null}
         {refused ? (
@@ -128,15 +140,23 @@ export function JoinFromLinkSection({ onChanged }: { onChanged: () => Promise<vo
             <NoticeText>{refused}</NoticeText>
           </Notice>
         ) : null}
-        <div role="status">
+        {/* No margin of its own, so the empty region takes no room. */}
+        <div role="status" className="!mt-0">
           {waiting ? (
-            <Notice tone="info" accent>
+            <Notice tone="info" accent className="mt-4">
               <NoticeText>{waiting}</NoticeText>
             </Notice>
           ) : null}
         </div>
         <div className="flex justify-end">
-          <RowAction primary icon={LogIn} busy={joining} disabled={empty || joining} onClick={() => void join()}>
+          <RowAction
+            primary
+            icon={LogIn}
+            className="w-full sm:w-auto"
+            busy={joining}
+            disabled={empty || joining}
+            onClick={() => void join()}
+          >
             Join
           </RowAction>
         </div>

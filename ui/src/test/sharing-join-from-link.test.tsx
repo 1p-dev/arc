@@ -100,7 +100,7 @@ describe("Join from a link", () => {
     renderTab();
     await screen.findByRole("button", { name: "Join" });
     // Only agents that run here are offered, the default first chosen.
-    const picker = screen.getByLabelText("Shared files go to:") as HTMLSelectElement;
+    const picker = screen.getByLabelText("Shared files go to") as HTMLSelectElement;
     expect([...picker.options].map((option) => option.value)).toEqual(["main", "writer"]);
     expect(picker.value).toBe("main");
     fireEvent.change(picker, { target: { value: "writer" } });

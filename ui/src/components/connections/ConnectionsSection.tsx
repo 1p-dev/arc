@@ -1,100 +1,163 @@
-import { useId, type ReactNode, type Ref } from "react";
-import { Loader2, type LucideIcon } from "lucide-react";
+import type { ReactNode } from "react";
+import type { LucideIcon } from "lucide-react";
 
 import { EmptyState } from "@/components/EmptyState";
+import { SECTION_LIST_CLASS, SectionHeader } from "@/components/SectionHeader";
+import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
-import { noticeClassName } from "@/components/ui/notice";
+
+import { SHARING_SECTION_CLASS, SHARING_TAB_CLASS } from "./sharing-page-classes";
 
 /**
- * One block of the Connections page: a heading, a line saying what it is for,
- * and its rows.
+ * One block of the Sharing page: the house section header (a real heading,
+ * a short count beside it, one line under it; dev-skills ui-design), then its
+ * rows or its form.
  *
- * Shared so the blocks cannot drift apart in spacing or in how they are named
- * to a screen reader -- the heading is the section's accessible name through
- * `aria-labelledby`, which is a relationship each block would otherwise have to
- * remember to build for itself.
- *
- * A tab with a single block passes `headingHidden`: the page header already
- * names the tab, and the same words twice in a row is noise. The heading stays
- * in the tree, so the region keeps its name and a block can still send focus to
- * it.
- *
- * THE HEADING TAKES FOCUS. When a row's own control removes the row -- a request
- * approved, a link closed -- the focused element is gone and a keyboard or
- * screen-reader user is dropped at the top of the document. The block sends
- * focus to its heading instead (`headingRef`), which is where the person was.
+ * The heading is the section's accessible name through `aria-labelledby`, so
+ * a screen reader can reach each block by name, and it is where focus goes
+ * when a row's own control removes the row (`refocusSection`): a request
+ * answered or a link closed takes the focused button with it, and a keyboard
+ * user would otherwise land at the top of the document.
  */
 export function ConnectionsSection({
+  headingId,
   title,
+  count,
   description,
   actions,
-  headingHidden = false,
-  headingRef,
   className,
   children,
+  ...rest
 }: {
+  /** From the caller's `useId`, so it can send focus back here. */
+  headingId: string;
   title: string;
-  description?: string;
+  count?: ReactNode;
+  description?: ReactNode;
   actions?: ReactNode;
-  headingHidden?: boolean;
-  headingRef?: Ref<HTMLHeadingElement>;
   className?: string;
   children: ReactNode;
-}) {
-  const headingId = useId();
+} & Record<`data-${string}`, string | undefined>) {
   return (
-    <section aria-labelledby={headingId} className={cn("space-y-3", className)}>
-      <div className={cn("flex items-start justify-between gap-3", headingHidden && !actions && "sr-only")}>
-        <div className={cn("min-w-0", headingHidden && "sr-only")}>
-          <h2
-            id={headingId}
-            ref={headingRef}
-            tabIndex={-1}
-            className="text-sm font-semibold text-foreground outline-none focus-visible:underline"
-          >
-            {title}
-          </h2>
-          {description ? <p className="mt-0.5 text-xs text-muted-foreground">{description}</p> : null}
-        </div>
-        {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
-      </div>
+    <section aria-labelledby={headingId} className={cn(SHARING_SECTION_CLASS, className)} {...rest}>
+      <SectionHeader headingId={headingId} title={title} count={count} description={description} actions={actions} />
       {children}
     </section>
   );
 }
 
+/** A section's rows: one surface with a hairline between them (ui-surfaces). */
+export function ConnectionsList({
+  label,
+  className,
+  children,
+}: {
+  /** What the list is, for a screen reader; the section heading names the block. */
+  label?: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <ul className={cn(SECTION_LIST_CLASS, className)} aria-label={label}>
+      {children}
+    </ul>
+  );
+}
+
 /**
- * The house empty state, saying what to do next rather than only what is absent.
- *
- * Boxed, unlike the bare `EmptyState`, because every block here is a list of
- * bordered rows and an unboxed one made the block look unfinished beside its
- * neighbours.
+ * The house empty state, saying what the block is for and what to do next
+ * rather than only what is absent.
  */
 export function ConnectionsEmpty({
   icon,
   title,
   children,
   action,
+  size = "md",
 }: {
   icon: LucideIcon;
   title: string;
   /** What the person can do about it. */
   children?: ReactNode;
   action?: ReactNode;
+  /** `lg` when the whole tab is empty. */
+  size?: "md" | "lg";
 }) {
+  return <EmptyState icon={icon} title={title} description={children} action={action} size={size} />;
+}
+
+export type SharingTone = "success" | "info" | "warning" | "danger" | "neutral";
+
+/** Opaque tints of the status tones, so the badge's words never sit on a see-through fill (ui-tokens). */
+const TONE_CLASSES: Record<SharingTone, string> = {
+  success:
+    "bg-[color-mix(in_srgb,hsl(var(--tone-success))_14%,hsl(var(--card)))] text-[hsl(var(--tone-success-fg))]",
+  info: "bg-[color-mix(in_srgb,hsl(var(--tone-info))_14%,hsl(var(--card)))] text-[hsl(var(--tone-info-fg))]",
+  warning:
+    "bg-[color-mix(in_srgb,hsl(var(--tone-warning))_16%,hsl(var(--card)))] text-[hsl(var(--tone-warning-fg))]",
+  danger: "bg-[color-mix(in_srgb,hsl(var(--tone-danger))_14%,hsl(var(--card)))] text-[hsl(var(--tone-danger-fg))]",
+  neutral: "bg-[color-mix(in_srgb,hsl(var(--muted-foreground))_14%,hsl(var(--card)))] text-muted-foreground",
+};
+
+/** Where a share, link or approval stands, in words with a tone that carries meaning (a dot and the word). */
+export function SharingStateBadge({
+  tone,
+  children,
+  className,
+  ...rest
+}: {
+  tone: SharingTone;
+  children: ReactNode;
+  className?: string;
+} & Record<`data-${string}`, string | undefined>) {
   return (
-    <div className={noticeClassName({}, false)}>
-      <EmptyState icon={icon} title={title} description={children} action={action} className="py-6" />
-    </div>
+    <Badge
+      variant="outline"
+      className={cn("gap-1.5 whitespace-nowrap border-transparent font-medium", TONE_CLASSES[tone], className)}
+      {...rest}
+    >
+      <span className="h-1.5 w-1.5 rounded-full bg-current [corner-shape:round]" aria-hidden="true" />
+      {children}
+    </Badge>
   );
 }
 
-/** The first read is out. Said, because an empty state drawn meanwhile would be a lie. */
+/** A row's kind, for a share that has no face of its own (files, a chat invite). */
+export function SharingKindIcon({ icon: Icon }: { icon: LucideIcon }) {
+  return (
+    <span
+      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground [corner-shape:round]"
+      aria-hidden="true"
+    >
+      <Icon className="h-4 w-4" />
+    </span>
+  );
+}
+
+/** The first read is out and has taken 300 ms: the shape of what is coming (ui-design). */
 export function ConnectionsLoading() {
   return (
-    <div role="status" className="flex items-center gap-2 p-6 text-sm text-muted-foreground">
-      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-      Loading connections…
+    <div className={SHARING_TAB_CLASS} aria-busy="true" aria-label="Loading sharing" role="status">
+      {[3, 2].map((rows, section) => (
+        <div key={section} className={SHARING_SECTION_CLASS}>
+          <div className="space-y-2">
+            <Skeleton className="h-6 w-40 rounded-md" />
+            <Skeleton className="h-4 w-80 max-w-full rounded-md" />
+          </div>
+          <div className={SECTION_LIST_CLASS}>
+            {Array.from({ length: rows }, (_, row) => (
+              <div key={row} className="flex items-start gap-3 px-4 py-4 sm:px-5">
+                <Skeleton className="h-9 w-9 shrink-0 rounded-full" />
+                <div className="min-w-0 flex-1 space-y-2">
+                  <Skeleton className="h-4 w-48 max-w-full rounded-md" />
+                  <Skeleton className="h-3 w-72 max-w-full rounded-md" />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }

@@ -1,9 +1,15 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { BadgeCheck, ChevronLeft, ChevronRight, ExternalLink, Loader2, Pencil, Users } from "lucide-react";
+import { AlertCircle, BadgeCheck, ChevronLeft, ChevronRight, ExternalLink, Pencil, RefreshCw, SearchX, Users } from "lucide-react";
 import { toast } from "sonner";
 
-import { ConnectionsEmpty, ConnectionsSection } from "@/components/connections/ConnectionsSection";
+import { SECTION_LIST_CLASS, SectionCount } from "@/components/SectionHeader";
+import { SegmentedFilter } from "@/components/SegmentedFilter";
+import {
+  ConnectionsEmpty,
+  ConnectionsList,
+  ConnectionsSection,
+} from "@/components/connections/ConnectionsSection";
 import { ContactFace } from "@/components/contacts/ContactFace";
 import { ContactHandle } from "@/components/contacts/ContactHandle";
 import { RowAction } from "@/components/connections/RowAction";
@@ -34,7 +40,16 @@ import {
 } from "@/lib/remoteContacts";
 import { relativeTime } from "@/lib/relativeTime";
 import { useAgentList } from "@/monitors/hooks";
-import { Notice, NoticeText } from "@/components/ui/notice";
+import { Skeleton } from "@/components/ui/skeleton";
+import { LOADER_DELAY_MS, useDelayedTrue } from "@/hooks/useDelayedTrue";
+
+import {
+  SHARING_INPUT_CLASS,
+  SHARING_ROW_ACTIONS_CLASS,
+  SHARING_ROW_CLASS,
+  SHARING_ROW_FACE_CLASS,
+  SHARING_SELECT_CLASS,
+} from "./sharing-page-classes";
 
 /** Rows per page. One `contacts.list` call per page, which also answers the total. */
 export const PEOPLE_PAGE_SIZE = 25;
@@ -64,8 +79,17 @@ function connectionFilterFor(
   return undefined;
 }
 
-const SELECT_CLASS =
-  "h-11 min-w-0 rounded-full border border-border bg-card px-3 text-xs focus:outline-none focus:ring-1 focus:ring-ring sm:h-8";
+const KIND_OPTIONS = [
+  { value: "all", label: "All" },
+  { value: "agent", label: "Agents" },
+  { value: "person", label: "People" },
+] as const satisfies ReadonlyArray<{ value: KindFilter; label: string }>;
+
+const VERIFIED_OPTIONS = [
+  { value: "all", label: "Any" },
+  { value: "verified", label: "Verified" },
+  { value: "unverified", label: "Not verified" },
+] as const satisfies ReadonlyArray<{ value: VerifiedFilter; label: string }>;
 
 /**
  * People & agents: everybody who has reached one of this installation's agents
@@ -106,6 +130,7 @@ export function PeopleSection({
 }) {
   const gateway = useGateway();
   const roster = useAgentList();
+  const headingId = useId();
   const { query } = useHeaderSearch();
   const [kind, setKind] = useState<KindFilter>("all");
   const [connection, setConnection] = useState(ANY_CONNECTION);
@@ -246,25 +271,79 @@ export function PeopleSection({
   const filtered = query.trim() !== "" || kind !== "all" || connection !== ANY_CONNECTION || verified !== "all";
   const first = total === 0 ? 0 : page * PEOPLE_PAGE_SIZE + 1;
   const last = Math.min(total, (page + 1) * PEOPLE_PAGE_SIZE);
+  // A skeleton, and only once a read with nothing on screen has taken 300 ms (ui-design).
+  const showSkeleton = useDelayedTrue(loading && rows.length === 0, LOADER_DELAY_MS);
+
+  let body: ReactNode;
+  if (error && rows.length === 0) {
+    body = (
+      <ConnectionsEmpty
+        icon={AlertCircle}
+        title="Could not read who has talked to your agents"
+        action={(
+          <RowAction icon={RefreshCw} busy={loading} disabled={loading} onClick={() => setPageReadSeq((seq) => seq + 1)}>
+            Try again
+          </RowAction>
+        )}
+      >
+        <span role="alert">{error}</span>
+      </ConnectionsEmpty>
+    );
+  } else if (loading && rows.length === 0) {
+    body = showSkeleton ? (
+      <div className={SECTION_LIST_CLASS} aria-busy="true" aria-label="Loading people and agents" role="status">
+        {[0, 1, 2, 3].map((row) => (
+          <div key={row} className="flex items-center gap-3 px-4 py-4 sm:px-5">
+            <Skeleton className="h-9 w-9 shrink-0 rounded-full" />
+            <div className="min-w-0 flex-1 space-y-2">
+              <Skeleton className="h-4 w-40 max-w-full rounded-md" />
+              <Skeleton className="h-3 w-64 max-w-full rounded-md" />
+            </div>
+          </div>
+        ))}
+      </div>
+    ) : null;
+  } else if (rows.length === 0) {
+    body = filtered ? (
+      <ConnectionsEmpty icon={SearchX} title="Nobody matches these filters">
+        Try another connection, or show agents and people, verified or not.
+      </ConnectionsEmpty>
+    ) : (
+      <ConnectionsEmpty icon={Users} title="Nobody has reached your agents from outside yet">
+        When somebody on another installation, or a visitor to a public link, talks to one of your agents, they are
+        listed here.
+      </ConnectionsEmpty>
+    );
+  } else {
+    body = (
+      <ConnectionsList label="People and agents">
+        {rows.map((contact) => (
+          <PersonRow
+            key={contact.id}
+            contact={contact}
+            connectionName={connectionName(contact)}
+            onRenamed={replaceRow}
+          />
+        ))}
+      </ConnectionsList>
+    );
+  }
 
   return (
-    <ConnectionsSection title="People & agents" headingHidden>
-      <div className="flex flex-wrap items-center gap-2" data-people-filters="true">
-        <select
-          aria-label="Agents or people"
-          value={kind}
-          onChange={(event) => setKind(event.target.value as KindFilter)}
-          className={SELECT_CLASS}
-        >
-          <option value="all">Agents and people</option>
-          <option value="agent">Agents</option>
-          <option value="person">People</option>
-        </select>
+    <ConnectionsSection
+      headingId={headingId}
+      title="People & agents"
+      count={total > 0 ? <SectionCount value={total} label={total === 1 ? "contact" : "contacts"} /> : undefined}
+      description="Everybody who has talked to your agents from another installation or a public link, filed in your Connections contacts. Rename one here; open it on Contacts for tags, channels and verifying."
+    >
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2" data-people-filters="true">
+        <SegmentedFilter<KindFilter> label="Agents or people" value={kind} onChange={setKind} options={KIND_OPTIONS} />
+        <SegmentedFilter<VerifiedFilter> label="Verified" value={verified} onChange={setVerified} options={VERIFIED_OPTIONS} />
         <select
           aria-label="Connection"
           value={connection}
           onChange={(event) => setConnection(event.target.value)}
-          className={SELECT_CLASS}
+          className={`${SHARING_SELECT_CLASS} w-full sm:w-auto`}
         >
           <option value={ANY_CONNECTION}>Every connection</option>
           <option value={ALL_INSTALLATIONS}>Connected installations</option>
@@ -281,59 +360,28 @@ export function PeopleSection({
           ))}
         </select>
         <select
-          aria-label="Verified"
-          value={verified}
-          onChange={(event) => setVerified(event.target.value as VerifiedFilter)}
-          className={SELECT_CLASS}
-        >
-          <option value="all">Verified or not</option>
-          <option value="verified">Verified</option>
-          <option value="unverified">Not verified</option>
-        </select>
-        <select
           aria-label="Sort"
           value={sort}
           onChange={(event) => setSort(event.target.value as SortOrder)}
-          className={SELECT_CLASS}
+          className={`${SHARING_SELECT_CLASS} w-full sm:ml-auto sm:w-auto`}
         >
-          <option value="lastSeen">Last seen</option>
+          <option value="lastSeen">Last seen first</option>
           <option value="name">By name</option>
-          <option value="updated">Last changed</option>
+          <option value="updated">Last changed first</option>
         </select>
       </div>
 
-      {error ? (
-        <Notice role="alert" tone="danger" accent>
-          <NoticeText>{error}</NoticeText>
-        </Notice>
+      {error && rows.length > 0 ? (
+        <p role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
       ) : null}
 
-      {loading && rows.length === 0 ? (
-        <div role="status" className="flex items-center gap-2 p-6 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-          Loading people and agents…
-        </div>
-      ) : rows.length === 0 && !error ? (
-        <ConnectionsEmpty
-          icon={Users}
-          title={filtered ? "Nobody matches these filters" : "Nobody has reached your agents from outside yet"}
-        />
-      ) : (
-        <ul className="space-y-2" aria-busy={loading}>
-          {rows.map((contact) => (
-            <PersonRow
-              key={contact.id}
-              contact={contact}
-              connectionName={connectionName(contact)}
-              onRenamed={replaceRow}
-            />
-          ))}
-        </ul>
-      )}
+      <div aria-busy={loading}>{body}</div>
 
       {total > PEOPLE_PAGE_SIZE ? (
-        <nav aria-label="Pages" className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-          <span>
+        <nav aria-label="Pages" className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+          <span className="tabular-nums">
             {first}–{last} of {total}
           </span>
           <div className="flex items-center gap-2">
@@ -394,62 +442,67 @@ function PersonRow({
 
   return (
     <li
-      className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-card p-3"
+      // The contact's copyable handle is a chip in a line of text: a 24px press on a touch screen (WCAG 2.5.8).
+      className={`${SHARING_ROW_CLASS} [@media(pointer:coarse)]:[&_[data-contact-handle]]:min-h-6`}
       data-people-contact={contact.id}
     >
-      {/* The contact's face, by the rule every contact surface shares. */}
-      <ContactFace contact={contact} className="h-9 w-9 shrink-0 rounded-full object-cover" />
-      <div className="min-w-0 flex-1">
-        {editing ? (
-          <form className="flex items-center gap-2" onSubmit={(event) => void save(event)}>
-            <Input
-              aria-label={`New name for ${contact.displayName}`}
-              value={draft}
-              autoFocus
-              disabled={saving}
-              onChange={(event) => setDraft(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") setEditing(false);
-              }}
-              className="h-11 text-sm sm:h-8"
-            />
-            <RowAction type="submit" primary busy={saving} disabled={saving}>
-              Save
-            </RowAction>
-            <RowAction type="button" disabled={saving} onClick={() => setEditing(false)}>
-              Cancel
-            </RowAction>
-          </form>
-        ) : (
-          <div className="flex min-w-0 items-center gap-1.5">
-            <span className="truncate text-sm font-medium text-foreground" data-people-name="true">
-              {contact.displayName}
-            </span>
-            {verified ? (
-              <BadgeCheck
-                className="h-4 w-4 shrink-0 text-emerald-600"
-                role="img"
-                aria-label="Verified"
-                data-people-verified="true"
+      <div className="flex min-w-0 items-start gap-3">
+        {/* The contact's face, by the rule every contact surface shares. */}
+        <ContactFace contact={contact} className={SHARING_ROW_FACE_CLASS} />
+        <div className="min-w-0 flex-1 space-y-1">
+          {editing ? (
+            <form className="flex flex-wrap items-center gap-2" onSubmit={(event) => void save(event)}>
+              <Input
+                aria-label={`New name for ${contact.displayName}`}
+                value={draft}
+                autoFocus
+                disabled={saving}
+                onChange={(event) => setDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") setEditing(false);
+                }}
+                className={`${SHARING_INPUT_CLASS} min-w-0 flex-1 basis-56`}
               />
-            ) : null}
-          </div>
-        )}
-        <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-          <span className="truncate">
-            {contact.isAgent ? "Agent" : "Person"}
-            {connectionName ? ` · ${connectionName}` : ""}
-          </span>
-          {seen ? (
-            <span className="shrink-0" data-people-last-seen="true" title={contact.lastSeenAt ?? undefined}>
-              · Seen {seen}
+              <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
+                <RowAction type="button" disabled={saving} onClick={() => setEditing(false)}>
+                  Cancel
+                </RowAction>
+                <RowAction type="submit" primary busy={saving} disabled={saving}>
+                  Save
+                </RowAction>
+              </div>
+            </form>
+          ) : (
+            <div className="flex min-w-0 items-center gap-1.5">
+              <span className="truncate text-sm font-semibold text-foreground" data-people-name="true">
+                {contact.displayName}
+              </span>
+              {verified ? (
+                <BadgeCheck
+                  className="h-4 w-4 shrink-0 text-[hsl(var(--tone-success-fg))]"
+                  role="img"
+                  aria-label="Verified"
+                  data-people-verified="true"
+                />
+              ) : null}
+            </div>
+          )}
+          <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
+            <span className="min-w-0 truncate">
+              {contact.isAgent ? "Agent" : "Person"}
+              {connectionName ? ` · ${connectionName}` : ""}
             </span>
-          ) : null}
-          {handle ? <ContactHandle handle={handle} /> : null}
+            {seen ? (
+              <span className="shrink-0" data-people-last-seen="true" title={contact.lastSeenAt ?? undefined}>
+                · Seen {seen}
+              </span>
+            ) : null}
+            {handle ? <ContactHandle handle={handle} /> : null}
+          </div>
         </div>
       </div>
       {editing ? null : (
-        <div className="flex shrink-0 items-center gap-2">
+        <div className={SHARING_ROW_ACTIONS_CLASS}>
           <RowAction icon={Pencil} onClick={startEditing} aria-label={`Rename ${contact.displayName}`}>
             Rename
           </RowAction>

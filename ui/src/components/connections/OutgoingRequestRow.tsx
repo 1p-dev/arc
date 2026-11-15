@@ -5,8 +5,9 @@ import { PairingCodeHandover } from "@/components/connections/PairingCodeHandove
 import { publicationCard, type A2aPairingRequestRow, type A2aPublicationRow } from "@/lib/a2a-connections";
 import { formatLocalInstant, formatTimeUntil } from "@/lib/duration";
 
+import { SharingStateBadge } from "./ConnectionsSection";
 import { RowAction } from "./RowAction";
-import { noticeClassName } from "@/components/ui/notice";
+import { SHARING_ROW_ACTIONS_CLASS, SHARING_ROW_CLASS } from "./sharing-page-classes";
 
 /**
  * Where a request went, as the installation's origin and nothing after it.
@@ -69,53 +70,66 @@ export function OutgoingRequestRow({
   const codeRemaining = shown ? formatTimeUntil(shown.expiresAtMs, now) : null;
 
   return (
-    <li className={noticeClassName({ tone: "warning", accent: true })} data-a2a-request={row.requestId}>
-      <ShareCard
-        card={publicationCard(publication)}
-        compact
-        className="border-0 bg-transparent p-0"
-        footnote={`on ${hostName}`}
-      />
-      {where ? (
-        <p className="truncate text-[11px] text-muted-foreground" data-a2a-request-origin={row.requestId}>
-          {where}
-        </p>
-      ) : null}
-      <p className="text-[11px] text-muted-foreground" title={formatLocalInstant(row.expiresAtMs)}>
-        {remaining ? `Code good for another ${remaining}` : "The code has run out"}
-      </p>
-
-      {/* Present before it has anything to say, so a screen reader announces
-          the code when it arrives rather than mounting silently with it. */}
-      <div role="status" aria-live="polite" className="mt-2">
-        {shown ? (
-          <div className="rounded-md bg-muted/50 p-3">
-            <p className="mb-1 text-[11px] text-muted-foreground">Your code for this request</p>
-            <PairingCodeHandover code={shown.code} />
-            <p className="mt-1.5 text-[11px] text-muted-foreground" title={formatLocalInstant(shown.expiresAtMs)}>
-              {codeRemaining
-                ? `Runs out in ${codeRemaining}. When they have pasted it in, the agent arrives here by itself.`
-                : "Run out. Ask again for a new one."}
+    <li className={SHARING_ROW_CLASS} data-a2a-request={row.requestId}>
+      <div className="min-w-0 space-y-2">
+        <ShareCard
+          card={publicationCard(publication)}
+          compact
+          className="rounded-none border-0 bg-transparent p-0"
+          footnote={`on ${hostName}`}
+        />
+        <div className="space-y-0.5 pl-11 text-xs text-muted-foreground">
+          {where ? (
+            <p className="truncate" data-a2a-request-origin={row.requestId}>
+              {where}
             </p>
+          ) : null}
+          <div className="flex flex-wrap items-center gap-2" title={formatLocalInstant(row.expiresAtMs)}>
+            <SharingStateBadge tone={remaining ? "warning" : "neutral"}>
+              {remaining ? "Waiting for them" : "Run out"}
+            </SharingStateBadge>
+            <span>{remaining ? `Code good for another ${remaining}` : "The code has run out"}</span>
           </div>
-        ) : null}
+        </div>
+        {/* Present before it has anything to say, so a screen reader announces
+            the code when it arrives rather than mounting silently with it. */}
+        <div role="status" aria-live="polite" className="!mt-0 min-w-0">
+          {shown ? (
+            <div className="mt-3 rounded-lg bg-muted p-3 sm:p-4">
+              <p className="mb-1.5 text-xs font-medium text-foreground">Your code for this request</p>
+              <PairingCodeHandover code={shown.code} />
+              <p className="mt-1.5 text-xs text-muted-foreground" title={formatLocalInstant(shown.expiresAtMs)}>
+                {codeRemaining
+                  ? `Runs out in ${codeRemaining}. When they have pasted it in, the agent arrives here by itself.`
+                  : "Run out. Ask again for a new one."}
+              </p>
+            </div>
+          ) : null}
+        </div>
       </div>
 
-      {warning ? (
-        <p role="alert" className="mt-2 text-[11px] text-destructive">
-          {warning}
-        </p>
-      ) : null}
-      <div className="mt-2 flex flex-wrap items-center gap-2">
+      <div className={SHARING_ROW_ACTIONS_CLASS}>
         {shown ? null : (
           <RowAction primary icon={KeyRound} busy={busy} disabled={busy} onClick={onReveal}>
             Show the code
           </RowAction>
         )}
-        <RowAction icon={RefreshCw} busy={shown !== undefined && busy} disabled={busy} onClick={onPoll}>
+        <RowAction
+          icon={RefreshCw}
+          className={shown ? "col-span-2 sm:col-span-1" : undefined}
+          busy={shown !== undefined && busy}
+          disabled={busy}
+          onClick={onPoll}
+        >
           Check if they approved
         </RowAction>
       </div>
+
+      {warning ? (
+        <p role="alert" className="text-xs text-destructive lg:col-span-2">
+          {warning}
+        </p>
+      ) : null}
     </li>
   );
 }

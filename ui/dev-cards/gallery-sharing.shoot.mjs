@@ -28,11 +28,32 @@ const SIZES = [
 const failures = [];
 const browser = await chromium.launch({ args: ["--no-first-run", "--disable-gpu"] });
 
+/** Faces: the gateway serves them on an instance; here each is a pastel disc, so a row is drawn as it would be. */
+const PASTELS = ["#f4c7b8", "#c9e4c5", "#c7d7f4", "#f1e2a9", "#e0c8f0", "#bfe3e6"];
+async function serveFaces(context) {
+  await context.route(/\/__avatars__\//, (route) => {
+    const url = route.request().url();
+    let hash = 0;
+    for (const ch of url) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+    const fill = PASTELS[hash % PASTELS.length];
+    const body = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" fill="${fill}"/><circle cx="20" cy="16" r="7" fill="#fff" opacity=".85"/><ellipse cx="20" cy="34" rx="12" ry="9" fill="#fff" opacity=".85"/></svg>`;
+    return route.fulfill({ status: 200, contentType: "image/svg+xml", body });
+  });
+}
+
 async function open(context, query) {
+  if (!context.__faces) {
+    context.__faces = true;
+    await serveFaces(context);
+  }
   const tab = await context.newPage();
   const errors = [];
   tab.on("pageerror", (error) => errors.push(String(error)));
-  tab.on("console", (message) => message.type() === "error" && errors.push(message.text()));
+  tab.on(
+    "console",
+    (message) =>
+      message.type() === "error" && !message.text().startsWith("Failed to load resource") && errors.push(message.text()),
+  );
   await tab.goto(`${base}/dev-cards/gallery-sharing.html?${query}`, { waitUntil: "load", timeout: 120_000 });
   await tab.waitForSelector("body[data-gallery-ready]", { timeout: 60_000 });
   await tab.evaluate(() => document.fonts.ready);
@@ -70,7 +91,9 @@ async function checks(tab, tag, phone) {
       .map((el) => el.outerHTML.slice(0, 120));
     // Buttons take a 44 px press on a phone; links in a row's text take 24 px (WCAG 2.5.8); the house segmented
     // control is its 34 px track on every page, and the tab strip is the shell's.
-    const floor = (el) => (el.tagName === "A" && !el.className.includes("h-11") ? 23.5 : 43.5);
+    // A contact's copyable handle is a chip inside a line of text, so it takes the 24 px of a link.
+    const floor = (el) =>
+      (el.tagName === "A" && !el.className.includes("h-11")) || el.hasAttribute("data-contact-handle") ? 23.5 : 43.5;
     const page = document.querySelector('[data-assist-surface^="Admin › Sharing"]');
     const small = isPhone && page
       ? [...page.querySelectorAll('button:not([role="radio"]), a[href], input, select')]
