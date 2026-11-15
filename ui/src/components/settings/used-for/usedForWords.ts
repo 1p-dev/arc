@@ -31,9 +31,6 @@ export const USED_FOR_WORDS = {
 
 /** What a switch that is on means for the bound kinds, where the order chooses once. */
 function boundOnWords(kind: RoutingKind, position: number | undefined): string | undefined {
-  if (kind === "embedding") {
-    return position === 1 ? "New memory indexes are built on it." : "New memory indexes may be built on it.";
-  }
   if (kind === "live-voice") {
     return position === 1
       ? "A call for an agent with no voice of its own starts on it."

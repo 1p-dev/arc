@@ -47,7 +47,7 @@ export interface UsedForAnswer {
   rows: UsedForRow[];
 }
 
-type Answer = { ok: boolean; payload?: unknown; error?: { message?: string; details?: unknown } };
+type Answer = { ok: boolean; payload?: unknown; error?: { message?: string } };
 /** The one call this module makes; the gateway client and a test's fake both fit. */
 export interface UsedForGateway {
   request(method: string, params?: Record<string, unknown>): Promise<Answer>;
@@ -106,34 +106,7 @@ export function parseUsedFor(payload: unknown): UsedForAnswer | undefined {
   return { profileId: answer.profileId, stepOpen: answer.stepOpen === true, rows };
 }
 
-/** A memory index a switch would leave: the agent, what it is built on, and what it would be rebuilt on (null: nothing can). */
-export type IndexAtStake = {
-  agentId: string;
-  built: { provider: string; model: string } | null;
-  wants: { provider: string; model: string } | null;
-};
-
-/**
- * The runtime held a switch of memory search until the operator confirms the
- * rebuild it leads to: an index is built on this account's provider. Asking is
- * the page's job; sending the same write with `confirmRebuild` is the yes.
- */
-export class UsedForNeedsRebuild extends Error {
-  constructor(
-    message: string,
-    readonly indexes: IndexAtStake[],
-  ) {
-    super(message);
-    this.name = "UsedForNeedsRebuild";
-  }
-}
-
 function failure(answer: Answer, fallback: string): Error {
-  const details = answer.error?.details as { reason?: unknown; indexes?: unknown } | undefined;
-  if (details?.reason === "embedding_rebuild_needs_confirmation") {
-    const indexes = Array.isArray(details.indexes) ? (details.indexes as IndexAtStake[]) : [];
-    return new UsedForNeedsRebuild(answer.error?.message ?? fallback, indexes);
-  }
   return new Error(answer.error?.message ?? fallback);
 }
 
@@ -149,24 +122,11 @@ export async function readUsedFor(gateway: UsedForGateway, profileId: string): P
  * on for the kind, the runtime also switches off the models allowed one by one
  * from it, and says which.
  */
-/** The yes to a held switch of memory search: for exactly the indexes the operator was shown, each on its model. */
-export function rebuildConfirmation(shown: readonly IndexAtStake[]): {
-  confirmRebuild: true;
-  confirmedIndexes: Array<{ agentId: string; to: { provider: string; model: string } | null }>;
-} {
-  return { confirmRebuild: true, confirmedIndexes: shown.map((entry) => ({ agentId: entry.agentId, to: entry.wants })) };
-}
-
 export async function setUsedForPlace(
   gateway: UsedForGateway,
   params: { profileId: string; kind: RoutingKind; place: AccountPlace },
-  /** The indexes the operator confirmed a rebuild of, when the runtime held this switch. */
-  confirmed?: readonly IndexAtStake[],
 ): Promise<{ clearedAllowed: string[] }> {
-  const answer = await gateway.request("providers.setAccountPlace", {
-    ...params,
-    ...(confirmed ? rebuildConfirmation(confirmed) : {}),
-  });
+  const answer = await gateway.request("providers.setAccountPlace", { ...params });
   if (!answer.ok) throw failure(answer, "The change was not saved.");
   const cleared = (answer.payload as { clearedAllowed?: unknown } | undefined)?.clearedAllowed;
   return { clearedAllowed: Array.isArray(cleared) ? cleared.filter((id): id is string => typeof id === "string") : [] };
@@ -177,14 +137,8 @@ export async function confirmUsedFor(
   gateway: UsedForGateway,
   profileId: string,
   places: ReadonlyArray<{ kind: RoutingKind; place: AccountPlace }>,
-  /** The indexes the operator confirmed a rebuild of, when the runtime held the step. */
-  confirmed?: readonly IndexAtStake[],
 ): Promise<UsedForAnswer | undefined> {
-  const answer = await gateway.request("providers.confirmPlaces", {
-    profileId,
-    places: [...places],
-    ...(confirmed ? rebuildConfirmation(confirmed) : {}),
-  });
+  const answer = await gateway.request("providers.confirmPlaces", { profileId, places: [...places] });
   if (!answer.ok) throw failure(answer, "What it will be used for was not saved.");
   return parseUsedFor(answer.payload);
 }

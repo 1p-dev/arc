@@ -224,7 +224,7 @@ describe("the Used for panel", () => {
     };
     await renderPage();
     fireEvent.click(within(panel("anthropic:max")).getByRole("switch", { name: /^Reading PDFs:/ }));
-    fireEvent.click(within(panel("openai:default")).getByRole("switch", { name: /^Memory search:/ }));
+    fireEvent.click(within(panel("openai:default")).getByRole("switch", { name: /^Embeddings:/ }));
     await waitFor(() =>
       expect(calls("providers.setAccountPlace")).toEqual([
         { profileId: "anthropic:max", kind: "pdf-reading", place: "routable" },
@@ -283,60 +283,7 @@ describe("why a use is where it is", () => {
     expect(note("transcription")).toBe("Off: only when you pick it.");
     expect(note("spoken-replies")).toBe("First choice.");
     expect(note("judgement")).toBe("Second choice.");
-    expect(note("embedding")).toBe("New memory indexes are built on it.");
-  });
-});
-
-describe("switching memory search off where an index is built", () => {
-  const INDEX = { agentId: "main", built: { provider: "openai", model: "text-embedding-3-small" }, wants: { provider: "gemini", model: "gemini-embedding-001" } };
-
-  function holdMemorySearch() {
-    const base = state.request.getMockImplementation();
-    state.request.mockImplementation(async (method: string, params: Record<string, unknown> = {}) =>
-      method === "providers.setAccountPlace" && params.kind === "embedding" && params.confirmRebuild !== true
-        ? {
-            ok: false,
-            error: {
-              message: "A memory index is built on this provider.",
-              details: { reason: "embedding_rebuild_needs_confirmation", indexes: [INDEX] },
-            },
-          }
-        : base?.(method, params),
-    );
-  }
-
-  it("asks first, naming the index and what it would be rebuilt on, and writes nothing more on Keep it on", async () => {
-    await renderPage();
-    holdMemorySearch();
-    fireEvent.click(within(panel("openai:default")).getByRole("switch", { name: /^Memory search:/ }));
-    const dialog = await screen.findByRole("alertdialog");
-    expect(dialog).toHaveTextContent(
-      "The search index of main, built on openai/text-embedding-3-small, is rebuilt on gemini/gemini-embedding-001",
-    );
-    fireEvent.click(within(dialog).getByRole("button", { name: "Keep it on" }));
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-    expect(calls("providers.setAccountPlace")).toEqual([{ profileId: "openai:default", kind: "embedding", place: "not_routable" }]);
-    expect(state.toast.error).not.toHaveBeenCalled();
-  });
-
-  it("sends the switch again with the rebuild confirmed on a yes", async () => {
-    await renderPage();
-    holdMemorySearch();
-    fireEvent.click(within(panel("openai:default")).getByRole("switch", { name: /^Memory search:/ }));
-    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Switch off and rebuild" }));
-    await waitFor(() =>
-      expect(calls("providers.setAccountPlace")).toEqual([
-        { profileId: "openai:default", kind: "embedding", place: "not_routable" },
-        {
-          profileId: "openai:default",
-          kind: "embedding",
-          place: "not_routable",
-          confirmRebuild: true,
-          // The yes is for exactly what was shown: each index and the model it is rebuilt on.
-          confirmedIndexes: [{ agentId: "main", to: { provider: "gemini", model: "gemini-embedding-001" } }],
-        },
-      ]),
-    );
+    expect(note("embedding")).toBe("First choice.");
   });
 });
 
@@ -352,7 +299,7 @@ describe("the top line", () => {
     const line = document.querySelector('[data-bill-line="bills"]') as HTMLElement;
     expect(line.textContent).toContain("2 uses can add to a bill");
     expect(toggle().getAttribute("aria-expanded")).toBe("false");
-    expect(line.textContent).not.toContain("Spoken replies and Memory search, on OpenAI.");
+    expect(line.textContent).not.toContain("Spoken replies and Embeddings, on OpenAI.");
     expect(within(line).queryByRole("button", { name: "Show OpenAI" })).toBeNull();
   });
 
@@ -361,7 +308,7 @@ describe("the top line", () => {
     fireEvent.click(toggle());
     const line = document.querySelector('[data-bill-line="bills"]') as HTMLElement;
     expect(toggle().getAttribute("aria-expanded")).toBe("true");
-    expect(line.textContent).toContain("Spoken replies and Memory search, on OpenAI.");
+    expect(line.textContent).toContain("Spoken replies and Embeddings, on OpenAI.");
     // The key's panel is collapsed until Show opens it.
     expect(kindsIn("openai:default")).toEqual([]);
     fireEvent.click(within(line).getByRole("button", { name: "Show OpenAI" }));
@@ -431,7 +378,7 @@ describe("the top line", () => {
       },
     };
     await renderPage();
-    await waitFor(() => expect(document.querySelector("[data-quiet-kinds]")?.textContent).toContain("Memory search"));
+    await waitFor(() => expect(document.querySelector("[data-quiet-kinds]")?.textContent).toContain("Embeddings"));
     // Spoken replies still has the free voice used automatically: not named.
     expect(document.querySelector("[data-quiet-kinds]")?.textContent).not.toContain("Spoken replies");
   });

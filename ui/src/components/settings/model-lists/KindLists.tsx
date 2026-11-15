@@ -6,13 +6,7 @@ import { RoutingList } from "@/components/routing-list/RoutingList";
 import type { RoutingMove, RoutingRow } from "@/components/routing-list/types";
 import { Button } from "@/components/ui/button";
 import { useGateway } from "@/gateway/hooks";
-import {
-  KindListsNeedConfirmation,
-  resetKindLists,
-  setKindOrder,
-  setModelSwitch,
-  type ListedKind,
-} from "@/gateway/kindLists";
+import { resetKindLists, setKindOrder, setModelSwitch, type ListedKind } from "@/gateway/kindLists";
 import type { PurposeListRow, PurposeLists } from "@/gateway/modelPurposesApi";
 import { writeForMove } from "./kind-moves";
 import { hasAccount, rowBilling, servingRows, shownListRows, toRoutingRow } from "./kind-rows";
@@ -29,9 +23,7 @@ import { RightNow } from "./RightNow";
  * Add an account dialog on the kind's group (`AddProviderButton`).
  *
  * A move writes the kind's ORDER or one model's SWITCH, never both lists whole
- * (`kind-moves.ts`). Anything that can add to a bill asks once first. A bound
- * kind (embeddings) may be refused until the operator confirms a rebuild:
- * `confirmWrite` asks, and the same writes go again with the confirmation.
+ * (`kind-moves.ts`). Anything that can add to a bill asks once first.
  */
 
 type Props = {
@@ -54,18 +46,16 @@ type Props = {
   rightNow?: boolean;
   /** What "Right now" says when no row used automatically can serve. */
   rightNowEmpty?: ReactNode;
-  /** What a page adds in a row, before its billing chip (a voice model, "Built on this"). */
+  /** What a page adds in a row, before its billing chip (a voice model, a Test button). */
   renderControls?: (row: PurposeListRow) => ReactNode;
   /** What a page adds on a row's status line, under its name (a test's result). */
   renderStatus?: (row: PurposeListRow) => ReactNode;
-  /** A write the runtime refuses until the operator confirms (embeddings). Answer whether they did. */
-  confirmWrite?: (need: KindListsNeedConfirmation) => Promise<boolean>;
 };
 
 type Asking = { row: PurposeListRow; resolve: (yes: boolean) => void };
 
 export function KindLists(props: Props) {
-  const { kind, lists, refresh, what, confirmWrite } = props;
+  const { kind, lists, refresh, what } = props;
   const gateway = useGateway();
   // The rows as the operator left them, held until the runtime's answer has caught up.
   const [pending, setPending] = useState<RoutingRow[] | null>(null);
@@ -81,17 +71,10 @@ export function KindLists(props: Props) {
   );
 
   const write = useCallback(
-    async (run: (confirmRebuild?: true) => Promise<void>) => {
+    async (run: () => Promise<void>) => {
       setBusy(true);
       try {
-        try {
-          await run();
-        } catch (err) {
-          if (!(err instanceof KindListsNeedConfirmation) || !confirmWrite) throw err;
-          // The runtime wants the operator's say first: ask, and send the same writes again only on a yes.
-          if (!(await confirmWrite(err))) return;
-          await run(true);
-        }
+        await run();
         await refresh();
       } catch (err) {
         toast.error(saveErrorText(what, err));
@@ -100,7 +83,7 @@ export function KindLists(props: Props) {
         setBusy(false);
       }
     },
-    [confirmWrite, refresh, what],
+    [refresh, what],
   );
 
   const askBilling = useCallback((row: PurposeListRow) => new Promise<boolean>((resolve) => setAsking({ row, resolve })), []);
@@ -116,12 +99,11 @@ export function KindLists(props: Props) {
     if (planned.write === "none") return;
     if (planned.write === "switch" && planned.asks && !(await askBilling(row))) return;
     setPending(next);
-    const options = (confirmRebuild?: true) => (confirmRebuild ? { confirmRebuild } : {});
-    await write(async (confirmRebuild) => {
+    await write(async () => {
       if (planned.write === "switch") {
-        await setModelSwitch(gateway, kind, planned.key, planned.modelSwitch, options(confirmRebuild));
+        await setModelSwitch(gateway, kind, planned.key, planned.modelSwitch);
       }
-      if (planned.order) await setKindOrder(gateway, kind, planned.order, options(confirmRebuild));
+      if (planned.order) await setKindOrder(gateway, kind, planned.order);
     });
   };
 
@@ -132,7 +114,7 @@ export function KindLists(props: Props) {
       size="sm"
       className="[@media(pointer:coarse)]:min-h-11"
       disabled={busy}
-      onClick={() => void write((confirmRebuild) => resetKindLists(gateway, kind, confirmRebuild ? { confirmRebuild } : {}))}
+      onClick={() => void write(() => resetKindLists(gateway, kind))}
     >
       Reset the order
     </Button>

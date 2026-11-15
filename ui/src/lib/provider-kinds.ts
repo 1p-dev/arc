@@ -60,7 +60,7 @@ export const ROUTING_KIND_LABELS: Readonly<Record<RoutingKind, string>> = {
   transcription: "Transcription",
   "spoken-replies": "Spoken replies",
   "live-voice": "Live calls",
-  embedding: "Memory search",
+  embedding: "Embeddings",
 };
 
 /**

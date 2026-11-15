@@ -5,15 +5,14 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelPurposes, PurposeLists } from "@/gateway/modelPurposesApi";
 import { fixtureModelPurposes, kindLists, listRow } from "@/test/helpers/model-purposes";
-import { hasRow, keysIn, lowerList, moveEarlier, moveUp, rowOf, upperList } from "@/test/helpers/kind-page";
+import { hasRow, keysIn, lowerList, moveUp, rowOf, upperList } from "@/test/helpers/kind-page";
 
 /**
- * Admin > Embedding Models (the file keeps the page's old name): the model a new search index is built on, on the routing
- * list (routable model lists plan, phase 7, the bound kinds; the routing experience, section 05). The rows are
- * `models.purposes`' `embedding.lists`; a drag writes the order (`routing.kind.order.set`) and a move across the line one
- * switch (`routing.model.setSwitch`). An index that is built never moves by itself: moving another row to the top asks
- * first (the runtime refuses the write until the operator confirms), and what each agent's index is built on comes from
- * `memory.embedding.indexes`. `doctor.memory.status` feeds the one health line.
+ * Admin > Embedding Models (the file keeps the page's old name): the order of the embedding models, on the routing list
+ * (routable model lists plan, phase 7; the routing experience, section 05). The rows are `models.purposes`'
+ * `embedding.lists`; a drag writes the order (`routing.kind.order.set`) and a move across the line one switch
+ * (`routing.model.setSwitch`). The per-agent memory index, its Search indexes card, its rebuilds and the health line
+ * that embedded on every load went on 2026-11-15.
  */
 
 const state = vi.hoisted(() => ({
@@ -25,13 +24,8 @@ const state = vi.hoisted(() => ({
     onStatus: vi.fn(() => () => {}),
   },
   purposes: null as unknown,
-  health: { ok: true } as { ok: boolean; error?: string; unavailable?: { reason: string; provider?: string; model?: string; cause?: string } },
   // What `embedding.probe` answers: the page's Test button.
   probe: null as unknown,
-  // What `memory.embedding.indexes` answers.
-  indexes: [] as unknown[],
-  // The indexes the runtime says a new first row would leave on another model, until the write carries `confirmRebuild`.
-  atStake: [] as unknown[],
 }));
 
 vi.mock("@/gateway/store", async () => {
@@ -78,10 +72,7 @@ function renderPage() {
 }
 
 beforeEach(() => {
-  state.health = { ok: true };
   state.probe = { ok: false, error: { message: "unexpected probe" } };
-  state.indexes = [];
-  state.atStake = [];
   state.purposes = fixtureModelPurposes();
   const { provider, current, other } = rows();
   const base = { provider: provider.provider, settingId: provider.settingId, accountKind: provider.accountKind };
@@ -91,32 +82,13 @@ beforeEach(() => {
       [listRow({ ...base, key: key(other.id), id: other.id, name: other.name })],
     ),
   );
-  state.gateway.request.mockReset().mockImplementation(async (method: string, params: Record<string, unknown>) => {
+  state.gateway.request.mockReset().mockImplementation(async (method: string) => {
     switch (method) {
       case "models.purposes":
         return { ok: true, payload: state.purposes };
-      case "doctor.memory.status":
-        return {
-          ok: true,
-          payload: { agentId: "main", provider: provider.provider, model: current.id, files: 12, chunks: 3400, embedding: state.health },
-        };
-      case "memory.embedding.indexes":
-        return { ok: true, payload: { indexes: state.indexes } };
-      case "memory.embedding.rebuild":
-        return { ok: true, payload: { started: ["main"], skipped: [] } };
       case "routing.kind.order.set":
       case "routing.model.setSwitch":
       case "routing.kind.reset":
-        if (state.atStake.length > 0 && params.confirmRebuild !== true) {
-          return {
-            ok: false,
-            error: {
-              code: "INVALID_REQUEST",
-              message: "Changing the first embedding model rebuilds the memory index on it.",
-              details: { reason: "embedding_rebuild_needs_confirmation", indexes: state.atStake },
-            },
-          };
-        }
         return { ok: true, payload: { ok: true } };
       case "embedding.probe":
         return state.probe;
@@ -129,7 +101,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("Embedding Models", () => {
-  it("draws the models used automatically in the order a new index is built in, and the other models below", async () => {
+  it("draws the models used automatically in their order, and the other models below", async () => {
     const { current, other } = rows();
     renderPage();
     await waitFor(() => routable());
@@ -138,21 +110,23 @@ describe("Embedding Models", () => {
     expect(screen.getByRole("group", { name: "Right now" }).getAttribute("data-right-now")).toBe(key(current.id));
   });
 
-  it("says Built on this on the row an index is built on, and on no other", async () => {
-    const { current, other } = rows();
-    state.indexes = [{ agentId: "main", built: { provider: settingProvider(), model: current.id }, wants: { provider: settingProvider(), model: current.id }, own: false, state: "current" }];
-    renderPage();
-    await waitFor(() => expect(within(rowOf(key(current.id))).getByText("Built on this")).toBeTruthy());
-    expect(within(rowOf(key(other.id))).queryByText("Built on this")).toBeNull();
-  });
-
-  it("says in one short line that a built index stays on its model", async () => {
+  it("says in one line that this is the order of the embedding models, and nothing about rebuilding an index", async () => {
     renderPage();
     await waitFor(() => routable());
-    expect(screen.getByText(/Built indexes stay on their model until you rebuild them/)).toBeTruthy();
+    expect(screen.getByText(/The order of the embedding models\./)).toBeTruthy();
+    expect(document.body.textContent ?? "").not.toMatch(/rebuild|search index/i);
   });
 
-  it("writes one switch and the order when a row is moved up, with no question when no index would move", async () => {
+  it("asks the runtime for nothing on load but the lists: no health probe that embeds, no index list", async () => {
+    renderPage();
+    await waitFor(() => routable());
+    const methods = state.gateway.request.mock.calls.map(([method]) => String(method));
+    expect(methods).toContain("models.purposes");
+    expect(methods.filter((method) => method.startsWith("doctor.") || method.startsWith("memory."))).toEqual([]);
+    expect(calls("embedding.probe")).toEqual([]);
+  });
+
+  it("writes one switch and the order when a row is moved up, with no question", async () => {
     const { current, other } = rows();
     renderPage();
     await waitFor(() => routable());
@@ -166,201 +140,6 @@ describe("Embedding Models", () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
-  it("asks before another row becomes the first when an index would move, with a plain warning, and writes nothing on No", async () => {
-    const { current, other } = rows();
-    state.atStake = [{ agentId: "main", built: { provider: settingProvider(), model: current.id }, wants: { provider: settingProvider(), model: other.id } }];
-    setLists(
-      kindLists(
-        [listRow({ key: key(current.id), provider: rows().provider.provider, id: current.id, name: current.name }), listRow({ key: key(other.id), provider: rows().provider.provider, id: other.id, name: other.name })],
-        [],
-      ),
-    );
-    renderPage();
-    await waitFor(() => routable());
-    moveEarlier(key(other.id), other.name);
-    const dialog = await screen.findByRole("alertdialog");
-    expect(within(dialog).getByText(`Rebuild the search index on ${other.name}?`)).toBeTruthy();
-    expect(dialog.textContent).toMatch(/bills the provider/);
-    expect(dialog.textContent).toMatch(/Search is blind until the rebuild\s+finishes/);
-    // The drag's one write, the order, was refused for want of a confirmation, and nothing was confirmed.
-    expect(calls("routing.kind.order.set")).toHaveLength(1);
-    expect(calls("routing.kind.order.set")[0]?.confirmRebuild).toBeUndefined();
-    expect(calls("routing.model.setSwitch")).toEqual([]);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Keep the current model" }));
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-    expect(calls("routing.kind.order.set")).toHaveLength(1);
-  });
-
-  it("sends the same write again with the confirmation once the operator confirms the rebuild", async () => {
-    const { current, other } = rows();
-    state.atStake = [{ agentId: "main", built: { provider: settingProvider(), model: current.id }, wants: { provider: settingProvider(), model: other.id } }];
-    setLists(
-      kindLists(
-        [listRow({ key: key(current.id), provider: rows().provider.provider, id: current.id, name: current.name }), listRow({ key: key(other.id), provider: rows().provider.provider, id: other.id, name: other.name })],
-        [],
-      ),
-    );
-    renderPage();
-    await waitFor(() => routable());
-    moveEarlier(key(other.id), other.name);
-    const dialog = await screen.findByRole("alertdialog");
-    fireEvent.click(within(dialog).getByRole("button", { name: `Rebuild on ${other.name}` }));
-    await waitFor(() => expect(calls("routing.kind.order.set")).toHaveLength(2));
-    expect(calls("routing.kind.order.set")[1]).toEqual({
-      kind: "embedding",
-      order: [key(other.id), key(current.id)],
-      confirmRebuild: true,
-    });
-  });
-
-  describe("Search indexes", () => {
-    const ref = (id: string) => ({ provider: settingProvider(), model: id });
-    const card = () => screen.getByRole("region", { name: "Search indexes" });
-    const indexRow = (agentId: string) => card().querySelector<HTMLElement>(`[data-search-index="${agentId}"]`)!;
-    /** Memory on a model whose provider is switched off, main behind the list, voice up to date. */
-    function threeIndexes() {
-      const { current, other, provider } = rows();
-      setLists(
-        kindLists(
-          [listRow({ key: key(current.id), provider: provider.provider, settingId: provider.settingId, id: current.id, name: current.name })],
-          [listRow({ key: key(other.id), provider: provider.provider, settingId: provider.settingId, id: other.id, name: other.name, usable: false, reason: "switched-off" })],
-        ),
-      );
-      state.indexes = [
-        { agentId: "memory", built: ref(other.id), wants: ref(other.id), own: true, state: "current" },
-        { agentId: "main", built: ref(other.id), wants: ref(current.id), own: false, state: "differs" },
-        { agentId: "voice", built: ref(current.id), wants: ref(current.id), own: false, state: "current" },
-      ];
-      return { current, other };
-    }
-
-    it("draws one card with a row per index: the model it is built on, its state in one line, and Rebuild where it can move", async () => {
-      const { current, other } = threeIndexes();
-      renderPage();
-      await waitFor(() => expect(within(card()).getAllByRole("listitem")).toHaveLength(3));
-      expect(screen.getAllByRole("region", { name: "Search indexes" })).toHaveLength(1);
-      expect(indexRow("voice").textContent).toContain(`Built on ${current.name}`);
-      expect(indexRow("voice").textContent).toContain("Up to date");
-      expect(indexRow("memory").textContent).toContain(`Built on ${other.name}`);
-      expect(indexRow("memory").textContent).toContain("Its provider is switched off: matching by text only");
-      // Main is on a model whose provider is off, and the list leads with another: its line says the first, and it can move.
-      expect(indexRow("main").textContent).toContain("Its provider is switched off: matching by text only");
-      expect(within(card()).getAllByRole("button", { name: /^Rebuild the search index of / })).toHaveLength(1);
-      expect(within(indexRow("main")).getByRole("button", { name: `Rebuild the search index of main on ${current.name}` })).toHaveTextContent("Rebuild…");
-      // No box per index, and no sentence said twice.
-      expect(document.querySelector("[data-index-differs]")).toBeNull();
-      expect(screen.queryAllByText(/until you rebuild it/)).toHaveLength(0);
-    });
-
-    it("says in one line what an index is, and draws no row for an agent whose index is not built yet", async () => {
-      const { current } = rows();
-      const waiting = (agentId: string) => ({ agentId, built: null, wants: ref(current.id), own: false, state: "none" });
-      state.indexes = [
-        { agentId: "voice", built: ref(current.id), wants: ref(current.id), own: false, state: "current" },
-        waiting("alpha"),
-        waiting("beta"),
-        waiting("gamma"),
-      ];
-      renderPage();
-      await waitFor(() => expect(within(card()).getAllByRole("listitem")).toHaveLength(1));
-      expect(within(card()).getByText("Each agent's saved memory, turned into embeddings so its memory search finds notes by meaning.")).toBeTruthy();
-      expect(indexRow("voice")).toBeTruthy();
-      for (const id of ["alpha", "beta", "gamma"]) expect(card().querySelector(`[data-search-index="${id}"]`)).toBeNull();
-      expect(within(card()).queryByText("Not built yet")).toBeNull();
-      expect(within(card()).getByText("3 other agents have no index yet. An index is built the first time an agent searches its memory.")).toBeTruthy();
-    });
-
-    it("keeps a row for an index that is rebuilding or whose rebuild failed, and says so when no index is built at all", async () => {
-      const { current, other } = rows();
-      state.indexes = [
-        { agentId: "main", built: { provider: "x", model: "old" }, wants: ref(current.id), own: false, state: "rebuilding" },
-        { agentId: "voice", built: ref(other.id), wants: ref(current.id), own: false, state: "differs", lastError: "rejected" },
-        { agentId: "alpha", built: null, wants: ref(current.id), own: false, state: "none" },
-      ];
-      renderPage();
-      await waitFor(() => expect(within(card()).getAllByRole("listitem")).toHaveLength(2));
-      expect(within(card()).getByText("1 other agent has no index yet. An index is built the first time an agent searches its memory.")).toBeTruthy();
-    });
-
-    it("says no agent has an index yet when none is built, with no list", async () => {
-      const { current } = rows();
-      state.indexes = ["alpha", "beta"].map((agentId) => ({ agentId, built: null, wants: ref(current.id), own: false, state: "none" }));
-      renderPage();
-      await waitFor(() => expect(within(card()).getByText(/^None of the 2 agents has an index yet\./)).toBeTruthy());
-      expect(within(card()).queryAllByRole("listitem")).toHaveLength(0);
-    });
-
-    it("says the first in the list is now another model, for an index behind the list whose model still serves", async () => {
-      const { current, other } = rows();
-      state.indexes = [{ agentId: "main", built: ref(other.id), wants: ref(current.id), own: false, state: "differs" }];
-      renderPage();
-      await waitFor(() => expect(indexRow("main").textContent).toContain(`First in the list is now ${current.name}`));
-    });
-
-    it("still asks before a rebuild, and rebuilds only the index and the model it showed", async () => {
-      const { current, other } = rows();
-      state.indexes = [{ agentId: "main", built: ref(other.id), wants: ref(current.id), own: false, state: "differs" }];
-      renderPage();
-      const button = await waitFor(() => within(indexRow("main")).getByRole("button", { name: /^Rebuild the search index of main/ }));
-      fireEvent.click(button);
-      const dialog = await screen.findByRole("alertdialog");
-      expect(within(dialog).getByText(`Rebuild the search index on ${current.name}?`)).toBeTruthy();
-      expect(calls("memory.embedding.rebuild")).toEqual([]);
-      fireEvent.click(within(dialog).getByRole("button", { name: `Rebuild on ${current.name}` }));
-      await waitFor(() =>
-        expect(calls("memory.embedding.rebuild")).toEqual([
-          { confirmed: true, agentId: "main", provider: settingProvider(), model: current.id },
-        ]),
-      );
-    });
-
-    it("writes nothing when the operator keeps the current model", async () => {
-      const { current, other } = rows();
-      state.indexes = [{ agentId: "main", built: ref(other.id), wants: ref(current.id), own: false, state: "differs" }];
-      renderPage();
-      fireEvent.click(await waitFor(() => within(indexRow("main")).getByRole("button", { name: /^Rebuild the search index of main/ })));
-      fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Keep the current model" }));
-      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-      expect(calls("memory.embedding.rebuild")).toEqual([]);
-    });
-
-    it("says on its row that a rebuild is running, and that search is blind until it finishes", async () => {
-      const { current } = rows();
-      state.indexes = [{ agentId: "main", built: { provider: "x", model: "old" }, wants: ref(current.id), own: false, state: "rebuilding" }];
-      renderPage();
-      await waitFor(() => expect(indexRow("main").textContent).toContain(`Rebuilding on ${current.name}. Search is blind until it finishes.`));
-      expect(within(indexRow("main")).queryByRole("button", { name: /^Rebuild/ })).toBeNull();
-    });
-
-    it("says on its row when a rebuild failed, and the index is as it was", async () => {
-      const { current, other } = rows();
-      state.indexes = [{ agentId: "main", built: ref(other.id), wants: ref(current.id), own: false, state: "differs", lastError: "embedding failure: rejected" }];
-      renderPage();
-      await waitFor(() => expect(indexRow("main").textContent).toContain("The last rebuild failed: embedding failure: rejected"));
-      expect(indexRow("main").textContent).toContain(`Built on ${other.name}`);
-    });
-
-    it("shows the text-only notice once, above the card, with the way to Accounts", async () => {
-      threeIndexes();
-      state.health = {
-        ok: false,
-        error: "The memory index is built on x, and Gemini is switched off on the Accounts page. Fix that on the Accounts page.",
-        unavailable: { reason: "index-bound", provider: rows().provider.provider, model: rows().other.id, cause: "switched-off" },
-      };
-      renderPage();
-      const notice = await waitFor(() => {
-        const found = document.querySelectorAll("[data-text-only-notice]");
-        expect(found).toHaveLength(1);
-        return found[0] as HTMLElement;
-      });
-      expect(notice.textContent).toMatch(/^Search is matching by text only\. Switch .+ on in Accounts\./);
-      expect(within(notice).getByRole("link", { name: "Open Accounts" }).getAttribute("href")).toBe("/admin/accounts");
-      // The runtime's long sentence is not repeated on the page.
-      expect(screen.queryByText(/Fix that on the Accounts page/)).toBeNull();
-      expect(screen.getAllByText(/matching by text only/)).toHaveLength(3);
-    });
-  });
-
   it("asks again after a write, so the page shows what the runtime answered", async () => {
     renderPage();
     await waitFor(() => routable());
@@ -368,25 +147,6 @@ describe("Embedding Models", () => {
     const before = calls("models.purposes").length;
     moveUp(key(other.id), other.name);
     await waitFor(() => expect(calls("models.purposes").length).toBeGreaterThan(before));
-  });
-
-  it("says when the chosen model can't embed right now", async () => {
-    const { current } = rows();
-    state.health = { ok: false, error: "the provider's quota is exhausted" };
-    renderPage();
-    await waitFor(() =>
-      expect(screen.getByText(`${current.name} can't embed right now: the provider's quota is exhausted.`)).toBeTruthy(),
-    );
-  });
-
-  it("says plainly when no embedding provider is connected, and links to Accounts", async () => {
-    state.health = { ok: false, error: "No embedding provider is connected.", unavailable: { reason: "no-provider" } };
-    renderPage();
-    await waitFor(() =>
-      expect(screen.getByText(/Search is matching by text only\. Connect a provider that embeds in Accounts\./)).toBeTruthy(),
-    );
-    expect(screen.queryByText(/can't embed right now/)).toBeNull();
-    expect(screen.getByRole("link", { name: "Open Accounts" }).getAttribute("href")).toBe("/admin/accounts");
   });
 
   it("greys out a row whose account cannot serve, with the reason, and keeps it in its list", async () => {

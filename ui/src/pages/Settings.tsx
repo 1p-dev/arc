@@ -201,7 +201,7 @@ const PAGE_HEADERS: Record<SettingsTab, { icon: typeof Globe; title: string; des
   Memory: {
     icon: Binary,
     title: "Embedding Models",
-    description: "The models that turn text into embeddings, lists of numbers that let text be compared by meaning, in the order they are tried for a new search index.",
+    description: "The models that turn text into embeddings, lists of numbers that let text be compared by meaning, in the order they are tried.",
   },
   Decision: {
     icon: Scale,

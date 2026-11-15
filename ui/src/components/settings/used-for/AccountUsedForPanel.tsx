@@ -1,10 +1,9 @@
 import { useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { BillingConfirmDialog } from "@/components/routing-list/BillingConfirmDialog";
-import type { AccountPlace, IndexAtStake, UsedForAnswer, UsedForRow } from "@/gateway/accountUsedFor";
+import type { AccountPlace, UsedForAnswer, UsedForRow } from "@/gateway/accountUsedFor";
 import { ROUTING_KIND_LABELS, type RoutingKind } from "@/lib/provider-kinds";
 import { cn } from "@/lib/utils";
-import { EmbeddingRebuildAsk } from "./EmbeddingRebuildAsk";
 import { UsedForList, UsedForRowLine } from "./UsedForRows";
 import { usedForCounts, usedForNote, usedForSummary } from "./usedForWords";
 
@@ -12,11 +11,9 @@ import { usedForCounts, usedForNote, usedForSummary } from "./usedForWords";
  * An account's Used for panel on the Accounts page (routing experience,
  * section 05, frame 1): a row for each kind the runtime says it serves, with
  * how the use bills and a switch. Switching a use that can bill on asks once,
- * with the dialog every page shares; switching anything off writes at once,
- * except memory search where an index is built on the account's provider: the
- * runtime holds that switch, and the panel asks before it sends it again with
- * the rebuild confirmed. The panel writes through the page (`onSwitch`) and
- * draws what the runtime answers afterwards.
+ * with the dialog every page shares; switching anything off writes at once.
+ * The panel writes through the page (`onSwitch`) and draws what the runtime
+ * answers afterwards.
  */
 
 /**
@@ -51,11 +48,8 @@ export interface AccountUsedForPanelProps {
   nameOf: (profileId: string) => string | undefined;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /**
-   * Writes one kind's place; the page reads the runtime's answer back. Resolves
-   * with the memory indexes the runtime asks about when it held the switch, else null.
-   */
-  onSwitch: (kind: RoutingKind, place: AccountPlace, confirmed?: readonly IndexAtStake[]) => Promise<IndexAtStake[] | null>;
+  /** Writes one kind's place; the page reads the runtime's answer back. */
+  onSwitch: (kind: RoutingKind, place: AccountPlace) => Promise<void>;
   disabled?: boolean;
   /** The closed line, where it is not the account's own summary: in a group, how this account differs from the group's. */
   closedSummary?: string;
@@ -75,17 +69,14 @@ export function AccountUsedForPanel({
   // The switch the operator just moved, shown where they moved it while it writes; then the runtime's answer.
   const [pending, setPending] = useState<{ kind: RoutingKind; on: boolean } | null>(null);
   const [asking, setAsking] = useState<UsedForRow | null>(null);
-  // Memory search held by the runtime: the indexes it would leave, asked about before the switch is sent again.
-  const [rebuildAsk, setRebuildAsk] = useState<{ kind: RoutingKind; indexes: IndexAtStake[] } | null>(null);
   const rows = answer.rows;
   if (rows.length === 0) return null;
   const bodyId = `used-for-${answer.profileId}`;
 
-  const write = async (kind: RoutingKind, place: AccountPlace, confirmed?: readonly IndexAtStake[]) => {
+  const write = async (kind: RoutingKind, place: AccountPlace) => {
     setPending({ kind, on: place === "routable" });
     try {
-      const held = await onSwitch(kind, place, confirmed);
-      if (held) setRebuildAsk({ kind, indexes: held });
+      await onSwitch(kind, place);
     } finally {
       setPending(null);
     }
@@ -150,16 +141,6 @@ export function AccountUsedForPanel({
           }}
         />
       ) : null}
-      <EmbeddingRebuildAsk
-        open={rebuildAsk !== null}
-        accountName={accountName}
-        indexes={rebuildAsk?.indexes ?? []}
-        onAnswer={(yes) => {
-          const asked = rebuildAsk;
-          setRebuildAsk(null);
-          if (yes && asked) void write(asked.kind, "not_routable", asked.indexes);
-        }}
-      />
     </div>
   );
 }

@@ -4,7 +4,6 @@ import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/co
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   confirmUsedFor,
-  type IndexAtStake,
   placesFromSwitches,
   placesPickedOnly,
   readUsedFor,
@@ -12,12 +11,10 @@ import {
   stepSwitchStartsOn,
   type UsedForAnswer,
   type UsedForGateway,
-  UsedForNeedsRebuild,
   type UsedForRow,
 } from "@/gateway/accountUsedFor";
 import { LOADER_DELAY_MS, useDelayedTrue } from "@/hooks/useDelayedTrue";
 import type { RoutingKind } from "@/lib/provider-kinds";
-import { EmbeddingRebuildAsk } from "./EmbeddingRebuildAsk";
 import { UsedForList, UsedForRowLine } from "./UsedForRows";
 import { lastStepDoneLabel, usedForNote } from "./usedForWords";
 
@@ -82,26 +79,14 @@ export function AddProviderLastStep({ gateway, profileId, accountName, onFinishe
   const canBill = rows.some((row) => row.canBill);
   const perUse = rows.some((row) => row.canBill && row.phrase === "pay_per_use");
 
-  // Memory search switched off where an index stands: the runtime holds the step until the rebuild is confirmed.
-  const [rebuildAsk, setRebuildAsk] = useState<{ which: "done" | "picked"; indexes: IndexAtStake[] } | null>(null);
-
-  const confirm = async (which: "done" | "picked", confirmed?: readonly IndexAtStake[]) => {
+  const confirm = async (which: "done" | "picked") => {
     setSaving(which);
     setError(null);
     try {
-      await confirmUsedFor(
-        gateway,
-        profileId,
-        which === "done" ? placesFromSwitches(rows, on) : placesPickedOnly(rows, on),
-        confirmed,
-      );
+      await confirmUsedFor(gateway, profileId, which === "done" ? placesFromSwitches(rows, on) : placesPickedOnly(rows, on));
       onFinished();
     } catch (err) {
       setSaving(null);
-      if (err instanceof UsedForNeedsRebuild) {
-        setRebuildAsk({ which, indexes: err.indexes });
-        return;
-      }
       setError(err instanceof Error ? err.message : String(err));
     }
   };
@@ -185,16 +170,6 @@ export function AddProviderLastStep({ gateway, profileId, accountName, onFinishe
           {saving === "done" ? "Saving…" : lastStepDoneLabel(rows, on)}
         </Button>
       </DialogFooter>
-      <EmbeddingRebuildAsk
-        open={rebuildAsk !== null}
-        accountName={accountName}
-        indexes={rebuildAsk?.indexes ?? []}
-        onAnswer={(yes) => {
-          const asked = rebuildAsk;
-          setRebuildAsk(null);
-          if (yes && asked) void confirm(asked.which, asked.indexes);
-        }}
-      />
     </div>
   );
 }

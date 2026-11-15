@@ -85,7 +85,7 @@ describe("the last step for a key added beside two subscriptions", () => {
       "embedding",
     ]);
     expect(switchFor("Spoken replies")).toHaveAttribute("aria-checked", "true");
-    expect(switchFor("Memory search")).toHaveAttribute("aria-checked", "true");
+    expect(switchFor("Embeddings")).toHaveAttribute("aria-checked", "true");
     expect(switchFor("Chat")).toHaveAttribute("aria-checked", "false");
     expect(screen.getAllByText("Pay per use")).toHaveLength(5);
     expect(screen.getByRole("button", { name: "Done: 2 uses will bill per use" })).toBeInTheDocument();

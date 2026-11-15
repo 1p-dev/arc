@@ -35,14 +35,7 @@ import { AccountUsedForPanel, SummaryWithChevron } from "@/components/settings/u
 import { groupUsedFor, usedForSummary } from "@/components/settings/used-for/usedForWords";
 import { ProvidersBillLine } from "@/components/settings/used-for/ProvidersBillLine";
 import { kindsWithNothingAutomatic } from "@/components/settings/used-for/quietKinds";
-import {
-  type AccountPlace,
-  type IndexAtStake,
-  readUsedFor,
-  setUsedForPlace,
-  type UsedForAnswer,
-  UsedForNeedsRebuild,
-} from "@/gateway/accountUsedFor";
+import { type AccountPlace, readUsedFor, setUsedForPlace, type UsedForAnswer } from "@/gateway/accountUsedFor";
 import { useModelPurposes } from "@/gateway/modelPurposesApi";
 import { useRegisterAccountCount, useRegisterProviderAddTrigger } from "@/components/settings/provider-add-trigger";
 // The choosing surfaces' shared presentation module owns availability copy and
@@ -842,15 +835,9 @@ export function ProvidersSection({
   // it was moved while this writes; the runtime's answer, read back after the
   // write whether it took or not, is what the page draws next.
   const switchUse = useCallback(
-    async (
-      p: ProviderInfo,
-      kind: RoutingKind,
-      place: AccountPlace,
-      confirmed?: readonly IndexAtStake[],
-    ): Promise<IndexAtStake[] | null> => {
-      let held: IndexAtStake[] | null = null;
+    async (p: ProviderInfo, kind: RoutingKind, place: AccountPlace): Promise<void> => {
       try {
-        const { clearedAllowed } = await setUsedForPlace(gw, { profileId: p.id, kind, place }, confirmed);
+        const { clearedAllowed } = await setUsedForPlace(gw, { profileId: p.id, kind, place });
         if (clearedAllowed.length > 0) {
           const count = clearedAllowed.length === 1 ? "1 model" : `${clearedAllowed.length} models`;
           toast.success(
@@ -858,9 +845,7 @@ export function ProvidersSection({
           );
         }
       } catch (err) {
-        // Memory search held until the rebuild is confirmed: the panel asks, and nothing was written.
-        if (err instanceof UsedForNeedsRebuild) held = err.indexes;
-        else toast.error(`Couldn't save that: ${err instanceof Error ? err.message : String(err)}`);
+        toast.error(`Couldn't save that: ${err instanceof Error ? err.message : String(err)}`);
       }
       const fresh = await readUsedFor(gw, p.id).catch(() => undefined);
       setUsedFor((prev) => {
@@ -869,7 +854,6 @@ export function ProvidersSection({
         const { [p.id]: _gone, ...rest } = prev;
         return rest;
       });
-      return held;
     },
     [gw],
   );
@@ -1939,7 +1923,7 @@ export function ProvidersSection({
                 : (panelOpen[p.id] ?? false)
             }
             onOpenChange={(open) => setPanelOpen((prev) => ({ ...prev, [p.id]: open }))}
-            onSwitch={(kind, place, confirmed) => switchUse(p, kind, place, confirmed)}
+            onSwitch={(kind, place) => switchUse(p, kind, place)}
             closedSummary={ownDifference}
           />
         ) : null}
