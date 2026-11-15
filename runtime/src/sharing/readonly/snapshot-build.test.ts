@@ -7,7 +7,8 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { buildReadonlyItems, type ReadonlyBuildOptions } from "./snapshot-build.js";
+import { chatDisplayFacts } from "../../gateway/chat-display-facts.js";
+import { buildReadonlyItems, readonlyAgentMessagesOf, type ReadonlyBuildOptions } from "./snapshot-build.js";
 import type { ReadonlyItem } from "./types.js";
 
 const SECRET = "sk-live-0123456789abcdefSECRET"; // secret-scan-ok: a made-up value the mask must catch
@@ -234,5 +235,16 @@ describe("messages between agents follow the chat's Show, Compact or Hide", () =
   it("Hide leaves them out", () => {
     const { items } = buildReadonlyItems(exchange, options({ agentMessages: "hide" }), deps);
     expect(items.map((item) => item.kind)).toEqual(["operator", "agent"]);
+  });
+
+  it("follows the chat's own choice first, then every chat's, and a harness's own chat always shows them", () => {
+    const everyChat = () => "compact" as const;
+    const of = (key: string, entry: Parameters<typeof chatDisplayFacts>[1]) =>
+      readonlyAgentMessagesOf(chatDisplayFacts(key, entry), everyChat);
+    expect(of("agent:main:aa:one", undefined)).toBe("compact");
+    expect(of("agent:main:aa:one", { teamChatDisplay: "hide" })).toBe("hide");
+    expect(of("agent:main:aa:one", { teamChatDisplay: "show" })).toBe("show");
+    expect(of("agent:main:aa:one", { startedBy: "mcp:ak_laptop", teamChatDisplay: "hide" })).toBe("show");
+    expect(of("agent:main:mcp:default:direct:ak_laptop", undefined)).toBe("show");
   });
 });

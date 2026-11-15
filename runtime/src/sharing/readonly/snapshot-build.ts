@@ -20,6 +20,7 @@
  */
 
 import { isSilentReplyText } from "../../auto-reply/tokens.js";
+import type { ChatDisplayFacts } from "../../gateway/chat-display-facts.js";
 import {
   extractAttachmentManifestFromText,
   type ChatAttachmentManifestRef,
@@ -37,6 +38,22 @@ import {
   type ReadonlyItem,
   type ReadonlyToolStep,
 } from "./types.js";
+
+/**
+ * How a copy draws messages between agents: as the chat itself draws them. The
+ * chat's own Show, Compact or Hide (Chat settings, This chat, Messages) wins
+ * over the operator's value for every chat, and a coding harness's own chat
+ * always shows them (`gateway/chat-display-facts.ts`).
+ */
+export function readonlyAgentMessagesOf(
+  facts: ChatDisplayFacts,
+  everyChat: () => ReadonlyAgentMessages,
+): ReadonlyAgentMessages {
+  if (facts.harnessChat) {
+    return "show";
+  }
+  return facts.teamChatDisplay ?? everyChat();
+}
 
 /** A file the copy wants: inline bytes from the transcript, or an upload by its workspace path. */
 export type ReadonlyFileRequest =

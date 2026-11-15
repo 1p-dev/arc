@@ -16,6 +16,7 @@ import { maskableSecrets } from "../../agents/tool-result-mask/secrets.js";
 import { MASKED_VALUE } from "../../browser/secret-fields.js";
 import { getChat } from "../../chat-catalog/store.js";
 import { getOperatorIdentity, readOperatorTeamChatDisplay } from "../../flowdown/runtime/operator-card.js";
+import { chatDisplayFacts } from "../../gateway/chat-display-facts.js";
 import { stripEnvelopeFromMessages } from "../../gateway/chat-sanitize.js";
 import { readSessionMessagesAsync } from "../../gateway/session-utils.fs.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
@@ -25,7 +26,7 @@ import { scrubExactValues } from "../../vault/exact-scrub.js";
 import { shareAgentName } from "../self-profile.js";
 import type { ShareRefusal } from "../types.js";
 import { admitReadonlyFiles, panelFilePicks } from "./files.js";
-import { buildReadonlyItems } from "./snapshot-build.js";
+import { buildReadonlyItems, readonlyAgentMessagesOf } from "./snapshot-build.js";
 import { chatAgentAccess, stageReadonlyFiles } from "./snapshot-media.js";
 import {
   commitReadonlyStage,
@@ -60,7 +61,8 @@ export type TakeReadonlyInput = {
 export type TakeReadonlyDeps = {
   readMessages: (sessionKey: string) => Promise<unknown[] | null>;
   secretValues: () => Promise<readonly string[]>;
-  agentMessages: () => ReadonlyAgentMessages;
+  /** How this chat draws messages between agents. */
+  agentMessages: (sessionKey: string) => ReadonlyAgentMessages;
   operatorName: () => string;
   agentName: (agentId: string) => string;
   chatTitle: (sessionKey: string) => string | null;
@@ -85,10 +87,18 @@ export async function readChatMessages(sessionKey: string): Promise<unknown[] | 
   return stripEnvelopeFromMessages(await readSessionMessagesAsync(entry.sessionId, storePath, entry.sessionFile));
 }
 
+/** The chat's own Show, Compact or Hide, read off its session entry, else the operator's for every chat. */
+function chatAgentMessages(sessionKey: string): ReadonlyAgentMessages {
+  return readonlyAgentMessagesOf(
+    chatDisplayFacts(sessionKey, loadSessionEntry(sessionKey).entry),
+    readOperatorTeamChatDisplay,
+  );
+}
+
 const DEFAULT_DEPS: TakeReadonlyDeps = {
   readMessages: readChatMessages,
   secretValues: async () => (await maskableSecrets()).map((secret) => secret.value),
-  agentMessages: readOperatorTeamChatDisplay,
+  agentMessages: chatAgentMessages,
   operatorName: () => getOperatorIdentity().displayName,
   agentName: shareAgentName,
   chatTitle: (sessionKey) => getChat(sessionKey)?.title?.trim() || null,
@@ -121,7 +131,7 @@ export async function takeReadonlySnapshot(
   }
   const mask = readonlyMask(await deps.secretValues());
   const agentName = deps.agentName(input.agentId);
-  const agentMessages = deps.agentMessages();
+  const agentMessages = deps.agentMessages(input.sessionKey);
   // In a chat on a channel the "operator" rows are an outside sender's: their attachment markers are text, never files.
   const honorAttachments = externalSenderLabel(input.sessionKey) === undefined;
   const built = buildReadonlyItems(
