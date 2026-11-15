@@ -85,7 +85,7 @@ export function MemoryLastStep({
         <div className="space-y-1 text-xs text-muted-foreground">
           <p>{memoryKeptAt(account)}</p>
           {leaves ? <p>{leaves}</p> : null}
-          <p>Next, connect its memories to your projects from its row on the Accounts page.</p>
+          <p>Next, connect its memories to your projects, from its row on the Accounts page or from the Memories page.</p>
         </div>
         {error ? (
           <p role="alert" className="text-sm text-destructive">

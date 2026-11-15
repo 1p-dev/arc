@@ -176,7 +176,7 @@ function MemoryAccountRow({
           ) : (
             <>
               <span className="font-medium text-foreground">Memory: {MEMORY_PLACE_WORDS[account.place]}.</span>{" "}
-              {memoryPlaceLine(account.place)}{" "}
+              {memoryPlaceLine(account.place, account.takesSaves)}{" "}
               {account.connected > 0 ? (
                 <Link to="/manage/memories" className="text-primary hover:underline">
                   {account.connected === 1 ? "1 memory connected" : `${account.connected} memories connected`}

@@ -21,11 +21,16 @@ export const MEMORY_PLACE_WORDS: Readonly<Record<MemoryAccountPlace, string>> = 
   "when-picked": "Only when you pick it",
 };
 
-/** What a place means for an account's memories, in one line. */
-export function memoryPlaceLine(place: MemoryAccountPlace): string {
-  return place === "automatic"
-    ? "Its memories are searched in every search of their projects, and offered for saves."
-    : "Its memories are searched or saved to only when a search or a save names them.";
+/** What a place means for an account's memories, in one line; saves only where the account takes them. */
+export function memoryPlaceLine(place: MemoryAccountPlace, takesSaves: boolean): string {
+  if (place === "automatic") {
+    return takesSaves
+      ? "Its memories are searched in every search of their projects, and offered for saves."
+      : "Its memories are searched in every search of their projects.";
+  }
+  return takesSaves
+    ? "Its memories are searched or saved to only when a search or a save names them."
+    : "Its memories are searched only when a search names them.";
 }
 
 export const MEMORY_ACCESS_WORDS: Readonly<Record<MemoryAccess, string>> = {
