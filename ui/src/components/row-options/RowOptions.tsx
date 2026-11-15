@@ -57,7 +57,7 @@ export function RowOptionTile({
 }
 
 /** The round trigger, 32px drawn and 44px wherever the pointer is coarse; it keeps its open look while the panel is open. */
-export const ROW_OPTIONS_TRIGGER =
+const ROW_OPTIONS_TRIGGER =
   "inline-flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 aria-expanded:bg-accent aria-expanded:text-foreground [@media(pointer:coarse)]:size-11";
 
 /** The trigger and its panel of tiles (`RowOptionTile`), two to a line. The page holds whether it is open. */

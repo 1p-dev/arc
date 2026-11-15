@@ -1,7 +1,7 @@
 /**
  * Shoots the kind pages' gallery (gallery-kind-pages.tsx): every kind's page at a desktop width and at 390 px on a touch
- * device, light, and two pages dark; then a drag, the question before a row that bills, the voice model menu and the
- * keyboard move, with what each wrote. It also checks what a screenshot cannot: every control has a name, nothing
+ * device, light, and two pages dark; a row's options open on two pages at both sizes in both themes; then a drag, the
+ * question before a row that bills, the voice model menu and the keyboard move, with what each wrote. It also checks what a screenshot cannot: every control has a name, nothing
  * scrolls sideways, and on a phone every control on the list is at least 44 px. Run vite from `ui/` on a free port, then:
  *
  *   node dev-cards/gallery-kind-pages.shoot.mjs http://127.0.0.1:3434 /path/to/out
@@ -108,6 +108,39 @@ for (const [size, width, height, touch] of SIZES) {
   await context.close();
 }
 
+// A row's options open (Frank, 2026-11-15: "an options dropdown like have on accounts"): a row below the line on Image
+// Models, one above it on Decision Models, each at both sizes in both themes, with the tiles each should hold.
+const OPTIONS_SHOTS = [
+  ["images", "gpt-image-1", ["Use automatically", "Open account"]],
+  ["decision", "GPT-6 Luna Decisions", ["Stop using automatically", "Open account"]],
+].filter(([page]) => PAGES.includes(page));
+for (const [size, width, height, touch] of SIZES) {
+  const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch, deviceScaleFactor: 2 });
+  for (const [page, name, tiles] of OPTIONS_SHOTS) {
+    for (const theme of ["light", "dark"]) {
+      const { tab, errors } = await open(context, page, theme);
+      const trigger = tab.getByRole("button", { name: `Options: ${name}` });
+      await trigger.scrollIntoViewIfNeeded();
+      if (touch) await trigger.tap();
+      else await trigger.click();
+      const panel = tab.getByRole("group", { name: `Options: ${name}` });
+      await panel.waitFor();
+      await tab.waitForTimeout(300);
+      const held = await panel.getByRole("button").evaluateAll((buttons) => buttons.map((b) => b.getAttribute("aria-label")));
+      const box = await trigger.boundingBox();
+      const tag = `${page}-${size}-${theme}-options`;
+      console.log(JSON.stringify({ tag, held, trigger: box && `${Math.round(box.width)}x${Math.round(box.height)}` }));
+      if (JSON.stringify(held) !== JSON.stringify(tiles)) failures.push(`${tag}: options ${JSON.stringify(held)}`);
+      if (touch && box && (box.width < 43.5 || box.height < 43.5)) failures.push(`${tag}: options trigger under 44 px`);
+      await tab.screenshot({ path: path.join(out, `${tag}.png`) });
+      console.log("wrote", `${tag}.png`);
+      if (errors.length > 0) failures.push(`${tag}: ${errors.join(" | ")}`);
+      await tab.close();
+    }
+  }
+  await context.close();
+}
+
 if (only) {
   await browser.close();
   console.log(JSON.stringify({ failures }));
@@ -150,7 +183,8 @@ const writes = (tab) => tab.evaluate(() => window.__writes.map((w) => ({ method:
 {
   // A row that bills asks once before it is used automatically; Keep writes nothing.
   const { tab } = await open(context, "images", "light");
-  await tab.getByRole("button", { name: "Use automatically: gpt-image-1" }).click();
+  await tab.getByRole("button", { name: "Options: gpt-image-1" }).click();
+  await tab.getByRole("group", { name: "Options: gpt-image-1" }).getByRole("button", { name: "Use automatically" }).click();
   await tab.getByRole("alertdialog").waitFor();
   await tab.waitForTimeout(300);
   await tab.screenshot({ path: path.join(out, "images-desktop-asks.png") });
@@ -176,7 +210,8 @@ const writes = (tab) => tab.evaluate(() => window.__writes.map((w) => ({ method:
   // A phone: the question as a sheet-sized dialog, and the Voice tab strip's More menu.
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
   const { tab } = await open(phone, "images", "light");
-  await tab.getByRole("button", { name: "Use automatically: gpt-image-1" }).tap();
+  await tab.getByRole("button", { name: "Options: gpt-image-1" }).tap();
+  await tab.getByRole("group", { name: "Options: gpt-image-1" }).getByRole("button", { name: "Use automatically" }).tap();
   await tab.getByRole("alertdialog").waitFor();
   await tab.waitForTimeout(300);
   await tab.screenshot({ path: path.join(out, "images-phone-asks.png") });
