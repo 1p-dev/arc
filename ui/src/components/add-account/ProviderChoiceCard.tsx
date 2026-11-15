@@ -1,9 +1,10 @@
 import { useId } from "react";
 import { Check, Globe } from "lucide-react";
-import { CHIP_BASE, CHIP_NEUTRAL } from "@/components/chat/model-picker/pickerStyles";
+import { CHIP_BASE, CHIP_NEUTRAL, CHIP_OUTLINE } from "@/components/chat/model-picker/pickerStyles";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { ProviderCapabilities } from "@/components/ProviderCapabilities";
 import { BillingChip } from "@/components/routing-list/BillingChip";
+import { providerGroup } from "@/lib/provider-groups";
 import { cn } from "@/lib/utils";
 import { CONNECT_METHOD_LABELS, type ProviderChoice } from "./catalogue";
 
@@ -79,7 +80,17 @@ export function ProviderChoiceCard({
             <BillingChip phrase={choice.phrase} />
             {recommended ? <span className="sr-only">Recommended.</span> : null}
           </span>
-          <ProviderCapabilities serves={choice.serves} label="What it can do:" className="mt-1.5" />
+          {choice.memory ? (
+            // A memory provider serves no routing kind: what it does is its group, Memory.
+            <span className="mt-1.5 flex flex-wrap gap-1" data-provider-capabilities>
+              <span className="sr-only">What it can do: </span>
+              <span data-capability="memory" className={cn(CHIP_BASE, CHIP_OUTLINE)}>
+                {providerGroup("memory").label}
+              </span>
+            </span>
+          ) : (
+            <ProviderCapabilities serves={choice.serves} label="What it can do:" className="mt-1.5" />
+          )}
         </span>
       </span>
     </button>
