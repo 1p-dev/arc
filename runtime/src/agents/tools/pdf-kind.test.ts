@@ -83,4 +83,13 @@ describe("the Reading PDFs list", () => {
     const auth = await resolveApiKeyForProvider({ provider: "anthropic", store: accounts, routableFor: "pdf-reading" });
     expect(auth.profileId).toBe("anthropic:max");
   });
+
+  it("keeps a reader written by hand that is held only by its off switch, turned off", () => {
+    const answer = order({
+      connected: ["anthropic"],
+      authStore: store({}),
+      stored: { routable: [], notRoutable: [], off: ["anthropic/a-private-reader"] },
+    });
+    expect(answer.off.map((state) => state.row.key)).toEqual(["anthropic/a-private-reader"]);
+  });
 });

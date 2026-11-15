@@ -7,8 +7,8 @@ import { resolveKindOrder, type KindOrder, type KindRow } from "../agents/routin
 import {
   kindAccountReason,
   productionKindSources,
-  splitKindKey,
   type KindSources,
+  withHandWrittenRows,
 } from "../agents/routing/kind-sources.js";
 import { isVoiceOnlyProvider } from "../canon/player-one-voice.js";
 import {
@@ -146,22 +146,17 @@ export function mediaKindOrder(kind: MediaListKind, params: { cfg: PlayerOneConf
   const managed = new Set((params.managedProviders?.() ?? []).map((id) => normalizeMediaProviderId(id)));
   const agentDir = params.agentDir ?? resolvePlayerOneCodingAgentDir();
 
-  const rows: KindRow[] = planRows(kind, registry, managed).map(({ provider, model, leading, tier }) => ({
+  const catalogue: KindRow[] = planRows(kind, registry, managed).map(({ provider, model, leading, tier }) => ({
     key: modelKey(provider, model),
     provider,
     tier,
     ...(leading ? {} : { offeredOnly: true }),
   }));
   // A row the operator wrote by hand for a provider that serves the kind (a model the catalogue does not list) is a row.
-  const known = new Set(rows.map((row) => row.key));
-  for (const key of [...stored.routable, ...stored.notRoutable]) {
-    const parts = splitKindKey(key);
-    const provider = parts ? normalizeMediaProviderId(parts.provider) : undefined;
-    if (parts && provider && has(getMediaUnderstandingProvider(provider, registry), kind) && !known.has(key)) {
-      known.add(key);
-      rows.push({ key, provider, tier: 9, offeredOnly: true });
-    }
-  }
+  const rows = withHandWrittenRows(catalogue, stored, (written) => {
+    const provider = normalizeMediaProviderId(written);
+    return provider && has(getMediaUnderstandingProvider(provider, registry), kind) ? provider : undefined;
+  });
 
   const kindBlockOf =
     params.blockOf ??

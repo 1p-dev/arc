@@ -7,6 +7,7 @@ import {
   productionKindSources,
   splitKindKey,
   type KindSources,
+  withHandWrittenRows,
 } from "../agents/routing/kind-sources.js";
 import { curatedKindModels } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
@@ -73,16 +74,10 @@ export function embeddingKindOrder(params: { cfg: PlayerOneConfig; agentDir?: st
   const stored = sources.stored();
   const ignored = sources.ignored();
   const adapters = params.adapters ?? EMBEDDING_ADAPTERS;
-  const rows = catalogueRows(adapters);
   // A model written by hand for a provider the catalogue has no rows for: Ollama, a custom connection.
-  const known = new Set(rows.map((row) => row.key));
-  for (const key of [...stored.routable, ...stored.notRoutable]) {
-    const parts = splitKindKey(key);
-    if (parts && !known.has(key) && !isAdapter(adapters, parts.provider)) {
-      known.add(key);
-      rows.push({ key, provider: parts.provider, tier: 9, offeredOnly: true });
-    }
-  }
+  const rows = withHandWrittenRows(catalogueRows(adapters), stored, (provider) =>
+    isAdapter(adapters, provider) ? undefined : provider,
+  );
   const blockOf =
     params.blockOf ??
     ((provider: string) => {

@@ -9,7 +9,13 @@ import { hasStaticProviderAuth } from "../model-auth.js";
 import { modelKey } from "../model-key.js";
 import { isProviderSwitchedOff } from "../providers/provider-access.js";
 import { resolveKindOrder, type KindOrder, type KindRow } from "../routing/kind-resolver.js";
-import { kindAccountReason, productionKindSources, splitKindKey, type KindSources } from "../routing/kind-sources.js";
+import {
+  kindAccountReason,
+  productionKindSources,
+  splitKindKey,
+  type KindSources,
+  withHandWrittenRows,
+} from "../routing/kind-sources.js";
 import { resolveProviderVisionModelFromConfig } from "./image-tool.helpers.js";
 import { resolveDefaultModelRef } from "./model-config.helpers.js";
 
@@ -96,16 +102,10 @@ export function pdfReadingKindOrder(params: { cfg: PlayerOneConfig } & PdfKindDe
   const sources = params.sources ?? productionKindSources("pdf-reading");
   const stored = sources.stored();
   const ignored = sources.ignored();
-  const rows = pdfRows(cfg);
   // A row the operator placed by hand on a provider that has readers (a model the catalogue does not list) is a row.
-  const known = new Set(rows.map((row) => row.key));
-  for (const key of [...stored.routable, ...stored.notRoutable, ...(stored.allowed ?? [])]) {
-    const parts = splitKindKey(key);
-    if (parts && !known.has(key) && readerIds(parts.provider).length > 0) {
-      known.add(key);
-      rows.push({ key, provider: parts.provider, tier: 9, offeredOnly: true });
-    }
-  }
+  const rows = withHandWrittenRows(pdfRows(cfg), stored, (provider) =>
+    readerIds(provider).length > 0 ? provider : undefined,
+  );
   const blockOf =
     params.blockOf ??
     ((provider: string): string | undefined => {

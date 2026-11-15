@@ -261,4 +261,13 @@ describe("image generation's lists", () => {
     });
     expect(answer.candidates[0]?.key).toBe("google/made-up-image-model");
   });
+
+  it("keeps a row written by hand that is held only by its switch, turned off or allowed", () => {
+    const answer = order({
+      connected: { google: true },
+      stored: { routable: [], notRoutable: [], off: ["google/made-up-image-model"], allowed: ["google/another-one"] },
+    });
+    expect(answer.off.map((state) => state.row.key)).toEqual(["google/made-up-image-model"]);
+    expect(answer.candidates.map((row) => row.key)).toContain("google/another-one");
+  });
 });

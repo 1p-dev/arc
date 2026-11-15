@@ -249,4 +249,15 @@ describe("transcription's list", () => {
     });
     expect(answer.candidates[0]?.key).toBe("groq/a-private-model");
   });
+
+  // A hand-written row turned off, then left out of the order by a later write, lives only in its switch: it is still
+  // a row, so "Turned off" draws it with Turn back on.
+  it("keeps a row written by hand that is held only by its off switch, turned off", () => {
+    const answer = order("transcription", {
+      connected: ["groq"],
+      stored: { routable: [], notRoutable: [], off: ["groq/a-private-model"] },
+    });
+    expect(answer.off.map((state) => state.row.key)).toEqual(["groq/a-private-model"]);
+    expect(answer.candidates.map((row) => row.key)).not.toContain("groq/a-private-model");
+  });
 });

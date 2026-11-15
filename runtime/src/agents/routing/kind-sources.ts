@@ -54,6 +54,34 @@ export function splitKindKey(key: string): { provider: string; model: string } |
 }
 
 /**
+ * A kind's catalogue `rows` with the rows the operator wrote by hand after
+ * them: a model the catalogue does not list, on a provider that serves the
+ * kind (a custom connection, Ollama). Every key the operator set makes one, the
+ * order's and each switch's alike, so a key held only by its switch (turned
+ * off, then left out by a later order write) is still a row: drawn under
+ * Turned off with Turn back on, and refused when a call names it.
+ * `providerOf` answers the row's provider for a key's provider part, or
+ * undefined when that provider does not serve the kind.
+ */
+export function withHandWrittenRows(
+  rows: readonly KindRow[],
+  stored: KindStoredLists,
+  providerOf: (provider: string) => string | undefined,
+): KindRow[] {
+  const all = [...rows];
+  const known = new Set(rows.map((row) => row.key));
+  for (const key of [...stored.routable, ...stored.notRoutable, ...(stored.allowed ?? []), ...(stored.off ?? [])]) {
+    const parts = splitKindKey(key);
+    const provider = parts ? providerOf(parts.provider) : undefined;
+    if (provider && !known.has(key)) {
+      known.add(key);
+      all.push({ key, provider, tier: 9, offeredOnly: true });
+    }
+  }
+  return all;
+}
+
+/**
  * THE account level of every kind's rows (routing experience, lane 3): whether
  * the row's provider has an account Player One may use by itself for `kind`,
  * from the place stored for that kind (`providerRoutability`, the one reader).

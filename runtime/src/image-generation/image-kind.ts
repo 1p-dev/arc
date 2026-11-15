@@ -5,8 +5,8 @@ import { resolveKindOrder, type KindOrder, type KindRow } from "../agents/routin
 import {
   kindAccountReason,
   productionKindSources,
-  splitKindKey,
   type KindSources,
+  withHandWrittenRows,
 } from "../agents/routing/kind-sources.js";
 import { curatedImageGenerationChain, curatedImageModelIdsForProvider } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
@@ -90,25 +90,19 @@ export function imageGenerationKindOrder(
   const ignored = sources.ignored();
   const built = leadingRows(cfg);
   const registeredById = new Map(built.map(({ provider }) => [provider.id, provider] as const));
-  const rows: KindRow[] = built.map(({ provider, model, leading }) => ({
+  const catalogue: KindRow[] = built.map(({ provider, model, leading }) => ({
     key: modelKey(provider.id, model),
     provider: provider.id,
     tier: provider.auth === "sign-in" ? 0 : 1,
     ...(leading ? {} : { offeredOnly: true }),
   }));
   // A row the operator wrote by hand for a provider that has an adapter (a custom OpenAI-compatible connection, a model the catalogue does not list) is a row.
-  const known = new Set(rows.map((row) => row.key));
-  for (const key of [...stored.routable, ...stored.notRoutable]) {
-    const parts = splitKindKey(key);
-    const adapter = parts
-      ? (registeredById.get(normalizeProviderId(parts.provider) ?? parts.provider) ??
-        getImageGenerationProvider(parts.provider, cfg))
-      : undefined;
-    if (parts && adapter && !known.has(key)) {
-      known.add(key);
-      rows.push({ key, provider: adapter.id, tier: 9, offeredOnly: true });
-    }
-  }
+  const rows = withHandWrittenRows(
+    catalogue,
+    stored,
+    (provider) =>
+      (registeredById.get(normalizeProviderId(provider) ?? provider) ?? getImageGenerationProvider(provider, cfg))?.id,
+  );
 
   const adapters = new Map<string, ImageGenerationProvider>();
   for (const { provider } of built) {

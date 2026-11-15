@@ -72,6 +72,16 @@ describe("the embeddings list", () => {
     expect(order.candidates.map((row) => row.provider)).toContain("ollama");
     expect(order.candidates.map((row) => row.provider)).not.toContain("openai");
   });
+
+  it("keeps a row written by hand that is held only by its off switch, turned off", () => {
+    const order = embeddingKindOrder({
+      cfg: {},
+      sources: sources({ stored: { routable: [], notRoutable: [], off: ["ollama/nomic-embed-text"] } }),
+      blockOf: connected("openai"),
+    });
+    expect(order.off.map((state) => state.row.key)).toEqual(["ollama/nomic-embed-text"]);
+    expect(order.candidates.map((row) => row.provider)).not.toContain("ollama");
+  });
 });
 
 // Frank, 2026-11-14: no automatic part uses a non-routable model by its own choice. Embeddings can bill.
