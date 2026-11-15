@@ -95,19 +95,31 @@ Three `oc_nodes` actions, in the order you use them:
 
 - `oc_nodes { action: "displays" }` -- the monitors: id, name, scale, which is primary.
 - `oc_nodes { action: "windows" }` -- what is open: window id, title, process, which has focus. `verbose: true` adds bounds and pids.
-- `oc_nodes { action: "screen_capture" }` -- the picture. `display` takes an id from the displays list. `window` takes a window id or part of its title, so `"invoices"` finds `Invoices - Excel`; a title matching two windows comes back with both rather than a guess. `maxWidth` shrinks it. Neither given captures the primary display.
+- `oc_nodes { action: "screen_capture" }` -- the picture. `display` takes an id from the displays list. `window` takes a window id or part of its title, so `"invoices"` finds `Invoices - Excel`; a title matching two windows comes back with both rather than a guess. Neither given captures the primary display. On Sidekick 1.1.1 and later you also choose its shape: `maxLongEdge` (px), `format` (`jpeg` or `png`), `quality` (1 to 100, JPEG) and `region` (`{x, y, width, height}` in the window's own pixels, cropped at full resolution). Left out, it is a JPEG at quality 80 at the largest size you read, so its pixels are the window's.
 
 `node` names the computer, and matters only when more than one is attached; with several and no name the call lists them instead of choosing.
 
 ```
-oc_nodes { action: "screen_capture", window: "invoices", maxWidth: 1400 }
+oc_nodes { action: "screen_capture", window: "paint" }
 ```
 
 ```
-Captured window 331942 "Invoices - Excel" at 1400x875, scale 2, downscaled from 2560x1600.
+Captured window 921452 "Untitled - Paint" at 1669x893, JPEG 80, 178 KB.
+Image pixels are window pixels: use them as they are.
 ```
 
-The picture itself comes back too when you can see pictures, and it is written to a file rather than held in the conversation, so looking twice costs you nothing.
+The picture itself comes back too when you can see pictures, and it is written to a file rather than held in the conversation. The second line says how the image maps onto the window. When the image is smaller than the window it gives the scale and a `capture` id: pass that id with the image's own x and y to `input_click`, `input_drag` or a step, and Sidekick maps them onto the window, so you never do the sum. An older Sidekick answers "update Sidekick (1.1.1 or later)" to `capture` and `region`; until then use the line's formula.
+
+Choose the picture by what you need from it, since every one crosses the person's connection:
+
+| You want to | Ask for |
+|---|---|
+| Know whether something happened | No picture: `ui_verify`. If you must look, `maxLongEdge: 800`, `quality: 60`. |
+| Find where to click or draw | The default (JPEG at your limit), then act with its `capture` id. |
+| Read small text | A `region` around it at full resolution, `format: "png"` or `quality: 90`. |
+| Show the person | `format: "png"`, `maxLongEdge: 2576`, and say it is for them. |
+
+A slow link changes the defaults by itself: when captures crawl, the result says so and asks for smaller ones (1280 px, JPEG 60). Take fewer and smaller pictures then, and lean on `ui_verify` and snapshots.
 
 What you are looking at is somebody's own desktop, their private mail and open documents included. Say what you are looking for before you take one, and describe what answers the question rather than everything on the screen.
 
@@ -178,8 +190,8 @@ Several input calls in one turn run one at a time, in the order you wrote them, 
 
 ### The verbs
 
-- `oc_nodes { action: "ui_snapshot", window: "notepad", query: "save" }` -- the window's elements as a table of index, role, label, value and token. `query` keeps the ones whose label contains it, which is how you avoid reading a whole window to find one button. Sixty rows reach you and the header line says when there were more.
-- `oc_nodes { action: "input_click", window: 331942, element: "e2" }` -- or `x` and `y`, in the window's own pixels from its top-left, the same pixels a `screen_capture` of that window is in. `button` is left, right or middle.
+- `oc_nodes { action: "ui_snapshot", window: "notepad", query: "save" }` -- the window's elements as a table of index, role, label, value and token. `query` keeps the ones whose label contains it, which is how you avoid reading a whole window to find one button. Sixty rows reach you unless `maxElements` asks for more, up to 300, and the header line says when there were more.
+- `oc_nodes { action: "input_click", window: 331942, element: "e2" }` -- or `x` and `y`, in the window's own pixels from its top-left, or in a capture's image pixels with `capture: "cap-17"`. `button` is left, right or middle.
 - `oc_nodes { action: "input_type", window: 331942, element: "e1", text: "March invoice" }`
 - `oc_nodes { action: "input_type", window: 331942, element: "e1", text: "150", replace: true }` -- sets the field to the text instead of typing into it, and `text: ""` clears it. This is how to clear or overwrite a field: never select its text first. It needs `element` or `find`, and always runs in the background, so never with `foreground`. On a drop-down it chooses the option with that text, and an option the list does not have is refused with the ones it has. A Mac and a Windows drop-down read the value back (`confirmed`); a plain Windows field answers `unverifiable`, so give it a `valueEquals` check. A type step in `input_steps` takes `replace` too.
 - `oc_nodes { action: "input_key", window: 331942, keys: "ctrl+s" }` -- modifiers first, one key last.
@@ -188,9 +200,9 @@ Several input calls in one turn run one at a time, in the order you wrote them, 
 
 A token belongs to the snapshot it came from. Take a newer snapshot of that window and the old tokens are stale.
 
-An element that reads disabled cannot be clicked, typed into or replaced: the call is refused with nothing delivered, so do what the window needs first. A refusal that starts "update Sidekick" names what this computer's Sidekick is too old for (`dragPath` or `replace`) and sent nothing for it: tell the person, and until they update, do what it says instead.
+An element that reads disabled cannot be clicked, typed into or replaced: the call is refused with nothing delivered, so do what the window needs first. A refusal that starts "update Sidekick" names what this computer's Sidekick is too old for (`dragPath`, `replace`, `capture` or `region`) and sent nothing for it: tell the person, and until they update, do what it says instead.
 
-Drawing, dragging and anything on a canvas has no accessibility route: use `input_drag`, which takes the foreground because there is no other way to move a pointer. A curve or a shape is one `dragPath`; a drawing of separate strokes is one drag each, so that you can look between them. On Windows a drag whose first point another window covers is refused with nothing drawn: look at what is in the way first.
+Drawing, dragging and anything on a canvas has no accessibility route: use `input_drag`, which takes the foreground because there is no other way to move a pointer. A curve or a shape is one `dragPath`; a drawing of separate strokes is one drag each, so that you can look between them. On Windows a drag whose first point another window covers is refused with nothing drawn: look at what is in the way first. Paint and other XAML canvases ignore background clicks, so on a canvas pass `foreground: true` to a click too (a colour, a tool, a point to fill). A click step and a drag step take points as well, so "pick the brush, then draw" is one `input_steps` list with `capture` beside it.
 
 ### Delivered is not done
 
@@ -264,6 +276,7 @@ oc_browser { action: "snapshot", node: "Brave on Windows" }
 - **Not every link in an outline can be clicked, and the first ones usually cannot.** The outline is the page as a screen reader hears it, so it lists links nobody can see: "Skip to main content", "View keyboard shortcuts", "Skip to footer". Large sites put them first, which makes them exactly what "click any link" reaches for. Clicking one waits out its timeout and fails, saying the element is on the page but hidden (an extension from before 2026-11-14 says it cannot be acted on, and an older one says "not found or not visible. Run a new snapshot"). **That is the page, not a fault, and not a stale ref:** a new snapshot hands back the same ref and it fails the same way, so do not retry it, do not change path and do not report a bug. Choose a link with visible words in the body of the page, such as a navigation item or a headline. Measured on x.com and ryanair.com on 2026-09-21, where the first link failed every time and a navigation link clicked at once.
 - **They may be asked first.** A request no standing allowance covers puts a prompt in front of them naming the tab, and they answer **Allow once**, **Allow always** or **Deny**. An Allow once covers the run, standing for two minutes past the last request it let through, so expect one prompt and not one per call. A Deny is an answer, not a failure: say what you wanted the page for and leave it with them.
 - **Some sites are never seen.** A site on their never-capture list is refused before anything attaches. The refusal names that site and no other, and the rest of the list is theirs: do not ask what is on it.
+- **A screenshot is a JPEG at quality 80 by default** from an extension that says it shapes captures, at the largest size you read. It takes the same `maxLongEdge`, `quality` and `region` as a desktop capture (`region` in the viewport's CSS pixels), and `type: "png"` for a lossless one; its line says the size and the CSS pixels per image pixel. You act here by ref, so a screenshot is for looking, not aiming.
 - **Secrets come back masked.** Passwords, one-time codes and card numbers read `[masked]` in the snapshot. A screenshot still shows a code or a card number as typed, and a code a site prints as ordinary text is not in a field to mask. It is a reduction, not a guarantee.
 - **The path is chosen per call, and the deeper one carries no mask.** A read their extension serves itself goes over it in one round trip and is masked as above, which is what Observe only can serve. A call it does not serve is reissued over the whole DevTools protocol, which needs Change things with Act on the page: the page then reads as the browser's own developer tools read it, passwords and one-time codes included. You choose neither; the same prompt and the same banner stand in front of both.
 - **The page is let go two minutes after the last request**, the same two minutes an Allow once stands for, so the attachment lives exactly as long as the permission that admitted it. The browser's "is debugging this browser" banner is up while it is held and comes down with it. Refs belong to the attachment they came from, so a ref older than that is refused rather than misapplied; the answer is always a fresh snapshot and never the same call again.
