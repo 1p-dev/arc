@@ -42,7 +42,7 @@ export function renderOpenTodosLine(items: readonly ConversationTodoItem[]): str
 export function readOpenTodosLine(
   sessionKey: string,
   agentId?: string,
-  view: (sessionKey: string, agentId?: string) => ConversationTodoState = todoService.view,
+  view: (sessionKey: string, agentId?: string) => ConversationTodoState = (key, id) => todoService.view(key, id),
 ): string {
   try {
     return renderOpenTodosLine(view(sessionKey, agentId).items);

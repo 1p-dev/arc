@@ -44,10 +44,10 @@ describe("the open todo count", () => {
       store: storeWith({ revision: 4, updatedAt: 2, items: [item("a", "in_progress"), item("b", "completed")] }),
       resolveStorePath: () => "/state/agents/main/sessions/sessions.json",
     });
-    expect(readOpenTodosLine("agent:main:main", "main", service.view)).toBe(
+    expect(readOpenTodosLine("agent:main:main", "main", (key, id) => service.view(key, id))).toBe(
       "Todo: 1 open (1 in progress). The `todo` tool's view action lists them.",
     );
-    expect(readOpenTodosLine("agent:main:other", "main", service.view)).toBe("");
+    expect(readOpenTodosLine("agent:main:other", "main", (key, id) => service.view(key, id))).toBe("");
   });
 
   it("leaves the line out when the store cannot be read, and does not throw", () => {
