@@ -724,7 +724,7 @@ function ResolvedSearchPage() {
             <div className="text-center py-12">
               <Search className="w-10 h-10 text-destructive/40 mx-auto mb-3" />
               <p className="text-sm text-destructive">{searchError}</p>
-              <p className="text-xs text-muted-foreground/60 mt-1">The search indexer may be offline. Check the service status in Settings.</p>
+              <p className="text-xs text-muted-foreground/60 mt-1">The search indexer may be offline. Check the service status in Admin → Chat Index.</p>
             </div>
           )}
 
@@ -969,7 +969,7 @@ function ResolvedSearchPage() {
             <div className="text-center py-12">
               <Search className="w-10 h-10 text-destructive/40 mx-auto mb-3" />
               <p className="text-sm text-destructive">{searchError}</p>
-              <p className="text-xs text-muted-foreground/60 mt-1">The search indexer may be offline. Check the service status in Settings.</p>
+              <p className="text-xs text-muted-foreground/60 mt-1">The search indexer may be offline. Check the service status in Admin → Chat Index.</p>
             </div>
           )}
 

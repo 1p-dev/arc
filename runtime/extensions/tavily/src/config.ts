@@ -1,5 +1,5 @@
 // Tavily's defaults. The key and endpoint come only from the Tavily connection
-// (Settings, Accounts), handed over when a call runs; nothing here reads a key
+// (Admin → Accounts), handed over when a call runs; nothing here reads a key
 // or an endpoint from the config or the environment.
 
 export const DEFAULT_TAVILY_BASE_URL = "https://api.tavily.com";

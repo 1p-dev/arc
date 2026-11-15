@@ -149,7 +149,7 @@ export class VoiceCallWebhookServer {
 
   /**
    * The key the Realtime transcription runs on: OpenAI's connection
-   * (Settings, Accounts), through the provider access seam, read each time a
+   * (Admin → Accounts), through the provider access seam, read each time a
    * stream opens, so a key replaced on the connection serves the next call.
    * Never a key of the plugin's own or one in the environment
    * (one-provider-connection, phase 6).

@@ -124,7 +124,7 @@ export default definePluginEntry({
             text:
               "Talk voice status:\n" +
               `- provider: ${providerId}\n` +
-              // The voice speaks on the provider's connection (Settings, Accounts): Talk keeps no key of its own.
+              // The voice speaks on the provider's connection (Admin → Accounts): Talk keeps no key of its own.
               `- talk.voiceId: ${currentVoiceId ? currentVoiceId : "(unset)"}`,
           };
         }

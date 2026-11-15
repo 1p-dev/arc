@@ -33,7 +33,7 @@ document.documentElement.classList.toggle("dark", theme === "dark");
 
 /** The runtime's sentence for a connection with an endpoint of its own (connection.ts `liveCallEndpointRefusal`). */
 const OPENAI_OWN_ENDPOINT =
-  "OpenAI's connection names an endpoint of its own, and live calls reach OpenAI only at its public address, so its key is not sent there. Live calls need OpenAI connected without an endpoint of its own on the Accounts page (Settings, Accounts).";
+  "OpenAI's connection names an endpoint of its own, and live calls reach OpenAI only at its public address, so its key is not sent there. Live calls need OpenAI connected without an endpoint of its own on the Accounts page (Admin → Accounts).";
 
 const CONNECTIONS = [
   { provider: "elevenlabs", connected: true, liveCalls: true },

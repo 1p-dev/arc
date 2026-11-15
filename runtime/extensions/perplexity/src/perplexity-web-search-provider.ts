@@ -29,7 +29,7 @@ import {
 import { PERPLEXITY_BASE_URL, PERPLEXITY_PROVIDER_ID } from "../provider-catalog.js";
 
 // Perplexity web search: Perplexity's Search API (POST /search on the API
-// host), on the Perplexity connection only (Settings, Accounts). The core hands
+// host), on the Perplexity connection only (Admin → Accounts). The core hands
 // the search that connection's key and endpoint when it runs; nothing here reads
 // a key or a base URL from the config or the environment, and an OpenRouter key
 // never serves it: Perplexity's Sonar on an OpenRouter key is OpenRouter's own

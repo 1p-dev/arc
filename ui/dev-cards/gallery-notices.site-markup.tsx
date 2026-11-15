@@ -795,7 +795,7 @@ export function ChainBlockedMarkup() {
         <span className="font-mono">anthropic/claude-sonnet-4-5</span>.
       </NoticeText>
       <NoticeText className="text-muted-foreground">
-        Each entry above says why it is off — unignore it in model information, turn its accounts back on under Settings → Accounts, or replace it.
+        Each entry above says why it is off — unignore it in model information, turn its accounts back on under Admin → Accounts, or replace it.
       </NoticeText>
     </Notice>
   );
@@ -881,7 +881,7 @@ export function VaultReferencesMarkup() {
       <div className="mt-3 max-h-48 space-y-2 overflow-y-auto pr-1">
         <div className="rounded-md border border-border bg-background/70 px-3 py-2 text-xs">
           <div className="font-medium text-foreground">mcp server</div>
-          <div className="mt-0.5 break-words text-muted-foreground">stripe (Settings → MCP servers)</div>
+          <div className="mt-0.5 break-words text-muted-foreground">stripe (Admin → MCP)</div>
           <div className="mt-0.5 break-words text-muted-foreground">API key for the Stripe tools</div>
         </div>
         <div className="rounded-md border border-border bg-background/70 px-3 py-2 text-xs">
@@ -1545,7 +1545,7 @@ export function ProviderAlertNoticeMarkup({ kind }: { kind: "issue" | "cooldown"
       <Notice tone="danger" accent className="h-full content-start">
         <X aria-hidden="true" />
         <NoticeTitle>Signed out</NoticeTitle>
-        <NoticeText>This account&apos;s sign-in has expired. Reconnect it under Settings → Accounts.</NoticeText>
+        <NoticeText>This account&apos;s sign-in has expired. Reconnect it under Admin → Accounts.</NoticeText>
         <NoticeText className="mt-0.5 break-words opacity-80">invalid_grant: refresh token revoked (HTTP 401)</NoticeText>
       </Notice>
     );

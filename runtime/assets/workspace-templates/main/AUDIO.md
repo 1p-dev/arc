@@ -8,7 +8,7 @@ When you receive `[Audio message]` with no transcribed text, the most likely cau
 
 ### 1. Connect a provider that transcribes
 
-Transcription runs on a provider's connection, made once on the Accounts page (Settings, Accounts), and never on a key in the gateway's environment. Check which providers can transcribe with the `models` tool's `list` with `kind=transcription`, then:
+Transcription runs on a provider's connection, made once on the Accounts page (Admin → Accounts), and never on a key in the gateway's environment. Check which providers can transcribe with the `models` tool's `list` with `kind=transcription`, then:
 
 1. If Player One Provider is listed and usable, it transcribes with nothing to set up.
 2. Otherwise the operator connects one on the Accounts page: Groq or Deepgram (each has its own card), or OpenAI, Google, Mistral or xAI, whose chat connection transcribes too.
