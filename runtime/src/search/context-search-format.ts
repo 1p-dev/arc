@@ -15,6 +15,7 @@ import { chatDescription, chatFenceSender, fenceChatText, UNTRUSTED_CHAT_NOTICE 
 import { cleanCandidateText, stripIndexHeader, textFromFirstMatch } from "./context-search-candidates.js";
 import { MAX_SEARCH_SOURCES } from "./context-search-scope.js";
 import {
+  FOLD_FINAL_CAP,
   FOLD_SECTIONS_SHOWN,
   type FoldRootLocation,
   FULL_TEXT_CHAT_TYPES,
@@ -287,8 +288,15 @@ export function formatResults(opts: {
   /** Strands that ran and matched nothing (#676). A Fold source carries the
    *  project reference it was searched against. */
   emptyStrands?: string[];
-  /** Strands that returned rows which no longer appear in the display (#676). */
+  /** Strands that returned rows which no longer appear in the display (#676),
+   *  cut by the result cap that `limit` sets. */
   droppedStrands?: string[];
+  /** Fold strands whose rows fitted the result cap and were then cut by the
+   *  Fold row cap or the weak-row limit, which `limit` does not raise. */
+  foldCappedStrands?: string[];
+  /** Other strands cut after the result cap, by their kind's own cap or score
+   *  floor (Forge templates, the rows of one chat). */
+  kindCappedStrands?: string[];
   elapsed: number;
   agentId: string;
   /** Sub-searches shed by gate admission deadline (backend at capacity). */
@@ -516,6 +524,18 @@ export function formatResults(opts: {
   if (opts.droppedStrands && opts.droppedStrands.length > 0) {
     lines.push(
       `Not shown (result cap): ${opts.droppedStrands.join(", ")} -- matched, then trimmed. Raise \`limit\` or narrow \`sources\` to see them.`,
+    );
+    lines.push("");
+  }
+  if (opts.foldCappedStrands && opts.foldCappedStrands.length > 0) {
+    lines.push(
+      `Not shown (Fold row cap): ${opts.foldCappedStrands.join(", ")} -- matched, then trimmed: a search shows at most ${FOLD_FINAL_CAP} Fold rows from sources it does not name, and \`limit\` does not raise that. Name a source in \`sources\` to see its rows.`,
+    );
+    lines.push("");
+  }
+  if (opts.kindCappedStrands && opts.kindCappedStrands.length > 0) {
+    lines.push(
+      `Not shown (score floor or per-kind cap): ${opts.kindCappedStrands.join(", ")} -- matched, then held back by that kind's own cap, which \`limit\` does not raise.`,
     );
     lines.push("");
   }

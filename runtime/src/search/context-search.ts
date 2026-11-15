@@ -559,14 +559,26 @@ export async function handleSearchWithHits(
   // Each line names a source the way `sources` takes it back (`foldSourceRef`).
   const shownAs = (id: string) => fan.sourceRefs.get(id) ?? id;
   const displayedStrands = new Set(results.flatMap((result) => result.provider.split("+")));
+  // What fitted the result cap, before the per-kind caps ran: a strand that
+  // got that far was cut by a cap `limit` does not move, and is told so.
+  const withinLimit = new Set(aggregatedResults.flatMap((result) => result.provider.split("+")));
   const emptyStrands: string[] = [];
   const droppedStrands: string[] = [];
+  const foldCappedStrands: string[] = [];
+  const kindCappedStrands: string[] = [];
   for (const label of strandRan) {
+    const tag = providerTagByLabel.get(label) ?? label;
     if (!strandReturnedRows.has(label)) {
       const projectRef = foldProjectRefById.get(label);
       emptyStrands.push(projectRef ? `${shownAs(label)} (fold project ${projectRef})` : shownAs(label));
-    } else if (!displayedStrands.has(providerTagByLabel.get(label) ?? label)) {
+    } else if (displayedStrands.has(tag)) {
+      continue;
+    } else if (!withinLimit.has(tag)) {
       droppedStrands.push(shownAs(label));
+    } else if (tag.startsWith("fold:")) {
+      foldCappedStrands.push(shownAs(label));
+    } else {
+      kindCappedStrands.push(shownAs(label));
     }
   }
 
@@ -581,6 +593,8 @@ export async function handleSearchWithHits(
     skipped,
     emptyStrands,
     droppedStrands,
+    foldCappedStrands,
+    kindCappedStrands,
     elapsed,
     agentId,
     backpressureSkips,

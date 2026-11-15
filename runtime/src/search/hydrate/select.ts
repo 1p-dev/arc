@@ -35,6 +35,7 @@ import {
   type HydrateReason,
   type JudgedCandidate,
   type SelectorInput,
+  namedThenBest,
 } from "./plan.js";
 
 type Placement = Pick<HydrateDecision, "action" | "reason" | "bytes">;
@@ -71,7 +72,8 @@ function canTakePart(judged: JudgedCandidate, input: SelectorInput): boolean {
 }
 
 /** True when a later item of a rival area that can take part scores within
- *  `similarProbability` of this one. */
+ *  `similarProbability` of this one. A named source's item yields to no item
+ *  of a source the call did not name: those come after it in the walk. */
 function competesWith(
   items: readonly JudgedCandidate[],
   index: number,
@@ -81,6 +83,9 @@ function competesWith(
   const current = items[index];
   for (let next = index + 1; next < items.length; next++) {
     const other = items[next];
+    if (current.candidate.named && !other.candidate.named) {
+      return false;
+    }
     if (current.probability - other.probability > input.shares.similarProbability) {
       return false;
     }
@@ -202,8 +207,8 @@ function place(items: readonly JudgedCandidate[], index: number, input: Selector
 }
 
 export function rankedWalk(input: SelectorInput): HydratePlan {
-  // Best first; a stable sort keeps the judge's order between equals.
-  const items = input.judged.toSorted((a, b) => b.probability - a.probability);
+  // A named source's items first, then best first (`namedThenBest`).
+  const items = input.judged.toSorted(namedThenBest);
   const spent: Spent = { used: 0, skills: 0, memory: 0, tools: 0 };
   let strongLeftForSize = 0;
   let alreadyHad = 0;
@@ -223,7 +228,7 @@ export function rankedWalk(input: SelectorInput): HydratePlan {
     decisions,
     account: {
       candidateCount: items.length,
-      topProbability: items[0]?.probability ?? null,
+      topProbability: items.length > 0 ? Math.max(...items.map((item) => item.probability)) : null,
       strongLeftForSize,
       alreadyHad,
       usedBytes: spent.used,

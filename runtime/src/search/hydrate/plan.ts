@@ -114,6 +114,17 @@ export type JudgedCandidate = {
   group: HydrateGroup;
 };
 
+/**
+ * The hydrated result's one order: what a source the call named in `sources`
+ * found (`Candidate.named`) first, then best probability first. The walk
+ * places in this order, so the named source's notes take the room first, and
+ * the pointer rows are listed in it, as the pointer-only list orders them
+ * (`selectShown`). A stable sort keeps the judge's order between equals.
+ */
+export function namedThenBest(a: JudgedCandidate, b: JudgedCandidate): number {
+  return Number(b.candidate.named === true) - Number(a.candidate.named === true) || b.probability - a.probability;
+}
+
 /** What this session's record says is already in the model's window. */
 export type AlreadyHave = {
   skills: ReadonlySet<string>;

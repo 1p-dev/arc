@@ -8,7 +8,11 @@
  *
  * Every backend is stubbed at its lowest seam, as in the raw pin
  * (`context-search.raw-pin.test.ts`), so the plan, the run, the interleave,
- * the Fold caps and the answer's lines all run for real.
+ * the Fold caps and the answer's lines all run for real; in ranked mode, the
+ * candidates, the budget, the judge's merge, the walk that opens notes and
+ * the rendering do too, with the judge's scores and the notes' text in hand.
+ * Roll 62: the default ranked search opened a business-brain note (0.94)
+ * ahead of the named fold space's three (0.90, 0.90, 0.87).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -133,7 +137,11 @@ vi.mock("./context-search-scope.js", async (importOriginal) => ({
   },
 }));
 
+import type { HelperChoice } from "../agents/routing/helper-model.js";
+import { handleHydratedSearch, type HydratedSearchDeps } from "./context-search-hydrated.js";
 import { createContextSearchTool } from "./context-search.js";
+import { readHydrateOptions } from "./hydrate/options.js";
+import { EMPTY_ALREADY_HAVE } from "./hydrate/plan.js";
 
 function foldHit(id: string, score: number, file: string) {
   return {
@@ -189,12 +197,15 @@ describe("a source a search names takes the result places first", () => {
         const out = await run({ sources: [name], ...(limit ? { limit } : {}) });
         expect(out).toContain("spaces/sleep.md");
         expect(out).toContain("spaces/wake.md");
-        expect(out).not.toMatch(/Not shown \(result cap\):[^\n]*(docs-vgeipx2t|manual-fold)/);
+        expect(out).not.toMatch(/Not shown \([^)]*\):[^\n]*(docs-vgeipx2t|manual-fold)/);
         expect(out).not.toContain("Not searchable from this chat");
         // The caller's own memory is still searched, and fills the four Fold
         // places the named rows leave, best first.
         expect(out).toContain("notes/1.md");
-        expect(out).toContain("Not shown (result cap): fold:own-journal --");
+        // ...and the one it cut is said to be cut by the Fold row cap, which
+        // `limit` does not raise (roll 62: "Raise `limit`" did nothing).
+        expect(out).toContain("Not shown (Fold row cap): fold:own-journal --");
+        expect(out).not.toContain("Not shown (result cap)");
       }
     });
   }
@@ -227,5 +238,70 @@ describe("the name a search shows a source by", () => {
     expect(out.split("\n")[0]).toBe(
       "Not searchable from this chat: fold:nothing-here (unknown source). Searchable here: fold:own-notes, fold:own-journal, fold:docs-vgeipx2t.",
     );
+  });
+});
+
+describe("the default ranked search, which opens notes", () => {
+  /** The judge's probability by the file a candidate names. */
+  const JUDGED: Record<string, number> = {
+    "notes/1.md": 0.94,
+    "spaces/sleep.md": 0.9,
+    "spaces/wake.md": 0.87,
+    "journal/1.md": 0.8,
+  };
+  const judgedOf = (id: string) => Object.entries(JUDGED).find(([file]) => id.includes(file))?.[1] ?? 0.2;
+  const choice: HelperChoice = { kind: "judgement", provider: "typesafe", model: "jev-1.13.0", step: "judgement" };
+  const deps: HydratedSearchDeps = {
+    chooseRanker: () => choice,
+    runRanker: async () => ({ ok: false, reason: "not used", latencyMs: 0 }),
+    attachedToolNames: async () => new Set(),
+    workspaces: async () => new Map(),
+    memorySpaceRoots: () => [],
+    explanations: () => new Set(),
+    log: () => {},
+    judgeGroup: async (_group, _brief, keyed) => ({
+      ok: true,
+      scores: new Map(keyed.map(({ key, candidate }) => [key, judgedOf(candidate.id)])),
+      model: "jev-1.13.0",
+      latencyMs: 1,
+    }),
+    alreadyHave: async () => EMPTY_ALREADY_HAVE,
+    recordHydrated: async () => {},
+    loadSkill: async () => null,
+    readSpan: async (candidate) => ({
+      text: `The text of ${candidate.id}.`,
+      digest: candidate.id,
+      reference: candidate.id,
+    }),
+    attachTools: async () => ({ attached: [], refused: [] }),
+    attachableTools: async () => null,
+  };
+
+  async function ranked(params: Record<string, unknown>): Promise<string> {
+    const full = { query: "how a space sleeps", brief: "how a fold space sleeps and wakes", ...params };
+    const result = await handleHydratedSearch(
+      { agentId: "main", workspaceDir: "/ws/agent" },
+      full,
+      full.brief,
+      readHydrateOptions(full),
+      deps,
+    );
+    return result.content[0].text;
+  }
+
+  /** The files of the notes opened in the result, in the order shown. */
+  const opened = (out: string) =>
+    [...out.matchAll(/^## .*?((?:notes|journal|spaces)\/\w+\.md)/gm)].map((match) => match[1]);
+
+  it("opens the named fold space's notes before a better-scored note from a source it did not name", async () => {
+    const out = await ranked({ sources: ["fold:docs-vgeipx2t"] });
+    expect(opened(out).slice(0, 2)).toEqual(["spaces/sleep.md", "spaces/wake.md"]);
+    expect(opened(out)).toContain("notes/1.md");
+    expect(out).toContain("fold:docs-vgeipx2t 2");
+  });
+
+  it("opens by score alone when the call names nothing", async () => {
+    const out = await ranked({});
+    expect(opened(out)[0]).toBe("notes/1.md");
   });
 });
