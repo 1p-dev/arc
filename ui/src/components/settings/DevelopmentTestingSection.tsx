@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ViewportFactsCard } from "@/components/settings/ViewportFactsCard";
 
 const PERCENT_FORMATTER = new Intl.NumberFormat(undefined, {
   maximumFractionDigits: 2,
@@ -168,6 +169,8 @@ export function DevelopmentTestingSection() {
 
   return (
     <div className="space-y-6">
+      {/* First, so it is the first thing on a phone (the mobile shell's phase 1). */}
+      <ViewportFactsCard />
       <Card>
         <CardHeader className="gap-2 sm:flex-row sm:items-start sm:justify-between sm:space-y-0">
           <div>

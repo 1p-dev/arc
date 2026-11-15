@@ -122,7 +122,7 @@ Generated from commit `28ac56937` by `scripts/docs/generate-ui-routes.py`, which
 | Route | Menu | Gate | Page |
 |---|---|---|---|
 | `/admin/developer` | Admin > Developer | none | The section's hub page: every Developer page with its line under Pages (it has no tiles), or, while Advanced is off, a note that they are hidden with a link to Runtime. |
-| `/admin/development-testing` | Admin > Developer > Development Testing | `development` | Internal test surfaces, including disk-health simulation. |
+| `/admin/development-testing` | Admin > Developer > Development Testing | `development` | Internal test surfaces: the Viewport card and disk-health simulation. |
 | `/admin/logs` | Admin > Developer > System Logs | `advanced` | Live-tailing log viewer with filters and time ranges. |
 | `/admin/observe` | Admin > Developer > Observe | `development` and `promptCapture` | Read-only trace viewer: prompts, tools loaded and token counts per turn. A debug surface: it appears when `diagnostics.promptCapture` is on, and there is nothing to view when it is off. |
 | `/admin/voice-harness` | Admin > Developer > Voice Harness | `advanced` | A standalone voice chat page for voice-only use and diagnostics. |

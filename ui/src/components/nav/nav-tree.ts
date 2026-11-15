@@ -240,7 +240,7 @@ export const ADMIN_NAV: NavNode[] = [
         key: "admin-development-testing",
         to: "/admin/development-testing",
         label: "Development Testing",
-        description: "Internal test surfaces, including disk-health simulation",
+        description: "Internal test surfaces: the screen's viewport facts and disk-health simulation",
         icon: Bug,
         gate: "development",
       },

@@ -100,7 +100,7 @@ const PAGE_HEADERS: Record<SettingsTab, { icon: typeof Globe; title: string; des
   "Development Testing": {
     icon: Bug,
     title: "Development Testing",
-    description: "Internal test surfaces, including disk-health simulation for exercising the low-disk safeguard.",
+    description: "Internal test surfaces: what this screen reports about its viewport, and disk-health simulation for exercising the low-disk safeguard.",
   },
 };
 
