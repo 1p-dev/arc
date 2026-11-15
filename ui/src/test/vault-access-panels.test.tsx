@@ -178,4 +178,12 @@ describe("Vault access review", () => {
     const links = screen.getAllByRole("link", { name: "Review access" });
     expect(links[0]).toHaveAttribute("href", "/admin/vault/item-1?grant=grant-1");
   });
+
+  // An item's Activity tab passed the item as `ref`, which React keeps for
+  // itself, so the tab showed every item's history (found 2026-11-15).
+  it("reads only the item's history on an item's Activity tab", async () => {
+    const itemRef = { source: "vault", provider: "player-one", id: "item-1" } as const;
+    renderWithProviders(<GrantHistoryPanel itemRef={itemRef} limit={100} />);
+    await waitFor(() => expect(mocks.accessHistory).toHaveBeenCalledWith(itemRef, 100));
+  });
 });

@@ -20,19 +20,25 @@ const mocks = vi.hoisted(() => ({
   audit: vi.fn(),
   accessRequests: vi.fn(),
   reloadKeys: vi.fn(),
+  // Stable across renders, as the app's are: a fresh object per render would
+  // rebuild the page's vault client and re-run its first read for ever.
+  gateway: { request: () => undefined },
+  project: { projects: [{ id: "project-a", name: "Alpha" }], selectedProjectId: "project-a", loading: false },
+  gatewayStatus: { status: "connected" },
+  agents: { data: { agents: [] }, loading: false, error: null },
 }));
 
 vi.mock("@/gateway/hooks", () => ({
-  useGateway: () => ({ request: vi.fn() }),
-  useGatewayStatus: () => ({ status: "connected" }),
+  useGateway: () => mocks.gateway,
+  useGatewayStatus: () => mocks.gatewayStatus,
 }));
 
 vi.mock("@/contexts/ProjectContext", () => ({
-  useProject: () => ({ projects: [{ id: "project-a", name: "Alpha" }], selectedProjectId: "project-a", loading: false }),
+  useProject: () => mocks.project,
 }));
 
 vi.mock("@/monitors/hooks", () => ({
-  useAgentsMonitor: () => ({ data: { agents: [] }, loading: false, error: null }),
+  useAgentsMonitor: () => mocks.agents,
 }));
 
 vi.mock("@/site-assist/SiteAssistContext", () => ({ useAssistDefinitions: () => undefined }));

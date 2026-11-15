@@ -1054,12 +1054,13 @@ const HISTORY_TONES: Record<string, VaultTone> = {
 
 /** Append-only sharing history (grants, blocks, decisions). Global or per item. */
 export function GrantHistoryPanel({
-  ref,
+  itemRef: ref,
   limit = 200,
   title = "Sharing changes",
   description = "Every share, block and decision, newest first. A record stays after its access is removed.",
 }: {
-  ref?: VaultRef;
+  /** One item's history; without it, the whole vault's. (Not `ref`: React keeps that prop for itself.) */
+  itemRef?: VaultRef;
   limit?: number;
   title?: string;
   description?: string;

@@ -1027,7 +1027,7 @@ export function VaultItemDetails({
 
         <TabsContent value="activity" className="mt-0">
           <GrantHistoryPanel
-            ref={ref}
+            itemRef={ref}
             limit={100}
             description={`Every share, block and decision on ${item.metadata.title}, newest first. A record stays after its access is removed.`}
           />
