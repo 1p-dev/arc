@@ -24,7 +24,7 @@ const CLOSE_BUTTON = cn(PANEL_BAND_BUTTON, "relative before:absolute before:-ins
  */
 const FULL_PAGE = cn(
   "inset-0 flex h-auto max-h-none max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-0 bg-background p-0 shadow-none sm:rounded-none",
-  "pb-[env(safe-area-inset-bottom,0px)] pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)] pt-[env(safe-area-inset-top,0px)]",
+  "pb-safe-bottom pl-safe-left pr-safe-right pt-safe-top",
   "data-[state=open]:!slide-in-from-left-0 data-[state=open]:!slide-in-from-top-0 data-[state=closed]:!slide-out-to-left-0 data-[state=closed]:!slide-out-to-top-0",
   "motion-reduce:data-[state=closed]:animate-none motion-reduce:data-[state=open]:animate-none",
 );

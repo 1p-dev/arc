@@ -37,13 +37,12 @@ const sheetVariants = cva(
         top: "inset-x-0 top-0 border-b data-[state=closed]:slide-out-to-top data-[state=open]:slide-in-from-top",
         bottom:
           "inset-x-0 bottom-0 border-t data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom",
-        // Side sheets start below the status bar of an installed iPhone app
-        // (0 everywhere else): iOS writes white text over that strip and
-        // Layout paints it in the header's colours, so a sheet reaching the top
-        // would hide its own close button under it (#873).
-        left: "top-[env(safe-area-inset-top,0px)] bottom-0 left-0 w-3/4 border-r data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left sm:max-w-sm",
+        // Side sheets start below the clock's room (--safe-top, 0 where the
+        // phone keeps none), so a sheet reaching the top never puts its own
+        // close button under the clock (#873).
+        left: "top-safe-top bottom-0 left-0 w-3/4 border-r data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left sm:max-w-sm",
         right:
-          "top-[env(safe-area-inset-top,0px)] bottom-0 right-0 w-3/4  border-l data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right sm:max-w-sm",
+          "top-safe-top bottom-0 right-0 w-3/4  border-l data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right sm:max-w-sm",
       },
     },
     defaultVariants: {

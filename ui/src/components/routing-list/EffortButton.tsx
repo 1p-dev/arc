@@ -113,7 +113,7 @@ export function EffortButton({ modelName, spec, level, onChange, disabled = fals
       <>
         {trigger}
         <Sheet open={open} onOpenChange={setOpen}>
-          <SheetContent side="bottom" className="rounded-t-[24px] px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+          <SheetContent side="bottom" className="rounded-t-[24px] px-5 pb-[max(1.25rem,var(--safe-bottom))]">
             <SheetTitle className="text-base">Effort for {modelName}</SheetTitle>
             <SheetDescription className="sr-only">Choose how much thinking this model does on this route.</SheetDescription>
             <div className="mt-3">{body}</div>

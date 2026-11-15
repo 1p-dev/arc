@@ -113,7 +113,7 @@ describe("the page under the status bar", () => {
     const sides = [...sheet.matchAll(/^\s+(left|right):\s*\n?\s*"([^"]+)"/gm)].map((m) => [m[1], m[2]]);
     expect(sides.map(([side]) => side)).toEqual(["left", "right"]);
     for (const [, classes] of sides) {
-      expect(classes).toContain("top-[env(safe-area-inset-top,0px)]");
+      expect(classes).toContain("top-safe-top");
       expect(classes).toContain("bottom-0");
       expect(classes).not.toContain("inset-y-0");
     }

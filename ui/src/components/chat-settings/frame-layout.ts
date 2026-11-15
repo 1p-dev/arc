@@ -92,4 +92,4 @@ const BODY_BASE = `mt-0 min-h-0 flex-1 ${FRAME_SCROLLER} overflow-x-hidden focus
 const BODY_EDGE_FADE =
   "before:pointer-events-none before:sticky before:-top-4 before:z-10 before:-mx-8 before:-mt-4 before:block before:h-4 before:bg-[linear-gradient(to_bottom,hsl(var(--background)),hsl(var(--background)/0))] before:content-['']";
 export const BODY_DESKTOP = `${BODY_BASE} isolate px-8 pb-8 pt-4 ${BODY_EDGE_FADE}`;
-export const BODY_PHONE = `${BODY_BASE} px-4 pt-5 pb-[calc(2rem+env(safe-area-inset-bottom))]`;
+export const BODY_PHONE = `${BODY_BASE} px-4 pt-5 pb-[calc(2rem+var(--safe-bottom))]`;

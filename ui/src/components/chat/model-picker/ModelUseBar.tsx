@@ -58,7 +58,7 @@ export function ModelUseBar({
   return (
     <div
       data-model-use-bar
-      className="shrink-0 border-t border-input bg-popover px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3"
+      className="shrink-0 border-t border-input bg-popover px-4 pb-[max(0.75rem,var(--safe-bottom))] pt-3"
     >
       {/* One row on a desktop: the segments and Use, level with each other,
           the line under both. A phone stacks them (segments, the line, then a

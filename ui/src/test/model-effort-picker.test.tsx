@@ -1383,7 +1383,7 @@ describe("on a phone", () => {
     const children = [...panel.children];
     const bar = children[children.length - 1];
     expect(bar).toHaveAttribute("data-model-use-bar");
-    expect(bar.className).toContain("env(safe-area-inset-bottom)");
+    expect(bar.className).toContain("var(--safe-bottom)");
     expect(bar.querySelector("[data-model-use]")).toBeTruthy();
     expect(panel.querySelector("[data-effort-shape]")).toBeTruthy();
     // Account kinds are left off the pills on a phone.

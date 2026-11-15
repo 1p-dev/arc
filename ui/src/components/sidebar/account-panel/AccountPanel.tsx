@@ -23,9 +23,9 @@ const BODY = "flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-cont
 const OVERLAY_DESKTOP = "bg-black/25 duration-200 dark:bg-black/50";
 const OVERLAY_PHONE = "bg-black/40 dark:bg-black/60";
 /** The phone's safe areas: the left on the sheet, the top on what scrolls, the bottom on the foot. */
-const PHONE_LEFT: CSSProperties = { paddingLeft: "env(safe-area-inset-left, 0px)" };
-const PHONE_TOP: CSSProperties = { paddingTop: "calc(env(safe-area-inset-top, 0px) + 16px)" };
-const PHONE_BOTTOM: CSSProperties = { paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 16px)" };
+const PHONE_LEFT: CSSProperties = { paddingLeft: "var(--safe-left)" };
+const PHONE_TOP: CSSProperties = { paddingTop: "calc(var(--safe-top) + 16px)" };
+const PHONE_BOTTOM: CSSProperties = { paddingBottom: "calc(var(--safe-bottom) + 16px)" };
 
 /**
  * The panel's Escape is its own. Radix hands it over in the document's capture phase, before anything else sees it,

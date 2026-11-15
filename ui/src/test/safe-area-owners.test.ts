@@ -8,7 +8,8 @@ import { describe, expect, it } from "vitest";
  * a test can set all four. Three kinds of code then use the tokens: the phone's frame, the overlay primitives, and the
  * full-screen surfaces outside the frame. Everything else sits inside one of those and is already clear, so it names
  * none: about fifty lines in twenty-six files once worked the room out by hand, in six spellings, and the page, the
- * composer and the bar each reserved the bottom inset on their own, which is how sums of one distance drift apart.
+ * composer and the bar each reserved the bottom inset on their own, which is how sums of one distance drift apart. The
+ * mobile shell's phase 2 moved every one onto the tokens or into the frame.
  */
 
 /**
@@ -34,11 +35,10 @@ const OWNERS: readonly RegExp[] = [
 ];
 
 /**
- * Not yet moved: each still spells the phone's room by hand. The list only shrinks, and each entry goes in the commit
- * that moves it onto a token or onto the frame.
+ * Sheets and panels that open over a page and pad themselves, until the sheet primitive with its safe areas built in
+ * reaches them (the mobile shell's phase 3, one sheet). They use the tokens meanwhile. The list only shrinks.
  */
-const STILL_BY_HAND = new Set([
-  "src/components/ui/sheet.tsx",
+const SHEETS_NOT_YET_ON_THE_PRIMITIVE = new Set<string>([
   "src/components/RowActionsMenu.tsx",
   "src/components/routing-list/EffortButton.tsx",
   "src/components/chat/model-picker/ModelUseBar.tsx",
@@ -48,18 +48,9 @@ const STILL_BY_HAND = new Set([
   "src/components/chat-settings/frame-layout.ts",
   "src/pages/projects/FoldSourcesPanel.tsx",
   "src/pages/Index.tsx",
+  // The person's panel, which the Menu opens; lane 3 puts it on the sheet primitive with the account menu it replaced.
   "src/components/sidebar/account-panel/AccountPanel.tsx",
-  "src/components/ui-cards/styles/components.css",
-  "src/pages/teams/TeamChartFullPage.tsx",
-  "src/components/CompactLayout.tsx",
-  "src/pages/SidekickPanel.tsx",
 ]);
-
-/**
- * Sheets and panels that open over a page and pad themselves, until the sheet primitive with its safe areas built in
- * reaches them (the mobile shell's phase 3, one sheet). They use the tokens meanwhile. The list only shrinks.
- */
-const SHEETS_NOT_YET_ON_THE_PRIMITIVE = new Set<string>([]);
 
 const PHONE_VALUE = /env\(\s*safe-area-inset-/;
 /** A token by its CSS name, or a Tailwind utility over one of the spacing keys (`pb-safe-bottom`, `top-safe-top`). */
@@ -82,7 +73,7 @@ describe("the phone's room", () => {
 
   it("is read from the phone in the token file alone", () => {
     const readers = files
-      .filter(({ file, text }) => PHONE_VALUE.test(text) && !READS_THE_PHONE.has(file) && !STILL_BY_HAND.has(file))
+      .filter(({ file, text }) => PHONE_VALUE.test(text) && !READS_THE_PHONE.has(file))
       .map(({ file }) => file);
     expect(readers, "read the room through var(--safe-*) or the safe-* spacing keys").toEqual([]);
   });
@@ -92,15 +83,12 @@ describe("the phone's room", () => {
       .filter(({ file, text }) => NAMES_THE_ROOM.test(text) || PHONE_VALUE.test(text))
       .map(({ file }) => file)
       .filter((file) => !isOwner(file) && !READS_THE_PHONE.has(file))
-      .filter((file) => !SHEETS_NOT_YET_ON_THE_PRIMITIVE.has(file) && !STILL_BY_HAND.has(file));
+      .filter((file) => !SHEETS_NOT_YET_ON_THE_PRIMITIVE.has(file));
     expect(namers, "inside the frame a surface is already clear of the phone's room: drop the inset").toEqual([]);
   });
 
-  it("keeps its lists of files not yet moved true, so they only shrink", () => {
+  it("keeps its list of sheets not yet on the primitive true, so it only shrinks", () => {
     const byFile = new Map(files.map(({ file, text }) => [file, text]));
-    for (const file of STILL_BY_HAND) {
-      expect(PHONE_VALUE.test(byFile.get(file) ?? ""), `${file} no longer spells it by hand: take it off the list`).toBe(true);
-    }
     for (const file of SHEETS_NOT_YET_ON_THE_PRIMITIVE) {
       expect(NAMES_THE_ROOM.test(byFile.get(file) ?? ""), `${file} no longer names a token: take it off the list`).toBe(true);
     }

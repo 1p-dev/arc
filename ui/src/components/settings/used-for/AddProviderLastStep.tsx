@@ -161,7 +161,7 @@ export function AddProviderLastStep({ gateway, profileId, accountName, onFinishe
         ) : null}
       </div>
 
-      <DialogFooter className="shrink-0 gap-2 px-[var(--add-account-gutter,1.5rem)] pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-1 sm:gap-0">
+      <DialogFooter className="shrink-0 gap-2 px-[var(--add-account-gutter,1.5rem)] pb-[calc(1.25rem+var(--safe-bottom))] pt-1 sm:gap-0">
         {canBill ? (
           <Button type="button" variant="outline" className="[@media(pointer:coarse)]:min-h-11" disabled={saving !== null || !answer} onClick={() => void confirm("picked")}>
             {saving === "picked" ? "Saving…" : "Use it only when I pick it"}

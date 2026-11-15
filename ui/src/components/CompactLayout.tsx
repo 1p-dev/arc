@@ -31,8 +31,7 @@ export default function CompactLayout() {
         <main
           data-sidebar-page-surface
           data-assist-surface="Chat"
-          className="relative z-10 min-h-0 min-w-0 flex-1 overflow-hidden"
-          style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+          className="relative z-10 min-h-0 min-w-0 flex-1 overflow-hidden pb-safe-bottom"
         >
           <Suspense fallback={<div className="h-full w-full" role="status" aria-label="Loading page" />}>
             <Outlet />

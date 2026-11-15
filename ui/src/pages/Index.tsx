@@ -297,7 +297,7 @@ function AgentSelector({
           </DrawerHeader>
           {searchBox}
           <div
-            className="overflow-y-auto pb-[env(safe-area-inset-bottom)]"
+            className="overflow-y-auto pb-safe-bottom"
             onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}
           >
             {agentList}
@@ -429,7 +429,7 @@ function AgentPickerPanel({
         />
       </div>
       <div
-        className={cn("overflow-y-auto", isMobile ? "pb-[env(safe-area-inset-bottom)]" : "max-h-72 rounded-b-xl")}
+        className={cn("overflow-y-auto", isMobile ? "pb-safe-bottom" : "max-h-72 rounded-b-xl")}
         onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}
       >
         <div className="py-1">

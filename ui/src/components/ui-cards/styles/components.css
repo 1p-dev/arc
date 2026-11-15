@@ -2389,7 +2389,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: calc(env(safe-area-inset-top, 0px) + 14px) 18px 0;
+  padding: calc(var(--safe-top) + 14px) 18px 0;
   color: var(--uc-scrim-fg);
 }
 .ui-card .uc-overlay-title {
@@ -2514,7 +2514,7 @@
   display: flex;
   justify-content: center;
   gap: 24px;
-  padding: 6px 18px calc(env(safe-area-inset-bottom, 0px) + 16px);
+  padding: 6px 18px calc(var(--safe-bottom) + 16px);
 }
 .ui-card .uc-strip-nav .uc-btn {
   width: 44px;
@@ -2580,7 +2580,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: calc(env(safe-area-inset-top, 0px) + 14px) 18px 0;
+  padding: calc(var(--safe-top) + 14px) 18px 0;
 }
 .ui-card .uc-lightbox-count {
   font-size: 13px;
@@ -2645,7 +2645,7 @@
   position: absolute;
   left: 16px;
   right: 16px;
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 22px);
+  bottom: calc(var(--safe-bottom) + 22px);
   z-index: 2;
   margin: 0;
   text-align: center;
