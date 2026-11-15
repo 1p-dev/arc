@@ -31,7 +31,7 @@ The recurring defect in this area is a capability decided in code rather than re
 
 | # | Probe | Observe |
 |---|---|---|
-| A.1 | Test on each connected account on the Accounts page (`providers.testAccount`) | a working account passes and its line names the test its provider ran; Brave Search and the other providers with no chat model are tested too, never "No models found" |
+| A.1 | `providers` `action: "test"` with each connected account's `profileId` (the same test as Test on the Accounts page) | a working account passes and `method` names the test its provider ran; Brave Search and the other providers with no chat model are tested too, never "No models found" |
 | A.2 | The same test on a **signed-out** account | it fails honestly and shows as signed out, rather than reporting healthy |
 | A.3 | `providers_info` for a provider with several accounts | each account listed with its own state |
 | A.4 | Usage meters after several turns | tokens and cost accumulate, and provider **account** limits are distinguished from model identity |

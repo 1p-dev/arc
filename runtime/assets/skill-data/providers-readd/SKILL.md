@@ -91,7 +91,7 @@ An existing Vault key goes only to its provider's own endpoints. A custom endpoi
 - embeddings: the Test button on Admin > Embedding Models sends the model one tiny request on the provider's connection (`embedding.probe`); the operator presses it;
 - transcription: no call of yours can test it. `models list kind=transcription` says usable, and their next voice note proves it.
 
-The operator can also press **Test** on the account's row on Accounts: it runs that provider's own check of the key (Deepgram's projects, ElevenLabs' voices, a 1-result Brave search) and says which it ran, so it proves a key no call of yours can reach.
+Or prove the key directly: `providers` `action: "test"` with the account's `profileId` runs the same test as Test on the account's row on Accounts, that provider's own check (Deepgram's projects, ElevenLabs' voices, a 1-result Brave search, a one-line chat for a chat provider), and answers which test ran and what it found. It reaches a key no other call of yours can, transcription's included.
 
 Decision models, web search, image generation, transcription and voice read the connection on every call, so they work at once.
 

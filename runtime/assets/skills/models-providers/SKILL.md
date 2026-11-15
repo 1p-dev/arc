@@ -137,6 +137,8 @@ Every active agent has this tool, and `list`, `pick`, `levels`, `effort_defaults
   OAuth subscription (the same data the settings page shows, including whether
   the operator has switched an account off and until when).
 
+**Does this account work?** The `providers` tool's `action: "test"` with the account's `profileId` (or `provider` alone, for the account that would serve now) runs the same test as Test on the Accounts page: a one-line chat with the provider's cheapest chat model, else the provider's own key check or cheapest call (a 1-result Brave search, Tavily's usage), else a check that its address answers. It answers which test ran and what it found, or the failure in the provider's own words; a chat or search test can cost a fraction of a cent.
+
 **When does a limit reset?** The `providers` tool's `action: "cooldowns"` lists each account on a cooldown with its reason (a rate limit, a weekly limit) and the time it comes back; give that time in the operator's time zone.
 
 The `providers` tool's `action: "list"` includes `unavailableModels`, and `action: "discover"` reports any discovered models already skipped by routing. `whoami` reports the automatic-routing status of the model serving the current run. These are routing signals, not provider disconnection or catalogue removal. The account rows also report a switched-off account: no end time means off until the operator turns it back on, a time means it comes back by itself then. That is deliberate operator intent, not a fault -- answer "the work account is off" truthfully rather than reporting it as healthy or as broken. For lifting a cooldown (per-account via the `providers` tool), the `heal-models-providers` skill has the recipe.

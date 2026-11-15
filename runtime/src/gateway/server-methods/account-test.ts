@@ -1,4 +1,5 @@
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
+import { listProfilesForProvider } from "../../agents/auth-profiles/profiles.js";
 import { loadAuthProfileStoreForRuntime } from "../../agents/auth-profiles/store.js";
 import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
 import { buildAllowedModelSet } from "../../agents/model-selection.js";
@@ -7,7 +8,11 @@ import { accountProviderFamily, testChatAccount } from "../../agents/providers/a
 import { ACCOUNT_TEST_DEADLINE_MS, type AccountTestResult } from "../../agents/providers/account-test/contract.js";
 import { findProviderOwnTest } from "../../agents/providers/account-test/own-tests.js";
 import { runAccountTest } from "../../agents/providers/account-test/run.js";
-import { providerEndpoint, resolveAccountConnection } from "../../agents/providers/provider-access.js";
+import {
+  providerAccessStatus,
+  providerEndpoint,
+  resolveAccountConnection,
+} from "../../agents/providers/provider-access.js";
 import { selectProviderTestModel } from "../../canon/test-model.js";
 import { loadConfig } from "../../config/config.js";
 import { FoldSourcesError } from "../../knowledge/fold-sources/types.js";
@@ -62,9 +67,12 @@ function logResult(result: AccountTestResult): void {
  * a request.
  *
  * `account` is the auth-profile id of an AI account, or a memory account's id
- * for a memory provider (`fold-cloud`, `fold-community`). Without it (a row
- * with no stored account, such as a local endpoint that runs with no key) the
- * chat test runs unpinned, else the address is checked.
+ * for a memory provider (`fold-cloud`, `fold-community`). Without it the
+ * account the provider access seam would choose now is tested (the Web Search
+ * page's rows and the agents' `providers` tool name only the provider), else
+ * its first stored account; a provider with no stored account (a local
+ * endpoint that runs with no key) gets the chat test unpinned, else the
+ * address check.
  */
 export const accountTestHandlers: GatewayRequestHandlers = {
   "providers.testAccount": async ({ params, respond, context }) => {
@@ -95,8 +103,8 @@ export const accountTestHandlers: GatewayRequestHandlers = {
       }
 
       const store = loadAuthProfileStoreForRuntime();
-      const credential = account ? store.profiles[account] : undefined;
-      if (account && (!credential || accountProviderFamily(credential.provider) !== accountProviderFamily(provider))) {
+      const named = account ? store.profiles[account] : undefined;
+      if (account && (!named || accountProviderFamily(named.provider) !== accountProviderFamily(provider))) {
         respond(
           false,
           undefined,
@@ -106,16 +114,23 @@ export const accountTestHandlers: GatewayRequestHandlers = {
       }
       const cfg = loadConfig();
       const agentDir = resolvePlayerOneCodingAgentDir();
+      // A caller that names no account (a kind page's provider row, an agent naming only the provider) tests the
+      // account the provider access seam would hand a call now, else the provider's first stored account (a sign-in,
+      // one switched off), so a test is always pinned to one account whose secrets it strikes out. Only a provider
+      // with no stored account at all (a local endpoint that runs with no key) is tested unpinned.
+      const serving = account ? undefined : providerAccessStatus({ provider, cfg, agentDir });
+      const tested = account ?? (serving?.ok ? serving.profileId : listProfilesForProvider(store, provider).at(0));
+      const credential = tested ? store.profiles[tested] : undefined;
       const catalog = await context.loadGatewayModelCatalog();
       // The rows the page lists (models.list), so the test talks to a model the operator can see.
       const { allowedCatalog } = buildAllowedModelSet({ cfg, catalog });
       const listed = allowedCatalog.length > 0 ? allowedCatalog : catalog;
       const result = await runAccountTest(
-        { provider, ...(account ? { account } : {}) },
+        { provider, ...(tested ? { account: tested } : {}) },
         {
           chatModel: (id) => chatModelFor(listed, id),
           chatTest: ({ provider: modelProvider, model }) =>
-            testChatAccount({ provider, modelProvider, model, profileId: account, credential }),
+            testChatAccount({ provider, modelProvider, model, profileId: tested, credential }),
           ownTest: (id) => findProviderOwnTest(id, cfg),
           connection: (id, profileId) => resolveAccountConnection({ provider: id, profileId, cfg, agentDir }),
           address: (id, signal) => checkProviderAddress(providerEndpoint(id), { signal }),

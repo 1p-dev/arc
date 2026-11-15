@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   loadAuthProfileStoreForRuntime: vi.fn<() => AuthProfileStore>(),
   findProviderOwnTest: vi.fn<(provider: string) => ProviderAccountTest | undefined>(),
   resolveAccountConnection: vi.fn(),
+  providerAccessStatus: vi.fn(),
   testMemoryAccount: vi.fn(),
   probeProviderAccount: vi.fn(),
 }));
@@ -21,6 +22,7 @@ vi.mock("../../agents/providers/account-test/own-tests.js", () => ({
 vi.mock("../../agents/providers/provider-access.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../agents/providers/provider-access.js")>()),
   resolveAccountConnection: mocks.resolveAccountConnection,
+  providerAccessStatus: mocks.providerAccessStatus,
 }));
 vi.mock("../../memory-providers/accounts/test.js", () => ({ testMemoryAccount: mocks.testMemoryAccount }));
 vi.mock("../../agents/providers/account-probe.js", async (importOriginal) => ({
@@ -42,6 +44,13 @@ function store(): AuthProfileStore {
     profiles: {
       "brave:default": { type: "api_key", provider: "brave", key: "fixture" },
       "openai:default": { type: "api_key", provider: "openai", key: OPENAI_KEY },
+      "anthropic:sub": {
+        type: "oauth",
+        provider: "anthropic",
+        access: "fixture-access", // secret-scan-ok: inert fixture
+        refresh: "fixture-refresh", // secret-scan-ok: inert fixture
+        expires: Date.now() + 3_600_000,
+      },
     },
   };
 }
@@ -65,6 +74,7 @@ async function invoke(params: Record<string, unknown>, catalog: unknown[] = []):
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.providerAccessStatus.mockReturnValue({ ok: false, provider: "brave", reason: "not-connected" });
   mocks.loadAuthProfileStoreForRuntime.mockReturnValue(store());
   mocks.resolveAccountConnection.mockResolvedValue({
     ok: true,
@@ -136,6 +146,33 @@ describe("providers.testAccount", () => {
       expect(reply.ok).toBe(false);
     }
     expect(mocks.loadAuthProfileStoreForRuntime).not.toHaveBeenCalled();
+  });
+
+  it("tests the account that would serve when the caller names only the provider (a Web Search row)", async () => {
+    mocks.providerAccessStatus.mockReturnValue({ ok: true, provider: "brave", profileId: "brave:default" });
+    mocks.findProviderOwnTest.mockReturnValue(async () => ({ ok: true, method: "Ran a 1-result Brave search" }));
+    const reply = await invoke({ provider: "brave" });
+    expect(mocks.providerAccessStatus).toHaveBeenCalledWith(expect.objectContaining({ provider: "brave" }));
+    expect(mocks.resolveAccountConnection).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: "brave", profileId: "brave:default" }),
+    );
+    expect(reply.payload?.result).toMatchObject({ ok: true, account: "brave:default", via: "own" });
+  });
+
+  it("pins to the provider's stored account when the seam would hand none out (a sign-in only)", async () => {
+    mocks.providerAccessStatus.mockReturnValue({ ok: false, provider: "anthropic", reason: "needs-api-key" });
+    mocks.probeProviderAccount.mockResolvedValue({
+      provider: "anthropic",
+      model: "anthropic/claude-cheap",
+      profileId: "anthropic:sub",
+      status: "ok",
+      latencyMs: 9,
+    });
+    const reply = await invoke({ provider: "anthropic" }, [
+      { provider: "anthropic", id: "claude-cheap", name: "Claude Cheap", cost: { input: 0.1, output: 0.2 } },
+    ]);
+    expect(mocks.probeProviderAccount).toHaveBeenCalledWith(expect.objectContaining({ profileId: "anthropic:sub" }));
+    expect(reply.payload?.result).toMatchObject({ ok: true, via: "chat", account: "anthropic:sub" });
   });
 
   it("refuses an account of another provider, so one provider's test never reads another's key", async () => {

@@ -22,6 +22,18 @@ vi.mock("../../runtime/src/gateway/loopback/client.js", () => ({
         if (method === "providers.discover")
           return { result: { reachable: true, status: 200, models: ["glm-4.5", "glm-5"] } };
         if (method === "providers.list") return { providers: [{ id: "anthropic" }] };
+        if (method === "providers.testAccount")
+          return {
+            result: {
+              ok: true,
+              provider: params.provider,
+              account: params.account ?? "brave:default",
+              via: "own",
+              method: "Ran a 1-result Brave search",
+              detail: "1 result",
+              latencyMs: 412,
+            },
+          };
         if (method === "onboard.status")
           return {
             providers: [
@@ -312,6 +324,27 @@ describe("providers tool", () => {
     const clear = requests.find((r) => r.method === "cooldowns.clear");
     expect(clear?.params.provider).toBe("openai-codex");
     expect(String(res.note ?? "")).toContain("EVERY account");
+  });
+
+  // The Accounts page's Test, for an agent: the same call, so the heal and shakedown skills read the same answer.
+  it("test runs the provider's own test of one account through providers.testAccount", async () => {
+    const res = await run({ action: "test", profileId: "brave:default" });
+    expect(res.status).toBe("ok");
+    const call = requests.find((r) => r.method === "providers.testAccount");
+    expect(call?.params).toEqual({ provider: "brave", account: "brave:default" });
+    expect(res.result).toMatchObject({ ok: true, method: "Ran a 1-result Brave search", detail: "1 result" });
+  });
+
+  it("test with only a provider tests the account that would serve it", async () => {
+    const res = await run({ action: "test", provider: "brave" });
+    expect(res.status).toBe("ok");
+    expect(requests.find((r) => r.method === "providers.testAccount")?.params).toEqual({ provider: "brave" });
+  });
+
+  it("test needs an account or a provider", async () => {
+    const res = await run({ action: "test" });
+    expect(res.status).toBe("error");
+    expect(requests.find((r) => r.method === "providers.testAccount")).toBeUndefined();
   });
 
   it("disconnect removes a connected provider via providers.delete (not by editing files)", async () => {
