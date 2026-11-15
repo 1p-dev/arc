@@ -4,44 +4,33 @@
 // the page holds no copy of a secret, and it never polls: it loads on mount,
 // again when the tab regains focus, and after every action. Registering a
 // line is the agent's job through the phone-lines skill, so the page has no
-// create form, the way Webhooks has none.
+// create form, the way Webhooks has none. The two pages are drawn as one
+// family: a header, then sections whose rows sit on one surface each, with
+// the same buttons, states and phone sizes (components/communications/).
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
-import { CheckCircle2, Copy, Loader2, Pencil, Phone, RefreshCw, Stethoscope, Trash2, XCircle } from "lucide-react";
+import { Phone, Unplug } from "lucide-react";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import PageShell from "@/components/PageShell";
 import PageHeader from "@/components/PageHeader";
 import EmptyState from "@/components/EmptyState";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { PageRefreshButton } from "@/components/communications/PageRefreshButton";
 import { PHONE_LINE_END_METHOD } from "@/components/chat/TelephoneCallCard";
-import { PhoneCallsTable } from "@/components/phone-lines/PhoneCallsTable";
 import { PhoneLineEditor } from "@/components/phone-lines/PhoneLineEditor";
+import { PhoneCallsSection, PhoneLinesSection } from "@/components/phone-lines/PhoneLinesSections";
+import { RemovePhoneLineDialog } from "@/components/phone-lines/RemovePhoneLineDialog";
 import { useGateway } from "@/gateway/hooks";
 import { useNow } from "@/hooks/useNow";
 import {
-  describeBindingChat,
-  describeCallerChats,
   PHONE_CALLS_PAGE_SIZE,
   PHONE_LINE_CALLS_METHOD,
   PHONE_LINE_LIST_METHOD,
   PHONE_LINE_REMOVE_METHOD,
   PHONE_LINE_TEST_METHOD,
-  PHONE_LINES_SKILL,
   phoneLineLabel,
   readPhoneCallsPage,
   readPhoneLines,
@@ -50,14 +39,11 @@ import {
   type PhoneLineSummary,
   type PhoneLineTestResult,
 } from "@/lib/phone-lines";
-import { Notice, NoticeEnd, NoticeText, NoticeTitle } from "@/components/ui/notice";
 
 export const PHONE_LINES_UNAVAILABLE_MESSAGE =
   "Phone lines are not available on this runtime yet: it has no phone-line methods. Update the runtime and come back.";
-export const NO_PHONE_LINES_MESSAGE = "No phone lines yet";
-export const NO_PHONE_LINES_HINT = `Ask your agent to set one up: it needs an account with a telephony provider and a number there, and the ${PHONE_LINES_SKILL} skill walks it through.`;
-export const NO_PHONE_CALLS_MESSAGE = "No calls yet";
-export const NO_PHONE_CALLS_HINT = "The list fills as your lines take and make calls.";
+export const PHONE_LINES_DESCRIPTION =
+  "The telephone numbers your agents answer and call from, and the calls on them. Ask your agent to set one up.";
 
 const PHONE_LINES_ASSIST_DEF = defineAssist({
   id: "admin-phone-lines",
@@ -107,67 +93,6 @@ function responseMessage(response: GatewayResponse, fallback: string): string {
 
 function isUnknownMethod(message: string): boolean {
   return /unknown method/i.test(message);
-}
-
-/** The Webhooks page's copy: the clipboard, or a prompt the operator can copy from where the clipboard is off. */
-function copyText(text: string, what: string): void {
-  const clipboard = typeof navigator !== "undefined" ? navigator.clipboard : undefined;
-  if (clipboard?.writeText) {
-    clipboard
-      .writeText(text)
-      .then(() => toast.success(`${what} copied`))
-      .catch(() => window.prompt(`Copy the ${what.toLowerCase()}:`, text));
-    return;
-  }
-  window.prompt(`Copy the ${what.toLowerCase()}:`, text);
-}
-
-function UrlWithCopy({ label, url }: { label: string; url: string }) {
-  return (
-    <span className="flex min-w-0 items-center gap-1.5">
-      <span className="shrink-0 text-muted-foreground">{label}</span>
-      <code className="min-w-0 truncate font-mono text-xs text-muted-foreground" title={url} translate="no">
-        {url}
-      </code>
-      <button
-        type="button"
-        onClick={() => copyText(url, label)}
-        className="shrink-0 text-muted-foreground hover:text-foreground"
-        title={`Copy ${label}`}
-        aria-label={`Copy ${label}`}
-      >
-        <Copy size={14} />
-      </button>
-    </span>
-  );
-}
-
-function TestResults({ line, result }: { line: PhoneLineSummary; result: PhoneLineTestResult }) {
-  const failed = result.checks.filter((check) => !check.ok).length;
-  return (
-    <div className="rounded-md bg-[color-mix(in_srgb,hsl(var(--muted))_20%,hsl(var(--card)))] px-3 py-2" data-phone-line-test={line.lineId}>
-      <p className="text-xs font-medium text-foreground">
-        {result.ok ? "Everything on this instance checks out." : `${failed} of ${result.checks.length} checks failed.`}
-      </p>
-      <ul aria-label={`Test results for ${phoneLineLabel(line)}`} className="mt-1 space-y-1">
-        {result.checks.map((check) => (
-          <li key={check.check} className="flex items-start gap-1.5 text-xs">
-            {check.ok ? (
-              <CheckCircle2 aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-green-600 dark:text-green-400" />
-            ) : (
-              <XCircle aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-destructive" />
-            )}
-            <span className="min-w-0">
-              <span className="sr-only">{check.ok ? "Passed:" : "Failed:"} </span>
-              <span className="font-medium text-foreground">{check.check}</span>
-              <span className="text-muted-foreground"> · {check.detail}</span>
-            </span>
-          </li>
-        ))}
-      </ul>
-      {result.ok && result.note && <p className="mt-1 text-xs text-muted-foreground">{result.note}</p>}
-    </div>
-  );
 }
 
 export default function AdminPhoneLines() {
@@ -360,8 +285,8 @@ export default function AdminPhoneLines() {
   );
 
   return (
-    <PageShell>
-      <div className="space-y-6" data-assist-surface="Admin › Phone lines">
+    <PageShell
+      pageHeader={
         <PageHeader
           icon={Phone}
           title="Phone lines"
@@ -371,224 +296,55 @@ export default function AdminPhoneLines() {
               title="Help with phone lines"
             />
           }
-          description="The telephone numbers your agents answer and call from, and the calls they have taken. A line is registered by asking your agent; here you can test it, change how it answers, and remove it."
-          actions={
-            <Button variant="outline" size="sm" className="shrink-0" onClick={() => void refresh()} disabled={refreshing}>
-              <RefreshCw className={refreshing ? "animate-spin" : ""} aria-hidden="true" />
-              {refreshing ? "Refreshing…" : "Refresh"}
-            </Button>
-          }
+          description={PHONE_LINES_DESCRIPTION}
+          actions={<PageRefreshButton refreshing={refreshing} onRefresh={() => void refresh()} />}
         />
-
+      }
+    >
+      <div className="space-y-10" data-communications-page="phone-lines" data-assist-surface="Admin › Phone lines">
         {/* Always mounted, so a test's verdict is announced rather than a region appearing. */}
         <p role="status" aria-live="polite" className="sr-only">
           {announcement}
         </p>
 
-        {unavailable && (
-          <Notice tone="warning" accent>
-            <NoticeText>{PHONE_LINES_UNAVAILABLE_MESSAGE}</NoticeText>
-          </Notice>
-        )}
-
-        {linesError && (
-          <Notice role="alert" tone="danger" accent>
-            <NoticeTitle>Couldn&rsquo;t load the phone lines</NoticeTitle>
-            <NoticeText>{linesError}</NoticeText>
-            <NoticeEnd>
-              <Button variant="outline" size="sm" className="shrink-0" onClick={() => void refresh()}>
-                Try again
-              </Button>
-            </NoticeEnd>
-          </Notice>
-        )}
-
-        {!unavailable && (
-          <section className="space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="min-w-0 flex-1">
-                <h2 className="text-base font-semibold">Lines</h2>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  One telephone number at a provider, answered by one agent. To add one, ask your agent; the{" "}
-                  {PHONE_LINES_SKILL} skill walks it through.
-                </p>
-              </div>
-            </div>
-
-            {lines !== null && lines.length === 0 && (
-              <div className="rounded-lg bg-card shadow-surface">
-                <EmptyState icon={Phone} title={NO_PHONE_LINES_MESSAGE} description={NO_PHONE_LINES_HINT} />
-              </div>
-            )}
-
-            {lines === null && !linesError && (
-              <div className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
-                <Loader2 className="animate-spin" size={16} aria-hidden="true" /> Loading lines…
-              </div>
-            )}
-
-            {/* Flat rows with thin separators, the API keys page's shape: what the
-                line is, then how it answers, then the two URLs the provider needs. */}
-            {lines !== null && lines.length > 0 && (
-              <ul className="divide-y divide-border border-y border-border" aria-label="Phone lines">
-                {lines.map((line) => {
-                  const label = phoneLineLabel(line);
-                  const testing = Boolean(busy[`test:${line.lineId}`]);
-                  const test = tests[line.lineId];
-                  return (
-                    <li key={line.lineId} data-phone-line={line.lineId} className="space-y-1.5 py-2.5">
-                      <div className="flex items-start gap-4">
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="truncate text-sm font-medium text-foreground">{label}</span>
-                            {line.status === "re-register" ? (
-                              <Badge variant="destructive">Needs re-registering</Badge>
-                            ) : (
-                              <Badge variant="secondary">Ready</Badge>
-                            )}
-                            <span className="text-xs text-muted-foreground">
-                              {line.provider} · agent {line.agentId}
-                              {line.mode !== "brain" ? ` · ${line.mode}` : ""}
-                            </span>
-                          </div>
-                          <div className="mt-0.5 text-xs text-muted-foreground">
-                            <span translate="no">
-                              {line.numbers.length > 0 ? line.numbers.join(", ") : "no number recorded"}
-                            </span>
-                            {" · "}
-                            <span>
-                              operator{" "}
-                              {line.operatorNumbers.length > 0 ? (
-                                <span translate="no">{line.operatorNumbers.join(", ")}</span>
-                              ) : (
-                                "numbers: none"
-                              )}
-                            </span>
-                            {" · "}
-                            {describeCallerChats(line.callerChats)}
-                            {line.bindings.length > 0 && (
-                              <>
-                                {" · "}
-                                {line.bindings.map((binding, index) => (
-                                  <span key={binding.number}>
-                                    {index > 0 ? ", " : ""}
-                                    <span translate="no">{binding.number}</span> to {describeBindingChat(binding.chat)}
-                                  </span>
-                                ))}
-                              </>
-                            )}
-                            {" · "}
-                            key <code className="font-mono">{line.keyPrefix}</code>
-                            {" · "}
-                            {line.controlActions.length > 0
-                              ? `control: ${line.controlActions.join(", ")}`
-                              : "no control recipe, so the call cannot be driven from here"}
-                            {line.flushToken && (
-                              <>
-                                {" · "}
-                                flush token <code className="font-mono">{line.flushToken}</code>
-                              </>
-                            )}
-                          </div>
-                          {line.status === "re-register" && line.reason && (
-                            <p className="mt-0.5 text-xs text-destructive">{line.reason}</p>
-                          )}
-                          {line.modelUrl && line.webhookUrl ? (
-                            <div className="mt-1 flex flex-col gap-0.5 text-xs sm:flex-row sm:gap-4">
-                              <UrlWithCopy label="Model URL" url={line.modelUrl} />
-                              <UrlWithCopy label="Webhook URL" url={line.webhookUrl} />
-                            </div>
-                          ) : (
-                            <p className="mt-1 text-xs text-muted-foreground">
-                              This instance has no public address, so the line has no model or webhook URL to hand out.
-                            </p>
-                          )}
-                        </div>
-
-                        <div className="flex shrink-0 items-center gap-2">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => void testLine(line)}
-                            disabled={testing}
-                            title="Check the line's plumbing on this instance"
-                          >
-                            {testing ? (
-                              <Loader2 className="animate-spin" aria-hidden="true" />
-                            ) : (
-                              <Stethoscope aria-hidden="true" />
-                            )}
-                            {testing ? "Testing…" : "Test"}
-                            <span className="sr-only"> {label}</span>
-                          </Button>
-                          <Button variant="outline" size="sm" onClick={() => setEditing(line)}>
-                            <Pencil aria-hidden="true" />
-                            Edit<span className="sr-only"> {label}</span>
-                          </Button>
-                          <button
-                            type="button"
-                            onClick={() => setRemoving(line)}
-                            disabled={Boolean(busy[`remove:${line.lineId}`])}
-                            className="text-muted-foreground hover:text-destructive disabled:opacity-50"
-                            title={`Remove ${label}`}
-                            aria-label={`Remove ${label}`}
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        </div>
-                      </div>
-
-                      {test && <TestResults line={line} result={test} />}
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </section>
-        )}
-
-        {!unavailable && (
-          <section className="space-y-2">
-            <div className="min-w-0">
-              <h2 className="text-base font-semibold">Calls</h2>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Every call the lines have taken or made, newest first. Open chat shows the call as the agent saw it.
-              </p>
-            </div>
-
-            {callsError ? (
-              <Notice role="alert" tone="danger" accent>
-                <NoticeText>{callsError}</NoticeText>
-              </Notice>
-            ) : !callsLoaded ? (
-              <div className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
-                <Loader2 className="animate-spin" size={16} aria-hidden="true" /> Loading calls…
-              </div>
-            ) : calls.length === 0 ? (
-              <div className="rounded-lg bg-card shadow-surface">
-                <EmptyState icon={Phone} title={NO_PHONE_CALLS_MESSAGE} description={NO_PHONE_CALLS_HINT} />
-              </div>
-            ) : (
-              <PhoneCallsTable
-                calls={calls}
-                hasMore={Boolean(nextCursor)}
-                loadingMore={loadingMore}
-                onLoadMore={() => void loadMore()}
-                now={now}
-                hangingUp={hangingUp}
-                onHangUp={(call) => void hangUp(call)}
-              />
-            )}
-          </section>
+        {unavailable ? (
+          <EmptyState icon={Unplug} title="Phone lines are not available here" description={PHONE_LINES_UNAVAILABLE_MESSAGE} />
+        ) : (
+          <>
+            <PhoneLinesSection
+              lines={lines}
+              error={linesError}
+              refreshing={refreshing}
+              tests={tests}
+              busy={busy}
+              onRetry={() => void refresh()}
+              onTest={(line) => void testLine(line)}
+              onEdit={setEditing}
+              onRemove={setRemoving}
+            />
+            <PhoneCallsSection
+              calls={calls}
+              loaded={callsLoaded}
+              error={callsError}
+              refreshing={refreshing}
+              hasMore={Boolean(nextCursor)}
+              loadingMore={loadingMore}
+              now={now}
+              hangingUp={hangingUp}
+              onRetry={() => void refresh()}
+              onLoadMore={() => void loadMore()}
+              onHangUp={(call) => void hangUp(call)}
+            />
+          </>
         )}
 
         <p className="text-xs text-muted-foreground">
           A line&rsquo;s key and webhook secret are items in the{" "}
-          <Link to="/admin/vault/items" className="underline underline-offset-2 hover:text-foreground">
+          <Link to="/admin/vault/items" className="underline underline-offset-2 hover:text-foreground [@media(pointer:coarse)]:inline-block [@media(pointer:coarse)]:min-h-6">
             Vault
           </Link>
           ; messaging and email connections are on{" "}
-          <Link to="/admin/channels" className="underline underline-offset-2 hover:text-foreground">
+          <Link to="/admin/channels" className="underline underline-offset-2 hover:text-foreground [@media(pointer:coarse)]:inline-block [@media(pointer:coarse)]:min-h-6">
             Messaging
           </Link>
           .
@@ -597,34 +353,11 @@ export default function AdminPhoneLines() {
 
       {editing && <PhoneLineEditor line={editing} onClose={() => setEditing(null)} onSaved={onSaved} />}
 
-      <AlertDialog
-        open={removing !== null}
-        onOpenChange={(open) => {
-          if (!open) setRemoving(null);
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Remove {removing ? phoneLineLabel(removing) : "this line"}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              The line&rsquo;s key is revoked at once, so the provider&rsquo;s calls on it stop, and its webhook is
-              dropped. The number stays with the provider; ask your agent to register the line again to use it here.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={(event) => {
-                event.preventDefault();
-                if (removing) void removeLine(removing);
-              }}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              Remove line
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <RemovePhoneLineDialog
+        line={removing}
+        onCancel={() => setRemoving(null)}
+        onConfirm={(line) => void removeLine(line)}
+      />
     </PageShell>
   );
 }

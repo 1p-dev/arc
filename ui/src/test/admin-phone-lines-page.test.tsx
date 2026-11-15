@@ -49,12 +49,12 @@ vi.mock("@/hooks/useNow", () => ({
   useNow: () => new Date(h.FIXED_NOW),
 }));
 
-import AdminPhoneLines, {
+import AdminPhoneLines, { PHONE_LINES_DESCRIPTION, PHONE_LINES_UNAVAILABLE_MESSAGE } from "@/pages/admin/AdminPhoneLines";
+import {
   NO_PHONE_CALLS_MESSAGE,
   NO_PHONE_LINES_HINT,
   NO_PHONE_LINES_MESSAGE,
-  PHONE_LINES_UNAVAILABLE_MESSAGE,
-} from "@/pages/admin/AdminPhoneLines";
+} from "@/components/phone-lines/PhoneLinesSections";
 import { ADMIN_NAV } from "@/components/nav/nav-tree";
 
 const LINE = {
@@ -201,6 +201,12 @@ function renderPage() {
   );
 }
 
+/** What a line's row says beside one of its facts ("Key", "Your numbers"). */
+function fact(item: HTMLElement, term: string): string {
+  const dt = within(item).getByText(term, { selector: "dt" });
+  return dt.nextElementSibling?.textContent ?? "";
+}
+
 async function dataRows() {
   const table = await screen.findByRole("table", { name: "Recent calls" });
   return { table, rows: within(table).getAllByRole("row").slice(1) };
@@ -250,9 +256,10 @@ describe("the page's place in Admin", () => {
     expect(readFileSync("src/components/Layout.tsx", "utf8")).toContain('"/admin/phone-lines": { title: "Phone lines"');
   });
 
-  it("renders the standard page header with the title and a refresh action", async () => {
+  it("renders the standard page header with the title, its one line and a refresh action", async () => {
     renderPage();
     expect(await screen.findByRole("heading", { name: "Phone lines" })).toBeInTheDocument();
+    expect(screen.getByText(PHONE_LINES_DESCRIPTION)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^refresh$/i })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Lines" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Calls" })).toBeInTheDocument();
@@ -267,27 +274,28 @@ describe("the lines", () => {
     expect(items).toHaveLength(2);
 
     const front = items[0];
-    expect(within(front).getByText("Front desk", { selector: "span.font-medium" })).toBeInTheDocument();
+    expect(within(front).getByRole("heading", { name: "Front desk" })).toBeInTheDocument();
     expect(within(front).getByText("Ready")).toBeInTheDocument();
-    expect(within(front).getByText("vapi · agent main")).toBeInTheDocument();
-    expect(front).toHaveTextContent("+442079460000");
-    expect(front).toHaveTextContent("operator +447700900000");
-    expect(front).toHaveTextContent("One chat per caller, continued on every call");
-    expect(front).toHaveTextContent("+442079460123 to the main chat");
-    expect(front).toHaveTextContent("key ek_abcdefghi…");
-    expect(front).toHaveTextContent("control: say, end");
-    expect(front).toHaveTextContent("flush token <flush />");
+    expect(within(front).getByText("vapi · answered by agent main")).toBeInTheDocument();
+    expect(fact(front, "Line numbers")).toBe("+442079460000");
+    expect(fact(front, "Your numbers")).toBe("+447700900000");
+    expect(fact(front, "Callers")).toBe("One chat per caller, continued on every call");
+    expect(fact(front, "Number rules")).toBe("+442079460123 to the main chat");
+    expect(fact(front, "Key")).toBe("ek_abcdefghi…");
+    expect(fact(front, "Live control")).toBe("say, end");
+    expect(fact(front, "Flush token")).toBe("<flush />");
     expect(within(front).getByText(LINE.modelUrl)).toBeInTheDocument();
     expect(within(front).getByText(LINE.webhookUrl)).toBeInTheDocument();
     // The vault references are the runtime's, not the page's: nothing here shows them.
     expect(front.textContent).not.toContain("vault:{");
 
     const legacy = items[1];
-    expect(within(legacy).getByText("line_bbbbbbbbbbbb", { selector: "span.font-medium" })).toBeInTheDocument();
+    expect(within(legacy).getByRole("heading", { name: "line_bbbbbbbbbbbb" })).toBeInTheDocument();
     expect(within(legacy).getByText("Needs re-registering")).toBeInTheDocument();
     expect(within(legacy).getByText(LEGACY_LINE.reason)).toBeInTheDocument();
-    expect(legacy).toHaveTextContent("A new chat for every call");
-    expect(legacy).toHaveTextContent("no control recipe");
+    expect(fact(legacy, "Line numbers")).toBe("No number recorded");
+    expect(fact(legacy, "Callers")).toBe("A new chat for every call");
+    expect(fact(legacy, "Live control")).toContain("No control recipe");
     expect(legacy).toHaveTextContent("no public address");
 
     fireEvent.click(within(front).getByRole("button", { name: "Copy Model URL" }));
@@ -324,7 +332,9 @@ describe("the lines", () => {
     renderPage();
     expect(await screen.findByText("phone line store unavailable")).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("Couldn’t load the phone lines");
-    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    const lists = requestsFor("phoneLine.list").length;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(requestsFor("phoneLine.list").length).toBe(lists + 1));
   });
 
   it("runs the test and lists every check with its verdict", async () => {

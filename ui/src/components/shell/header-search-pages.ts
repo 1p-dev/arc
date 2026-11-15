@@ -62,6 +62,7 @@ export const HEADER_SEARCH_PAGES: ReadonlyArray<HeaderSearchPage> = [
   { match: (p) => p === "/agents", group: "agents", placeholder: "Search Agents..." },
   { match: (p) => p === "/admin/skills", group: "skills", placeholder: "Search Skills..." },
   { match: (p) => p === "/admin/fold", group: "fold", placeholder: "Search Fold Community..." },
+  { match: (p) => p === "/admin/webhooks", group: "webhooks", placeholder: "Search Webhooks..." },
   { match: (p) => p === "/activity", group: "activity", placeholder: "Search Messages..." },
   {
     match: (p) => p.startsWith("/workspaces/") && !WORKSPACE_LIST_ROUTES.includes(p),
