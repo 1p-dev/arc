@@ -1,15 +1,16 @@
 import type { ConnectionStatus as Status } from "@/gateway/types";
 import type { ServerInfo } from "@/gateway/types";
 
+/** The status tones (dev-skills/ui-tokens): done, warn while it is on its way, info while it waits on a person. */
 const DOT_COLOURS: Record<Status, string> = {
-  connected: "bg-green-500",
-  connecting: "bg-yellow-500 animate-pulse",
-  challenge: "bg-yellow-500 animate-pulse",
-  authenticating: "bg-yellow-500 animate-pulse",
-  reconnecting: "bg-yellow-500 animate-pulse",
-  "pairing-required": "bg-blue-500",
+  connected: "bg-success",
+  connecting: "bg-warning animate-pulse",
+  challenge: "bg-warning animate-pulse",
+  authenticating: "bg-warning animate-pulse",
+  reconnecting: "bg-warning animate-pulse",
+  "pairing-required": "bg-info",
   error: "bg-destructive",
-  disconnected: "bg-zinc-400",
+  disconnected: "bg-muted-foreground",
 };
 
 const STATUS_TEXT: Record<Status, string> = {
@@ -38,10 +39,10 @@ export function ConnectionStatus({
   agentCount,
   compact,
 }: ConnectionStatusProps) {
-  const dotCls = DOT_COLOURS[status] ?? "bg-zinc-400";
+  const dotCls = DOT_COLOURS[status] ?? "bg-muted-foreground";
 
   if (compact) {
-    return <span className={`inline-block w-2 h-2 rounded-full ${dotCls}`} />;
+    return <span className={`inline-block w-2 h-2 rounded-full [corner-shape:round] ${dotCls}`} />;
   }
 
   let text = STATUS_TEXT[status] ?? status;
@@ -56,7 +57,7 @@ export function ConnectionStatus({
 
   return (
     <div className="flex items-center gap-2 text-sm">
-      <span className={`w-2 h-2 rounded-full shrink-0 ${dotCls}`} />
+      <span className={`w-2 h-2 rounded-full shrink-0 [corner-shape:round] ${dotCls}`} />
       <span className="text-muted-foreground">{text}</span>
     </div>
   );
