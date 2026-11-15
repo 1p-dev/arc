@@ -696,15 +696,37 @@ describe("the project row", () => {
     // It opens below the title row, never inside its 48px.
     expect(row.contains(panel)).toBe(false);
     expect(row.compareDocumentPosition(panel)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    // It fills the column: New chat and the chat list step aside, hidden but
-    // still mounted (B29), and come back when it closes.
+    // It fills the column: New chat, the chat list and the person's card
+    // step aside, hidden but still mounted (B29; operator 2026-11-15 for the
+    // card), and come back when it closes.
     const below = document.querySelector("[data-sidebar-below-project]")!;
     expect(panel.compareDocumentPosition(below)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(below).toHaveClass("hidden");
     expect(below).toContainElement(screen.getByRole("link", { name: /^New chat/, hidden: true }));
+    expect(below).toContainElement(screen.getByTestId("chat-list"));
+    expect(below).toContainElement(aside().querySelector<HTMLElement>("[data-sidebar-user-row]"));
     fireEvent.click(trigger);
     expect(below).toHaveClass("contents");
     expect(below).not.toHaveClass("hidden");
+  });
+
+  it("closes the picker on a press outside it, and the person's card comes back (operator, 2026-11-15)", async () => {
+    render(<Harness />);
+    const trigger = screen.getByLabelText("Choose project. Current project: Client Launch");
+    const below = document.querySelector("[data-sidebar-below-project]")!;
+    fireEvent.click(trigger);
+    const panel = (await screen.findByRole("option", { name: "All projects" })).closest("[data-testid='project-picker-inline']")!;
+    expect(below).toHaveClass("hidden");
+
+    // A press inside the picker keeps it.
+    fireEvent.pointerDown(panel);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+
+    // One on the page beside the sidebar closes it.
+    fireEvent.pointerDown(screen.getByTestId("probe"));
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByTestId("project-picker-inline")).toBeNull();
+    expect(below).toHaveClass("contents");
   });
 
   it("reads red under All projects, with no line", () => {

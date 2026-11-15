@@ -516,12 +516,10 @@ describe("ProjectSelector", () => {
     expect(document.activeElement).toBe(panel.querySelector("[cmdk-root]"));
 
     // It fills the column: the panel grows, the list has no cap of its own.
-    expect(panel).toHaveClass("flex-1", "min-h-0");
+    // With the person's card hidden it is the column's last child, 8px off
+    // the foot as off either side (operator, 2026-11-15).
+    expect(panel).toHaveClass("flex-1", "min-h-0", "mx-2", "mb-2");
     expect(screen.getByRole("listbox")).toHaveClass("max-h-none");
-
-    // An outside press leaves it open, as it leaves the agent list open.
-    fireEvent.pointerDown(screen.getByTestId("outside"));
-    expect(trigger).toHaveAttribute("aria-expanded", "true");
 
     // A second press closes it and turns the chevron back.
     fireEvent.click(trigger);
@@ -534,6 +532,71 @@ describe("ProjectSelector", () => {
     fireEvent.keyDown(screen.getByRole("option", { name: "All projects" }), { key: "Escape" });
     expect(trigger).toHaveAttribute("aria-expanded", "false");
     expect(document.activeElement).toBe(trigger);
+  });
+
+  it("in the desktop column, closes on a press outside the picker and its row, and on none inside them (operator, 2026-11-15)", () => {
+    const many = Array.from({ length: 21 }, (_, index) => ({
+      ...project,
+      id: `project-${index + 1}`,
+      name: index === 0 ? project.name : `Project ${index + 1}`,
+    }));
+    state.value = { ...state.value, projects: many };
+    renderSelector();
+
+    const trigger = getPickerTrigger("Client Launch");
+    fireEvent.click(trigger);
+    const panel = screen.getByTestId("project-picker-inline");
+
+    // Inside: the search, a row, the list and the footer keep it open. (Found
+    // by attribute and text: a role query over 21 rows is slow, as above.)
+    fireEvent.pointerDown(screen.getByPlaceholderText("Search projects..."));
+    fireEvent.pointerDown(panel.querySelector("[cmdk-item][data-value='project-2']")!);
+    fireEvent.pointerDown(panel.querySelector("[cmdk-list]")!);
+    fireEvent.pointerDown(screen.getByText("New project"));
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+
+    // The row's press is its own: the trigger's pointerdown leaves it open,
+    // so its click toggles it shut rather than closing and reopening it.
+    fireEvent.pointerDown(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+
+    // Anywhere else closes it, and its search starts empty next time.
+    fireEvent.click(trigger);
+    fireEvent.change(screen.getByPlaceholderText("Search projects..."), { target: { value: "Project 2" } });
+    fireEvent.pointerDown(screen.getByTestId("outside"));
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(panel).not.toBeInTheDocument();
+    fireEvent.click(trigger);
+    expect(screen.getByPlaceholderText("Search projects...")).toHaveValue("");
+  });
+
+  it("in the desktop column, a touch outside closes the picker on its click, so a scroll that starts there leaves it open", () => {
+    /** jsdom has no PointerEvent: a pointerdown that says it is a finger. */
+    const touchDown = (target: Element) => {
+      const event = new Event("pointerdown", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "pointerType", { value: "touch" });
+      target.dispatchEvent(event);
+    };
+    renderSelector();
+    const trigger = getPickerTrigger("Client Launch");
+    const outside = screen.getByTestId("outside");
+    fireEvent.click(trigger);
+
+    // A finger down outside that turns into a scroll brings no click.
+    touchDown(outside);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    // The next press, inside, drops that wait: its click keeps the picker.
+    const panel = screen.getByTestId("project-picker-inline");
+    touchDown(panel);
+    fireEvent.click(panel);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+
+    // A tap outside closes it on its click.
+    touchDown(outside);
+    fireEvent.click(outside);
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
   });
 
   it("in the desktop column, closes the inline picker on a route change", async () => {

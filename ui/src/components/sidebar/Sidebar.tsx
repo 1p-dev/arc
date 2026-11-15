@@ -582,9 +582,10 @@ export default function Sidebar({
     <>
       {titleRow}
       {/* While the desktop column's project picker is open it fills the
-          column, so New chat and the scroller step aside: hidden, not
-          unmounted, so the chat list keeps its place (B29). `contents`
-          leaves them the column's own children the rest of the time. */}
+          column, so New chat, the scroller and the person's card step aside
+          (operator, 2026-11-15: the card goes too): hidden, not unmounted, so
+          the chat list keeps its place (B29). `contents` leaves them the
+          column's own children the rest of the time. */}
       <div data-sidebar-below-project className={projectPickerOpen ? "hidden" : "contents"}>
         {/* New chat pins above the scroller; the rest of the nav rides inside
             SidebarRecentChats' scroller as topContent, so exactly one copy of
@@ -595,22 +596,22 @@ export default function Sidebar({
             state (B29): hiding, peeking and pinning never remount it, so the
             list never refetches and never jerks. */}
         <SidebarRecentChats agents={navAgents} agentsReady={navAgentsReady} onNavigate={handleSidebarNavigate} menuPulse={menuPulse} onPickerActivity={collapseNavSections} topContent={navSection} />
-      </div>
 
-      {/* The person's card and Trash (rulings 12 and 13): `mt-auto` pins the
-          row to the bottom of the column when the chat list above is short. */}
-      <SidebarUserCard
-        drawer={drawer}
-        userAvatar={userAvatar}
-        operatorName={operator.displayName}
-        {...(operator.description ? { operatorDescription: operator.description } : {})}
-        operatorCardPath={operator.cardPath}
-        trashCount={trashCount}
-        gateway={gateway}
-        setEmptyTrashOpen={setEmptyTrashOpen}
-        navigateAfterSidebarReveal={navigateAfterSidebarReveal}
-        onNavigate={onNavigate}
-      />
+        {/* The person's card and Trash (rulings 12 and 13): `mt-auto` pins the
+            row to the bottom of the column when the chat list above is short. */}
+        <SidebarUserCard
+          drawer={drawer}
+          userAvatar={userAvatar}
+          operatorName={operator.displayName}
+          {...(operator.description ? { operatorDescription: operator.description } : {})}
+          operatorCardPath={operator.cardPath}
+          trashCount={trashCount}
+          gateway={gateway}
+          setEmptyTrashOpen={setEmptyTrashOpen}
+          navigateAfterSidebarReveal={navigateAfterSidebarReveal}
+          onNavigate={onNavigate}
+        />
+      </div>
     </>
   );
 

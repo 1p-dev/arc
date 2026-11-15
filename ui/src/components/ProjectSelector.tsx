@@ -31,6 +31,7 @@ import {
 import { useProject } from "@/contexts/ProjectContext";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useInfiniteSentinel } from "@/hooks/useInfiniteSentinel";
+import { usePressOutside } from "@/hooks/usePressOutside";
 import { useRecentProjects } from "@/hooks/useRecentProjects";
 import {
   filterProjectTreeRows,
@@ -132,11 +133,12 @@ function nextSearchStop(
  * outside press as the sheet's other menus do.
  *
  * In the desktop column the picker is no popover: it opens in place under the
- * row and fills the column down to the person's card, as the agent switcher's
- * list takes the chat list's place, with the chevron turning up while it is
- * open. `onInlineOpenChange` tells the sidebar, which hides what sits below
- * meanwhile. It closes on a second press of the row, on Escape, on a choice
- * and on any route change.
+ * row and fills the column to its foot, as the agent switcher's list takes the
+ * chat list's place, with the chevron turning up while it is open.
+ * `onInlineOpenChange` tells the sidebar, which hides everything below the
+ * row meanwhile, the person's card included (operator, 2026-11-15). It closes
+ * on a second press of the row, on a press anywhere outside it and the row
+ * (operator, 2026-11-15), on Escape, on a choice and on any route change.
  */
 export function ProjectSelector({
   onInlineOpenChange,
@@ -175,6 +177,8 @@ export function ProjectSelector({
   const searchInputRef = useRef<HTMLInputElement>(null);
   const commandRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const rowRef = useRef<HTMLDivElement>(null);
+  const inlinePanelRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
   const inline = !inDrawer;
@@ -216,6 +220,14 @@ export function ProjectSelector({
     (searchInputRef.current ?? commandRef.current)?.focus();
   }, [open, inline]);
 
+  const close = useCallback(() => {
+    setOpen(false);
+    setQuery("");
+    setVisibleCount(PROJECT_INITIAL_ROWS);
+    setHighlightedProjectId("");
+    setListScrolled(false);
+  }, []);
+
   const inlineOpen = inline && open;
   useEffect(() => {
     onInlineOpenChange?.(inlineOpen);
@@ -225,13 +237,13 @@ export function ProjectSelector({
   // Going anywhere closes the inline picker, as a nav press closes the agent
   // switcher's list.
   useEffect(() => {
-    if (!inline) return;
-    setOpen(false);
-    setQuery("");
-    setVisibleCount(PROJECT_INITIAL_ROWS);
-    setHighlightedProjectId("");
-    setListScrolled(false);
-  }, [inline, location.pathname]);
+    if (inline) close();
+  }, [close, inline, location.pathname]);
+
+  // So does a press anywhere but the picker and its row, as the phone's
+  // popover closes (operator, 2026-11-15). The row's own press toggles it,
+  // and its avatar closes it on the way to the Dashboard.
+  usePressOutside(inlineOpen, [rowRef, inlinePanelRef], close);
 
   if (
     !enabled ||
@@ -254,14 +266,6 @@ export function ProjectSelector({
   const panelDescription =
     allProjects || panelPath ? null : selectedProject!.description?.trim() || null;
   const panelPathDescriptionId = `${descriptionId}-trigger`;
-
-  const close = () => {
-    setOpen(false);
-    setQuery("");
-    setVisibleCount(PROJECT_INITIAL_ROWS);
-    setHighlightedProjectId("");
-    setListScrolled(false);
-  };
 
   const togglePinned = (projectId: string) => {
     if (pendingPinIds.has(projectId)) return;
@@ -705,6 +709,7 @@ export function ProjectSelector({
 
   const row = (
     <div
+      ref={rowRef}
       data-testid="project-selector-shell"
       data-project-selector-variant="panel"
       className={cn(
@@ -733,11 +738,14 @@ export function ProjectSelector({
         {wrapRow(row)}
         {open ? (
           <div
+            ref={inlinePanelRef}
             id="project-picker-inline"
             data-testid="project-picker-inline"
             // No right padding: the list's scrollbar runs down the panel's own edge, and the rows,
-            // search and footer keep their 4px inset themselves (operator, 2026-10-27).
-            className={cn("mx-2 mb-1.5 flex min-h-0 flex-1 flex-col rounded-[12px] py-1 pl-1", SIDEBAR_PANEL_TONE)}
+            // search and footer keep their 4px inset themselves (operator, 2026-10-27). It is the
+            // column's last child while open, the person's card hidden, so it stands 8px off the
+            // foot as it does off either side (operator, 2026-11-15).
+            className={cn("mx-2 mb-2 flex min-h-0 flex-1 flex-col rounded-[12px] py-1 pl-1", SIDEBAR_PANEL_TONE)}
             onKeyDown={(event) => {
               if (event.key !== "Escape") return;
               event.preventDefault();
