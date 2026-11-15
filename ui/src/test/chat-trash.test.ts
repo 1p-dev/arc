@@ -360,7 +360,7 @@ describe("chat trash lifecycle", () => {
 
     expect(request.mock.calls).toEqual([
       ["trash.subtree", { type: "chat", key: chat.sessionKey }],
-      ["session_group.get", { key: chat.sessionKey }],
+      ["session_group.get", { key: chat.sessionKey, includeTrashed: true }],
       ["sessions.delete", {
         key: chat.sessionKey,
         purgeTranscript: true,

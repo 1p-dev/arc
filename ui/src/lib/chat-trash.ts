@@ -406,7 +406,9 @@ async function deleteMatchingLiveChildrenForForcedTrash(
   const snapshotRoot = tree.items.find((item) => item.sessionKey === tree.rootKey);
   if (!snapshotRoot?.sessionId) return 0;
 
-  const groupResponse = await gateway.request("session_group.get", { key: tree.rootKey });
+  // Children already in the Trash too: the live tree leaves them out, and the
+  // parent's permanent delete still refuses while one of them exists.
+  const groupResponse = await gateway.request("session_group.get", { key: tree.rootKey, includeTrashed: true });
   if (!groupResponse.ok) return 0;
 
   const group = payloadObject(groupResponse) as SessionGroup;

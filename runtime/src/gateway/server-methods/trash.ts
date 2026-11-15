@@ -32,9 +32,14 @@ import { loadSessionGroup } from "../session-utils.js";
 import { readSessionKeyParam } from "./session-key-param.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
-/** The authoritative session group, the same loader the plugin runtime handle exposed. */
-function loadAuthoritativeSessionGroup(params: { sessionKey: string }) {
-  return loadSessionGroup(params.sessionKey);
+/**
+ * The authoritative session group, the same loader the plugin runtime handle
+ * exposed. A move reads the live tree, which leaves out chats already in the
+ * Trash; the purge's linked-child check passes `includeTrashed`, so a trashed
+ * child outside the purged record still keeps its parent.
+ */
+function loadAuthoritativeSessionGroup(params: { sessionKey: string; includeTrashed?: boolean }) {
+  return loadSessionGroup(params.sessionKey, { includeTrashed: params.includeTrashed });
 }
 
 function readTrashFilters(params: unknown): Omit<TrashedChatListOptions, "limit" | "skip" | "offset"> {
@@ -433,7 +438,7 @@ export const trashHandlers: GatewayRequestHandlers = {
       const result = trashChatPurgeTreeResult(
         sessionKey,
         undefined,
-        typeof loadGroup === "function" ? (key) => loadGroup({ sessionKey: key }) : undefined,
+        typeof loadGroup === "function" ? (key) => loadGroup({ sessionKey: key, includeTrashed: true }) : undefined,
         { forceTrashGeneration },
       );
       if (result.purgedKeys.length > 0) {

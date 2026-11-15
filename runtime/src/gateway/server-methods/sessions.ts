@@ -3168,6 +3168,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     slowLog.unref?.();
     try {
       const group = await loadSessionGroupCooperatively(key, {
+        includeTrashed: p.includeTrashed === true,
         timeoutMs: 10_000,
         onProgress: (nextProgress) => {
           progress = nextProgress;

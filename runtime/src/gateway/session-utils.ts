@@ -52,7 +52,8 @@ import { readAgentCardNames } from "../flowdown/runtime/agent-card-names.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { normalizeAgentId, normalizeMainKey, parseAgentSessionKey } from "../routing/session-key.js";
 import { isCronRunSessionKey } from "../sessions/session-key-utils.js";
-import { isChatGenerationTrashed } from "../trash/store.js";
+import { getTrashItem, isChatGenerationTrashed } from "../trash/store.js";
+import { CHAT_TRASH_TYPE } from "../trash/types.js";
 import { normalizeSessionDeliveryFields } from "../utils/delivery-context.js";
 import { estimateUsageCost, resolveModelCostConfig } from "../utils/usage-format.js";
 import {
@@ -1054,7 +1055,8 @@ export type SessionGroupOptions = {
    * Keep the chats in the Trash as well. Off by default: a chat in the Trash
    * has left its parent's live tree, so the tree the sidebar, the strip and a
    * move to the Trash read is the live one. Only a check that something still
-   * EXISTS under a chat (permanent deletion, the ghost-row proof) asks for them.
+   * EXISTS under a chat (permanent deletion, the purge's linked-child check, the
+   * ghost-row proof, the UI's forced purge) asks for them.
    */
   includeTrashed?: boolean;
 };
@@ -1352,14 +1354,22 @@ function* traverseSessionGroup(
     yield { phase: "ancestor", members: 0 };
   }
 
-  // A probe that fails proves nothing, so the chat stays in the tree.
+  // The asked-for chat and its chain stay, under either spelling of a stored
+  // parent link. A chat that never had a generation is in the Trash when its
+  // record captured none, as the catalogue's live-row rule reads it. A probe
+  // that fails proves nothing, so the chat stays in the tree.
+  const activePath = new Set(
+    [...ancestorSeen].flatMap((key) => [key, resolveSessionStoreKey({ cfg, sessionKey: key })]),
+  );
   const isInTrash = (key: string): boolean => {
-    if (options.includeTrashed || ancestorSeen.has(key)) {
+    if (options.includeTrashed || activePath.has(key)) {
       return false;
     }
     try {
       const sessionId = getEntry(key)?.sessionId?.trim();
-      return sessionId ? isChatGenerationTrashed(key, sessionId) : false;
+      return sessionId
+        ? isChatGenerationTrashed(key, sessionId)
+        : getTrashItem(CHAT_TRASH_TYPE, key)?.snapshot.currentSessionId.trim() === "";
     } catch {
       return false;
     }
@@ -1418,14 +1428,14 @@ export function loadSessionGroup(sessionKey: string, options: SessionGroupOption
  */
 export async function loadSessionGroupCooperatively(
   sessionKey: string,
-  options: {
+  options: SessionGroupOptions & {
     timeoutMs?: number;
     onProgress?: (progress: SessionGroupTraversalProgress) => void;
   } = {},
 ): Promise<SessionGroupResult | null> {
   const timeoutMs = options.timeoutMs ?? DEFAULT_SESSION_GROUP_TIMEOUT_MS;
   const startedAt = Date.now();
-  const traversal = traverseSessionGroup(sessionKey);
+  const traversal = traverseSessionGroup(sessionKey, { includeTrashed: options.includeTrashed });
   let step = traversal.next();
   while (!step.done) {
     options.onProgress?.(step.value);

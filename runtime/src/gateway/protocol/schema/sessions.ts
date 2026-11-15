@@ -372,7 +372,14 @@ export const SessionsHarnessRequestsReadParamsSchema = Type.Object(
   { additionalProperties: false },
 );
 
-export const SessionGroupGetParamsSchema = Type.Object({ key: NonEmptyString }, { additionalProperties: false });
+export const SessionGroupGetParamsSchema = Type.Object(
+  {
+    key: NonEmptyString,
+    /** Keep the linked chats in the Trash, which the live tree leaves out. */
+    includeTrashed: Type.Optional(Type.Boolean()),
+  },
+  { additionalProperties: false },
+);
 
 export const SessionsDeleteParamsSchema = Type.Object(
   {
