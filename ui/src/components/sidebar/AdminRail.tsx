@@ -1,6 +1,6 @@
 import { ArrowLeft } from "lucide-react";
 import { Link } from "react-router-dom";
-import { INACTIVE, LEAF_ACTIVE, ROW_BASE } from "@/components/nav/NavMenu";
+import { INACTIVE, LEAF_ACTIVE, NAV_QUIET, ROW_BASE } from "@/components/nav/NavMenu";
 import { activeNavRoute, type NavNode } from "@/components/nav/nav-tree";
 import { AdminRailSection } from "./AdminRailSection";
 
@@ -20,7 +20,8 @@ export interface AdminRailProps {
 /**
  * The Admin menu as an icon rail, its compact form (operator, 2026-11-15:
  * "each icon has its own section now, like the main section"). One icon per
- * section: the way back, Overview, then one per group. Overview is a link to
+ * section: the way back (in the muted tone, parted from the sections by a row's
+ * gap and a hairline as wide as the icons), Overview, then one per group. Overview is a link to
  * its page, and so is each group's icon: a click opens the section's hub page
  * (/admin/communications), and resting on the icon, or the down arrow, opens
  * the section's quick menu of its pages beside it (AdminRailSection), so a page
@@ -37,9 +38,19 @@ export function AdminRail({ tree, pathname, backTo, backLabel }: AdminRailProps)
   const iconClass = (current: boolean) => `${RAIL_ROW} ${ROW_BASE} ${current ? LEAF_ACTIVE : INACTIVE} ${RAIL_FOCUS}`;
   return (
     <nav aria-label="Admin" className="flex flex-col gap-1 pb-3">
-      <Link to={backTo} aria-label={backLabel} title={backLabel} className={iconClass(false)}>
+      <Link
+        to={backTo}
+        aria-label={backLabel}
+        title={backLabel}
+        className={`${RAIL_ROW} ${ROW_BASE} ${NAV_QUIET} ${RAIL_FOCUS}`}
+      >
         <ArrowLeft className="h-5 w-5 shrink-0" strokeWidth={2} aria-hidden="true" />
       </Link>
+      {/* A row's height of room and a hairline as wide as the icons, so the way back
+          and the collapse toggle above it part from the sections (operator, 2026-11-15). */}
+      <div aria-hidden="true" data-admin-rail-divider className="flex h-11 items-center justify-center">
+        <div className="h-px w-5 bg-border" />
+      </div>
       {tree.map((node) => {
         const pages = node.children ?? [];
         if (pages.length === 0) {

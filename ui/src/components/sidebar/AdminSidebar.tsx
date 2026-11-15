@@ -1,7 +1,7 @@
 import { useCallback, useId, useMemo, useState } from "react";
 import { ArrowLeft, PanelLeft } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import NavMenu, { INACTIVE } from "@/components/nav/NavMenu";
+import NavMenu, { NAV_QUIET } from "@/components/nav/NavMenu";
 import { openGroupForPath, type NavNode } from "@/components/nav/nav-tree";
 import { useAdminNavTree } from "@/components/nav/use-admin-nav-tree";
 import {
@@ -159,7 +159,7 @@ export default function AdminSidebar({
           <Link
             to={backTo}
             onClick={() => onNavigate?.()}
-            className={`flex h-[30px] min-w-0 items-center gap-1.5 rounded-[8px] px-1.5 text-sm ${INACTIVE} ${HEAD_FOCUS} ${drawer ? "min-h-11" : ""}`}
+            className={`flex h-[30px] min-w-0 items-center gap-1.5 rounded-[8px] px-1.5 text-sm ${NAV_QUIET} ${HEAD_FOCUS} ${drawer ? "min-h-11" : ""}`}
           >
             <ArrowLeft className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
             <span className="truncate">{backLabel}</span>
@@ -168,12 +168,15 @@ export default function AdminSidebar({
       </div>
       {/* The title lines up with the rows' icons: the nav's 12px and a row's 10px. */}
       {railed ? null : (
-        <p
-          id={titleId}
-          className="shrink-0 px-[22px] pb-2 pt-3 text-[15px] font-semibold tracking-[-0.01em] text-sidebar-foreground"
-        >
-          Admin
-        </p>
+        <>
+          <div aria-hidden="true" data-admin-menu-divider className="mx-[22px] mt-3 h-px shrink-0 bg-border" />
+          <p
+            id={titleId}
+            className="shrink-0 px-[22px] pb-2 pt-4 text-[15px] font-semibold tracking-[-0.01em] text-sidebar-foreground"
+          >
+            Admin
+          </p>
+        </>
       )}
       {/* Solid sidebar colour on the scroller itself, as in SidebarRecentChats:
           text in a transparent scroller loses ClearType on Windows. */}

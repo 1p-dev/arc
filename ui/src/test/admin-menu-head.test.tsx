@@ -112,4 +112,38 @@ describe("Admin menu head", () => {
     expect(screen.queryByText("Admin", { selector: "p" })).toBeNull();
     expect(screen.getByRole("navigation", { name: "Admin" })).toBeInTheDocument();
   });
+
+  it("parts the rail's way back from the sections with a row of room and a hairline, in the quieter tone", () => {
+    collapsed = true;
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/branding"]}>
+        <AdminSidebar />
+      </MemoryRouter>,
+    );
+
+    const back = screen.getByRole("link", { name: "Return to app" });
+    const divider = container.querySelector("[data-admin-rail-divider]");
+    const first = container.querySelector("[data-admin-rail-section]");
+    expect(divider).not.toBeNull();
+    // Between the way back and the first section, a row (h-11) tall, with a line as wide as an icon.
+    expect(back.compareDocumentPosition(divider!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(divider!.compareDocumentPosition(first!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(divider).toHaveClass("h-11");
+    expect(divider!.firstElementChild).toHaveClass("h-px", "w-5", "bg-border");
+    // The way back is quieter than a section's icon.
+    expect(back).toHaveClass("text-muted-foreground");
+    expect(first).not.toHaveClass("text-muted-foreground");
+  });
+
+  it("gives the wide menu's head the same hairline and the same quieter way back", () => {
+    collapsed = false;
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/branding"]}>
+        <AdminSidebar />
+      </MemoryRouter>,
+    );
+
+    expect(container.querySelector("[data-admin-menu-divider]")).toHaveClass("h-px", "bg-border");
+    expect(screen.getByRole("link", { name: "Return to app" })).toHaveClass("text-muted-foreground");
+  });
 });

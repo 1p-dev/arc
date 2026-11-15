@@ -57,8 +57,11 @@ export interface NavMenuProps {
 export const ROW_BASE = "flex items-center text-sm";
 export const TOP_ROW = "px-2.5 py-1.5 gap-2 rounded-[9px]";
 const CHILD_ROW = "flex items-center gap-3 pl-7 pr-3 py-1.5 rounded-[9px] text-sm";
+const ROW_HOVER = "hover:text-[color:color-mix(in_srgb,hsl(var(--sidebar-foreground))_50%,hsl(var(--admin-row-foreground)))]";
 export const INACTIVE =
-  "font-normal text-[color:hsl(var(--admin-row-foreground))] transition-colors duration-150 hover:text-[color:color-mix(in_srgb,hsl(var(--sidebar-foreground))_50%,hsl(var(--admin-row-foreground)))]";
+  `font-normal text-[color:hsl(var(--admin-row-foreground))] transition-colors duration-150 ${ROW_HOVER}`;
+/** The Admin menu's collapse toggle and way back: the muted tone, a step quieter than the section rows, so they read as navigation and not as sections (operator, 2026-11-15). Same hover as a row. */
+export const NAV_QUIET = `font-normal text-muted-foreground transition-colors duration-150 ${ROW_HOVER}`;
 export const LEAF_ACTIVE = "font-semibold text-sidebar-foreground";
 const GROUP_HEAD = "group/head font-normal text-sidebar-foreground";
 /** An Admin section's open-or-close control beside its heading, the keyboard ring inside it as the rows draw theirs. */
