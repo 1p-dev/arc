@@ -45,7 +45,7 @@ Admin owns everything you configure or supervise about the installation. It is a
 |-------|-------|------------------------|
 | **Overview** | `/admin` | The Admin landing page: a strip with the installation's name, whether the runtime is connected and its version, then every section as a panel: its name (a link to its hub), a line on what it holds, its most-used pages as tiles and the rest under **More in <section>**. |
 
-Each section below has its own hub page at the route beside its name: the section's line, its most-used pages as big tiles (some with a live state in words, such as **2 requests to answer** on Sharing, **1 account signed out** on Accounts, **1 pairing request** on Devices, or **Healthy** on Resources), then every page of the section with a line on what it is for.
+Each section below has its own hub page at the route beside its name: the section's line, its most-used pages as big tiles (some with a live state in words, such as **2 requests to answer** on Sharing, **1 account signed out** on Accounts, **1 pairing request** on Devices, or **Healthy** on Resources), then the section's other pages under **More in <section>**, each with a line on what it is for (a tile's page is not listed again).
 
 **Installation** (`/admin/installation`)
 

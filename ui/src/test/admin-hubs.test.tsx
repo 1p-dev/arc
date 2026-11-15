@@ -20,6 +20,8 @@ const state = vi.hoisted(() => ({
   health: null as null | { updatedAt: number; issues: unknown[] },
   resources: null as unknown,
   asked: [] as string[],
+  /** The gated Admin tree, when a test wants one of its own. */
+  tree: null as null | import("@/components/nav/nav-tree").NavNode[],
 }));
 const gateway = vi.hoisted(() => ({
   request: (method: string, params?: Record<string, unknown>) => {
@@ -45,6 +47,10 @@ vi.mock("@/site-assist/SiteAssistContext", () => ({ useAssistDefinition: vi.fn()
 vi.mock("@/contexts/ProjectContext", () => ({
   useProject: () => ({ enabled: true, ready: true, allProjects: false }),
 }));
+vi.mock("@/components/nav/use-admin-nav-tree", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/components/nav/use-admin-nav-tree")>();
+  return { useAdminNavTree: () => state.tree ?? actual.useAdminNavTree() };
+});
 vi.mock("@/hooks/usePromptCaptureEnabled", () => ({
   usePromptCaptureEnabled: () => ({ enabled: false }),
 }));
@@ -87,6 +93,7 @@ beforeEach(() => {
   state.health = null;
   state.resources = null;
   state.asked = [];
+  state.tree = null;
   document.cookie = "aa-dev-mode=0; path=/";
   answer();
 });
@@ -134,21 +141,32 @@ describe("the Admin tree as the one source for the hubs", () => {
 });
 
 describe("a section's hub page", () => {
-  it("shows the section's name and summary, its most-used pages as tiles, then every page with its line", () => {
+  it("shows the section's name and summary, its most-used pages as tiles, then only the other pages, under More in it", () => {
+    // Frank, 2026-11-15: the list under the tiles is the pages that are not tiles, never "all pages".
     for (const section of SECTIONS.filter((node) => node.key !== "admin-developer")) {
       renderAt(section.to!, <AdminSectionHub route={section.to!} />);
       expect(screen.getByRole("heading", { level: 1, name: section.label })).toBeInTheDocument();
       expect(screen.getByText(section.summary!)).toBeInTheDocument();
       expect(screen.getByRole("link", { name: "Admin" })).toHaveAttribute("href", "/admin");
-      expect(tiles()).toEqual(sectionPages(section).common.map((page) => page.key));
-      const list = screen.getByRole("list", { name: `All ${section.label} pages` });
-      const rows = within(list).getAllByRole("link");
-      expect(rows.map((row) => row.getAttribute("href"))).toEqual(section.children!.filter((page) => !page.gate).map((page) => page.to));
-      for (const page of section.children!.filter((node) => !node.gate)) {
-        expect(within(list).getByText(page.description!)).toBeInTheDocument();
-      }
+      const { common, rest } = sectionPages(section);
+      expect(tiles()).toEqual(common.map((page) => page.key));
+      expect(screen.queryByText(/^All .* pages$/)).toBeNull();
+      const list = screen.getByRole("list", { name: `More in ${section.label}` });
+      const shown = rest.filter((page) => !page.gate);
+      expect(within(list).getAllByRole("link").map((row) => row.getAttribute("href"))).toEqual(shown.map((page) => page.to));
+      for (const page of shown) expect(within(list).getByText(page.description!)).toBeInTheDocument();
+      for (const page of common) expect(within(list).queryByText(page.description!)).toBeNull();
       cleanup();
     }
+  });
+
+  it("has no list when every page of a section is a tile", () => {
+    const security = ADMIN_NAV.find((node) => node.key === "admin-security")!;
+    state.tree = [{ ...security, children: security.children!.filter((page) => page.common) }];
+    renderAt("/admin/security", <AdminSectionHub route="/admin/security" />);
+    expect(tiles()).toEqual(["admin-vault", "admin-devices"]);
+    expect(screen.queryByRole("list")).toBeNull();
+    expect(screen.queryByText(/^More in/)).toBeNull();
   });
 
   it("says how to reveal a section whose pages are all gated off, and lists them once Advanced is on", () => {
@@ -159,7 +177,8 @@ describe("a section's hub page", () => {
     cleanup();
     document.cookie = "aa-dev-mode=1; path=/";
     renderAt("/admin/developer", <AdminSectionHub route="/admin/developer" />);
-    const list = screen.getByRole("list", { name: "All Developer pages" });
+    // No tiles, so its list is every page, under a plain title.
+    const list = screen.getByRole("list", { name: "Pages" });
     expect(within(list).getAllByRole("link").map((row) => row.textContent)).toEqual([
       expect.stringContaining("System Logs"),
       expect.stringContaining("Voice Harness"),

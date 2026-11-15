@@ -4,9 +4,9 @@ import type { NavNode } from "@/components/nav/nav-tree";
 import { HUB_WELL, WELL_ROW } from "./hub-classes";
 
 /**
- * Every page of a section on a hub page, each with its icon and its line from
- * the Admin tree (`description`), on one recessed track, one row a page, each
- * row a link of at least 58px.
+ * A hub page's list of the section's pages that are not tiles, each with its
+ * icon and its line from the Admin tree (`description`), on one recessed
+ * track, one row a page, each row a link of at least 58px.
  */
 export function HubPageList({ pages, labelledBy }: { pages: readonly NavNode[]; labelledBy: string }) {
   return (

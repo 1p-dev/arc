@@ -18,8 +18,9 @@ import { HubTile } from "./hub/HubTile";
 const RUNTIME_PAGE = "/admin/gateway";
 
 /** What the page assistant is told on a section's hub page, from the section's own entry in the Admin tree. */
-function hubAssist(section: NavNode, common: readonly NavNode[]): SiteAssistDefinition {
+function hubAssist(section: NavNode, common: readonly NavNode[], rest: readonly NavNode[]): SiteAssistDefinition {
   const tiles = common.map((page) => page.label).join(", ");
+  const others = rest.map((page) => page.label).join(", ");
   return defineAssist({
     id: `admin-hub-${section.key.replace(/^admin-/, "")}`,
     title: section.label,
@@ -30,8 +31,10 @@ function hubAssist(section: NavNode, common: readonly NavNode[]): SiteAssistDefi
     summary:
       `Admin > ${section.label}: the ${section.label} section's own page, which its icon on the Admin rail and its ` +
       `heading in the Admin menu open. ${section.summary ?? ""} ` +
-      (tiles ? `Its most-used pages are big tiles at the top (${tiles}), some with a live state such as requests waiting; ` : "") +
-      `under them every ${section.label} page, each with a line on what it is for.`,
+      (tiles
+        ? `Its most-used pages are big tiles at the top (${tiles}), some with a live state such as requests waiting` +
+          (others ? `; under them, headed "More in ${section.label}", the rest of its pages (${others}), each with a line on what it is for.` : ".")
+        : `Its pages are listed under "Pages", each with a line on what it is for.`),
     skills: ["ui-admin"],
     panel: {
       autoOpen: true,
@@ -47,8 +50,8 @@ function hubAssist(section: NavNode, common: readonly NavNode[]): SiteAssistDefi
  * and its siblings, one for each group of the Admin tree, opened by the
  * section's rail icon and its heading in the full menu. The section's icon,
  * name and summary; its most-used pages as big tiles, a live hint on those
- * that have one (`hub/tile-hints.tsx`); then every page of the section with its
- * line. All of it is read from the Admin tree, so the hub, the menu and the
+ * that have one (`hub/tile-hints.tsx`); then the section's other pages with
+ * their lines under "More in <section>", as the Overview lists them. All of it is read from the Admin tree, so the hub, the menu and the
  * Overview cannot drift apart.
  *
  * A section whose pages are all gated off in this browser (Developer, until
@@ -61,14 +64,12 @@ export default function AdminSectionHub({ route }: { route: string }) {
   const declared = adminSectionByRoute(ADMIN_NAV, route);
   const visible = adminSectionByRoute(tree, route);
   const section = visible ?? declared;
-  const common = useMemo(() => (visible ? sectionPages(visible).common : []), [visible]);
-  const assist = useMemo(() => (section ? hubAssist(section, common) : null), [section, common]);
+  const { common, rest } = useMemo(() => (visible ? sectionPages(visible) : { common: [], rest: [] }), [visible]);
+  const assist = useMemo(() => (section ? hubAssist(section, common, rest) : null), [section, common, rest]);
   useAssistDefinition(assist, "page");
   const tilesId = useId();
   const pagesId = useId();
   if (!section) return null;
-  // Every page this browser shows, in the menu's order.
-  const allPages = (visible?.children ?? []).filter((page) => page.to !== undefined);
 
   return (
     <PageShell
@@ -95,7 +96,7 @@ export default function AdminSectionHub({ route }: { route: string }) {
         data-admin-hub={section.key}
         data-assist-surface={`Admin › ${section.label}`}
       >
-        {allPages.length === 0 ? (
+        {common.length + rest.length === 0 ? (
           <EmptyState
             icon={section.icon}
             size="lg"
@@ -116,13 +117,16 @@ export default function AdminSectionHub({ route }: { route: string }) {
             </div>
           </section>
         ) : null}
-        {allPages.length > 0 ? (
+        {/* Only the pages that are not tiles, as the Overview lists them (Frank,
+            2026-11-15: not "all pages"); a section whose pages are all tiles
+            has no list, and one with no tiles (Developer) lists every page. */}
+        {rest.length > 0 ? (
           <section aria-labelledby={pagesId} className="flex flex-col gap-3">
             <div className="flex items-baseline gap-2">
-              <h2 id={pagesId} className={HUB_LABEL}>All {section.label} pages</h2>
-              <span className="text-xs tabular-nums text-muted-foreground">{allPages.length}</span>
+              <h2 id={pagesId} className={HUB_LABEL}>{common.length > 0 ? `More in ${section.label}` : "Pages"}</h2>
+              <span className="text-xs tabular-nums text-muted-foreground">{rest.length}</span>
             </div>
-            <HubPageList pages={allPages} labelledBy={pagesId} />
+            <HubPageList pages={rest} labelledBy={pagesId} />
           </section>
         ) : null}
       </div>
