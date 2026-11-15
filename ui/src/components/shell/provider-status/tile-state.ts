@@ -7,7 +7,13 @@
  * so a tile and its detail never disagree. Pure, so each state is tested directly.
  */
 import { formatProviderUsageBalance, type ProviderAccountCooldown, type ProviderAccountIssue } from "@/gateway/providerUsage";
-import { formatRemaining, formatTokenCount, resolveHeaderProviderAlert, type HeaderChip } from "./header-chips";
+import {
+  formatRemaining,
+  formatTokenCount,
+  headerChipSuppliesUsage,
+  resolveHeaderProviderAlert,
+  type HeaderChip,
+} from "./header-chips";
 
 export type HeaderTileState =
   /** The most-used limit, as a meter with its percentage. */
@@ -28,9 +34,9 @@ export type HeaderTileState =
   /** A subscription whose usage has not been read yet. */
   | { kind: "waiting" };
 
-/** The providers counted from the local session index rather than a provider's own limits. */
+/** The providers counted from the local session index rather than a provider's own limits: those with no usage reader. */
 function isTokenChip(chip: HeaderChip): boolean {
-  return chip.family === "Ollama" || chip.family === "Grok";
+  return !headerChipSuppliesUsage(chip);
 }
 
 /** The window with the most used, so a tile shows the limit closest to running out. */

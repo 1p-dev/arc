@@ -89,6 +89,16 @@ const CHIP_PROVIDER_IDS: Partial<Record<HeaderProviderFamily, string[]>> = {
   "Kimi API": ["moonshot"],
 };
 
+/**
+ * Does this tile's provider supply usage: a usage reader in the runtime (`UsageProviderId`,
+ * runtime/src/infra/provider-usage.types.ts) reporting its limits or balance? True for every family above, whose tiles
+ * read a usage snapshot, whether or not a figure has arrived yet. False for Ollama and Grok: neither has a reader, so
+ * their tiles count tokens from the local session index instead.
+ */
+export function headerChipSuppliesUsage(chip: Pick<HeaderChip, "family">): boolean {
+  return CHIP_PROVIDER_IDS[chip.family] !== undefined;
+}
+
 /** The active cooldown for a chip. Cooldown is per-ACCOUNT now (keyed by
  *  profileId in `cooldowns.list`), so a chip greys only when its own account is
  *  cooled; a placeholder chip with no profileId never greys. When every account

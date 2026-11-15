@@ -469,3 +469,104 @@ describe("the redrawn provider panel", () => {
     expect(screen.getByRole("button", { name: "Refresh provider status" })).toBeTruthy();
   });
 });
+
+/**
+ * The strip's order (Frank, 2026-11-15): active accounts first, as one list, and the panel opening on the first of
+ * them. The order is held while the panel is open and taken again when it reopens or a refresh lands, so no tile
+ * moves under the operator's eye.
+ */
+describe("active accounts first", () => {
+  const defaultUsage = state.usage;
+  afterEach(() => {
+    state.usage = defaultUsage;
+  });
+
+  /** Two Claude accounts, Work before Personal in the usual order. */
+  function twoClaude(): ProviderAccountsMap {
+    const work = { ...account("anthropic", "anthropic:work"), customName: "Work" };
+    const personal = { ...account("anthropic", "anthropic:personal"), customName: "Personal" };
+    return {
+      byProvider: { anthropic: personal },
+      byProfile: { "anthropic:work": work, "anthropic:personal": personal },
+      providerIds: ["anthropic"],
+    };
+  }
+
+  /** Each account's 5h window at this percentage. */
+  function used(work: number, personal: number, refreshing = false) {
+    state.usage = {
+      data: {
+        updatedAt: 1,
+        providers: [
+          ["anthropic:work", work],
+          ["anthropic:personal", personal],
+        ].map(([profileId, usedPercent]) => ({
+          provider: "anthropic",
+          displayName: "Claude",
+          profileId,
+          windows: [{ label: "5h", usedPercent }],
+        })),
+      },
+      refreshing,
+      refetch: vi.fn(),
+    } as unknown as typeof state.usage;
+  }
+
+  const tree = () => (
+    <MemoryRouter>
+      <ProviderStatusIndicator variant="corner" />
+    </MemoryRouter>
+  );
+  const names = () => screen.getAllByRole("tab").map((tab) => tab.getAttribute("aria-label")!.split(",")[0]);
+  const selected = () => screen.getAllByRole("tab").find((tab) => tab.getAttribute("aria-selected") === "true");
+  // The trigger, not the strip, which is labelled "Provider status" too.
+  const toggle = () => fireEvent.click(screen.getByRole("button", { name: /^Provider status/ }));
+
+  it("puts an active account ahead of an idle one and opens on it", async () => {
+    arrange({ accounts: twoClaude() });
+    used(0, 40);
+    render(tree());
+    toggle();
+    await screen.findByRole("tablist", { name: "Provider status" });
+    expect(names()).toEqual(["Personal", "Work", "Background services"]);
+    expect(selected()!.getAttribute("aria-label")).toBe("Personal, 40% of 5h used");
+  });
+
+  it("holds the order while the panel is open, and takes the new one when it reopens", async () => {
+    arrange({ accounts: twoClaude() });
+    used(0, 40);
+    const view = render(tree());
+    toggle();
+    await screen.findByRole("tablist", { name: "Provider status" });
+
+    // Work starts and Personal goes quiet while the operator looks: the tiles say so, and stay where they are.
+    used(30, 0);
+    view.rerender(tree());
+    expect(names()).toEqual(["Personal", "Work", "Background services"]);
+    expect(screen.getByRole("tab", { name: "Work, 30% of 5h used" })).toBeTruthy();
+    expect(selected()!.getAttribute("aria-label")).toBe("Personal, idle");
+
+    toggle();
+    toggle();
+    await screen.findByRole("tablist", { name: "Provider status" });
+    expect(names()).toEqual(["Work", "Personal", "Background services"]);
+    expect(selected()!.getAttribute("aria-label")).toBe("Work, 30% of 5h used");
+  });
+
+  it("takes the new order once a refresh the operator asked for has landed, keeping the account on show", async () => {
+    arrange({ accounts: twoClaude() });
+    used(0, 40);
+    const view = render(tree());
+    toggle();
+    await screen.findByRole("tablist", { name: "Provider status" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh provider status" }));
+    used(0, 40, true);
+    view.rerender(tree());
+    used(30, 0);
+    view.rerender(tree());
+    expect(names()).toEqual(["Work", "Personal", "Background services"]);
+    // Personal was on show before the refresh and stays on show, now second.
+    expect(selected()!.getAttribute("aria-label")).toBe("Personal, idle");
+  });
+});

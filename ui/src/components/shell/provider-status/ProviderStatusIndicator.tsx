@@ -3,12 +3,12 @@
  * redrawn 2026-11-14, Frank: "a proper redesign of this, as you did with the other one").
  *
  * The panel is a strip of tiles, one per account in the operator's own order (re-read each time the panel opens),
- * plus Background services; under it the selected account's detail (./AccountStatusDetail.tsx), then the freshness
- * line with its refresh and "Manage accounts". Each tile names the account and gives one state in words
- * (./tile-state.ts): its most-used limit as a meter with its percentage, "Paused" and when it is back, "Idle",
- * "Signed out". Alerts (a problem, a cooldown, usage at 85% or more) with per-account mutes, the cooldown clear with
- * its toast and the service status link are unchanged. The panel is z-[600] so it clears the site-assist panel
- * (z-40) and dialogs (z-50): engram/concepts/projects/header-status-panel.md.
+ * active accounts first (./tile-order.ts), plus Background services; under it the selected account's detail
+ * (./AccountStatusDetail.tsx), then the freshness line with its refresh and "Manage accounts". Each tile names the
+ * account and gives one state in words (./tile-state.ts): its most-used limit as a meter with its percentage,
+ * "Paused" and when it is back, "Idle", "Signed out". Alerts (a problem, a cooldown, usage at 85% or more) with
+ * per-account mutes, the cooldown clear with its toast and the service status link are unchanged. The panel is
+ * z-[600] so it clears the site-assist panel (z-40) and dialogs (z-50): engram/concepts/projects/header-status-panel.md.
  *
  * The panel's width never depends on how many tiles there are: 34rem on a desktop (the account window's
  * single-column width), the screen less 8px a side on a phone. It grew with the tiles before, so with two accounts it
@@ -96,6 +96,8 @@ import {
   sortHeaderChipsByProviderOrder,
 } from "./header-chips";
 import { headerChipTileState, tileStateWords, tileValueText, type HeaderTileState } from "./tile-state";
+import { orderChipsActiveFirst, tileOrderParts } from "./tile-order";
+import { useHeldTileOrder } from "./useHeldTileOrder";
 import { ProviderStatusGlyph, ProviderStatusTileFace } from "./StatusTileFace";
 import { AccountStatusDetail } from "./AccountStatusDetail";
 import { accountHasDetails, planTierLabel, providerPanelLabel } from "./account-plan";
@@ -186,14 +188,10 @@ export function ProviderStatusIndicator({ variant = "corner" }: ProviderStatusIn
       }),
     [accounts, grokTokens, ollamaTokens, providerData?.providers],
   );
-  const chips = useMemo(
+  const usualChips = useMemo(
     () => sortHeaderChipsByProviderOrder(unorderedChips, providerOrder, accounts?.accountOrder),
     [unorderedChips, providerOrder, accounts?.accountOrder],
   );
-  const tabs = useMemo(() => buildHeaderStatusTabs(chips), [chips]);
-  // Polled here rather than inside the panel: the tab strip shows the live
-  // count, so the figure has to exist whether or not that tab is the open one.
-  const backgroundClients = useGatewayClients();
   const healthIssues = useMemo(
     () =>
       Object.fromEntries(
@@ -201,6 +199,36 @@ export function ProviderStatusIndicator({ variant = "corner" }: ProviderStatusIn
       ) as Record<string, ProviderAccountIssue>,
     [providerHealth?.issues],
   );
+  // What each tile says, from the same feeds as its alert, so a tile and its detail never disagree.
+  const tileStates = useMemo<Record<string, HeaderTileState>>(
+    () =>
+      Object.fromEntries(
+        usualChips.map((chip) => [
+          chip.key,
+          headerChipTileState(
+            chip,
+            cooldownForChip(cooldowns, chip.profileId),
+            chip.profileId ? (healthIssues[chip.profileId] ?? null) : null,
+          ),
+        ]),
+      ),
+    [usualChips, cooldowns, healthIssues],
+  );
+  // The strip's order (./tile-order.ts): active accounts first, those whose provider supplies usage ahead, each part
+  // in the usual order, as one list. Held still while the panel is open, so nothing moves under the operator's eye.
+  const liveTileParts = useMemo(() => tileOrderParts(usualChips, tileStates), [usualChips, tileStates]);
+  const {
+    parts: tileParts,
+    hold: holdTileOrder,
+    holdAfterRefresh: holdTileOrderAfterRefresh,
+    release: releaseTileOrder,
+  } = useHeldTileOrder(liveTileParts, usageRefreshing);
+  const chips = useMemo(() => orderChipsActiveFirst(usualChips, tileParts), [usualChips, tileParts]);
+  const tabs = useMemo(() => buildHeaderStatusTabs(chips), [chips]);
+  // Polled here rather than inside the panel: the tab strip shows the live
+  // count, so the figure has to exist whether or not that tab is the open one.
+  const backgroundClients = useGatewayClients();
+  // With nothing chosen, the first tile: the first active account, by the order above.
   const activeTab =
     selectedTab
     && (selectedTab === BACKGROUND_STATUS_TAB_VALUE
@@ -213,21 +241,6 @@ export function ProviderStatusIndicator({ variant = "corner" }: ProviderStatusIn
         chips.map((chip) => [
           chip.key,
           headerChipAlertStateKey(
-            chip,
-            cooldownForChip(cooldowns, chip.profileId),
-            chip.profileId ? (healthIssues[chip.profileId] ?? null) : null,
-          ),
-        ]),
-      ),
-    [chips, cooldowns, healthIssues],
-  );
-  // What each tile says, from the same feeds as its alert, so a tile and its detail never disagree.
-  const tileStates = useMemo<Record<string, HeaderTileState>>(
-    () =>
-      Object.fromEntries(
-        chips.map((chip) => [
-          chip.key,
-          headerChipTileState(
             chip,
             cooldownForChip(cooldowns, chip.profileId),
             chip.profileId ? (healthIssues[chip.profileId] ?? null) : null,
@@ -381,10 +394,14 @@ export function ProviderStatusIndicator({ variant = "corner" }: ProviderStatusIn
   // The footer's refresh is the panel's, not one tab's: usage is the slow read
   // an operator is usually waiting on, and cooldowns/health are cheap local
   // reads that would otherwise stay as stale as whenever the panel opened.
+  // The tiles take their new order once the usage read lands, not while it is under way. The account on show stays
+  // chosen, so the detail below does not switch to whichever tile lands first.
   const refreshProviderPanel = useCallback(() => {
     refetchProviderUsage();
     refreshLocalProviderStatus();
-  }, [refetchProviderUsage, refreshLocalProviderStatus]);
+    setSelectedTab(activeTab);
+    holdTileOrderAfterRefresh();
+  }, [activeTab, holdTileOrderAfterRefresh, refetchProviderUsage, refreshLocalProviderStatus]);
   const activeChip = tabs.find((tab) => tab.value === activeTab)?.chip ?? null;
   const panelFreshness = headerStatusFreshness(activeChip, providerData?.updatedAt, nowTick);
   // Spin for the runtime's own in-flight read as well as ours, so the icon
@@ -392,15 +409,28 @@ export function ProviderStatusIndicator({ variant = "corner" }: ProviderStatusIn
   const refreshInFlight = usageRefreshing || Boolean(activeChip?.provider?.refreshing);
   // How the selected account bills, for its chips here and in the account window opened from it.
   const { usesFor } = useAccountUses(activeChip?.profileId, open);
+  // Closed, the strip follows the live order, so it opens in the order of that moment and holds it.
   const handleOpenChange = useCallback((nextOpen: boolean) => {
     setOpen(nextOpen);
-    if (!nextOpen) return;
+    if (!nextOpen) {
+      releaseTileOrder();
+      return;
+    }
+    holdTileOrder();
     refreshLocalProviderStatus();
     const firstDegradedTab = firstDegradedProviderTabValue(tabs, alertStates);
     if (firstDegradedTab) selectStatusTab(firstDegradedTab);
     acknowledgeProviderAlerts();
     setAlertMutes((current) => withProviderAlertsSeen(current, alertStates));
-  }, [acknowledgeProviderAlerts, alertStates, refreshLocalProviderStatus, selectStatusTab, tabs]);
+  }, [
+    acknowledgeProviderAlerts,
+    alertStates,
+    holdTileOrder,
+    refreshLocalProviderStatus,
+    releaseTileOrder,
+    selectStatusTab,
+    tabs,
+  ]);
 
   // The readout shows the account count, so it waits for the accounts.
   if (readout && accounts === null) return null;
