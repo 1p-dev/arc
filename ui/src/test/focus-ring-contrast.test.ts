@@ -100,14 +100,21 @@ describe("the global focus ring", () => {
     }
   });
 
-  it("is redefined for the scopes that are dark in a light theme", () => {
-    // The Admin menu's surface and the phone login's dark scope keep the dark ring.
+  it("reaches 3:1 on the Admin menu's ground and its toggle's hover, in both themes", () => {
+    // The Admin menu takes its ground and hover tone from --admin-surface and
+    // keeps the theme's own ring (operator, 2026-11-15: no dark surface).
     const admin = block('[data-nav-variant="admin"]');
     expect(token(admin, "sidebar-background")).toBe("var(--admin-surface)");
-    const adminSurface = token(css, "admin-surface");
-    for (const surface of [adminSurface, token(admin, "sidebar-accent")]) {
-      expect(contrast(token(admin, "focus-ring"), surface), `admin ${surface}`).toBeGreaterThanOrEqual(3);
+    expect(token(admin, "sidebar-accent")).toBe("var(--admin-surface-hover)");
+    expect(admin).not.toMatch(/--focus-ring:/);
+    for (const [theme, body] of [["light", light], ["dark", dark]] as const) {
+      for (const surface of ["admin-surface", "admin-surface-hover"]) {
+        expect(contrast(token(body, "focus-ring"), token(body, surface)), `${theme} --${surface}`).toBeGreaterThanOrEqual(3);
+      }
     }
+  });
+
+  it("is redefined for the phone login's dark scope", () => {
     const auth = block(".auth-mobile-dark", "    ");
     for (const surface of ["background", "card"]) {
       expect(contrast(token(auth, "focus-ring"), token(auth, surface)), `auth --${surface}`).toBeGreaterThanOrEqual(3);

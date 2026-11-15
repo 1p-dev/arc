@@ -647,20 +647,21 @@ describe("the nav", () => {
     expect(screen.queryByRole("button", { name: /^(Collapse|Expand) Dashboard$/ })).toBeNull();
   });
 
-  it("keeps the Admin menu's pills: the shape is opt-in", () => {
+  it("keeps the Admin menu's rows by default: the column's shape is opt-in", () => {
     const { unmount } = render(
       <MemoryRouter initialEntries={["/dashboard"]}>
         <NavMenu tree={MAIN_NAV} pathname="/dashboard" onToggle={() => undefined} onNavigate={() => undefined} />
       </MemoryRouter>,
     );
-    expect(screen.getByRole("link", { name: "Dashboard" }).className).toContain("rounded-l-full");
+    expect(screen.getByRole("link", { name: "Dashboard" }).className).toContain("px-2.5 py-1.5");
+    expect(screen.getByRole("link", { name: "Dashboard" }).className).not.toContain("h-[34px]");
     unmount();
     render(
       <MemoryRouter initialEntries={["/dashboard"]}>
         <NavMenu tree={MAIN_NAV} pathname="/dashboard" onToggle={() => undefined} onNavigate={() => undefined} shape="row" />
       </MemoryRouter>,
     );
-    expect(screen.getByRole("link", { name: "Dashboard" }).className).toContain("rounded-[9px]");
+    expect(screen.getByRole("link", { name: "Dashboard" }).className).toContain("h-[34px]");
   });
 });
 

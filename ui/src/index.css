@@ -198,6 +198,13 @@
     --sidebar-accent-foreground: 60 3% 6%;
     --sidebar-border: 50 10% 89%;              /* #E5E4DF hairline         */
     --sidebar-ring: 40 4% 46%;                 /* #7A7771, as --ring        */
+    /* The Admin menu's ground, a shade under the sidebar: the project
+     * picker's panel tone (sidebar/panel-tone.ts) in light, and the hover
+     * step under it for the one control there with a fill, the menu's
+     * toggle (operator, 2026-11-15: "lose the black background ... maybe like
+     * the projects dropdown background"). */
+    --admin-surface: 48 12% 92%;               /* #ECECE8                  */
+    --admin-surface-hover: 45 7% 86%;          /* #DEDDD9                  */
 
     --warning: var(--status-warn);
     --warning-foreground: 0 0% 100%;
@@ -300,6 +307,11 @@
     --sidebar-accent-foreground: 45 10% 92%;
     --sidebar-border: 40 3% 23%;               /* #3C3B39 hairline         */
     --sidebar-ring: 45 4% 55%;
+    /* In dark the page is lighter than the sidebar, so the Admin menu takes
+     * the sidebar's own tone: the picker's lighter panel would be the page's
+     * colour here and lose the menu's edge. */
+    --admin-surface: 60 4% 10%;                /* #1B1B19                  */
+    --admin-surface-hover: 30 2% 19%;          /* #323130                  */
     --highlight: oklch(0.852 0.199 91.936);
     --brand: oklch(0.943 0.004 91.45);         /* #EDECE9 as oklch         */
     --brand-icon: 45 10% 92%;                  /* #EDECE9, the dark primary */
@@ -316,27 +328,9 @@
     --share: 292 91% 73%;
   }
 
-  /*
-   * The Admin menu sits on a dark surface in both themes, so it reads as a
-   * separate mode beside the main sidebar's light Active-tone selected row.
-   * It redefines only the `--sidebar-*` tokens, so every
-   * nav row keeps its existing classes and no component takes a colour prop.
-   *
-   * Deliberately identical in light and dark: Admin is its own surface, not a
-   * theme variant.
-   */
-  /*
-   * The Admin surface colour, defined globally because two things outside the
-   * Admin sidebar need it: the sidebar itself, and the global header while the
-   * operator is in Admin. One value, so they can never drift apart.
-   */
   :root {
-    /* The login page's brand surface (#1F272E). Admin shares it so the two
-       "outside the app" surfaces read as one family. */
-    --admin-surface: 208 19% 15%;
     /* Height of a sticky sub-tab strip: py-2.5 (20px) + text-sm line-height
-       (20px) + the 2px active underline. The Admin sidebar's logo band matches
-       it so the menu starts level with a page's first row of tabs. */
+       (20px) + the 2px active underline. */
     --subtab-height: 42px;
     /* The one horizontal gutter every page content area uses: the page body,
        the sticky sub-tab strip above it, and the tab strip's own edge all read
@@ -352,24 +346,15 @@
     }
   }
 
+  /*
+   * The Admin menu's ground, a shade under the main sidebar in either theme
+   * (--admin-surface). It redefines only the sidebar's ground and hover tone,
+   * so the menu's rows and its toggle keep their classes, and everything else
+   * (text, muted text, the keyboard ring) is the theme's own.
+   */
   [data-nav-variant="admin"] {
     --sidebar-background: var(--admin-surface);
-    --sidebar-foreground: 208 8% 93%;
-    /* Selected row: white pill, black label and icon. Highest contrast against
-       the grey ground, and it keeps the brand colour for the icons only. */
-    --sidebar-primary: 0 0% 100%;
-    --sidebar-primary-foreground: 220 10% 10%;
-    --sidebar-accent: 208 15% 22%;
-    --sidebar-accent-foreground: 208 10% 95%;
-    --sidebar-border: 208 15% 24%;
-    --sidebar-ring: 45 4% 55%;
-    /* The nav icons take the dark primary (near-white) against the grey
-       ground; the light theme's near-black would disappear into it (B25: the
-       cyan is retired here too). */
-    --brand-icon: 45 10% 92%;
-    --muted-foreground: 208 8% 64%;
-    /* The dark theme's keyboard ring, as the surface is dark in both. */
-    --focus-ring: 45 4% 55%;
+    --sidebar-accent: var(--admin-surface-hover);
   }
 }
 
