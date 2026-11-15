@@ -98,12 +98,12 @@ describe("the Admin menu's groups", () => {
     });
   });
 
-  it("show the current page in its label alone: one current row, medium weight, and no fill on any row", () => {
+  it("show the current page in its label alone: one current row, semibold, and no fill on any row", () => {
     renderMenu("/admin/accounts");
     const current = screen.getAllByRole("link").filter((link) => link.getAttribute("aria-current") === "page");
     expect(current.map((link) => link.textContent?.trim())).toEqual(["Accounts"]);
-    expect(current[0]).toHaveClass("font-medium", "text-sidebar-foreground");
-    expect(screen.getByRole("link", { name: "Agent Models" })).toHaveClass("text-muted-foreground");
+    expect(current[0]).toHaveClass("font-semibold", "text-sidebar-foreground");
+    expect(screen.getByRole("link", { name: "Agent Models" })).toHaveClass("text-[color:hsl(var(--admin-row-foreground))]");
     for (const row of document.querySelectorAll("[data-sidebar-navigation-row]")) {
       expect(row.className, row.textContent ?? "").not.toMatch(/(^|\s)(hover:)?bg-/);
       expect(row.className, row.textContent ?? "").not.toMatch(/shadow/);

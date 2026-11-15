@@ -33,3 +33,21 @@ export function useIsNarrowViewport(): boolean {
 
   return narrow;
 }
+
+/**
+ * From this width a side panel may open on its own beside a page and still
+ * leave the page a readable column: about 780px beside the Admin rail and the
+ * Help panel's default width. Below it the panel waits to be asked
+ * (operator, 2026-11-15: at about 945px the Help panel left an Admin page
+ * some 200px).
+ */
+export const WIDE_VIEWPORT_BREAKPOINT = 1280;
+
+/**
+ * Whether the window is that wide now. Read once, at the moment a panel would
+ * open on its own, rather than tracked: a window widened later does not pop a
+ * panel open.
+ */
+export function isWideViewport(): boolean {
+  return typeof window !== "undefined" && window.innerWidth >= WIDE_VIEWPORT_BREAKPOINT;
+}

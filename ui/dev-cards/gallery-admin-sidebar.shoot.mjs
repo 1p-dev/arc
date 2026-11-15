@@ -2,12 +2,15 @@
  * Shots of the Admin menu gallery (gallery-admin-sidebar.tsx), light and dark, each named `<layout>-<theme>-<state>.png`:
  *
  * - desktop, 1280 by 800, on Admin > Accounts unless named:
- *   - `rest`: the pointer parked off the menu;
- *   - `hover`: the pointer resting on Agent Models, a page that is not the current one;
- *   - `focus`: keyboard focus on Usage (reached by the keyboard, so the ring shows as it does for Tab);
- *   - `mcp`: on Admin > MCP, whose group is not open by default;
- *   - `stored`: this browser already holds a choice (`STORED`: Installation closed, Security open);
- *   - `rail`: the menu narrowed to its icon rail;
+ *   - `default`: nothing stored, so the menu's default: the compact rail;
+ *   - `rail-flyout`: the rail with AI Providers' menu open from its icon;
+ *   - `rail-focus`: keyboard focus on the rail's Security icon;
+ *   - `rail-hover`: the pointer resting on the rail's Memory icon;
+ *   - `rest`: the menu widened (stored), the pointer parked off it;
+ *   - `hover`: widened, the pointer resting on Agent Models, a page that is not the current one;
+ *   - `focus`: widened, keyboard focus on Usage (reached by the keyboard, so the ring shows as it does for Tab);
+ *   - `mcp`: widened, on Admin > MCP, whose group is not open by default;
+ *   - `stored`: widened, with a stored group choice (`STORED`: Installation closed, Security open);
  * - drawer, 390 by 844, the phone drawer open: `rest` and `mcp`.
  *
  * Each shot also reads what the menu shows into `result.json`: the menu's ground, which groups are open, and the label
@@ -34,12 +37,15 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** [layout, state, query, viewport] */
 const SHOTS = [
-  ["desktop", "rest", "path=/admin/accounts", [1280, 800]],
-  ["desktop", "hover", "path=/admin/accounts", [1280, 800]],
-  ["desktop", "focus", "path=/admin/accounts", [1280, 800]],
-  ["desktop", "mcp", "path=/admin/mcp", [1280, 800]],
-  ["desktop", "stored", `path=/admin/accounts&stored=${encodeURIComponent(JSON.stringify(STORED_CHOICES))}`, [1280, 800]],
-  ["desktop", "rail", "path=/admin/accounts&collapsed=1", [1280, 800]],
+  ["desktop", "default", "path=/admin/accounts", [1280, 800]],
+  ["desktop", "rail-flyout", "path=/admin/accounts", [1280, 800]],
+  ["desktop", "rail-focus", "path=/admin/accounts", [1280, 800]],
+  ["desktop", "rail-hover", "path=/admin/accounts", [1280, 800]],
+  ["desktop", "rest", "path=/admin/accounts&collapsed=0", [1280, 800]],
+  ["desktop", "hover", "path=/admin/accounts&collapsed=0", [1280, 800]],
+  ["desktop", "focus", "path=/admin/accounts&collapsed=0", [1280, 800]],
+  ["desktop", "mcp", "path=/admin/mcp&collapsed=0", [1280, 800]],
+  ["desktop", "stored", `path=/admin/accounts&collapsed=0&stored=${encodeURIComponent(JSON.stringify(STORED_CHOICES))}`, [1280, 800]],
   ["drawer", "rest", "path=/admin/accounts", [390, 844]],
   ["drawer", "mcp", "path=/admin/mcp", [390, 844]],
 ];
@@ -71,7 +77,13 @@ function read() {
         .filter((b) => b.hasAttribute("data-sidebar-navigation-row"))
         .map((b) => [(b.textContent ?? "").trim(), b.getAttribute("aria-expanded")]),
     ),
-    head: (menu?.querySelector("a")?.textContent ?? "").trim(),
+    head: (() => {
+      const link = menu?.querySelector("a");
+      return (link?.textContent ?? "").trim() || link?.getAttribute("aria-label") || "";
+    })(),
+    railCurrent: style(menu?.querySelector('[data-admin-rail-section][data-current="true"]') ?? null),
+    railOther: style(menu?.querySelector('[data-admin-rail-section="admin-security"]') ?? null),
+    flyout: [...document.querySelectorAll('[role="menuitem"]')].map((item) => `${(item.textContent ?? "").trim()}${item.getAttribute("aria-current") ? " (current)" : ""}`),
     current: style(menu?.querySelector('[aria-current="page"]') ?? null),
     ordinary: style(byName("Resources")),
     hovered: style(byName("Agent Models")),
@@ -103,6 +115,16 @@ async function shoot(base, out) {
         await page.mouse.move(width - 1, height - 1);
         if (state === "hover") {
           await menu.getByRole("link", { name: "Agent Models" }).hover();
+        } else if (state === "rail-flyout") {
+          await menu.getByRole("button", { name: "AI Providers" }).click();
+          await page.getByRole("menu").waitFor();
+        } else if (state === "rail-focus") {
+          const security = menu.getByRole("button", { name: "Security" });
+          await security.focus();
+          await page.keyboard.press("Shift+Tab");
+          await page.keyboard.press("Tab");
+        } else if (state === "rail-hover") {
+          await menu.getByRole("button", { name: "Memory" }).hover();
         } else if (state === "focus") {
           const usage = menu.getByRole("link", { name: "Usage" });
           await usage.focus();

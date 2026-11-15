@@ -215,6 +215,11 @@
      * the projects dropdown background"). */
     --admin-surface: 48 12% 92%;               /* #ECECE8                  */
     --admin-surface-hover: 45 7% 86%;          /* #DEDDD9                  */
+    /* A page's row in the Admin menu, between the muted text and the text:
+     * 7:1 on the ground, so it reads comfortably (operator, 2026-11-15: "the
+     * text is a bit faint"), while the current page keeps the full text
+     * colour in semibold (focus-ring-contrast.test.ts measures both). */
+    --admin-row-foreground: 40 2% 30%;         /* #4E4D4B                  */
 
     --warning: var(--status-warn);
     --warning-foreground: 0 0% 100%;
@@ -329,6 +334,7 @@
      * colour here and lose the menu's edge. */
     --admin-surface: 60 4% 10%;                /* #1B1B19                  */
     --admin-surface-hover: 30 2% 19%;          /* #323130                  */
+    --admin-row-foreground: 45 4% 76%;         /* #C4C2BE                  */
     --highlight: oklch(0.852 0.199 91.936);
     --brand: oklch(0.943 0.004 91.45);         /* #EDECE9 as oklch         */
     --brand-icon: 45 10% 92%;                  /* #EDECE9, the dark primary */

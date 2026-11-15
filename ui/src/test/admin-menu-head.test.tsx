@@ -2,7 +2,7 @@
 
 // Admin has no topbar: its menu runs from the top of the window, so the way
 // back to the main site is the menu's head, as settings areas usually have it
-// (operator, 2026-11-15: no 1p mark there): a "Back to <site name>" row, then
+// (operator, 2026-11-15: no 1p mark there): a "Return to app" row, then
 // the menu's title, "Admin", which names the menu's navigation. The same head
 // is the phone drawer's on /admin, and the drawer is what switches menus by
 // route, so it is the harness for "on /admin, not on /chat".
@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import AdminSidebar from "@/components/sidebar/AdminSidebar";
 import MobileSidebarDrawer from "@/components/mobile/MobileSidebarDrawer";
-import { RAIL_ROW } from "@/components/nav/NavMenu";
+import { RAIL_ROW } from "@/components/sidebar/AdminRail";
 
 let collapsed = false;
 
@@ -65,12 +65,12 @@ function renderDrawer(path: string) {
 }
 
 describe("Admin menu head", () => {
-  it("leads with a Back to the site row, then the Admin title naming the menu, with no mark", async () => {
+  it("leads with a Return to app row, then the Admin title naming the menu, with no mark", async () => {
     renderDrawer("/admin");
 
     const drawer = await screen.findByRole("dialog", { name: "Navigation menu" });
-    // The installation's own name (Branding), the default without a provider.
-    const link = within(drawer).getByRole("link", { name: "Back to Player One" });
+    // Not the installation's name: "Back to MAI" read oddly (operator, 2026-11-15).
+    const link = within(drawer).getByRole("link", { name: "Return to app" });
     expect(link).toHaveAttribute("href", "/");
     expect(link.querySelector(".lucide-arrow-left")).not.toBeNull();
     // No 1p logomark or wordmark anywhere in the head.
@@ -90,7 +90,7 @@ describe("Admin menu head", () => {
 
     const drawer = await screen.findByRole("dialog", { name: "Navigation menu" });
     expect(within(drawer).getByTestId("shared-sidebar")).toBeInTheDocument();
-    expect(within(drawer).queryByRole("link", { name: "Back to Player One" })).toBeNull();
+    expect(within(drawer).queryByRole("link", { name: "Return to app" })).toBeNull();
     expect(drawer).not.toHaveAttribute("data-nav-variant");
   });
 
@@ -102,9 +102,10 @@ describe("Admin menu head", () => {
       </MemoryRouter>,
     );
 
-    const link = screen.getByRole("link", { name: "Back to Player One" });
+    const link = screen.getByRole("link", { name: "Return to app" });
     expect(link).toHaveAttribute("href", "/");
-    expect(link).not.toHaveTextContent("Back to Player One");
+    expect(link).toHaveAttribute("title", "Return to app");
+    expect(link).not.toHaveTextContent("Return to app");
     expect(link.querySelector(".lucide-arrow-left")).not.toBeNull();
     for (const cls of RAIL_ROW.split(" ")) expect(link).toHaveClass(cls);
     // No title on the rail; the navigation is still named.

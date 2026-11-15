@@ -1,7 +1,7 @@
 import { useCallback, useId, useMemo, useState } from "react";
 import { ArrowLeft, PanelLeft } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import NavMenu, { INACTIVE, RAIL_ROW, ROW_BASE } from "@/components/nav/NavMenu";
+import NavMenu, { INACTIVE } from "@/components/nav/NavMenu";
 import {
   ADMIN_NAV,
   filterNavTree,
@@ -17,8 +17,8 @@ import {
 import { useDevMode } from "@/contexts/DevModeContext";
 import { DEVELOPMENT_ENABLED, useDevelopmentMode } from "@/contexts/DevelopmentModeContext";
 import { useProject } from "@/contexts/ProjectContext";
-import { useSiteName } from "@/contexts/SiteSettingsContext";
 import { SIDEBAR_RAIL_WIDTH } from "@/components/nav/sidebar-tab";
+import { AdminRail } from "./AdminRail";
 import { SidebarResizeSeam } from "./SidebarResizeSeam";
 import { usePromptCaptureEnabled } from "@/hooks/usePromptCaptureEnabled";
 import {
@@ -27,6 +27,9 @@ import {
   writeAdminGroupChoices,
   type AdminGroupChoices,
 } from "./admin-menu-groups";
+
+/** The way back to the main app. Not the installation's name: "Back to MAI" read oddly (operator, 2026-11-15). */
+export const RETURN_TO_APP = "Return to app";
 
 /** The keyboard ring the head's links draw inside themselves, as the rows do. */
 const HEAD_FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-ring";
@@ -43,8 +46,11 @@ export interface AdminSidebarProps {
  * tokens in index.css (--admin-surface).
  *
  * Its head is the usual one for a settings area (operator, 2026-11-15: no 1p
- * mark): a "Back to <site name>" row that leaves Admin, then the menu's title,
+ * mark): a "Return to app" row that leaves Admin, then the menu's title,
  * "Admin", which also names the menu's navigation for a screen reader.
+ *
+ * Narrowed, it is an icon rail with one icon per section (AdminRail), and that
+ * is how it starts until the operator widens it (AdminSidebarContext).
  *
  * Deliberately simpler than the main sidebar: no chat list and no agent scope.
  * The route-driven collapse that used to fire on /settings was removed with
@@ -62,7 +68,6 @@ export default function AdminSidebar({
   const { developmentMode } = useDevelopmentMode();
   const { enabled: promptCaptureEnabled } = usePromptCaptureEnabled();
   const { enabled: projectsEnabled, allProjects } = useProject();
-  const siteName = useSiteName();
   const titleId = useId();
 
   const tree = useMemo(
@@ -139,7 +144,7 @@ export default function AdminSidebar({
   // `/` restores a concrete project, which would silently drop the operator
   // out of All projects on the way back from Admin.
   const backTo = projectsEnabled && allProjects ? "/dashboard" : "/";
-  const backLabel = `Back to ${siteName}`;
+  const backLabel = RETURN_TO_APP;
 
   const content = (
     <>
@@ -189,32 +194,19 @@ export default function AdminSidebar({
       {/* Solid sidebar colour on the scroller itself, as in SidebarRecentChats:
           text in a transparent scroller loses ClearType on Windows. */}
       <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none bg-sidebar">
-        <nav
-          aria-labelledby={railed ? undefined : titleId}
-          aria-label={railed ? "Admin" : undefined}
-          className={`pb-3 space-y-1 ${railed ? "px-0" : "px-3"}`}
-        >
-          {railed ? (
-            <Link
-              to={backTo}
-              onClick={() => onNavigate?.()}
-              aria-label={backLabel}
-              title={backLabel}
-              className={`${RAIL_ROW} ${ROW_BASE} ${INACTIVE} ${HEAD_FOCUS}`}
-            >
-              <ArrowLeft className="h-5 w-5 shrink-0" strokeWidth={2} aria-hidden="true" />
-            </Link>
-          ) : null}
-          <NavMenu
-            tree={tree}
-            pathname={location.pathname}
-            openKeys={openKeys}
-            onToggle={toggleMenu}
-            collapsed={railed}
-            onCollapsedGroupClick={() => setCollapsed(false)}
-            onNavigate={handleNavigate}
-          />
-        </nav>
+        {railed ? (
+          <AdminRail tree={tree} pathname={location.pathname} backTo={backTo} backLabel={backLabel} />
+        ) : (
+          <nav aria-labelledby={titleId} className="pb-3 space-y-1 px-3">
+            <NavMenu
+              tree={tree}
+              pathname={location.pathname}
+              openKeys={openKeys}
+              onToggle={toggleMenu}
+              onNavigate={handleNavigate}
+            />
+          </nav>
+        )}
       </div>
     </>
   );

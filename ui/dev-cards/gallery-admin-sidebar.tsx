@@ -8,7 +8,8 @@
  * - `path=/admin/accounts` (the default): the page the operator is on, so the menu shows it as the current page.
  * - `layout=desktop|drawer`: the fixed desktop menu (default) or the phone drawer, open.
  * - `theme=dark`.
- * - `collapsed=1`: the desktop menu narrowed to its icon rail.
+ * - `collapsed=1|0`: the desktop menu stored as narrowed to its icon rail, or widened; without it the browser holds no
+ *   choice, so the menu shows its default (the rail).
  * - `stored=<value>`: what this browser already holds under the menu's groups key (`aa:openMenu:admin`), as raw text;
  *   without it the key is cleared, so the menu shows its defaults.
  */
@@ -42,7 +43,9 @@ document.documentElement.classList.toggle("dark", theme === "dark");
 
 // The gallery is its own origin on the dev server, so nothing of the app's is touched.
 try {
-  localStorage.setItem(ADMIN_SIDEBAR_COLLAPSED_KEY, params.get("collapsed") === "1" ? "1" : "0");
+  const collapsed = params.get("collapsed");
+  if (collapsed === "1" || collapsed === "0") localStorage.setItem(ADMIN_SIDEBAR_COLLAPSED_KEY, collapsed);
+  else localStorage.removeItem(ADMIN_SIDEBAR_COLLAPSED_KEY);
   if (stored === null) localStorage.removeItem("aa:openMenu:admin");
   else localStorage.setItem("aa:openMenu:admin", stored);
 } catch {

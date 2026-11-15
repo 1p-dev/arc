@@ -95,3 +95,19 @@ describe("the global focus ring", () => {
     expect(old(dark)).toBeLessThan(3);
   });
 });
+
+describe("the Admin menu's text", () => {
+  // Operator, 2026-11-15: "the text is a bit faint". A page's row reads
+  // comfortably on the menu's ground in both themes, and the current page,
+  // in the full text colour, stays the strongest.
+  it.each([
+    ["light", light],
+    ["dark", dark],
+  ] as const)("reads at 4.5:1 or better in %s, under the current page's contrast", (_theme, body) => {
+    const ground = token(body, "admin-surface");
+    const row = contrast(token(body, "admin-row-foreground"), ground);
+    const current = contrast(token(body, "sidebar-foreground"), ground);
+    expect(row).toBeGreaterThanOrEqual(4.5);
+    expect(current).toBeGreaterThan(row);
+  });
+});
