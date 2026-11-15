@@ -95,9 +95,7 @@ export const SESSION_LOCK_TOOL: McpSessionToolDefinition = {
   name: LOCK_TOOL_NAME,
   description: LOCK_DESCRIPTION,
   inputSchema: {
-    ...Object.fromEntries(
-      Object.entries(zodShapeOf(LockInput)).filter(([name]) => !LOCK_FIELDS_LEFT_OUT.has(name)),
-    ),
+    ...Object.fromEntries(Object.entries(zodShapeOf(LockInput)).filter(([name]) => !LOCK_FIELDS_LEFT_OUT.has(name))),
     action: z.enum(HARNESS_LOCK_ACTIONS).describe("What to do."),
   },
   async run(ctx, args) {
