@@ -380,3 +380,41 @@ describe("empty states, rows and the words", () => {
     expect(ids(three(), "routable")).toHaveLength(3);
   });
 });
+
+// Found dead on mai (2026-11-15): Move earlier and Move later did nothing on a row below the line, because the runtime
+// keeps no order there (nothing below the line is picked by itself). A row there only crosses the line.
+describe("below the line there is no order", () => {
+  const twoBelow = () => [row("a", "routable"), row("b", "routable"), row("x", "notRoutable"), row("y", "notRoutable")];
+
+  it("a row below the line's menu only crosses the line: no earlier or later", async () => {
+    render(<Page start={twoBelow()} />);
+    tap("Reorder y, or press for options", 3);
+    expect(await screen.findByRole("menuitem", { name: "Use automatically" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Move earlier in the order" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Move later in the order" })).not.toBeInTheDocument();
+  });
+
+  it("a row above the line keeps earlier and later", async () => {
+    render(<Page start={twoBelow()} />);
+    tap("Reorder a, or press for options", 0);
+    expect(await screen.findByRole("menuitem", { name: "Move later in the order" })).toBeInTheDocument();
+  });
+
+  it("Alt with Up crosses the line from any row below it, and Alt with Down does nothing there", () => {
+    const moves: RoutingMove[] = [];
+    render(<Page start={twoBelow()} moves={moves} />);
+    fireEvent.keyDown(screen.getByLabelText("Reorder x, or press for options"), { key: "ArrowDown", altKey: true });
+    expect(moves).toEqual([]);
+    fireEvent.keyDown(screen.getByLabelText("Reorder y, or press for options"), { key: "ArrowUp", altKey: true });
+    expect(names(listOf("Used automatically"))).toEqual(["a", "b", "y"]);
+    expect(moves).toEqual([expect.objectContaining({ kind: "across", id: "y", via: "keyboard" })]);
+  });
+
+  it("a drag inside the lower list moves nothing", () => {
+    const moves: RoutingMove[] = [];
+    render(<Page start={twoBelow()} moves={moves} />);
+    drag("Reorder y, or press for options", 3, 40 * 2 + 5);
+    expect(moves).toEqual([]);
+    expect(names(listOf("Only when you pick it"))).toEqual(["x", "y"]);
+  });
+});

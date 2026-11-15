@@ -28,6 +28,11 @@ const LIST_SURFACE = "relative rounded-2xl bg-card shadow-surface";
  * - The component is controlled and writes nothing: `onChange` hands back the
  *   whole set after a move and the page decides (asking first when a row can
  *   bill, writing, or dropping the move).
+ * - Below the line there is no order: nothing there is picked by itself, so the
+ *   runtime keeps no order for it (the kind resolver lists it by the switches,
+ *   and `routing.kind.order.set` holds the upper order only). A row below the
+ *   line only crosses it: its menu has no earlier or later, Alt and Up take it
+ *   across, and a drag inside the lower list moves nothing.
  */
 export function RoutingList(props: RoutingListProps) {
   const {
@@ -56,6 +61,8 @@ export function RoutingList(props: RoutingListProps) {
 
   const commit = useCallback(
     (row: RoutingRow, to: { place: RoutingPlace; index: number }, via: RoutingMove["via"]) => {
+      // The lower list has no order to change (see above): a move inside it is no move.
+      if (line && row.place === "notRoutable" && to.place === "notRoutable") return;
       const from = { place: row.place, index: rowsIn(rows, row.place).indexOf(row) };
       const next = moveRoutingRow(rows, row.id, to) as RoutingRow[];
       if (next === rows) return;
@@ -69,7 +76,7 @@ export function RoutingList(props: RoutingListProps) {
         via,
       });
     },
-    [rows, onChange],
+    [rows, onChange, line],
   );
 
   const reorder = useReorderDrag(
@@ -122,6 +129,11 @@ export function RoutingList(props: RoutingListProps) {
     if (!up && event.key !== "ArrowDown") return;
     event.preventDefault();
     const items = row.place === "routable" ? upper : lower;
+    // Below the line there is no order: Up crosses the line from any row there, and Down does nothing.
+    if (line && row.place === "notRoutable") {
+      if (up) commit(row, { place: "routable", index: Number.MAX_SAFE_INTEGER }, "keyboard");
+      return;
+    }
     if (up && index > 0) commit(row, { place: row.place, index: stepIndex(items, index, -1) }, "keyboard");
     else if (!up && index < count - 1) commit(row, { place: row.place, index: stepIndex(items, index, 1) }, "keyboard");
     else if (line && up && row.place === "notRoutable") commit(row, { place: "routable", index: Number.MAX_SAFE_INTEGER }, "keyboard");

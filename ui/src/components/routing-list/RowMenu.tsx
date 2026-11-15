@@ -9,7 +9,9 @@ import type { RoutingPlace } from "./types";
  * a switch, WCAG 2.2 SC 2.5.7). It has no button of its own: the grip is the
  * control, so this draws only an invisible anchor over the grip for the menu to
  * hang from, and puts focus back on the grip when it closes. Words, never
- * arrows: "earlier" and "later" in the order.
+ * arrows: "earlier" and "later" in the order. A row below the line has no
+ * earlier or later, since nothing keeps an order there: it only crosses the
+ * line (found dead on mai, 2026-11-15).
  */
 export function RowMenu({
   rowId,
@@ -52,12 +54,16 @@ export function RowMenu({
           document.querySelector<HTMLElement>(`[data-routing-grip="${CSS.escape(rowId)}"]`)?.focus();
         }}
       >
-        <DropdownMenuItem disabled={first} onSelect={onEarlier}>
-          Move earlier in the order
-        </DropdownMenuItem>
-        <DropdownMenuItem disabled={last} onSelect={onLater}>
-          Move later in the order
-        </DropdownMenuItem>
+        {line && place === "notRoutable" ? null : (
+          <>
+            <DropdownMenuItem disabled={first} onSelect={onEarlier}>
+              Move earlier in the order
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={last} onSelect={onLater}>
+              Move later in the order
+            </DropdownMenuItem>
+          </>
+        )}
         {line ? (
           <DropdownMenuItem onSelect={onAcross}>
             {place === "routable" ? ROUTING_COPY.stopAutomatically : ROUTING_COPY.useAutomatically}
