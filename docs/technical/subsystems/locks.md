@@ -101,6 +101,8 @@ A malformed resource or reason is an `INVALID_REQUEST` frame. There is no page f
 
 A halt (`runtime/src/agents/session-branch-halt.ts`) takes each halted session out of every queue it waits in, as its own release of a wait does: no notice to it, and the queue behind it is served (`leaveLockQueues`). A queued claim counts as pending work, so an idle session waiting on a lock is halted rather than left: on roll 52 a harness that queued and ended its turn was killed between turns, the kill found nothing pending, and the grant started it again. Its held claims stay until released or timed out.
 
+A chat moved to the Trash gives up all its locks (`runtime/src/trash/chat-trash-locks.ts`, after `trash.move` commits): the moved chats first leave every queue they wait in, then release what they hold, as their own releases would, so the queue behind is served and no chat moved to the Trash with them is granted a lock and woken. On roll 55 a trashed harness held its lock to its time-out, and the time-out's notice then tried three times to run a turn in the trashed chat. A restore gives nothing back. The `lock` tool's board marks the caller's own claims `yours: true`, since a coding harness does not know its own session key.
+
 ## Machine seats
 
 A seat on a machine is a shared claim on `machine:<name>` with no `seats` limit (`runtime/src/canon/machine-seat.ts`), so no claim shuts anyone out. The `machines` tool reads the pool through `listActiveLockRows` to show who sits where; it makes and ends no claim. See [Machines](machines.md#seats).
