@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -37,6 +38,7 @@ import type { SessionEntry } from "../../config/sessions.js";
 import { resolveStorePath } from "../../config/sessions/paths.js";
 import { SessionStore } from "../../config/sessions/session-store.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../../config/sessions/sessions-db.js";
+import { CURRENT_PLAYER_ONE_SESSION_VERSION } from "../../config/sessions/types.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import { ensureAppendableSession } from "../../sessions/chat-append-session.js";
@@ -89,7 +91,10 @@ async function seedChat(sessionKey: string, parentKey?: string): Promise<void> {
   if (parentKey) {
     const agentId = sessionKey.split(":")[1] ?? "main";
     await SessionStore.upsert(resolveStorePath(undefined, { agentId }), sessionKey, {
-      sessionId: `sid-${sessionKey.split(":").at(-1)}`,
+      sessionId: randomUUID(),
+      // Without the version the transcript is created with no header, and the
+      // Trash proof cannot link a header-less file to its generation.
+      playerOneSessionVersion: CURRENT_PLAYER_ONE_SESSION_VERSION,
       updatedAt: Date.now(),
       spawnedBy: parentKey,
       rootSessionKey: parentKey,
