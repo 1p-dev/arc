@@ -1,13 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { useTheme } from "next-themes";
-import { useDevMode } from "@/contexts/DevModeContext";
-import { useDevelopmentMode } from "@/contexts/DevelopmentModeContext";
-import { useSiteSettings } from "@/contexts/SiteSettingsContext";
+import { useMemo } from "react";
 import PageShell from "@/components/PageShell";
 import PageHeader, { type PageHeaderProps } from "@/components/PageHeader";
 import { Binary, Bug, Globe, Plug, Scale } from "lucide-react";
-import { useGateway, useGatewayStatus } from "@/gateway/hooks";
-import { useJobsApi, type SearchIndexerStatus, type SearchIndexerReindexResult, type SessionIndexStats, type SessionIndexReindexResult } from "@/gateway/jobsApi";
 import { ProvidersHeaderActions, ProvidersSection } from "@/components/settings/ProvidersSection";
 import { MemoryAccountsSection } from "@/components/memory-providers/MemoryAccountsSection";
 import { ProviderAddButton, ProviderAddTriggerProvider, useAccountCount } from "@/components/settings/provider-add-trigger";
@@ -21,12 +15,6 @@ import {
   settingsTabLabel,
   type SettingsTab,
 } from "@/components/settings/settings-tabs";
-import {
-  RunMetric,
-  SessionsByAgent,
-  StatusPill,
-  describeRun,
-} from "@/components/settings/section-parts";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
@@ -53,50 +41,6 @@ const SETTINGS_ASSIST = defineAssist({
   },
 });
 
-// Tab-level definitions for the tabs whose content lives in this file (Site
-// and Search). Models and Accounts publish their own from their section
-// components. Each overrides SETTINGS_ASSIST while its tab is active; the Site
-// def keeps the auto-open greeter because Site is the default landing tab.
-const SITE_ASSIST_DEF = defineAssist({
-  id: "admin-site",
-  title: "Branding",
-  coverage: {
-    level: "partial",
-    notes:
-      "Branding and the workspace name are editable through config; the Advanced/Development toggles " +
-      "and Restart Runtime are operator actions, and the version display is read-only.",
-  },
-  summary:
-    "Admin → Branding: installation branding (name, description, display logo, app icon), the workspace user name, the " +
-    "Advanced and Development toggles, a Flush Caches button (clears model/provider caches, no " +
-    "restart), a light Restart Runtime, and read-only component versions.",
-  skills: ["ui-site"],
-  panel: {
-    autoOpen: true,
-    intro: "Player One can help you with admin, just ask here.",
-    placeholder: "Ask about admin…",
-    title: "Branding",
-  },
-  prompts: [
-    {
-      id: "update-branding",
-      label: "Update my branding",
-      mode: "draft",
-      prompt:
-        "Help me update my installation branding -- the name, description, logo and app icon. Tell me exactly " +
-        "what you'll change before saving.",
-    },
-    {
-      id: "flush-stale-models",
-      label: "My models look out of date",
-      prompt:
-        "My model or provider list looks stale. Flush the model and provider caches and tell me " +
-        "whether that fixed it.",
-    },
-  ],
-});
-
-
 // Tabs hidden from the visible tab bar by default. The full `settingsTabs`
 // list is still used for URL → tab resolution so saved deep links like
 // `/admin/search` still resolve their content; we just don't render the
@@ -114,7 +58,7 @@ const SITE_ASSIST_DEF = defineAssist({
  * description, then the body.
  */
 const PAGE_PROMPTS: Partial<Record<SettingsTab, string>> = {
-  Branding: "Explain the Branding page: where the name, logo and app icon actually show up, who sees them, and what the theme changes.",
+  Branding: "Explain the Branding page: where the name, description, logo and app icon actually show up, and who sees them.",
   Providers: "Explain accounts: what connecting one gives my agents, how account order decides which is tried first, and where the keys are kept.",
   Models: "Explain agent models: which model answers by default, what happens when it cannot, and how I change that.",
   Memory: "Explain embedding models: what an embedding model does, how the ones I can pick differ, and when I would change mine.",
@@ -126,7 +70,7 @@ const PAGE_HEADERS: Record<SettingsTab, { icon: typeof Globe; title: string; des
   Branding: {
     icon: Globe,
     title: "Branding",
-    description: "How this installation looks: its name, logo and app icon, the theme, and the name you go by in the workspace.",
+    description: "How this installation looks to everyone: its name, description, logo and app icon.",
   },
   Providers: {
     icon: Plug,
@@ -182,24 +126,17 @@ export interface SettingsSurfaceProps {
 }
 
 export default function Settings({ tab: activeTab }: SettingsSurfaceProps) {
-  // Development mode reveals Development Testing and the Development sidebar
-  // items. Persisted in a cookie via DevelopmentModeContext; toggled
-  // in Settings → Site. Search uses the separate Advanced flag.
-  const { developmentMode } = useDevelopmentMode();
-  const { devMode } = useDevMode();
-  const gateway = useGateway();
-  const jobsApi = useJobsApi();
-  const { status } = useGatewayStatus();
   // Site assist: register the page definition (auto-opens the greeter panel).
   useAssistDefinition(SETTINGS_ASSIST, "page");
   // ...and a tab-level definition for the page in view, so the panel heads
   // itself with the page's own name. Without one, a page whose body has no
-  // definition of its own (Runtime) fell back to the page def and the panel
-  // read "Admin Chat" whatever you were looking at. Site keeps its richer
-  // hand-written definition; the rest are built from the page header, which is
-  // already the single source for each page's title and description.
+  // definition of its own fell back to the page def and the panel read "Admin
+  // Chat" whatever you were looking at. Each is built from the page header,
+  // which is already the single source for each page's title and description.
+  // (Branding and the Chat Index are pages of their own, AdminSite and
+  // AdminSearch, with their own definitions and their own index reads.)
   const tabAssist = useMemo(
-    () => (activeTab === "Branding" ? SITE_ASSIST_DEF : defineAssist({
+    () => defineAssist({
       id: `admin-${settingsTabSlugFor(activeTab)}`,
       title: PAGE_HEADERS[activeTab].title,
       coverage: {
@@ -212,94 +149,10 @@ export default function Settings({ tab: activeTab }: SettingsSurfaceProps) {
         title: PAGE_HEADERS[activeTab].title,
         placeholder: "Ask about admin…",
       },
-    })),
+    }),
     [activeTab],
   );
   useAssistDefinition(tabAssist, "tab");
-  const [searchStatus, setSearchStatus] = useState<SearchIndexerStatus | null>(null);
-  const [searchStatusLoading, setSearchStatusLoading] = useState(false);
-  const [reindexing, setReindexing] = useState(false);
-  const [reindexResult, setReindexResult] = useState<SearchIndexerReindexResult | null>(null);
-  const [sessionIndexStats, setSessionIndexStats] = useState<SessionIndexStats | null>(null);
-  const [sessionIndexLoading, setSessionIndexLoading] = useState(false);
-  const [sessionReindexing, setSessionReindexing] = useState(false);
-  const [sessionReindexResult, setSessionReindexResult] = useState<SessionIndexReindexResult | null>(null);
-  const loadSearchStatus = useCallback(async () => {
-    setSearchStatusLoading(true);
-    try {
-      const next = await jobsApi.getSearchIndexerStatus();
-      setSearchStatus(next);
-    } finally {
-      setSearchStatusLoading(false);
-    }
-  }, [jobsApi]);
-
-  async function handleFullReindex() {
-    setReindexing(true);
-    setReindexResult(null);
-    try {
-      const result = await jobsApi.reindexSearchFull();
-      setReindexResult(result);
-      const nextStatus = await jobsApi.getSearchIndexerStatus();
-      setSearchStatus(nextStatus);
-      if (result.ok && result.accepted) {
-        window.setTimeout(() => {
-          void loadSearchStatus();
-        }, 1_500);
-      }
-    } finally {
-      setReindexing(false);
-    }
-  }
-
-  function describeFullReindexResult(result: SearchIndexerReindexResult): string {
-    if (!result.ok) {
-      return `Full reindex failed: ${result.error ?? "unknown error"}`;
-    }
-    if (result.accepted) {
-      if (result.alreadyRunning) {
-        return `Full reindex already running. Run ${result.runId ?? "unknown"} is still in progress.`;
-      }
-      return `Full reindex queued. Run ${result.runId ?? "unknown"} is now running in the background.`;
-    }
-    if (result.skipped) {
-      return `Full reindex completed. Run ${result.runId ?? "unknown"} found no changes.`;
-    }
-    return `Full reindex completed. Run ${result.runId ?? "unknown"} indexed ${result.indexed ?? 0} documents and deleted ${result.deleted ?? 0}.`;
-  }
-
-  const loadSessionIndexStats = useCallback(async () => {
-    setSessionIndexLoading(true);
-    try {
-      const stats = await jobsApi.getSessionIndexStats();
-      setSessionIndexStats(stats);
-    } finally {
-      setSessionIndexLoading(false);
-    }
-  }, [jobsApi]);
-
-  async function handleSessionReindex() {
-    setSessionReindexing(true);
-    setSessionReindexResult(null);
-    try {
-      const result = await jobsApi.reindexSessions();
-      setSessionReindexResult(result);
-      if (result.stats) setSessionIndexStats(result.stats);
-      else await loadSessionIndexStats();
-    } finally {
-      setSessionReindexing(false);
-    }
-  }
-
-  useEffect(() => {
-    if (status !== "connected") return;
-    void loadSearchStatus();
-    void loadSessionIndexStats();
-  }, [status, loadSearchStatus, loadSessionIndexStats]);
-
-  const latestRun = searchStatus?.runs?.latest;
-  const documentsByType = Object.entries(searchStatus?.documents?.byType ?? {});
-  const recentRuns = searchStatus?.runs?.recent ?? [];
   const header = PAGE_HEADERS[activeTab];
 
   return (
