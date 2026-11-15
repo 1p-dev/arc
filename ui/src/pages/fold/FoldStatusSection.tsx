@@ -112,8 +112,9 @@ export function FoldStatusSection({
         title="Status"
         testId="fold-status-header"
         actions={total === 0 ? undefined : (
-          // Wraps on a narrow phone rather than running past the gutter.
-          <div className="flex flex-wrap justify-end gap-2">
+          // On a phone the two share the row in equal halves, or each takes the
+          // whole row when they cannot fit side by side; never past the gutter.
+          <div className="flex w-full flex-wrap justify-end gap-2 [&>*]:flex-1 sm:w-auto sm:[&>*]:flex-none">
             <Button
               type="button"
               size="sm"
