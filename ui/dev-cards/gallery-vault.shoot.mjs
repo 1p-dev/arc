@@ -35,7 +35,8 @@ async function open(context, query) {
   const errors = [];
   tab.on("pageerror", (error) => errors.push(String(error)));
   tab.on("console", (message) => message.type() === "error" && errors.push(message.text()));
-  await tab.goto(`${base}/dev-cards/gallery-vault.html?${query}`, { waitUntil: "networkidle" });
+  // "load", not "networkidle": the item page's avatars and the requests' polling keep the network busy.
+  await tab.goto(`${base}/dev-cards/gallery-vault.html?${query}`, { waitUntil: "load" });
   await tab.waitForSelector("body[data-gallery-ready]");
   await tab.evaluate(() => document.fonts.ready);
   await tab.waitForTimeout(400);
@@ -99,16 +100,27 @@ async function checks(tab, tag, phone) {
   if (result.overflow > 1) failures.push(`${tag}: scrolls sideways by ${result.overflow}px`);
 }
 
+/** One move; a failure is recorded and the next move still runs. */
+async function attempt(name, fn) {
+  try {
+    await fn();
+  } catch (error) {
+    failures.push(`${name}: ${String(error).split("\n")[0]}`);
+  }
+}
+
 for (const [size, width, height, touch] of SIZES) {
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch, deviceScaleFactor: 2 });
   for (const page of PAGES) {
     for (const theme of ["light", "dark"]) {
-      const { tab, errors } = await open(context, `page=${page}&theme=${theme}`);
       const tag = `${page}-${size}-${theme}`;
-      await checks(tab, tag, touch);
-      await shootWhole(tab, width, `${tag}.png`);
-      if (errors.length > 0) failures.push(`${tag}: ${errors.join(" | ")}`);
-      await tab.close();
+      await attempt(tag, async () => {
+        const { tab, errors } = await open(context, `page=${page}&theme=${theme}`);
+        await checks(tab, tag, touch);
+        await shootWhole(tab, width, `${tag}.png`);
+        if (errors.length > 0) failures.push(`${tag}: ${errors.join(" | ")}`);
+        await tab.close();
+      });
     }
   }
   const states = [
@@ -124,14 +136,16 @@ for (const [size, width, height, touch] of SIZES) {
   ];
   for (const [page, state] of states) {
     for (const theme of size === "desktop" ? ["light", "dark"] : ["light"]) {
-      const { tab, errors } = await open(context, `page=${page}&state=${state}&theme=${theme}`);
       const tag = `${page}-${state}-${size}-${theme}`;
-      await checks(tab, tag, touch);
-      await shoot(tab, `${tag}.png`);
-      // A vault that will not answer is an error the page reports, not a page error.
-      const real = errors.filter((text) => !/Failed to load resource|50[03]|404/.test(text));
-      if (real.length > 0) failures.push(`${tag}: ${real.join(" | ")}`);
-      await tab.close();
+      await attempt(tag, async () => {
+        const { tab, errors } = await open(context, `page=${page}&state=${state}&theme=${theme}`);
+        await checks(tab, tag, touch);
+        await shoot(tab, `${tag}.png`);
+        // A vault that will not answer is an error the page reports, not a page error.
+        const real = errors.filter((text) => !/Failed to load resource|50[03]|404/.test(text));
+        if (real.length > 0) failures.push(`${tag}: ${real.join(" | ")}`);
+        await tab.close();
+      });
     }
   }
   await context.close();
@@ -139,7 +153,7 @@ for (const [size, width, height, touch] of SIZES) {
 
 async function moves(size, width, height, touch) {
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch, deviceScaleFactor: 2 });
-  {
+  await attempt(`filter-${size}`, async () => {
     // A filter: the page narrows to what matches, then to nothing.
     const { tab } = await open(context, "page=items");
     const filter = tab.locator('[data-page-filter-input], input[aria-label="Search vault items"]').first();
@@ -150,8 +164,8 @@ async function moves(size, width, height, touch) {
     await tab.waitForTimeout(700);
     await shoot(tab, `no-match-${size}.png`);
     await tab.close();
-  }
-  {
+  });
+  await attempt(`row-menu-${size}`, async () => {
     // A row's menu, then Delete with what still uses the item.
     const { tab } = await open(context, "page=items");
     await tab.getByRole("button", { name: "Actions for OpenAI production key" }).click();
@@ -162,8 +176,8 @@ async function moves(size, width, height, touch) {
     await tab.waitForTimeout(500);
     await shoot(tab, `delete-dialog-${size}.png`);
     await tab.close();
-  }
-  {
+  });
+  await attempt(`add-dialog-${size}`, async () => {
     // Add secure item: the dialog, with the value masked.
     const { tab } = await open(context, "page=items");
     await tab.getByRole("button", { name: "Add secure item" }).first().click();
@@ -171,8 +185,8 @@ async function moves(size, width, height, touch) {
     await tab.waitForTimeout(300);
     await shoot(tab, `add-dialog-${size}.png`);
     await tab.close();
-  }
-  {
+  });
+  await attempt(`reviews-${size}`, async () => {
     // An item request's review, then a capability's.
     const { tab } = await open(context, "page=requests");
     await tab.getByRole("button", { name: "Review approval" }).first().click();
@@ -186,21 +200,21 @@ async function moves(size, width, height, touch) {
     await tab.waitForTimeout(400);
     await shoot(tab, `review-capability-${size}.png`);
     await tab.close();
-  }
-  {
+  });
+  await attempt(`settled-${size}`, async () => {
     // A link to a request that is no longer pending.
     const { tab } = await open(context, "page=requests&request=req-gone");
     await tab.waitForTimeout(300);
     await shoot(tab, `settled-request-${size}.png`);
     await tab.close();
-  }
+  });
   await context.close();
 }
 
 await moves("desktop", 1280, 900, false);
 await moves("phone", 390, 844, true);
 
-{
+await attempt("disable", async () => {
   // Disable from a row's menu writes one disable and nothing else.
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 });
   const { tab } = await open(context, "page=items");
@@ -212,7 +226,7 @@ await moves("phone", 390, 844, true);
   if (!(wrote.length === 1 && wrote[0] === "disable")) failures.push(`disable wrote ${JSON.stringify(wrote)}`);
   await tab.close();
   await context.close();
-}
+});
 
 await browser.close();
 console.log(JSON.stringify({ failures }));
