@@ -5,7 +5,8 @@
  *
  * `?page=items|requests|activity|item|item-requests|item-activity` (default items), `&state=full|empty|locked|error|
  * down|loading` (error: the items or the item fail to read; down: the vault's status fails), `&request=<id>`,
- * `&theme=dark`. `window.__writes` lists the vault actions the page sent (never a value), for the shooter. Served by
+ * `&item=fold` (the item pages show the Fold Spaces key a memory account reads, instead of the OpenAI key),
+ * `&theme=dark`. The fixtures' times run back from the moment the page opens, so the lists read "2 minutes ago". `window.__writes` lists the vault actions the page sent (never a value), for the shooter. Served by
  * `vite` from `ui/` at `/dev-cards/gallery-vault.html`; `gallery-vault.shoot.mjs` shoots it on a runner. Nothing here
  * ships.
  */
@@ -33,12 +34,21 @@ const theme = params.get("theme") === "dark" ? "dark" : "light";
 const state = params.get("state") ?? "full";
 const page = params.get("page") ?? "items";
 const requestParam = params.get("request");
+const itemParam = params.get("item");
 document.documentElement.classList.toggle("dark", theme === "dark");
 
 const HOME = DEFAULT_PROJECT_ID;
 const GARDEN = "project-garden";
-const NOW = Date.parse("2026-11-15T12:00:00Z");
+const NOW = Date.now();
 const hoursAgo = (h: number) => NOW - h * 3_600_000;
+const minutesAgo = (m: number) => NOW - m * 60_000;
+/** Yesterday at 19:08:08 on the viewer's clock, as Frank's row read. */
+const YESTERDAY_1908 = (() => {
+  const at = new Date(NOW);
+  at.setDate(at.getDate() - 1);
+  at.setHours(19, 8, 8, 0);
+  return at.getTime();
+})();
 
 const AGENTS = [
   { id: "main", name: "Mai", identity: { name: "Mai" } },
@@ -92,7 +102,25 @@ function item(
 }
 
 const OPENAI = "6f1c2a90-4b7e-4d21-9c55-1a2b3c4d5e6f";
+// The Fold keys Frank's Sharing changes showed (2026-11-15): a Fold source added by hand and a Fold Spaces memory
+// account, each granted to its integration by the Fold sources setup acting for the operator.
+const FOLD_DOCS_KEY = "6028f977-3c1e-4b9a-9d2f-8e1a2b3c4d5e";
+const FOLD_WORK_KEY = "9b2e4c61-7d3a-4f8e-a1b2-c3d4e5f6a7b8";
+const DOCS_SOURCE = "manual-fold:e183c789-5a2b-4c3d-8e9f-0a1b2c3d4e5f";
+const GONE_SOURCE = "manual-fold:4c1d2e3f-6a7b-4c8d-9e0f-1a2b3c4d5e6f";
+const WORK_ACCOUNT = "fold-cloud:1af4103d-2b3c-4d5e-9f6a-7b8c9d0e1f2a";
+const WORK_GRANT = "7d95a232-1b2c-4d3e-8f4a-5b6c7d8e9f0a";
 const ITEMS = [
+  item(FOLD_WORK_KEY, "api-key", "Fold Spaces key (Work)", {
+    description: "The key the Work memory account reads its spaces with.",
+    tags: ["fold", "memory"],
+    updated: minutesAgo(3),
+  }),
+  item(FOLD_DOCS_KEY, "api-key", "Docs Fold key", {
+    description: "The key the Docs Fold source searches with.",
+    tags: ["fold", "context-source"],
+    updated: YESTERDAY_1908,
+  }),
   item(OPENAI, "api-key", "OpenAI production key", {
     description: "The billing account's key for chat and embeddings. Agents use it through the provider, never directly.",
     tags: ["openai", "production", "billing"],
@@ -205,6 +233,15 @@ const GRANTS = [
   { id: "g-block", itemId: OPENAI, principalType: "agent", principalId: "support", projectId: HOME, effect: "deny", actions: ["use"], createdBy: actor("operator"), createdAt: hoursAgo(24 * 2) },
 ];
 
+const foldOperator = actor("operator", "fold-sources", HOME);
+const workAccount = actor("integration", `fold-source:memory-account:${WORK_ACCOUNT}`);
+const docsSource = actor("integration", `fold-source:${DOCS_SOURCE}`);
+
+const FOLD_GRANTS = [
+  { id: WORK_GRANT, itemId: FOLD_WORK_KEY, principalType: "integration", principalId: workAccount.principalId, effect: "allow", actions: ["use"], createdBy: foldOperator, createdAt: minutesAgo(2) },
+  { id: "c3e1a9b0-5d4f-4e2a-8b7c-6d5e4f3a2b1c", itemId: FOLD_WORK_KEY, principalType: "agent", principalId: "scout", projectId: HOME, effect: "allow", actions: ["discover", "use"], createdBy: actor("operator"), createdAt: YESTERDAY_1908 },
+];
+
 const BINDINGS = [
   {
     id: "b-openai-http",
@@ -247,6 +284,10 @@ const SESSIONS = [
 ];
 
 const HISTORY = [
+  { id: "h-f1", itemId: FOLD_WORK_KEY, type: "grant-created", actor: foldOperator, target: workAccount, effect: "allow", actions: ["use"], grantId: WORK_GRANT, timestamp: minutesAgo(2) },
+  { id: "h-f2", itemId: FOLD_DOCS_KEY, type: "grant-created", actor: foldOperator, target: docsSource, effect: "allow", actions: ["use"], grantId: "5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9", timestamp: YESTERDAY_1908 },
+  { id: "h-f3", itemId: FOLD_DOCS_KEY, type: "grant-revoked", actor: foldOperator, target: actor("integration", `fold-source:${GONE_SOURCE}`), grantId: "0f1e2d3c-4b5a-4968-8776-655443322110", timestamp: hoursAgo(24 * 4) },
+  { id: "h-f4", itemId: FOLD_WORK_KEY, type: "grant-created", actor: actor("operator"), target: actor("agent", "scout", HOME), effect: "allow", actions: ["discover", "use"], grantId: "c3e1a9b0-5d4f-4e2a-8b7c-6d5e4f3a2b1c", timestamp: YESTERDAY_1908 - 60_000 },
   { id: "h-1", itemId: OPENAI, type: "request-created", actor: actor("agent", "scout", HOME), target: actor("agent", "builder", GARDEN), effect: "allow", actions: ["discover", "use"], requestId: "req-builder-openai", timestamp: hoursAgo(2), detail: "Builder runs the nightly evaluation in Garden and needs the key there." },
   { id: "h-2", itemId: OPENAI, type: "grant-created", actor: actor("operator"), target: actor("agent", "support", HOME), effect: "deny", actions: ["use"], grantId: "g-block", timestamp: hoursAgo(48) },
   { id: "h-3", itemId: OPENAI, type: "request-approved", actor: actor("operator"), target: actor("agent", "scout", GARDEN), actions: ["discover", "use"], requestId: "req-old", grantId: "g-scout", timestamp: hoursAgo(72) },
@@ -256,7 +297,9 @@ const HISTORY = [
   { id: "h-7", itemId: "d9e0f1a2-b3c4-4d5e-8f6a-7b8c9d0e1f2a", type: "access-mode-changed", actor: actor("operator"), timestamp: hoursAgo(24 * 9) },
 ];
 
-const AUDIT = Array.from({ length: 11 }, (_, n) => ({
+const AUDIT = [
+  { id: "a-fold", timestamp: minutesAgo(5), itemId: FOLD_DOCS_KEY, action: "integration_use", principalType: "integration", principalId: docsSource.principalId, consumer: docsSource.principalId, outcome: "allowed" },
+  ...Array.from({ length: 10 }, (_, n) => ({
   id: `a-${n}`,
   timestamp: hoursAgo(n * 3 + 0.5),
   itemId: n % 4 === 3 ? undefined : n % 2 ? "a3b4c5d6-e7f8-4a1b-9c2d-3e4f5a6b7c8d" : OPENAI,
@@ -266,7 +309,8 @@ const AUDIT = Array.from({ length: 11 }, (_, n) => ({
   consumer: n % 2 ? "player-one-vault" : "model provider",
   outcome: n === 4 ? "denied" : n === 7 ? "error" : "allowed",
   detailCode: n === 4 ? "no_grant" : undefined,
-}));
+  })),
+];
 
 const MIGRATION = {
   installation: { profile: "legacy-compatible", source: "default", persisted: true, valid: true },
@@ -315,8 +359,10 @@ async function vaultAdmin(body: Record<string, unknown>): Promise<Response> {
     }
     case "references":
       return json(200, { ok: true, references: [{ referenceId: "r-1", kind: "native-ref", source: "auth-profile", location: "Accounts › OpenAI (billing)", purpose: "Chat and embeddings" }] });
-    case "grants":
-      return json(200, { ok: true, grants: (body.ref as { id?: string })?.id === OPENAI ? GRANTS : [] });
+    case "grants": {
+      const id = (body.ref as { id?: string })?.id;
+      return json(200, { ok: true, grants: id === OPENAI ? GRANTS : id === FOLD_WORK_KEY ? FOLD_GRANTS : [] });
+    }
     case "bindings":
       return json(200, { ok: true, bindings: (body.ref as { id?: string })?.id === OPENAI ? BINDINGS : [] });
     case "sessions":
@@ -331,7 +377,8 @@ async function vaultAdmin(body: Record<string, unknown>): Promise<Response> {
       return json(200, { ok: true, capabilities: CAPABILITIES, grants: empty ? [] : CAPABILITY_GRANTS });
     case "access_history": {
       const ref = (body.ref as { id?: string } | undefined)?.id;
-      return json(200, { ok: true, events: empty ? [] : HISTORY.filter((row) => !ref || row.itemId === ref) });
+      const events = HISTORY.filter((row) => !ref || row.itemId === ref).sort((a, b) => b.timestamp - a.timestamp);
+      return json(200, { ok: true, events: empty ? [] : events });
     }
     case "audit":
       return json(200, { ok: true, records: empty ? [] : AUDIT });
@@ -364,6 +411,13 @@ Object.assign(gateway as object, { httpBaseUrl: window.location.origin, token: "
 const shellRequest = gateway.request.bind(gateway) as GatewayClient["request"];
 gateway.request = (async (method: string, p: Record<string, unknown> = {}): Promise<ResponseFrame> => {
   if (method === "agents.list") return { type: "res", id: method, ok: true, payload: { agents: AGENTS, defaultId: "main" } };
+  // The names the Vault's lists show for the Fold integrations' ids.
+  if (method === "memory_accounts.list") {
+    return { type: "res", id: method, ok: true, payload: { accounts: [{ id: WORK_ACCOUNT, provider: "fold-cloud", providerName: "Fold", name: "Work", own: true, place: "automatic", stepOpen: false, connected: 2, connectsSpaces: true, runs: "outside", bills: "subscription", takesSaves: true, savesFromAgents: false }], providers: [], memories: [] } };
+  }
+  if (method === "fold_sources.list") {
+    return { type: "res", id: method, ok: true, payload: { project: { id: HOME, name: "Default Project" }, items: [{ id: DOCS_SOURCE, displayName: "Docs", backend: "fold", endpointUrl: "https://fold.example.com", foldProjectId: "docs", hasApiKey: true, linkedToProject: true, linkedProjectCount: 1, updatedAt: new Date(YESTERDAY_1908).toISOString() }], total: 1, nextCursor: null } };
+  }
   return shellRequest(method, p);
 }) as GatewayClient["request"];
 
@@ -373,9 +427,9 @@ const ENTRIES: Record<string, string> = {
   items: "/admin/vault/items",
   requests: "/admin/vault/requests",
   activity: "/admin/vault/activity",
-  item: `/admin/vault/${OPENAI}`,
-  "item-requests": `/admin/vault/${OPENAI}/requests`,
-  "item-activity": `/admin/vault/${OPENAI}/activity`,
+  item: `/admin/vault/${itemParam === "fold" ? FOLD_WORK_KEY : OPENAI}`,
+  "item-requests": `/admin/vault/${itemParam === "fold" ? FOLD_WORK_KEY : OPENAI}/requests`,
+  "item-activity": `/admin/vault/${itemParam === "fold" ? FOLD_WORK_KEY : OPENAI}/activity`,
 };
 const entry = `${ENTRIES[page] ?? ENTRIES.items}${requestParam ? `?request=${encodeURIComponent(requestParam)}` : ""}`;
 

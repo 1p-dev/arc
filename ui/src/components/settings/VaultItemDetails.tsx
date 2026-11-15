@@ -30,7 +30,6 @@ import {
   VAULT_DANGER_BUTTON_CLASS,
   VAULT_KIND_LABELS,
   VAULT_ROW_CLASS,
-  VAULT_ROW_HIGHLIGHT_CLASS,
   VaultBadge,
   VaultChipButton,
   VaultSectionSkeleton,
@@ -62,9 +61,13 @@ import {
   resolveVaultPrincipal,
   useAccessRequests,
   useTabNavigate,
-  vaultActionList,
-  type VaultPrincipalDirectory,
 } from "@/components/settings/VaultAccessPanels";
+import { VAULT_RECORD_LIST_CLASS } from "@/components/settings/vault/VaultRecordRow";
+import { VaultGrantRow } from "@/components/settings/vault/VaultGrantRow";
+import { useVaultDirectory, useVaultNames } from "@/components/settings/vault/useVaultNames";
+import { vaultParty } from "@/components/settings/vault/vault-names";
+import { vaultActionList, vaultGrantExpired } from "@/components/settings/vault/vault-rights";
+import { useMinuteNow } from "@/hooks/useMinuteNow";
 import { useProject } from "@/contexts/ProjectContext";
 import { useSetPageSubtitle } from "@/contexts/PageSubtitleContext";
 import { useGateway } from "@/gateway/hooks";
@@ -264,7 +267,7 @@ export function VaultItemDetails({
   useAssistDefinitions(VAULT_ITEM_ASSIST_DEFS, `manage-vault-item-${tab}`, "tab");
   const navigate = useNavigate();
   const gateway = useGateway();
-  const { projects, loading: projectsLoading, selectedProjectId } = useProject();
+  const { projects, selectedProjectId } = useProject();
   const api = useMemo(
     () => createVaultApi(gateway, { projectId: selectedProjectId }),
     [gateway, selectedProjectId],
@@ -280,7 +283,7 @@ export function VaultItemDetails({
   const [busy, setBusy] = useState<string | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<GrantRevokeTarget | null>(null);
   const currentAccessRef = useRef<HTMLDivElement>(null);
-  const { data: agentsData, loading: agentsLoading } = useAgentsMonitor();
+  const { data: agentsData } = useAgentsMonitor();
   const grantableAgents = useMemo(
     () => (agentsData?.agents ?? []).filter((agent) => !agent.sandbox),
     [agentsData],
@@ -288,15 +291,8 @@ export function VaultItemDetails({
   const [searchParams] = useSearchParams();
   const highlightRequestId = searchParams.get("request");
   const highlightGrantId = searchParams.get("grant");
-  const principalDirectory = useMemo<VaultPrincipalDirectory>(
-    () => ({
-      agents: agentsData?.agents ?? [],
-      projects,
-      agentsReady: agentsData !== null && !agentsLoading,
-      projectsReady: !projectsLoading,
-    }),
-    [agentsData, agentsLoading, projects, projectsLoading],
-  );
+  const principalDirectory = useVaultDirectory();
+  const now = useMinuteNow();
   const setTab = useTabNavigate(`/admin/vault/${itemId}`, "overview");
   const access = useAccessRequests({ ref, highlightId: highlightRequestId });
   // The page draws the tab strip, so it needs this count for the Requests badge.
@@ -326,6 +322,9 @@ export function VaultItemDetails({
     staleTime: 5_000,
     retry: 1,
   });
+
+  const namedItems = useMemo(() => (details.data ? [details.data.item] : []), [details.data]);
+  const names = useVaultNames({ projectId: selectedProjectId, items: namedItems });
 
   const itemTitle = details.data?.item.metadata.title;
   useEffect(() => {
@@ -555,7 +554,7 @@ export function VaultItemDetails({
   );
   const tagChips = vaultChips(item.metadata);
   const groupLabelClass = "flex min-h-9 items-center gap-1.5 text-xs text-muted-foreground sm:w-32 sm:shrink-0";
-  const activeGrants = grants.filter((grantRecord) => grantRecord.expiresAt === undefined || grantRecord.expiresAt > Date.now()).length;
+  const activeGrants = grants.filter((grantRecord) => !vaultGrantExpired(grantRecord, now)).length;
   const activeBindings = bindings.filter(
     (binding) => binding.revokedAt === undefined && (binding.expiresAt === undefined || binding.expiresAt > Date.now()),
   ).length;
@@ -787,7 +786,7 @@ export function VaultItemDetails({
                 testId="vault-item-access-header"
                 title="Current access"
                 count={grants.length > 0 ? <SectionCount value={activeGrants} label={activeGrants === 1 ? "active grant" : "active grants"} /> : undefined}
-                description="Every grant on this item, with its exact recipient, scope and rights. A block wins over a broader share."
+                description="Every grant on this item: who holds it and where, its rights, and who gave it. Open a row for its exact IDs. A block wins over a broader share."
               />
               {highlightGrantId && !grants.some((grantRecord) => grantRecord.id === highlightGrantId) ? (
                 <Notice role="status">
@@ -800,81 +799,43 @@ export function VaultItemDetails({
               {grants.length === 0 ? (
                 <EmptyState icon={ShieldOff} title="Nobody has access" description="Share the item with a project or an agent above, and the grant shows here." />
               ) : (
-                <div className={SECTION_LIST_CLASS}>
+                <ul className={VAULT_RECORD_LIST_CLASS}>
                   {grants.map((grantRecord) => {
-                    const principal = resolveVaultPrincipal(
+                    const label = vaultParty(
                       {
                         principalType: grantRecord.principalType,
                         principalId: grantRecord.principalId,
                         projectId: grantRecord.projectId,
                       },
                       principalDirectory,
-                    );
-                    const creator = resolveVaultPrincipal(grantRecord.createdBy, principalDirectory);
-                    const expired = grantRecord.expiresAt !== undefined && grantRecord.expiresAt <= Date.now();
-                    const highlighted = grantRecord.id === highlightGrantId;
+                      names,
+                    ).name;
+                    const block = grantRecord.effect === "deny";
                     return (
-                      <div
-                        id={`vault-grant-${grantRecord.id}`}
+                      <VaultGrantRow
                         key={grantRecord.id}
-                        tabIndex={highlighted ? -1 : undefined}
-                        aria-current={highlighted ? "true" : undefined}
-                        data-highlighted={highlighted ? "true" : undefined}
-                        className={cn(
-                          "flex flex-col gap-3 outline-none sm:flex-row sm:items-start sm:justify-between",
-                          VAULT_ROW_CLASS,
-                          highlighted && VAULT_ROW_HIGHLIGHT_CLASS,
-                        )}
-                      >
-                        <div className="min-w-0 space-y-2">
-                          <VaultPrincipalIdentity
-                            resolution={principal}
-                            adornment={(
-                              <VaultBadge tone={expired ? "neutral" : grantRecord.effect === "deny" ? "danger" : "success"}>
-                                {expired ? "Expired" : grantRecord.effect === "deny" ? "Blocked" : "Active"}
-                              </VaultBadge>
-                            )}
-                          />
-                          <p className="text-xs text-muted-foreground">
-                            <span className="font-medium text-foreground">
-                              {grantRecord.effect === "deny" ? "Blocked rights:" : "Rights:"}
-                            </span>{" "}
-                            {vaultActionList(grantRecord.actions)}
-                          </p>
-                          <div className="text-xs text-muted-foreground">
-                            <span className="font-medium text-foreground">Granted by:</span>{" "}
-                            {creator.displayName}{" "}
-                            <code className="break-all font-mono" translate="no">{creator.exactId}</code>
-                            <span> · {formatDate(grantRecord.createdAt)}</span>
-                            {grantRecord.expiresAt ? <span> · expires {formatDate(grantRecord.expiresAt)}</span> : null}
-                          </div>
-                          <code className="block break-all font-mono text-xs text-muted-foreground" translate="no">
-                            grant:{grantRecord.id}
-                          </code>
-                        </div>
-                        {!expired ? (
+                        grant={grantRecord}
+                        directory={principalDirectory}
+                        names={names}
+                        now={now}
+                        highlighted={grantRecord.id === highlightGrantId}
+                        action={vaultGrantExpired(grantRecord, now) ? undefined : (
                           <Button
                             type="button"
                             size="sm"
                             variant="ghost"
-                            className={cn(VAULT_DANGER_BUTTON_CLASS, "shrink-0 self-start")}
+                            className={VAULT_DANGER_BUTTON_CLASS}
                             disabled={busy !== null}
-                            onClick={() =>
-                              setRevokeTarget({
-                                grants: [grantRecord],
-                                label: principal.displayName,
-                                kind: grantRecord.effect === "deny" ? "block" : "access",
-                              })
-                            }
+                            onClick={() => setRevokeTarget({ grants: [grantRecord], label, kind: block ? "block" : "access" })}
                           >
                             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            {grantRecord.effect === "deny" ? "Remove block" : "Remove access"}
+                            {block ? "Remove block" : "Remove access"}
                           </Button>
-                        ) : null}
-                      </div>
+                        )}
+                      />
                     );
                   })}
-                </div>
+                </ul>
               )}
             </section>
           </div>
@@ -1015,6 +976,7 @@ export function VaultItemDetails({
           <GrantHistoryPanel
             itemRef={ref}
             limit={100}
+            names={names}
             description={`Every share, block and decision on ${item.metadata.title}, newest first. A record stays after its access is removed.`}
           />
         </TabsContent>

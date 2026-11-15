@@ -153,6 +153,56 @@ for (const [size, width, height, touch] of SIZES) {
   await context.close();
 }
 
+/**
+ * The records' rows (Sharing changes, the Audit log, an item's Current access) collapsed and opened on Details, on the
+ * Fold keys Frank's rows showed (2026-11-15): names, not ids, in the row, and every id with Copy behind Details.
+ */
+async function records(size, width, height, touch) {
+  const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch, deviceScaleFactor: 2 });
+  const views = [
+    ["activity", "page=activity", 3],
+    ["item-fold", "page=item&item=fold", 1],
+    ["item-fold-activity", "page=item-activity&item=fold", 1],
+  ];
+  for (const theme of ["light", "dark"]) {
+    for (const [name, query, opens] of views) {
+      const tag = `records-${name}-${size}-${theme}`;
+      await attempt(tag, async () => {
+        const { tab, errors } = await open(context, `${query}&theme=${theme}`);
+        await shootWhole(tab, width, `${tag}.png`);
+        const toggles = tab.getByRole("button", { name: "Details", exact: true });
+        const count = await toggles.count();
+        if (count === 0) throw new Error("no Details toggle");
+        for (let n = 0; n < Math.min(opens, count); n += 1) await toggles.nth(n).click();
+        if (name === "activity") {
+          // And the Audit log's first row.
+          await tab.getByRole("region", { name: "Audit log" }).getByRole("button", { name: "Details", exact: true }).first().click();
+        }
+        await tab.waitForTimeout(500);
+        const expanded = await tab.evaluate(() => document.querySelectorAll('[aria-label="Details"][aria-expanded="true"]').length);
+        if (expanded === 0) throw new Error("Details did not open");
+        await checks(tab, `${tag}-expanded`, touch);
+        await shootWhole(tab, width, `${tag}-expanded.png`);
+        const real = errors.filter((text) => !/Failed to load resource/.test(text));
+        if (real.length > 0) failures.push(`${tag}: ${real.join(" | ")}`);
+        await tab.close();
+      });
+    }
+  }
+  if (!touch) {
+    await attempt(`records-time-tooltip-${size}`, async () => {
+      // The exact time behind a relative one.
+      const { tab } = await open(context, "page=activity");
+      await tab.locator("[data-vault-record] time").first().hover();
+      await tab.getByRole("tooltip").waitFor();
+      await tab.waitForTimeout(200);
+      await shoot(tab, `records-time-tooltip-${size}.png`);
+      await tab.close();
+    });
+  }
+  await context.close();
+}
+
 async function moves(size, width, height, touch) {
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch, deviceScaleFactor: 2 });
   await attempt(`filter-${size}`, async () => {
@@ -213,6 +263,8 @@ async function moves(size, width, height, touch) {
   await context.close();
 }
 
+await records("desktop", 1280, 900, false);
+await records("phone", 390, 844, true);
 await moves("desktop", 1280, 900, false);
 await moves("phone", 390, 844, true);
 

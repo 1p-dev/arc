@@ -7,12 +7,11 @@ import EmptyState from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
 import {
-  GrantHistoryPanel,
   useAccessRequests,
   useTabNavigate,
   VaultRequestsPanels,
 } from "@/components/settings/VaultAccessPanels";
-import { VaultAuditSection } from "@/components/settings/vault/VaultAuditSection";
+import { VaultActivity } from "@/components/settings/vault/VaultActivity";
 import { VaultDeleteDialog } from "@/components/settings/vault/VaultDeleteDialog";
 import { VaultItemEditorDialog, type ItemEditorMode } from "@/components/settings/vault/VaultItemEditorDialog";
 import { VaultItemRow } from "@/components/settings/vault/VaultItemRow";
@@ -488,12 +487,7 @@ export function VaultSection({
       />
     );
   } else {
-    body = (
-      <>
-        <GrantHistoryPanel limit={200} />
-        <VaultAuditSection records={audit} />
-      </>
-    );
+    body = <VaultActivity projectId={selectedProjectId} items={items} audit={audit} />;
   }
 
   return (

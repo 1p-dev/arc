@@ -22,7 +22,6 @@ import { useProject } from "@/contexts/ProjectContext";
 import { useGateway } from "@/gateway/hooks";
 import {
   createVaultApi,
-  type VaultAccessEvent,
   type VaultAccessRequest,
   type VaultActorRef,
   type VaultCapability,
@@ -32,7 +31,6 @@ import {
 } from "@/gateway/vaultApi";
 import { LOADER_DELAY_MS, useDelayedTrue } from "@/hooks/useDelayedTrue";
 import { cn } from "@/lib/utils";
-import { useAgentsMonitor } from "@/monitors/hooks";
 import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
 import {
   VAULT_BUTTON_CLASS,
@@ -42,8 +40,13 @@ import {
   VAULT_ROW_HIGHLIGHT_CLASS,
   VaultBadge,
   VaultRowsSkeleton,
-  type VaultTone,
 } from "./vault/vault-ui";
+import { VAULT_RECORD_LIST_CLASS } from "./vault/VaultRecordRow";
+import { VaultSharingChangeRow } from "./vault/VaultSharingChangeRow";
+import { useVaultDirectory } from "./vault/useVaultNames";
+import { NO_VAULT_NAMES, type VaultNames, type VaultPrincipalDirectory } from "./vault/vault-names";
+import { vaultActionList } from "./vault/vault-rights";
+import { useMinuteNow } from "@/hooks/useMinuteNow";
 
 /** A request's row: its severity as a short bar at the left, amber for access and red for a block (ui-design). */
 function requestRowClass(effect: "allow" | "deny", highlighted: boolean): string {
@@ -64,16 +67,6 @@ function errorMessage(error: unknown): string {
 function formatDate(timestamp: number): string {
   return new Date(timestamp).toLocaleString();
 }
-
-type DirectoryAgent = { id: string; name?: string };
-type DirectoryProject = { id: string; name: string };
-
-export type VaultPrincipalDirectory = {
-  agents: readonly DirectoryAgent[];
-  projects: readonly DirectoryProject[];
-  agentsReady: boolean;
-  projectsReady: boolean;
-};
 
 export type VaultPrincipalResolution = {
   typeLabel: string;
@@ -225,36 +218,6 @@ export function VaultPrincipalIdentity({
   );
 }
 
-function eventLabel(event: VaultAccessEvent): string {
-  switch (event.type) {
-    case "grant-created":
-      return event.effect === "deny" ? "Access blocked" : "Access granted";
-    case "grant-revoked":
-      return "Access revoked";
-    case "request-created":
-      return "Access requested";
-    case "request-approved":
-      return "Request approved";
-    case "request-denied":
-      return "Request denied";
-    case "access-mode-changed":
-      return "Sharing control changed";
-  }
-}
-
-const ACTION_LABELS: Record<string, string> = {
-  discover: "find",
-  use: "use",
-  read: "read",
-  manage: "manage",
-  share: "share",
-  delete: "delete",
-};
-
-export function vaultActionList(actions: readonly string[]): string {
-  return actions.map((action) => ACTION_LABELS[action] ?? action).join(", ");
-}
-
 const ACTION_DESCRIPTIONS: Record<string, string> = {
   discover: "Find this item",
   use: "Use this item through approved tools",
@@ -395,17 +358,8 @@ export function AccessRequestsPanel({
   highlightId?: string | null;
 }) {
   const gateway = useGateway();
-  const { projects, loading: projectsLoading, selectedProjectId } = useProject();
-  const { data: agentsData, loading: agentsLoading } = useAgentsMonitor();
-  const directory = useMemo<VaultPrincipalDirectory>(
-    () => ({
-      agents: agentsData?.agents ?? [],
-      projects,
-      agentsReady: agentsData !== null && !agentsLoading,
-      projectsReady: !projectsLoading,
-    }),
-    [agentsData, agentsLoading, projects, projectsLoading],
-  );
+  const { selectedProjectId } = useProject();
+  const directory = useVaultDirectory();
   const api = useMemo(
     () => createVaultApi(gateway, { projectId: selectedProjectId }),
     [gateway, selectedProjectId],
@@ -672,21 +626,12 @@ export function AccessRequestsPanel({
 export function CapabilityAccessPanel({ highlightId }: { highlightId?: string | null } = {}) {
   const gateway = useGateway();
   const queryClient = useQueryClient();
-  const { projects, loading: projectsLoading, selectedProjectId } = useProject();
-  const { data: agentsData, loading: agentsLoading } = useAgentsMonitor();
+  const { selectedProjectId } = useProject();
   const api = useMemo(
     () => createVaultApi(gateway, { projectId: selectedProjectId }),
     [gateway, selectedProjectId],
   );
-  const directory = useMemo<VaultPrincipalDirectory>(
-    () => ({
-      agents: agentsData?.agents ?? [],
-      projects,
-      agentsReady: agentsData !== null && !agentsLoading,
-      projectsReady: !projectsLoading,
-    }),
-    [agentsData, agentsLoading, projects, projectsLoading],
-  );
+  const directory = useVaultDirectory();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [reviewRequestId, setReviewRequestId] = useState<string | null>(null);
 
@@ -1048,42 +993,29 @@ export function VaultRequestsPanels({
   );
 }
 
-const HISTORY_TONES: Record<string, VaultTone> = {
-  Active: "success",
-  Approved: "success",
-  Pending: "warning",
-  Denied: "neutral",
-  Revoked: "neutral",
-};
-
 /** Append-only sharing history (grants, blocks, decisions). Global or per item. */
 export function GrantHistoryPanel({
   itemRef: ref,
   limit = 200,
   title = "Sharing changes",
   description = "Every share, block and decision, newest first. A record stays after its access is removed.",
+  names = NO_VAULT_NAMES,
 }: {
   /** One item's history; without it, the whole vault's. (Not `ref`: React keeps that prop for itself.) */
   itemRef?: VaultRef;
   limit?: number;
   title?: string;
   description?: string;
+  /** The names the rows show for item and integration ids (`useVaultNames`). */
+  names?: VaultNames;
 }) {
   const gateway = useGateway();
-  const { projects, loading: projectsLoading, selectedProjectId } = useProject();
-  const { data: agentsData, loading: agentsLoading } = useAgentsMonitor();
+  const { selectedProjectId } = useProject();
+  const directory = useVaultDirectory();
+  const now = useMinuteNow();
   const api = useMemo(
     () => createVaultApi(gateway, { projectId: selectedProjectId }),
     [gateway, selectedProjectId],
-  );
-  const directory = useMemo<VaultPrincipalDirectory>(
-    () => ({
-      agents: agentsData?.agents ?? [],
-      projects,
-      agentsReady: agentsData !== null && !agentsLoading,
-      projectsReady: !projectsLoading,
-    }),
-    [agentsData, agentsLoading, projects, projectsLoading],
   );
   const history = useQuery({
     queryKey: ["vault", "access-history", ref?.id ?? "all", selectedProjectId],
@@ -1117,96 +1049,19 @@ export function GrantHistoryPanel({
       ) : events.length === 0 ? (
         <EmptyState icon={Inbox} title="No sharing changes yet" description="Shares, blocks and decisions on requests show here as they happen." />
       ) : (
-        <div className={SECTION_LIST_CLASS}>
-          {events.map((event) => {
-            const revoked = event.grantId
-              ? events.some((candidate) => candidate.type === "grant-revoked" && candidate.grantId === event.grantId)
-              : false;
-            const requestOutcome = event.requestId
-              ? events.find(
-                  (candidate) =>
-                    candidate.requestId === event.requestId &&
-                    (candidate.type === "request-approved" || candidate.type === "request-denied"),
-                )
-              : undefined;
-            const approval = event.grantId
-              ? events.find(
-                  (candidate) => candidate.type === "request-approved" && candidate.grantId === event.grantId,
-                )
-              : undefined;
-            const requestOrigin = approval?.requestId
-              ? events.find(
-                  (candidate) => candidate.type === "request-created" && candidate.requestId === approval.requestId,
-                )
-              : event.type === "request-created"
-                ? event
-                : undefined;
-            const actor = resolveVaultPrincipal(event.actor, directory);
-            const target = event.target ? resolveVaultPrincipal(event.target, directory) : undefined;
-            const status =
-              event.type === "grant-revoked" || revoked
-                ? "Revoked"
-                : event.type === "grant-created" || event.type === "request-approved"
-                  ? "Active"
-                  : event.type === "request-denied"
-                    ? "Denied"
-                    : event.type === "request-created"
-                      ? requestOutcome?.type === "request-approved"
-                        ? "Approved"
-                        : requestOutcome?.type === "request-denied"
-                          ? "Denied"
-                          : "Pending"
-                      : undefined;
-            return (
-              <div
-                key={event.id}
-                className={cn("grid gap-x-4 gap-y-2 text-xs sm:grid-cols-[11rem_minmax(0,1fr)_auto] sm:items-start", VAULT_ROW_CLASS)}
-              >
-                <span className="tabular-nums text-muted-foreground">{formatDate(event.timestamp)}</span>
-                <div className="min-w-0 space-y-2 text-muted-foreground">
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className="text-sm font-medium text-foreground">{eventLabel(event)}</span>
-                    <Link
-                      to={`/admin/vault/${encodeURIComponent(event.itemId)}${event.grantId ? `?grant=${encodeURIComponent(event.grantId)}` : ""}`}
-                      className={VAULT_LINK_CLASS}
-                    >
-                      {event.grantId ? "Review access" : "Open item"}
-                    </Link>
-                    <code className="break-all font-mono" translate="no">vault:{event.itemId}</code>
-                  </div>
-                  {target ? (
-                    <div>
-                      <span className="mb-0.5 block font-medium text-foreground">Target</span>
-                      <VaultPrincipalIdentity resolution={target} compact />
-                    </div>
-                  ) : null}
-                  {event.actions?.length ? (
-                    <p><span className="font-medium text-foreground">Rights:</span> {vaultActionList(event.actions)}</p>
-                  ) : null}
-                  <div>
-                    <span className="mb-0.5 block font-medium text-foreground">Changed by</span>
-                    <VaultPrincipalIdentity resolution={actor} compact />
-                  </div>
-                  {requestOrigin && requestOrigin.id !== event.id ? (
-                    <p>
-                      <span className="font-medium text-foreground">Requested by:</span>{" "}
-                      {resolveVaultPrincipal(requestOrigin.actor, directory).displayName}{" "}
-                      <code className="break-all font-mono" translate="no">
-                        {resolveVaultPrincipal(requestOrigin.actor, directory).exactId}
-                      </code>
-                    </p>
-                  ) : null}
-                  {event.detail ? <p><span className="font-medium text-foreground">Reason:</span> {event.detail}</p> : null}
-                </div>
-                {status ? (
-                  <VaultBadge tone={HISTORY_TONES[status] ?? "neutral"} className="justify-self-start sm:justify-self-end">
-                    {status}
-                  </VaultBadge>
-                ) : null}
-              </div>
-            );
-          })}
-        </div>
+        <ul className={VAULT_RECORD_LIST_CLASS}>
+          {events.map((event) => (
+            <VaultSharingChangeRow
+              key={event.id}
+              event={event}
+              events={events}
+              directory={directory}
+              names={names}
+              now={now}
+              showItem={!ref}
+            />
+          ))}
+        </ul>
       )}
     </section>
   );
