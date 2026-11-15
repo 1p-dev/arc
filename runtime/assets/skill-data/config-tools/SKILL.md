@@ -98,7 +98,7 @@ Web search and web fetch's Firecrawl step run on the provider's connection, the 
 
 `tools.media.models[]` is the shared fallback list for media tools. Each entry follows `MediaUnderstandingModelSchema` (`.strict()`): `provider`, `model`, `capabilities` (array of `"image"|"audio"|"video"`), `type` (`"provider"|"cli"`), `command`, `args`, `maxChars`, `maxBytes`, `prompt`, `timeoutSeconds`, `language`, `providerOptions`, `deepgram`, `profile` (the account of that provider's connection the entry must use; for transcription and video an entry whose account cannot serve is skipped), `preferredProfile` (the account it prefers).
 
-A provider entry takes its key and endpoint from the provider's connection on the Accounts page (Admin → Accounts), and from nothing else: there is no `baseUrl` or `headers` setting (retired, removed on load), and no key in the environment is used. Audio transcription and video description call the provider's API on that connection; image description runs on a chat model, as chat does.
+A provider entry takes its key and endpoint from the provider's connection on the Accounts page (Admin → Accounts), and from nothing else: there is no `baseUrl` or `headers` setting (retired, removed on load), and no key in the environment is used. Audio transcription and video description call the provider's API on that connection; image description runs on a chat model, as chat does. An entry whose model is turned off for its use (Turned off on Image Models or Voice Models; an entry that names no model stands for its provider's default) is skipped, and its attempt says so: it runs again once the operator turns the model back on.
 
 Per-modality:
 

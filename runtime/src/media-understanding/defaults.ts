@@ -69,6 +69,11 @@ const DEFAULT_MODEL_FOR: Record<MediaUnderstandingCapability, (provider: string)
   video: defaultVideoModelFor,
 };
 
+/** The catalogue's model for a media job on `provider`: the row a configured entry that names no model stands for. */
+export function defaultMediaModelFor(capability: MediaUnderstandingCapability, provider: string): string | undefined {
+  return DEFAULT_MODEL_FOR[capability](provider);
+}
+
 /**
  * The catalogue's providers for a media job, in catalogue order: those whose
  * file names a model for it (above). The kind lists' default order is built

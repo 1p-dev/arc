@@ -5,7 +5,7 @@
  * settings of its own runs before the list and is not tried twice.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { writeKindLists } from "../agents/routing/store.js";
+import { setModelSwitch, writeKindLists } from "../agents/routing/store.js";
 import "../test-utils/kind-lists.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { placeKindRows } from "../test-utils/kind-lists.js";
@@ -91,5 +91,31 @@ describe("video description on its list", () => {
     } as unknown as PlayerOneConfig;
     const { described } = await describeVideo({ cfg, failing: ["moonshot"] });
     expect(described).toEqual([MOONSHOT, GOOGLE]);
+  });
+
+  // The review of Turn off, 2026-11-15: an entry the operator wrote runs first and on purpose, and still ran a model
+  // turned off for the kind. It is skipped now, its attempt carrying the refusal, and the list serves.
+  it("skips an entry the operator wrote whose model is turned off for the kind, saying so, and the list serves", async () => {
+    await placeKindRows({ "video-description": [GOOGLE] });
+    setModelSwitch("video-description", MOONSHOT, "off");
+    const cfg = {
+      tools: { media: { video: { models: [{ provider: "moonshot", model: "kimi-k3", timeoutSeconds: 30 }] } } },
+    } as unknown as PlayerOneConfig;
+    const { result, described } = await describeVideo({ cfg });
+    expect(described).toEqual([GOOGLE]);
+    const [skipped] = result.decision.attachments[0]?.attempts ?? [];
+    expect(skipped).toMatchObject({ provider: "moonshot", model: "kimi-k3", outcome: "skipped" });
+    expect(skipped?.reason).toContain(`${MOONSHOT} is turned off for`);
+  });
+
+  it("reads an entry that names no model as its provider's default row, and skips it when that row is turned off", async () => {
+    await placeKindRows({ "video-description": [MOONSHOT] });
+    setModelSwitch("video-description", GOOGLE, "off");
+    const cfg = {
+      tools: { media: { video: { models: [{ provider: "google", timeoutSeconds: 30 }] } } },
+    } as unknown as PlayerOneConfig;
+    const { result, described } = await describeVideo({ cfg });
+    expect(described).toEqual([MOONSHOT]);
+    expect(result.decision.attachments[0]?.attempts[0]?.reason).toContain(`${GOOGLE} is turned off for`);
   });
 });

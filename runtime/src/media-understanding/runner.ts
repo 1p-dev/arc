@@ -4,9 +4,12 @@ import os from "node:os";
 import path from "node:path";
 import { hasAvailableAuthForProvider } from "../agents/model-auth.js";
 import { findModelInCatalog, loadModelCatalog, modelSupportsVision } from "../agents/model-catalog.js";
+import { modelKey } from "../agents/model-key.js";
 import { providerAccessStatus } from "../agents/providers/provider-access.js";
-import { splitKindKey } from "../agents/routing/kind-sources.js";
+import { turnedOffRefusal } from "../agents/routing/kind-resolver.js";
+import { isTurnedOffForKind, splitKindKey } from "../agents/routing/kind-sources.js";
 import type { MsgContext } from "../auto-reply/templating.js";
+import { curatedDispatchModelId } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { MediaUnderstandingConfig, MediaUnderstandingModelConfig } from "../config/types.tools.js";
 import { logVerbose, shouldLogVerbose } from "../globals.js";
@@ -18,9 +21,10 @@ import {
   normalizeAttachments,
   selectAttachments,
 } from "./attachments.js";
+import { defaultMediaModelFor } from "./defaults.js";
 import { isMediaUnderstandingSkipError } from "./errors.js";
 import { fileExists } from "./fs.js";
-import { mediaKindOrder } from "./media-kind.js";
+import { type MediaListKind, mediaKindOrder } from "./media-kind.js";
 import { buildMediaUnderstandingRegistry, normalizeMediaProviderId } from "./provider-registry.js";
 import { resolveConfiguredEntries, resolveScopeDecision } from "./resolve.js";
 import { buildModelDecision, formatDecisionSummary, runCliEntry, runProviderEntry } from "./runner.entries.js";
@@ -297,6 +301,44 @@ async function canServeNow(params: {
  * an account kept out of the kind may serve. Every other entry the list chose by itself, and its account picks refuse
  * a kept-out account.
  */
+/** The kind whose lists each capability reads (media-kind.ts). */
+const MEDIA_KIND: Readonly<Record<MediaUnderstandingCapability, MediaListKind>> = {
+  image: "image-description",
+  video: "video-description",
+  audio: "transcription",
+};
+
+/**
+ * The entries the operator wrote whose model is turned off for the kind, each with the refusal its attempt carries.
+ * They run first and on purpose, so they ask the kind's off switch as a model named on purpose does: an entry that
+ * names no model stands for its provider's default row, and a superseded id for the id it is sent as. A command-line
+ * entry runs no row of a list.
+ */
+function turnedOffEntries(
+  capability: MediaUnderstandingCapability,
+  entries: readonly MediaUnderstandingModelConfig[],
+): ReadonlyMap<MediaUnderstandingModelConfig, string> {
+  const kind = MEDIA_KIND[capability];
+  const turnedOff = new Map<MediaUnderstandingModelConfig, string>();
+  for (const entry of entries) {
+    const provider = normalizeMediaProviderId(entry.provider ?? "");
+    if ((entry.type ?? (entry.command ? "cli" : "provider")) === "cli" || !provider) {
+      continue;
+    }
+    const model = entry.model?.trim() || defaultMediaModelFor(capability, provider);
+    if (!model) {
+      continue;
+    }
+    const key = [modelKey(provider, model), modelKey(provider, curatedDispatchModelId(provider, model))].find(
+      (candidate) => isTurnedOffForKind(kind, candidate),
+    );
+    if (key) {
+      turnedOff.set(entry, turnedOffRefusal(kind, key));
+    }
+  }
+  return turnedOff;
+}
+
 type AutoEntries = {
   entries: MediaUnderstandingModelConfig[];
   onPurpose: ReadonlySet<MediaUnderstandingModelConfig>;
@@ -329,7 +371,7 @@ async function resolveAutoEntries(params: {
     });
     return { entries, onPurpose };
   }
-  const order = mediaKindOrder(capability === "image" ? "image-description" : "video-description", {
+  const order = mediaKindOrder(MEDIA_KIND[capability], {
     cfg,
     agentDir,
     registry: providerRegistry,
@@ -393,6 +435,8 @@ async function runAttachmentEntries(params: {
   entries: MediaUnderstandingModelConfig[];
   /** The entries chosen on purpose (the operator wrote them, or allowed their model for the kind). */
   onPurposeEntries?: ReadonlySet<MediaUnderstandingModelConfig>;
+  /** The entries whose model is turned off for the kind, each with its refusal: skipped, never run. */
+  turnedOff?: ReadonlyMap<MediaUnderstandingModelConfig, string>;
   config?: MediaUnderstandingConfig;
 }): Promise<{
   output: MediaUnderstandingOutput | null;
@@ -402,6 +446,11 @@ async function runAttachmentEntries(params: {
   const attempts: MediaUnderstandingModelDecision[] = [];
   for (const entry of entries) {
     const entryType = entry.type ?? (entry.command ? "cli" : "provider");
+    const refusal = params.turnedOff?.get(entry);
+    if (refusal) {
+      attempts.push(buildModelDecision({ entry, entryType, outcome: "skipped", reason: refusal }));
+      continue;
+    }
     try {
       const result =
         entryType === "cli"
@@ -558,14 +607,17 @@ export async function runCapability(params: {
   // they always did; the provider rows are the kind's list (resolveAutoEntries), which holds what the plain
   // provider entries named (gateway/kind-lists-seed.ts).
   const configured = resolveConfiguredEntries({ cfg, capability, config, providerRegistry: params.providerRegistry });
+  // An entry whose model the operator turned off for the kind is skipped, saying why, and stands for nothing below.
+  const turnedOff = configured.length > 0 ? turnedOffEntries(capability, configured) : undefined;
+  const running = configured.filter((entry) => !turnedOff?.has(entry));
   const entryKey = (entry: MediaUnderstandingModelConfig): string =>
     entry.type === "cli" || entry.command
       ? `cli:${entry.command ?? ""}`
       : `${normalizeMediaProviderId(entry.provider ?? "")}/${entry.model?.trim() ?? ""}`;
-  const configuredKeys = new Set(configured.map(entryKey));
+  const configuredKeys = new Set(running.map(entryKey));
   // An entry that names no model stands for its provider's default row: the provider's rows are not tried again.
   const configuredProviders = new Set(
-    configured
+    running
       .filter((entry) => !entry.model?.trim() && !entry.command && entry.type !== "cli")
       .map((entry) => normalizeMediaProviderId(entry.provider ?? "")),
   );
@@ -611,6 +663,7 @@ export async function runCapability(params: {
       cache: params.attachments,
       entries: resolvedEntries,
       onPurposeEntries,
+      turnedOff,
       config,
     });
     if (output) {
