@@ -74,6 +74,14 @@ describe("fetchXaiUsage", () => {
     });
   });
 
+  it("reads a period with no percent as an unused allowance, since protobuf JSON leaves zero out", async () => {
+    const fresh = { config: { currentPeriod: { start: WEEK_START, end: WEEK_END } } };
+    expect((await fetchXaiUsage("t", 5000, replying(200, fresh))).windows).toEqual([
+      { label: "Week", usedPercent: 0, resetAt: Date.parse(WEEK_END) },
+    ]);
+    expect((await fetchXaiUsage("t", 5000, replying(200, { config: {} }))).windows).toEqual([]);
+  });
+
   it("maps on-demand usage to extra usage, so a full allowance with room on the cap can still serve", async () => {
     const result = await fetchXaiUsage("t", 5000, replying(200, weeklyFullOnDemandRoom));
 
@@ -115,11 +123,13 @@ describe("fetchXaiUsage", () => {
 
   it("never sends an xAI API key to the billing proxy", async () => {
     const mockFetch = vi.fn<typeof fetch>();
-    await expect(fetchXaiUsage("xai-inference-key", 5000, mockFetch)).resolves.toEqual({
-      provider: "xai",
-      displayName: "xAI",
-      windows: [],
-    });
+    for (const key of ["xai-inference-key", " XAI-inference-key"]) {
+      await expect(fetchXaiUsage(key, 5000, mockFetch)).resolves.toEqual({
+        provider: "xai",
+        displayName: "xAI",
+        windows: [],
+      });
+    }
     expect(mockFetch).not.toHaveBeenCalled();
   });
 

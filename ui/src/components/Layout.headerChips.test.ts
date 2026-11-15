@@ -463,11 +463,24 @@ describe("consolidated header status", () => {
     expect(counted).toMatchObject({ family: "Grok", countsTokens: true });
     expect(tileValueText(headerChipTileState(counted!, null))).toBe("31k tokens");
 
+    // A first read that failed is no reading: the working account keeps its token tile.
+    const failed: ProviderUsageSnapshot = {
+      provider: "xai",
+      displayName: "xAI",
+      profileId: "xai:default",
+      windows: [],
+      error: "HTTP 403",
+      observedAt: Date.now(),
+    };
+    const [stillCounted] = buildHeaderChips({ providers: [failed], accounts, ollamaTokens: null, grokTokens: busy });
+    expect(stillCounted).toMatchObject({ family: "Grok", countsTokens: true, provider: null });
+
     const snapshot: ProviderUsageSnapshot = {
       provider: "xai",
       displayName: "xAI",
       profileId: "xai:default",
       windows: [{ label: "Week", usedPercent: 64, resetAt: Date.now() + 86_400_000 }],
+      lastSuccessAt: Date.now(),
     };
     const chips = buildHeaderChips({ providers: [snapshot], accounts, ollamaTokens: null, grokTokens: busy });
     expect(chips).toHaveLength(1);
@@ -476,6 +489,17 @@ describe("consolidated header status", () => {
     expect(meter?.countsTokens).toBeUndefined();
     expect(headerChipTileState(meter!, null)).toEqual({ kind: "meter", percent: 64, label: "Week" });
     expect(buildHeaderStatusTabs([meter!])[0]?.label).toBe("ada@example.com");
+
+    // The sign-in switched off while the key serves: the provider's token tile comes back.
+    const signInOff: ProviderAccountsMap = {
+      ...accounts,
+      byProfile: {
+        ...accounts.byProfile,
+        "xai:default": { ...accounts.byProfile["xai:default"]!, disabled: { until: null, setAt: 0 } },
+      },
+    };
+    const [keyOnly] = buildHeaderChips({ providers: [snapshot], accounts: signInOff, ollamaTokens: null, grokTokens: busy });
+    expect(keyOnly).toMatchObject({ family: "Grok", countsTokens: true, profileId: "xai:api-key" });
   });
 
   // What a tile says (2026-11-14, Frank: "a proper redesign of this"): one state in words per account, never the

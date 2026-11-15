@@ -83,11 +83,14 @@ function allowanceLabel(start: number | undefined, end: number | undefined): str
 }
 
 function buildAllowanceWindow(config: XaiBillingConfig): UsageWindow | undefined {
-  const percent = parseFiniteNumber(config.creditUsagePercent);
+  const hasPeriod = isRecord(config.currentPeriod);
+  // The reply looks like protobuf JSON, which leaves out a field at its zero
+  // value: a period with no percent is an allowance nothing has used yet.
+  const percent = parseFiniteNumber(config.creditUsagePercent) ?? (hasPeriod ? 0 : undefined);
   if (percent === undefined) {
     return undefined;
   }
-  const period = isRecord(config.currentPeriod) ? config.currentPeriod : {};
+  const period: XaiBillingPeriod = hasPeriod ? (config.currentPeriod as XaiBillingPeriod) : {};
   const start = parseTimestampMs(period.start ?? period.startTime);
   const end = parseTimestampMs(period.end ?? period.endTime);
   return {
@@ -133,6 +136,18 @@ function buildPrepaidBalance(config: XaiBillingConfig): ProviderUsageBalance | u
 
 let shapeLogged = false;
 
+const SHAPE_FIELD_LIMIT = 30;
+const SHAPE_NAME_LIMIT = 40;
+
+/** Field names the provider chose, so bounded in count and length before they reach a log. */
+function fieldNames(record: Record<string, unknown>): string {
+  return Object.keys(record)
+    .sort()
+    .slice(0, SHAPE_FIELD_LIMIT)
+    .map((name) => name.slice(0, SHAPE_NAME_LIMIT))
+    .join(",");
+}
+
 /**
  * The reply's field names, once per process and never a value: the endpoint is
  * undocumented, and this line is how the first live read tells us its shape.
@@ -142,11 +157,10 @@ function logShapeOnce(config: XaiBillingConfig): void {
     return;
   }
   shapeLogged = true;
-  const period = isRecord(config.currentPeriod) ? Object.keys(config.currentPeriod).sort().join(",") : "none";
   log.info("xai usage shape", {
     evt: "xai-usage-shape",
-    configFields: Object.keys(config).sort().join(","),
-    periodFields: period,
+    configFields: fieldNames(config),
+    periodFields: isRecord(config.currentPeriod) ? fieldNames(config.currentPeriod) : "none",
   });
 }
 
@@ -173,7 +187,7 @@ export async function fetchXaiUsage(
   timeoutMs: number,
   fetchFn: typeof fetch,
 ): Promise<ProviderUsageSnapshot> {
-  if (token.startsWith(XAI_API_KEY_PREFIX)) {
+  if (token.trim().toLowerCase().startsWith(XAI_API_KEY_PREFIX)) {
     // An inference key is never sent to the sign-in's billing proxy.
     return { provider: "xai", displayName: PROVIDER_LABELS.xai, windows: [] };
   }

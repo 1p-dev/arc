@@ -313,13 +313,18 @@ export function buildHeaderChips(args: {
   };
 
   // xAI: a sign-in reports its usage (the Grok CLI billing read), so once the
-  // runtime has a reading for one, each sign-in gets its own meter tile, as
-  // Claude's accounts do. Before that, and for an API key alone, which has no
-  // reading, the provider keeps its one token-count tile.
+  // runtime has read one successfully, each live sign-in gets its own meter
+  // tile, as Claude's accounts do. Until then (the read is undocumented, so a
+  // first read that fails must not turn a working account's tile into a
+  // fault), and when no sign-in is live (an API key alone), the provider keeps
+  // its one token-count tile.
   const grokChips = (): HeaderChip[] => {
     const ids = CHIP_PROVIDER_IDS.Grok ?? [];
-    const read = providers.some((provider) => ids.includes(provider.provider.toLowerCase()));
-    return read ? familyChips("Grok") : tokenChip("Grok", "xai", grokTokens);
+    const read = providers.some(
+      (provider) => ids.includes(provider.provider.toLowerCase()) && provider.lastSuccessAt !== undefined,
+    );
+    const meters = read ? familyChips("Grok") : [];
+    return meters.length > 0 ? meters : tokenChip("Grok", "xai", grokTokens);
   };
 
   return [
