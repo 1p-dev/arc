@@ -231,12 +231,14 @@ describe("models tool: block, and no way up", () => {
     expect(switches()).toEqual([]);
   });
 
-  it("passes on the runtime's refusal when a block would move the first embedding model", async () => {
+  // The embedding kind's operator_only answer went with the memory index (2fe15d284e): a block is refused only in the
+  // runtime's own words now, as for any kind.
+  it("passes on the runtime's refusal of a block in its own words, as a fault", async () => {
     state.purposes.embedding = { providers: [], lists: listsWith("embedding") };
-    state.refuseSwitch = "Changing the first embedding model rebuilds the memory index on it.";
+    state.refuseSwitch = "The routing store could not be written.";
     const result = await run(MAIN, { action: "block", kind: "embedding", model: "embedding/up" });
-    expect(result).toMatchObject({ status: "error", error: "operator_only" });
-    expect(String(result.message)).toContain("rebuilds the memory index");
+    expect(result).toMatchObject({ status: "error", error: "models_failed" });
+    expect(String(result.message)).toBe("The routing store could not be written. Nothing was changed.");
   });
 
   it("is refused for each kind it tries to move a row up: a row used only when picked never becomes the one", async () => {
