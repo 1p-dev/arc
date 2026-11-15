@@ -94,6 +94,10 @@ for (const [phoneName, theme, app] of CASES) {
   await page.getByRole("radio", { name: "default" }).click();
   await page.waitForTimeout(150);
   const after = await page.evaluate(read);
+  // The card scrolls inside the stand-in page, so the window is made as tall as the card for its picture.
+  const cardHeight = await page.evaluate(() => document.querySelector("[data-viewport-facts]").scrollHeight);
+  await page.setViewportSize({ width: phone.width, height: Math.ceil(cardHeight) + 200 });
+  await page.waitForTimeout(150);
   await page.locator("[data-viewport-facts]").screenshot({ path: path.join(outDir, `${name}-card.png`) });
 
   const expect = (label, actual, wanted) => {

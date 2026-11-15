@@ -69,12 +69,11 @@ function EdgeMarks({ insets }: { insets: ViewportFacts["insets"] }) {
     >
       <div className="absolute inset-x-0 border-b border-dashed border-destructive" style={{ top: insets.top }} />
       <div className="absolute inset-x-0 border-t border-dashed border-destructive" style={{ bottom: insets.bottom }} />
-      <span
-        className="absolute left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-background px-1.5 text-[10px] font-medium text-destructive"
-        style={{ bottom: insets.bottom + 4 }}
-      >
-        Red: a fixed inset: 0 box. Dashed: the insets, top {px(insets.top)}, bottom {px(insets.bottom)}
-      </span>
+      <div className="absolute inset-x-2 flex justify-center" style={{ bottom: insets.bottom + 4 }}>
+        <span className="rounded bg-background px-1.5 text-center text-[10px] font-medium text-destructive">
+          Red: a fixed inset: 0 box. Dashed: the insets, top {px(insets.top)}, bottom {px(insets.bottom)}
+        </span>
+      </div>
     </div>,
     document.body,
   );
@@ -136,7 +135,7 @@ export function ViewportFactsCard() {
                   {group.rows.map((row) => (
                     <div key={row.label} className="flex items-baseline justify-between gap-4 border-t border-border py-1.5 first:border-t-0">
                       <dt className="text-sm text-muted-foreground">{row.label}</dt>
-                      <dd className="min-w-0 break-words text-right text-sm font-medium tabular-nums text-foreground">{row.value}</dd>
+                      <dd className="text-right text-sm font-medium tabular-nums text-foreground">{row.value}</dd>
                     </div>
                   ))}
                 </dl>
