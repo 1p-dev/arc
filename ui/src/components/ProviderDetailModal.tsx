@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 import { buildAccountFacts, buildCredentialFacts, fmtDateTime, planBadge } from "@/components/provider-detail/account-facts";
 import { AccountUsageSection, WithAccountUsage, type UsageRefresh } from "@/components/provider-detail/AccountUsage";
 import { BillingSection } from "@/components/provider-detail/BillingSection";
+import { CapabilitiesSection } from "@/components/provider-detail/CapabilitiesSection";
 import { billingLines } from "@/components/provider-detail/billing-lines";
 import { ConnectionTitle } from "@/components/provider-detail/ConnectionTitle";
 import { FactSection } from "@/components/provider-detail/DetailSection";
@@ -69,7 +70,7 @@ function CloseButton() {
  * name is the title, renamed in place where the page allows it, with the
  * provider, the account's kind and plan and who is signed in beneath it. The
  * body is two columns on a desktop and one on a phone: on the left what the
- * account does (its usage and how it bills), on the right what it is (the
+ * account does (its usage, how it bills and, last, what it can do), on the right what it is (the
  * account, its organisation, its credential and identifiers, then what the
  * provider publishes about itself). Every section is a heading over one
  * surface card (ui-surfaces), and a section with nothing to say is left out.
@@ -220,6 +221,7 @@ export function ProviderDetailModal({
                   onPlan={planAnswer}
                   facts={facts.billing}
                 />
+                <CapabilitiesSection serves={uses?.map((use) => use.kind) ?? []} />
               </div>
             ) : null}
             {factsColumn}

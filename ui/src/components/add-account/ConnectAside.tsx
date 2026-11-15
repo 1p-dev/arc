@@ -1,20 +1,21 @@
 import { useId, type ReactNode } from "react";
 import { ExternalLink } from "lucide-react";
-import { CHIP_BASE, CHIP_NEUTRAL } from "@/components/chat/model-picker/pickerStyles";
+import { ProviderCapabilities } from "@/components/ProviderCapabilities";
 import { BillingChip } from "@/components/routing-list/BillingChip";
 import { SECTION_LIST_CLASS } from "@/components/SectionHeader";
 import { BILLING_MEANINGS, type BillingPhrase } from "@/lib/billingPhrase";
 import { safeExternalUrl, type ProviderPageLinks } from "@/lib/provider-links";
-import { ROUTING_KIND_LABELS, type RoutingKind } from "@/lib/provider-kinds";
+import { capabilitiesOf } from "@/lib/provider-groups";
+import type { RoutingKind } from "@/lib/provider-kinds";
 import type { ProviderAccountNotes } from "@/lib/providerConnectCards";
-import { cn } from "@/lib/utils";
 
 /**
- * Beside the connect form: what the provider brings, how a new account of it
- * bills and what its terms say, with its own pages one click away. One surface
- * card of rows (ui-surfaces), the account window's language. The kinds are in
- * the words the last step's "Used for" list uses, so the two read as one
- * promise: this is what it can do, and the next step says what it will do.
+ * Beside the connect form: how a new account of the provider bills and what its
+ * terms say, with its own pages one click away, and last what it can do, in the
+ * card's capability chips (`ProviderCapabilities`). One surface card of rows
+ * (ui-surfaces), the account window's language. The last step then lists the
+ * uses one by one: this is what it can do, and the next step says what it will
+ * do.
  */
 export function ConnectAside({
   name,
@@ -39,18 +40,6 @@ export function ConnectAside({
     { label: "Service status", url: safeExternalUrl(links?.status) },
   ].filter((page): page is { label: string; url: string } => Boolean(page.url));
   const rows = [
-    serves.length > 0 ? (
-      <Row key="brings" title="What it brings">
-        <span className="flex flex-wrap gap-1.5">
-          {serves.map((kind) => (
-            <span key={kind} className={cn(CHIP_BASE, CHIP_NEUTRAL)}>
-              {ROUTING_KIND_LABELS[kind]}
-            </span>
-          ))}
-        </span>
-        <span className="block text-xs text-muted-foreground">You choose what it is used for once it is connected.</span>
-      </Row>
-    ) : null,
     phrase || notes?.billingNote ? (
       <Row key="bills" title="How it bills">
         {phrase ? (
@@ -87,6 +76,13 @@ export function ConnectAside({
             </a>
           ))}
         </span>
+      </Row>
+    ) : null,
+    // What it can do comes last, under everything else, as on the card.
+    capabilitiesOf(serves).length > 0 ? (
+      <Row key="can-do" title="What it can do">
+        <ProviderCapabilities serves={serves} />
+        <span className="block">You choose what it is used for once it is connected.</span>
       </Row>
     ) : null,
   ].filter(Boolean);

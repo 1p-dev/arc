@@ -112,10 +112,30 @@ export function isProviderGroupId(value: unknown): value is ProviderGroupId {
   return typeof value === "string" && PROVIDER_GROUPS.some((group) => group.id === value);
 }
 
+/** One thing a provider or an account can do: a group it serves, and which of the group's kinds it serves. */
+export interface ProviderCapability {
+  id: ProviderGroupId;
+  label: string;
+  kinds: RoutingKind[];
+}
+
+/**
+ * What a provider or an account can do, as the groups' words in the table's
+ * order, given the kinds it serves (a new account's `newAccount` preview, or a
+ * stored account's Used for answer). The capability chips on the cards, beside
+ * the connect form and on an account's details all read this.
+ */
+export function capabilitiesOf(kinds: readonly RoutingKind[]): ProviderCapability[] {
+  const served = new Set<RoutingKind>(kinds);
+  return PROVIDER_GROUPS.flatMap((group) => {
+    const own = group.kinds.filter((kind) => served.has(kind));
+    return own.length > 0 ? [{ id: group.id, label: group.label, kinds: own }] : [];
+  });
+}
+
 /** The groups a provider is in, in the table's order, given the kinds a new account of it would serve. */
 export function groupsServing(kinds: readonly RoutingKind[]): ProviderGroupId[] {
-  const served = new Set<RoutingKind>(kinds);
-  return PROVIDER_GROUPS.filter((group) => group.kinds.some((kind) => served.has(kind))).map((group) => group.id);
+  return capabilitiesOf(kinds).map((capability) => capability.id);
 }
 
 /** The group a kind's page opens the dialog on: the group that serves the kind, else the one it opens. */

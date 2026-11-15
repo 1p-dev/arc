@@ -123,7 +123,7 @@ describe("the chooser", () => {
     expect(cardOf("codex")).toHaveTextContent("Sign in");
     expect(cardOf("codex").querySelector("[data-billing]")).toHaveAttribute("data-billing", "in_your_plan");
     expect(cardOf("elevenlabs")).toHaveTextContent("API key");
-    expect(cardOf("elevenlabs").querySelector("[data-provider-groups]")).toHaveTextContent("Voice");
+    expect(cardOf("elevenlabs").querySelector('[data-capability="voice"]')).toHaveTextContent("Voice");
     // Groups no provider is in are not offered; Memory waits for its providers.
     expect(groupTab("voice")).not.toBeNull();
     expect(groupTab("memory")).toBeNull();
@@ -186,7 +186,7 @@ describe("connecting", () => {
     fireEvent.click(screen.getByRole("checkbox"));
     expect(save).toBeEnabled();
     const aside = document.querySelector("[data-connect-aside]") as HTMLElement;
-    expect(aside).toHaveTextContent("Spoken replies");
+    expect(aside.querySelector('[data-capability="voice"]')).toHaveAttribute("title", "Transcription, spoken replies and live calls");
     expect(aside.querySelector("[data-billing]")).toHaveAttribute("data-billing", "pay_per_use");
 
     fireEvent.click(screen.getByRole("button", { name: "Voice" }));

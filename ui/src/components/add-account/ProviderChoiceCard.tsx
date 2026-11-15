@@ -2,17 +2,18 @@ import { useId } from "react";
 import { Check, Globe } from "lucide-react";
 import { CHIP_BASE, CHIP_NEUTRAL } from "@/components/chat/model-picker/pickerStyles";
 import { ProviderLogo } from "@/components/ProviderLogo";
+import { ProviderCapabilities } from "@/components/ProviderCapabilities";
 import { BillingChip } from "@/components/routing-list/BillingChip";
-import { providerGroup } from "@/lib/provider-groups";
 import { cn } from "@/lib/utils";
 import { CONNECT_METHOD_LABELS, type ProviderChoice } from "./catalogue";
 
 /**
  * One provider in the chooser: a surface card that rises a tier on hover
  * (ui-surfaces), with its logo and name, one or two lines of what it is, how it
- * connects and how a new account bills (the shared billing chip), what it is for
- * (its groups, in the rail's words), and whether an account of it is already
- * connected. The whole card is the button; its name is the button's name and
+ * connects and how a new account bills (the shared billing chip), whether an
+ * account of it is already connected, and last, under everything else, what it
+ * can do (`ProviderCapabilities`: its groups, in the rail's words, for this
+ * card's way of connecting). The whole card is the button; its name is the button's name and
  * the rest describes it, so a screen reader hears "Claude Subscription" and then
  * the facts.
  */
@@ -30,7 +31,6 @@ export function ProviderChoiceCard({
 }) {
   const nameId = useId();
   const factsId = useId();
-  const groups = choice.groups.map((id) => providerGroup(id).label).join(" · ");
   return (
     <button
       type="button"
@@ -79,11 +79,7 @@ export function ProviderChoiceCard({
             <BillingChip phrase={choice.phrase} />
             {recommended ? <span className="sr-only">Recommended.</span> : null}
           </span>
-          {groups ? (
-            <span className="mt-1.5 block text-[11px] leading-4 text-muted-foreground" data-provider-groups>
-              {groups}
-            </span>
-          ) : null}
+          <ProviderCapabilities serves={choice.serves} label="What it can do:" className="mt-1.5" />
         </span>
       </span>
     </button>

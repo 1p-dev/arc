@@ -64,6 +64,10 @@ async function measure(page, touch) {
       // A tab strip scrolls sideways on purpose; anything else that does is a defect.
       sideways: scrollers.filter((el) => el.getAttribute("role") !== "tablist").map((el) => `${el.tagName.toLowerCase()}.${String(el.className).slice(0, 40)}`),
       small,
+      // How many lines each card's capability chips take: one on a desktop, wrapping neatly on a phone.
+      capabilityLines: [...document.querySelectorAll("[data-provider-card] [data-provider-capabilities]")].map(
+        (list) => new Set([...list.querySelectorAll("[data-capability]")].map((chip) => Math.round(chip.getBoundingClientRect().top))).size,
+      ),
     };
   }, touch);
 }
@@ -112,13 +116,11 @@ for (const theme of ["light", "dark"]) {
       await page.locator('[data-provider-card="openai-api"]').click();
       await page.getByRole("button", { name: "Save provider" }).waitFor();
       await shoot("api-key");
-      if (touch) {
-        await page.evaluate(() => {
-          const body = document.querySelector("[data-add-account-step='connect'] .overflow-y-auto");
-          if (body) body.scrollTop = body.scrollHeight;
-        });
-        await shoot("api-key-end");
-      }
+      // The end of "About <provider>", where what it can do closes the panel.
+      await page.evaluate(() => {
+        document.querySelector("[data-connect-aside] > div > :last-child")?.scrollIntoView({ block: "end" });
+      });
+      await shoot("api-key-end");
 
       // A sign-in provider: the sign-in starts, waiting for the data terms tick.
       await page.locator("[data-add-account-back]").click();
