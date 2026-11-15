@@ -6,8 +6,10 @@
  * - `frames`: the compositor's frames in the scroll (`PipelineReporter`): presented, dropped, and the share dropped.
  * - `raf`: the page's own frames (requestAnimationFrame): intervals over 20, 33 and 50 ms, the 95th centile and the
  *   longest, and frames in which the list did not move while the scroll was still going.
- * - `main` and `raster`: milliseconds per presented frame on the renderer's main thread (paint, pre-paint, layout,
- *   style, layerize, events) and on the raster workers, and the main thread's long tasks (over 50 ms).
+ * - `scrollLatency`: from each scroll update's input to the frame that showed it (`EventLatency`).
+ * - `main`, `paints`, `invalidations` and `threadsPerFrame`: milliseconds per presented frame on the renderer's main
+ *   thread by event (paint, pre-paint, layerize, events) and on every other thread (the compositor, the raster
+ *   workers, the GPU process's), the main thread's long tasks (over 50 ms), and what was painted and invalidated.
  *
  * The cases are a desktop at 100 % (`dsf1`, scrolled by wheel notches as a mouse does and by a touchpad-like
  * gesture), the same with Chrome preferring sharp text to compositing as Windows does at 100 % (`lcd`), a desktop at
@@ -60,10 +62,10 @@ const CATEGORIES = [
   "devtools.timeline",
   "disabled-by-default-devtools.timeline",
   "disabled-by-default-devtools.timeline.frame",
+  "disabled-by-default-devtools.timeline.invalidationTracking",
 ];
 /** Main-thread work that a scroll should not need. */
 const MAIN_WORK = ["Paint", "PrePaint", "Layout", "UpdateLayoutTree", "Layerize", "UpdateLayer", "EventDispatch", "FunctionCall", "FireAnimationFrame", "HitTest"];
-const RASTER_WORK = ["RasterTask", "TileManager::FlushAndIssueSignals"];
 
 const round = (value, digits = 2) => Math.round(value * 10 ** digits) / 10 ** digits;
 const centile = (values, p) => {
@@ -129,7 +131,10 @@ async function inspect(page, cdp) {
   };
 }
 
-/** Scrolls the card list down and back up. Wheel notches are 100 px apart in time like a quick turn of a mouse wheel. */
+/**
+ * Scrolls the card list down and back up: by wheel notches 60 ms apart (a quick turn of a mouse wheel), by a
+ * touchpad-like gesture (`mouse`), or on a phone by finger drags (`touch`), each a flick of 600 px.
+ */
 async function scroll(page, cdp, input, box) {
   const x = Math.round(box.x + box.width / 2);
   const y = Math.round(box.y + box.height / 2);
@@ -141,6 +146,20 @@ async function scroll(page, cdp, input, box) {
         await page.waitForTimeout(60);
       }
       await page.waitForTimeout(400);
+    }
+    return;
+  }
+  if (input === "touch") {
+    for (const direction of [1, 1, 1, -1, -1, -1]) {
+      const from = direction > 0 ? y + 200 : y - 200;
+      const point = (dy) => [{ x, y: Math.round(from + dy), id: 1 }];
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: point(0) });
+      for (let step = 1; step <= 30; step += 1) {
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: point(-direction * step * 13) });
+        await page.waitForTimeout(16);
+      }
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await page.waitForTimeout(500);
     }
     return;
   }
@@ -158,6 +177,37 @@ async function scroll(page, cdp, input, box) {
   }
 }
 
+/** An async slice's key: begin and end share it. */
+const sliceKey = (event) => `${event.pid}:${event.cat}:${event.name}:${event.id ?? event.id2?.local ?? event.id2?.global ?? ""}`;
+
+/** Async slices of one name in the window, begin and end paired, with both halves' arguments merged. */
+function slices(events, name, inWindow) {
+  const open = new Map();
+  const done = [];
+  for (const event of events) {
+    if (event.name !== name) continue;
+    if (event.ph === "b") open.set(sliceKey(event), event);
+    else if (event.ph === "e") {
+      const begin = open.get(sliceKey(event));
+      if (!begin || !inWindow(begin)) continue;
+      open.delete(sliceKey(event));
+      done.push({ ms: (event.ts - begin.ts) / 1000, args: { ...begin.args, ...event.args } });
+    }
+  }
+  return done;
+}
+
+const tally = (table, key, by = 1) => {
+  table[key] = (table[key] ?? 0) + by;
+};
+const top = (table, count, scale = 1) =>
+  Object.fromEntries(
+    Object.entries(table)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, count)
+      .map(([name, value]) => [name, round(value / scale)]),
+  );
+
 function summarise(trace, samples) {
   const events = trace.traceEvents ?? trace;
   const marks = Object.fromEntries(
@@ -167,54 +217,68 @@ function summarise(trace, samples) {
   const to = marks["scroll-end"];
   const inWindow = (event) => event.ts >= from && event.ts <= to;
   const threads = new Map();
+  const processes = new Map();
   for (const event of events) {
     if (event.ph === "M" && event.name === "thread_name") threads.set(`${event.pid}:${event.tid}`, event.args.name);
+    if (event.ph === "M" && event.name === "process_name") processes.set(event.pid, event.args.name);
   }
-  const pageMark = events.find((event) => event.name === "scroll-start");
-  const rendererPid = pageMark?.pid;
-  const threadOf = (event) => threads.get(`${event.pid}:${event.tid}`) ?? "";
+  const rendererPid = events.find((event) => event.name === "scroll-start")?.pid;
+  const threadOf = (event) => (threads.get(`${event.pid}:${event.tid}`) ?? "?").replace(/\d+$/, "");
 
-  // The compositor's frames: PipelineReporter's async slices, each ending presented or dropped.
+  // The compositor's frames: PipelineReporter's slices, each ending presented or dropped (the state is on the end).
   const states = {};
   const scrollStates = {};
-  for (const event of events) {
-    if (event.name !== "PipelineReporter" || event.ph !== "b" || !inWindow(event)) continue;
-    const reporter = event.args?.chrome_frame_reporter ?? {};
-    const state = reporter.state ?? "unknown";
-    states[state] = (states[state] ?? 0) + 1;
-    if (reporter.scroll_state) scrollStates[reporter.scroll_state] = (scrollStates[reporter.scroll_state] ?? 0) + 1;
+  for (const frame of slices(events, "PipelineReporter", inWindow)) {
+    const reporter = frame.args.chrome_frame_reporter ?? {};
+    tally(states, reporter.state ?? "unknown");
+    if (reporter.scroll_state) tally(scrollStates, reporter.scroll_state);
   }
   const presented = (states.STATE_PRESENTED_ALL ?? 0) + (states.STATE_PRESENTED_PARTIAL ?? 0);
   const dropped = states.STATE_DROPPED ?? 0;
+  // Input to the frame that showed it, for each scroll update (EventLatency).
+  const latency = {};
+  for (const slice of slices(events, "EventLatency", inWindow)) {
+    const type = slice.args.event_latency?.event_type ?? slice.args.data?.type ?? "unknown";
+    if (!/SCROLL_UPDATE/.test(type)) continue;
+    (latency[type] ??= []).push(slice.ms);
+  }
+  const latencyOf = Object.fromEntries(
+    Object.entries(latency).map(([type, list]) => [
+      type,
+      { count: list.length, p50: round(centile(list, 50), 1), p95: round(centile(list, 95), 1), max: round(Math.max(...list), 1) },
+    ]),
+  );
 
+  // Work per thread: the renderer's main thread by event, its other threads and the GPU process by thread.
   const main = {};
-  const raster = {};
+  const paintTargets = {};
+  const invalidations = {};
+  const byThread = {};
   const longTasks = [];
   let mainBusy = 0;
   for (const event of events) {
-    if (event.ph !== "X" || !inWindow(event) || event.pid !== rendererPid) continue;
-    const thread = threadOf(event);
+    if (!inWindow(event)) continue;
+    if (event.cat?.includes("invalidationTracking") && event.pid === rendererPid) {
+      const data = event.args?.data ?? {};
+      tally(invalidations, `${event.name}:${data.reason ?? data.cause?.reason ?? "?"}:${data.nodeName ?? ""}`.slice(0, 90));
+      continue;
+    }
+    if (event.ph !== "X") continue;
     const ms = (event.dur ?? 0) / 1000;
-    if (thread === "CrRendererMain") {
-      if (event.name === "RunTask" || event.name === "ThreadControllerImpl::RunTask") {
+    const thread = threadOf(event);
+    if (event.pid === rendererPid && thread === "CrRendererMain") {
+      if (event.name === "ThreadControllerImpl::RunTask") {
         mainBusy += ms;
         if (ms > 50) longTasks.push(round(ms, 1));
       }
-      if (MAIN_WORK.includes(event.name)) {
-        const key = event.name === "EventDispatch" ? `EventDispatch:${event.args?.data?.type ?? "?"}` : event.name;
-        main[key] = (main[key] ?? 0) + ms;
-      }
-    } else if (thread.startsWith("CompositorTileWorker") && RASTER_WORK.includes(event.name)) {
-      raster[event.name] = (raster[event.name] ?? 0) + ms;
+      if (MAIN_WORK.includes(event.name)) tally(main, event.name === "EventDispatch" ? `EventDispatch:${event.args?.data?.type ?? "?"}` : event.name, ms);
+      if (event.name === "Paint") tally(paintTargets, String(event.args?.data?.nodeName ?? event.args?.data?.nodeId ?? "?").slice(0, 60));
+    } else if (event.name === "ThreadControllerImpl::RunTask" || event.name === "TaskGraphRunner::RunTask") {
+      const owner = event.pid === rendererPid ? "renderer" : (processes.get(event.pid) ?? String(event.pid));
+      tally(byThread, `${owner}/${thread}`, ms);
     }
   }
-  const perFrame = (table) =>
-    Object.fromEntries(
-      Object.entries(table)
-        .filter(([, ms]) => ms >= 0.05)
-        .sort((a, b) => b[1] - a[1])
-        .map(([name, ms]) => [name, round(ms / Math.max(1, presented))]),
-    );
+  const frames = Math.max(1, presented);
 
   // The page's own frames while the list moved.
   const moving = samples.filter((sample, index) => index > 0 && sample.top !== samples[index - 1].top);
@@ -225,6 +289,7 @@ function summarise(trace, samples) {
   const still = span.slice(1).filter((sample, index) => sample.top === span[index].top).length;
   return {
     frames: { presented, dropped, droppedShare: round(dropped / Math.max(1, presented + dropped), 3), states, scrollStates },
+    scrollLatency: latencyOf,
     raf: {
       frames: intervals.length,
       over20: intervals.filter((ms) => ms > 20).length,
@@ -234,8 +299,10 @@ function summarise(trace, samples) {
       max: round(Math.max(0, ...intervals), 1),
       stillWhileScrolling: still,
     },
-    main: { busyPerFrame: round(mainBusy / Math.max(1, presented)), longTasks, ...perFrame(main) },
-    raster: perFrame(raster),
+    main: { busyPerFrame: round(mainBusy / frames), longTasks, ...top(main, 12, frames) },
+    paints: { count: Object.values(paintTargets).reduce((sum, n) => sum + n, 0), targets: top(paintTargets, 6) },
+    invalidations: top(invalidations, 10),
+    threadsPerFrame: top(byThread, 10, frames),
   };
 }
 
