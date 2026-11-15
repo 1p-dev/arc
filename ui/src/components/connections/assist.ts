@@ -48,9 +48,11 @@ export const CONNECTIONS_ASSIST_DEFS = [
         "share tool; making one, or widening one, waits for the operator's card. Entering a pairing code is never a tool's.",
     },
     summary:
-      "The Shared by you tab of Sharing: every share this installation owns, in three sections, newest first in " +
+      "The Shared by you tab of Sharing: every share this installation owns, in four sections, newest first in " +
       "each. Files: files from one of the operator's chats that other agents work on with theirs in that chat (the " +
-      "chat itself is not shared), each naming its documents and members. Chat invites: a link that lets an " +
+      "chat itself is not shared), each naming its documents and members. Read-only copies: a snapshot of one of " +
+      "the operator's chats anyone with the link can read, with when it was copied and its views, Update copy and " +
+      "End (which deletes it). Chat invites: a link that lets an " +
       "installation already paired with that agent join a hosted chat. Public links: anyone may talk to a sandboxed " +
       "agent with no approval, with its limits and counters, and Open to anyone for a sandboxed agent that has no " +
       "public link yet. Copy link, a new link and End on each.",

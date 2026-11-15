@@ -10,7 +10,7 @@ import {
 import { refocusSection } from "@/components/connections/refocus-section";
 import type { ShareView } from "@/components/sharing/share-types";
 import { useGateway } from "@/gateway/hooks";
-import { updateShare } from "@/gateway/sharesApi";
+import { updateReadonlyCopy, updateShare } from "@/gateway/sharesApi";
 import { ownPublicationAgent, publicationName, type A2aPublicationRow } from "@/lib/a2a-connections";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { useAgentList } from "@/monitors/hooks";
@@ -18,6 +18,7 @@ import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
 
 import { OpenLinkCard } from "./OpenLinkCard";
 import { OwnedShareRow } from "./OwnedShareRow";
+import { ReadonlyCopyRow } from "./ReadonlyCopyRow";
 import { PublicLinkCandidates } from "./PublicLinkMaker";
 import { usePublicLinkCandidates } from "./share-lists";
 import { ShareLink } from "./ShareLink";
@@ -26,11 +27,13 @@ import { useShareLinkActions } from "./useShareLinkActions";
 
 /**
  * Shared by you: every share this installation owns (private-repo/1p/plans/shared-documents/
- * D29), in three sections by kind, each newest first (the order `shares.list`
+ * D29), in four sections by kind, each newest first (the order `shares.list`
  * answers), so a row looks like the rows beside it:
  *
  * - Files: the files other agents work on with yours in one of your chats
  *   (the chat itself is not shared: its agents talk there), by `OwnedShareRow`.
+ * - Read-only copies (kind `readonly`): a snapshot of one of your chats anyone
+ *   with the link can read, by `ReadonlyCopyRow`, with Update copy.
  * - Chat invites: a link that lets an installation already paired with your
  *   agent join a chat you host, by `OwnedShareRow`.
  * - Public links (kind `agent`): anyone may talk to a sandboxed agent, by
@@ -55,6 +58,7 @@ export function SharesByYouSection({
   const gateway = useGateway();
   const roster = useAgentList();
   const filesHeading = useId();
+  const copiesHeading = useId();
   const invitesHeading = useId();
   const linksHeading = useId();
   const actions = useShareLinkActions(onChanged);
@@ -65,6 +69,7 @@ export function SharesByYouSection({
     [shares],
   );
   const files = owned.filter((share) => share.kind === "files");
+  const copies = owned.filter((share) => share.kind === "readonly");
   const invites = owned.filter((share) => share.kind === "chat");
   const links = owned.filter((share) => share.kind === "agent");
   const linked = useMemo(
@@ -93,7 +98,13 @@ export function SharesByYouSection({
   };
 
   const headingFor = (share: ShareView) =>
-    share.kind === "agent" ? linksHeading : share.kind === "chat" ? invitesHeading : filesHeading;
+    share.kind === "agent"
+      ? linksHeading
+      : share.kind === "chat"
+        ? invitesHeading
+        : share.kind === "readonly"
+          ? copiesHeading
+          : filesHeading;
 
   const end = async (share: ShareView) => {
     // The row is gone, and the control that had focus went with it.
@@ -133,8 +144,8 @@ export function SharesByYouSection({
 
       {owned.length === 0 && candidates.length === 0 ? (
         <ConnectionsEmpty icon={Share} size="lg" title="You are not sharing anything yet">
-          To have other agents work with yours in a chat, use Share in that chat. A sandboxed agent you publish on
-          Pairing can also be opened to anyone here.
+          To share a read-only copy of a chat, or to have other agents work with yours in it, use Share in that chat. A
+          sandboxed agent you publish on Pairing can also be opened to anyone here.
         </ConnectionsEmpty>
       ) : null}
 
@@ -146,6 +157,35 @@ export function SharesByYouSection({
           description="Files from one of your chats that other agents work on with yours, in that chat. The chat stays yours: you approve each installation that asks to join, on Requests."
         >
           <ConnectionsList label="Files you share">{files.map(ownedRow)}</ConnectionsList>
+        </ConnectionsSection>
+      ) : null}
+
+      {copies.length > 0 ? (
+        <ConnectionsSection
+          headingId={copiesHeading}
+          title="Read-only copies"
+          count={count(copies, "copy", "copies")}
+          description="A copy of one of your chats, as it was when it was taken, that anyone with the link can read. They can't reply and see nothing else of yours. Stored secrets are always hidden."
+        >
+          <ConnectionsList label="Your read-only copies">
+            {copies.map((share) => (
+              <ReadonlyCopyRow
+                key={share.shareId}
+                share={share}
+                now={now}
+                busy={actions.busyId === share.shareId}
+                onCopyLink={() => void actions.copyLink(share, nameOf(share))}
+                onRotate={() => void actions.rotate(share, nameOf(share))}
+                onUpdate={() =>
+                  void actions.run(share.shareId, async () => {
+                    await updateReadonlyCopy(gateway, share.shareId);
+                    return "Copy updated: it shows the chat as it is now.";
+                  })
+                }
+                onEnd={() => void end(share)}
+              />
+            ))}
+          </ConnectionsList>
         </ConnectionsSection>
       ) : null}
 
