@@ -278,7 +278,10 @@ describe("A Copy keeps its snapshot until Update copy", () => {
     const copy = await made();
     say("assistant", "Said after it was copied.");
     const changed = await updateReadonlyShare(PERSON, { shareId: copy.id, includeToolDetails: true }, tick(), deps);
-    expect(changed).toMatchObject({ ok: true, view: { readonlyCopy: { includeToolDetails: true, pendingUpdate: true } } });
+    expect(changed).toMatchObject({
+      ok: true,
+      view: { readonlyCopy: { includeToolDetails: true, pendingUpdate: true } },
+    });
     let body = await page(copy.path);
     expect(body).not.toContain("tool output shown only once applied");
     expect(body).not.toContain("Said after it was copied.");
@@ -288,7 +291,10 @@ describe("A Copy keeps its snapshot until Update copy", () => {
     // The operator's name and the files wait the same way.
     for (const change of [{ operatorLabel: "operator" as const }, { includeFiles: true }]) {
       const waiting = await updateReadonlyShare(PERSON, { shareId: copy.id, ...change }, tick(), deps);
-      expect(waiting, JSON.stringify(change)).toMatchObject({ ok: true, view: { readonlyCopy: { pendingUpdate: true } } });
+      expect(waiting, JSON.stringify(change)).toMatchObject({
+        ok: true,
+        view: { readonlyCopy: { pendingUpdate: true } },
+      });
     }
     await updateReadonlyShare(PERSON, { shareId: copy.id, includeToolDetails: true }, tick(), deps);
     body = await page(copy.path);

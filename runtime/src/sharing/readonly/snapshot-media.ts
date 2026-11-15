@@ -173,7 +173,9 @@ type Settled = { bytes: Buffer; mimeType: string };
 
 /** Text is masked whole or not copied: a mask cut short would publish the rest. */
 function maskedText(bytes: Buffer, mask: (text: string) => string, mimeType: string): Settled | null {
-  return bytes.length > TEXT_MASK_MAX_BYTES ? null : { bytes: Buffer.from(mask(bytes.toString("utf8")), "utf8"), mimeType };
+  return bytes.length > TEXT_MASK_MAX_BYTES
+    ? null
+    : { bytes: Buffer.from(mask(bytes.toString("utf8")), "utf8"), mimeType };
 }
 
 /** What a file is to the page, from its bytes: an image to show, a PDF or other download, or text (masked). */

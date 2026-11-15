@@ -36,7 +36,9 @@ function samePicks(a: ReadonlyContentSettings["files"], b: ReadonlyContentSettin
   if (a === null || b === null) {
     return a === b;
   }
-  return a.length === b.length && a.every((pick, i) => pick.workspaceId === b[i]?.workspaceId && pick.path === b[i]?.path);
+  return (
+    a.length === b.length && a.every((pick, i) => pick.workspaceId === b[i]?.workspaceId && pick.path === b[i]?.path)
+  );
 }
 
 /** Whether two sets of settings make the same copy of the same chat. With files off, the picks are not read. */
