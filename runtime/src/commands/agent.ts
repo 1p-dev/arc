@@ -16,7 +16,7 @@ import {
   inputFromHarnessManager,
   teamChatFromHarnessManager,
 } from "../acp/harness-manager.js";
-import { buildHarnessSystemNoticeText, isVoiceSystemEntry } from "../acp/harness-system-notice.js";
+import { buildHarnessSystemNoticeText, harnessSystemEntryRefusal } from "../acp/harness-system-notice.js";
 import { resolveAcpAgentPolicyError, resolveAcpDispatchPolicyError } from "../acp/policy.js";
 import { AcpRuntimeError, toAcpRuntimeError } from "../acp/runtime/errors.js";
 import { resolveAcpSessionCwd } from "../acp/runtime/session-identifiers.js";
@@ -171,6 +171,7 @@ import {
   assertPassthroughSessionGenerationIdentity,
   establishPassthroughSessionGenerationIdentity,
 } from "../gateway/passthrough-session-identity.js";
+import { isSessionHalted } from "../gateway/session-lifecycle-state.js";
 import { canonicalSessionKeyForBroadcast } from "../gateway/session-utils.lookup.js";
 import { appendModelFitRefusalSystemEntry } from "../gateway/system-entry.js";
 import {
@@ -440,6 +441,8 @@ function createAcpTurnTranscriptWriter(
   let writeFailed = false;
   let wroteAny = false;
   let wroteUserTurn = false;
+  /** A system turn's rows, written once the harness has the prompt, so a turn that never reached it is delivered again. */
+  let pendingSystemRows: Array<Record<string, unknown>> = [];
   let chain: Promise<void> = Promise.resolve();
   const guardOpts = {
     agentId: params.sessionAgentId,
@@ -490,6 +493,15 @@ function createAcpTurnTranscriptWriter(
     emit: (event) => emitAgentEvent({ runId: params.runId, stream: event.stream, data: event.data }),
     now: () => Date.now(),
   });
+  const writeSystemRows = () => {
+    for (const row of pendingSystemRows) {
+      writer.begin(row);
+    }
+    if (pendingSystemRows.length > 0) {
+      wroteUserTurn = true;
+    }
+    pendingSystemRows = [];
+  };
   return {
     get sessionEntry() {
       return opened?.sessionEntry ?? params.sessionEntry;
@@ -522,7 +534,7 @@ function createAcpTurnTranscriptWriter(
       if (params.systemEntries) {
         // Each entry is keyed by its own idempotency key, as an embedded run
         // writes it, so the queue's delivery proof finds it and a redelivery
-        // writes it no second time.
+        // writes it no second time. Held until the harness answers (below).
         const written = new Set(
           opened.sessionManager
             .getEntries()
@@ -530,13 +542,9 @@ function createAcpTurnTranscriptWriter(
               entry.type === "message" ? (entry.message as { idempotencyKey?: unknown }).idempotencyKey : undefined,
             ),
         );
-        for (const entry of params.systemEntries) {
-          if (!written.has(entry.idempotencyKey)) {
-            writer.begin(buildSystemEntryMessage(entry) as unknown as Record<string, unknown>);
-          }
-        }
-        await chain;
-        wroteUserTurn = true;
+        pendingSystemRows = params.systemEntries
+          .filter((entry) => !written.has(entry.idempotencyKey))
+          .map((entry) => buildSystemEntryMessage(entry) as unknown as Record<string, unknown>);
         return;
       }
       if (params.userText) {
@@ -545,9 +553,20 @@ function createAcpTurnTranscriptWriter(
         wroteUserTurn = wroteAny;
       }
     },
-    onEvent: (event: Parameters<typeof writer.onEvent>[0]) => writer.onEvent(event),
-    /** The turn gave the session back: write what is left, and wait for every row. */
-    async settle(settleParams: { interrupted: boolean }): Promise<void> {
+    onEvent: (event: Parameters<typeof writer.onEvent>[0]) => {
+      writeSystemRows();
+      writer.onEvent(event);
+    },
+    /**
+     * The turn gave the session back: write what is left, and wait for every
+     * row. A system turn that failed before the harness said anything leaves
+     * its rows unwritten, so the queue delivers it again rather than finding
+     * it done.
+     */
+    async settle(settleParams: { interrupted: boolean; failed?: boolean }): Promise<void> {
+      if (!settleParams.failed) {
+        writeSystemRows();
+      }
       writer.finish(settleParams);
       await chain;
       if (opened && wroteAny && !params.teamChat) {
@@ -1477,9 +1496,23 @@ async function agentCommandInternalAdmitted(
       // system row it is (`acp/harness-system-notice.ts`). Live voice is not:
       // a harness has no voice.
       const systemEntries = opts.inputSystemEntries ?? (opts.inputSystemEntry ? [opts.inputSystemEntry] : undefined);
-      if (systemEntries?.some(isVoiceSystemEntry)) {
-        throw new Error("Live voice cannot start in an ACP coding session. Open a regular agent chat and try again.");
+      const systemEntryRefusal = systemEntries ? harnessSystemEntryRefusal(systemEntries) : undefined;
+      if (systemEntryRefusal) {
+        throw new Error(systemEntryRefusal);
       }
+      // A harness its manager halted takes no notice until the manager's next
+      // message lifts the halt: an embedded agent reads the stop in its own
+      // history, a harness never sees it, so a lock or a timer would set it
+      // working again. Asked when the turn takes the session, since a notice
+      // may have waited behind the turn the halt cut.
+      let skippedWhileHalted = false;
+      const skipNoticeWhileHalted = () => {
+        skippedWhileHalted = isSessionHalted(sessionKey);
+        if (skippedWhileHalted) {
+          log.info(`evt=harness-notice-skipped reason=halted session=${sessionKey}`);
+        }
+        return skippedWhileHalted;
+      };
       const startedAt = Date.now();
       registerAgentRunContext(runId, {
         sessionKey,
@@ -1581,6 +1614,7 @@ async function agentCommandInternalAdmitted(
           mode: systemEntries ? "steer" : "prompt",
           requestId: runId,
           signal: opts.abortSignal,
+          ...(systemEntries ? { skipTurn: skipNoticeWhileHalted } : {}),
           onEvent: (event) => {
             if (event.type === "done") {
               stopReason = event.stopReason;
@@ -1598,6 +1632,7 @@ async function agentCommandInternalAdmitted(
             }
             return turnTranscript.settle({
               interrupted: failed || cancelled || stopReason === "cancelled",
+              failed,
             });
           },
         });
@@ -1612,6 +1647,7 @@ async function agentCommandInternalAdmitted(
         if (
           stopReason !== "cancelled" &&
           !turnCancelled &&
+          !skippedWhileHalted &&
           opts.abortSignal?.aborted !== true &&
           !isToolsLoadContinuationInputProvenance(opts.inputProvenance) &&
           !turnTranscript.hasOutput()

@@ -856,6 +856,9 @@ export class AcpSessionManager {
     await this.withSessionActor(
       sessionKey,
       async () => {
+        if (input.skipTurn?.()) {
+          return;
+        }
         await runTurnHook(sessionKey, "start", () => input.onTurnStart?.());
         let failed = true;
         const cancelState = { cancelled: false };

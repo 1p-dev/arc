@@ -124,6 +124,7 @@ export async function freeTrashedChatLabels(sessionKeys: readonly string[]): Pro
       }
       const kept = movedLabel(label, sessionKey, entry.sessionId);
       if (SessionStore.isLabelTaken(storePath, kept, sessionKey)) {
+        log.info(`evt=trash-label-kept reason=suffix-taken session=${sessionKey}`);
         return undefined;
       }
       return { ...entry, label: kept, trashedLabel: label };

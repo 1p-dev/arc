@@ -1613,6 +1613,57 @@ describe("AcpSessionManager", () => {
     expect(runtimeState.cancel).not.toHaveBeenCalled();
   });
 
+  it("asks skipTurn when a waiting turn takes the session, and runs nothing for it when it says skip", async () => {
+    // A notice that waited behind a turn its manager's halt cut must see the halt.
+    const runtimeState = createRuntime();
+    hoisted.requireAcpRuntimeBackendMock.mockReturnValue({ id: "acpx", runtime: runtimeState.runtime });
+    hoisted.readAcpSessionEntryMock.mockReturnValue({
+      sessionKey: "agent:codex:acp:session-1",
+      storeSessionKey: "agent:codex:acp:session-1",
+      acp: readySessionMeta(),
+    });
+    let firstEntered = false;
+    let releaseFirst: () => void = () => {};
+    runtimeState.runTurn.mockImplementation(async function* (input: { text?: string }) {
+      if (input.text === "long task") {
+        firstEntered = true;
+        await new Promise<void>((resolve) => {
+          releaseFirst = resolve;
+        });
+      }
+      yield { type: "done" as const };
+    });
+
+    const manager = new AcpSessionManager();
+    const first = manager.runTurn({
+      cfg: baseCfg,
+      sessionKey: "agent:codex:acp:session-1",
+      text: "long task",
+      mode: "prompt",
+      requestId: "run-1",
+    });
+    await vi.waitFor(() => expect(firstEntered).toBe(true));
+    let halted = false;
+    const hooks: string[] = [];
+    const notice = manager.runTurn({
+      cfg: baseCfg,
+      sessionKey: "agent:codex:acp:session-1",
+      text: "You now hold the lock",
+      mode: "steer",
+      requestId: "run-2",
+      skipTurn: () => halted,
+      onTurnStart: () => void hooks.push("start"),
+      onTurnSettled: () => void hooks.push("settled"),
+    });
+    await sleep(10);
+    // Asked when it takes the session, not when it was queued.
+    halted = true;
+    releaseFirst();
+    await Promise.all([first, notice]);
+    expect(runtimeState.runTurn).toHaveBeenCalledTimes(1);
+    expect(hooks).toEqual([]);
+  });
+
   it("leaves a one-shot session's running task to finish, since a one-shot session does not resume", async () => {
     const runtimeState = createRuntime();
     hoisted.requireAcpRuntimeBackendMock.mockReturnValue({ id: "acpx", runtime: runtimeState.runtime });

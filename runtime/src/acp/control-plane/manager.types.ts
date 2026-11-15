@@ -77,6 +77,13 @@ export type AcpRunTurnInput = {
    */
   onTurnStart?: () => Promise<void> | void;
   onTurnSettled?: (outcome: { failed: boolean; cancelled: boolean }) => Promise<void> | void;
+  /**
+   * Asked when the turn takes the session, before `onTurnStart`: true leaves
+   * the turn unrun, with no hook called. For a check that must see the
+   * session as it is once any turn ahead has ended (a halt that turn's stop
+   * set), not as it was when the turn was queued.
+   */
+  skipTurn?: () => boolean;
 };
 
 export type AcpCloseSessionInput = {

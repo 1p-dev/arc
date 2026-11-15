@@ -87,7 +87,7 @@ function mockConfigWithAcpOverrides(
   loadConfigSpy.mockReturnValue(cfg);
 }
 
-function writeAcpSessionStore(storePath: string, agent = "codex") {
+function writeAcpSessionStore(storePath: string, agent = "codex", extra: Record<string, unknown> = {}) {
   const sessionKey = `agent:${agent}:acp:test`;
   fs.mkdirSync(path.dirname(storePath), { recursive: true });
   fs.writeFileSync(
@@ -97,6 +97,7 @@ function writeAcpSessionStore(storePath: string, agent = "codex") {
         [sessionKey]: {
           sessionId: "acp-session-1",
           updatedAt: Date.now(),
+          ...extra,
           acp: {
             backend: "acpx",
             agent,
@@ -145,9 +146,13 @@ function mockAcpManager(params: {
     // holds the session, and a turn that throws settles as failed.
     runTurn: async (input: unknown) => {
       const hooks = input as {
+        skipTurn?: () => boolean;
         onTurnStart?: () => Promise<void> | void;
         onTurnSettled?: (outcome: { failed: boolean; cancelled: boolean }) => Promise<void> | void;
       };
+      if (hooks.skipTurn?.()) {
+        return;
+      }
       await hooks.onTurnStart?.();
       let failed = true;
       try {
@@ -531,7 +536,7 @@ describe("agentCommand ACP runtime routing", () => {
       );
 
       expect(runTurn).toHaveBeenCalledWith(expect.objectContaining({ mode: "steer" }));
-      const prompt = (runTurn.mock.calls[0]?.[0] as { text: string }).text;
+      const prompt = String((runTurn.mock.calls[0]?.[0] as { text?: string } | undefined)?.text);
       expect(prompt).toContain(`[System notice from Player One (lock). Not the operator, and not your manager.]\n\n${notice}`);
 
       const persistedStore = loadSessionStore(storePath, "test") as Record<string, { sessionFile?: string }>;
@@ -548,6 +553,71 @@ describe("agentCommand ACP runtime routing", () => {
         role: "assistant",
         content: [{ type: "text", text: "Got it; running the tests now." }],
       });
+    });
+  });
+
+  it("leaves a system notice's row unwritten when the harness never took the prompt, so the queue delivers it again", async () => {
+    await withAcpSessionEnvInfo(async ({ storePath }) => {
+      mockAcpManager({
+        runTurn: async () => {
+          throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", "harness did not start");
+        },
+      });
+      await expect(
+        agentCommand(
+          {
+            message: "Your lock timed out.",
+            sessionKey: "agent:codex:acp:test",
+            inputSystemEntry: { type: "lock", text: "Your lock timed out.", idempotencyKey: "lock:claim-2:expired" },
+            deliver: false,
+          },
+          runtime,
+        ),
+      ).rejects.toMatchObject({ code: "ACP_SESSION_INIT_FAILED" });
+      const persistedStore = loadSessionStore(storePath, "test") as Record<string, { sessionFile?: string }>;
+      expect(
+        readSessionMessages("acp-session-1", storePath, persistedStore["agent:codex:acp:test"]?.sessionFile),
+      ).toEqual([]);
+    });
+  });
+
+  it("refuses a passive notice, since a harness runs every turn with all its tools", async () => {
+    await withAcpSessionEnv(async () => {
+      const runTurn = vi.fn(async (_params: unknown) => {});
+      mockAcpManager({ runTurn: (input: unknown) => runTurn(input) });
+      await expect(
+        agentCommand(
+          {
+            message: "A store alert.",
+            sessionKey: "agent:codex:acp:test",
+            inputSystemEntry: { type: "system-notice", text: "A store alert.", idempotencyKey: "notice:1" },
+            deliver: false,
+          },
+          runtime,
+        ),
+      ).rejects.toThrow('A coding harness takes no "system-notice" entry');
+      expect(runTurn).not.toHaveBeenCalled();
+    });
+  });
+
+  it("gives a halted harness no notice: its manager's next message lifts the halt first", async () => {
+    await withTempHome(async (home) => {
+      const storePath = path.join(home, "sessions.json");
+      writeAcpSessionStore(storePath, "codex", { haltedAt: Date.now(), haltedBy: "agent:main:main" });
+      mockConfig(home, storePath);
+      const runTurn = vi.fn(async (_params: unknown) => {});
+      mockAcpManager({ runTurn: (input: unknown) => runTurn(input) });
+
+      await agentCommand(
+        {
+          message: "You now hold the lock.",
+          sessionKey: "agent:codex:acp:test",
+          inputSystemEntry: { type: "lock", text: "You now hold the lock.", idempotencyKey: "lock:claim-3:granted" },
+          deliver: false,
+        },
+        runtime,
+      );
+      expect(runTurn).not.toHaveBeenCalled();
     });
   });
 
