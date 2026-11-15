@@ -1,4 +1,5 @@
-/** One source for each Memory Space the caller may search, served by that space's provider. */
+/** One source for each memory the caller may search, served by its provider: a
+ *  Memory Space on the instance, or a memory connected from a memory account. */
 
 import type { SourceKind } from "../types.js";
 import { foldSearchSource, isMemorySpaceSource } from "./fold-source.js";

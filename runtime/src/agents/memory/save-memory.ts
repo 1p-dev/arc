@@ -151,12 +151,28 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
           // project/global policy storage is temporarily unavailable.
           policies = undefined;
         }
-        const routeOf = (spaces: readonly MemorySystemRow[]) =>
-          saveRoute({ agentId }, { spaces, policies, systemOf: () => INSTANCE_SAVE_SYSTEM });
+        // Memories connected from a memory account (Fold, a Fold Community
+        // server) that this project may update, each under its provider's own
+        // save system. Never a reason to fail the tool: without them the route
+        // is the Memory Spaces' alone.
+        const memories = await import("../../memory-providers/accounts/memories.js")
+          .then(({ connectedSaveMemories }) => connectedSaveMemories(agentId, projectId))
+          .catch(() => []);
+        const routeOf = (spaces: readonly MemorySystemRow[], withMemories = true) =>
+          saveRoute(
+            { agentId },
+            { spaces, policies, systemOf: () => INSTANCE_SAVE_SYSTEM, memories: withMemories ? memories : [] },
+          );
         const guideContext = { agentId, sessionId: context.sessionId, refresh: refreshGuide };
 
         // ---- One Space's guide (no write) ----------------------------------
         if (targetSlug) {
+          const memory = memories.find((entry) => entry.space === targetSlug);
+          if (memory) {
+            // A memory kept by a provider is saved to with that provider's own
+            // skill and tools; this tool only says which.
+            return [`# ${memory.description}`, "", `System: ${memory.system.name}. ${memory.system.how}`].join("\n");
+          }
           const row = getMemorySystem(targetSlug);
           if (!row) {
             const writable = routeOf(listMemorySystems()).locations;
@@ -171,7 +187,7 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
           // This is write guidance, so read-only `use` must not reveal a path
           // the caller is then instructed to mutate. The file boundary repeats
           // the same Memory-aware check; this guard keeps routing honest too.
-          const location = routeOf([row]).locations[0];
+          const location = routeOf([row], false).locations[0];
           if (!location) {
             return err(
               "write_access_denied",
@@ -188,8 +204,9 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
         const spaces = listMemorySystems();
         const route = routeOf(spaces);
         const rowOf = new Map(spaces.map((row) => [row.slug, row]));
+        // A connected memory has no Workspace target: its provider's tools write it.
         const resolveTargets = () =>
-          resolveMemoryWorkspaceTargets(route.locations.map((location) => rowOf.get(location.space)!));
+          resolveMemoryWorkspaceTargets(route.locations.flatMap((location) => rowOf.get(location.space) ?? []));
 
         // ---- Where to save (no write) --------------------------------------
         if (!lessonRaw) {
@@ -207,7 +224,8 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
           const [only] = route.locations;
           if (
             route.locations.length === 1 &&
-            resolved[0].target &&
+            rowOf.has(only.space) &&
+            resolved[0]?.target &&
             !only.via.some((reason) => reason.kind === "inherited")
           ) {
             console.log(`[memory-systems] save_memory agent=${agentId} guide_for=${only.space} (sole writable)`);

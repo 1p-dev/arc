@@ -17,7 +17,7 @@ import {
   type MemorySystemScopePolicy,
 } from "../knowledge/memory-system-access.js";
 import type { MemorySystemRow } from "../knowledge/memory-systems.js";
-import type { RouteFacts, SaveCaller, SaveLocation, SaveReason, SaveRoute, SaveSystem } from "./types.js";
+import type { RouteFacts, RouteMemory, SaveCaller, SaveLocation, SaveReason, SaveRoute, SaveSystem } from "./types.js";
 
 type Policies = ReadonlyMap<string, MemorySystemScopePolicy> | undefined;
 
@@ -163,12 +163,30 @@ function locate(
   };
 }
 
+/** A connected memory as a location: the project's own, or one every project reads, as a Memory Space would be. */
+function locateMemory(memory: RouteMemory): { location: SaveLocation; system: SaveSystem; priority: number } {
+  const reason: SaveReason = memory.everyProject ? { kind: "global" } : { kind: "project" };
+  return {
+    location: {
+      space: memory.space,
+      description: memory.description,
+      when: whenOf(reason),
+      system: memory.system.id,
+      audience: "internal",
+      via: [reason],
+    },
+    system: memory.system,
+    priority: memory.everyProject ? 3 : 0,
+  };
+}
+
 export function saveRoute(caller: SaveCaller, facts: RouteFacts): SaveRoute {
-  const located = facts.spaces
-    .flatMap((row) => locate(caller, row, facts) ?? [])
-    .toSorted(
-      (left, right) => left.priority - right.priority || left.location.space.localeCompare(right.location.space),
-    );
+  const located = [
+    ...facts.spaces.flatMap((row) => locate(caller, row, facts) ?? []),
+    ...(facts.memories ?? []).map(locateMemory),
+  ].toSorted(
+    (left, right) => left.priority - right.priority || left.location.space.localeCompare(right.location.space),
+  );
   const systems = new Map<string, SaveSystem>();
   for (const { system } of located) {
     if (!systems.has(system.id)) {

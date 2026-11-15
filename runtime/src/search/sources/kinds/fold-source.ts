@@ -6,14 +6,20 @@
  */
 
 import type { ContextSource } from "../../../context-sources/service.js";
+import { memoryConnectionOf } from "../../../memory-providers/accounts/connection.js";
 import { providerFor } from "../../../memory-providers/registry.js";
 import { foldSourceSlug, searchFoldSource } from "../../context-search-providers.js";
 import { DEFAULT_FOLD_TIMEOUT_MS } from "../../context-search-shared.js";
 import type { SearchCaller, SearchSource } from "../types.js";
 
-/** Whether this Fold source indexes a Memory Space rather than a Fold project. */
+/** Whether this Fold source is a memory: a Memory Space on the instance, or a
+ *  memory connected from a memory account (a fold space, a project on a Fold
+ *  Community server), rather than a Fold project. */
 export function isMemorySpaceSource(caller: SearchCaller, source: ContextSource): boolean {
-  return caller.resourceSnapshot.memoryProvenanceByFoldSlug.has(foldSourceSlug(source));
+  return (
+    caller.resourceSnapshot.memoryProvenanceByFoldSlug.has(foldSourceSlug(source)) ||
+    memoryConnectionOf(source.config) !== null
+  );
 }
 
 export function foldSearchSource(caller: SearchCaller, source: ContextSource): SearchSource {

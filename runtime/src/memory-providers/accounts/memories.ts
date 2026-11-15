@@ -11,9 +11,10 @@
 import { listSources, type ContextSource } from "../../context-sources/service.js";
 import { listFoldSourceProjectLinks, setFoldSourceMemoryConnection } from "../../context-sources/store.js";
 import { FoldSourcesError } from "../../knowledge/fold-sources/types.js";
+import type { RouteMemory } from "../../memory-save/types.js";
 import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import { memoryProvider, providerFor } from "../registry.js";
-import type { MemoryAccountFacts } from "../types.js";
+import type { MemoryAccountFacts, MemoryProviderId } from "../types.js";
 import { isMemoryConnectionAccess, memoryConnectionOf, type MemoryConnection } from "./connection.js";
 import { requireStoredMemoryAccount } from "./service.js";
 import type { MemoryAccountPlace } from "./store.js";
@@ -41,7 +42,7 @@ export type ConnectedMemoryView = MemoryAccountFacts & {
   /** The space's id at the provider. */
   space: string;
   account: { id: string; name: string; place: MemoryAccountPlace; stepOpen: boolean };
-  provider: string;
+  provider: MemoryProviderId;
   providerName: string;
   host: string;
   projectIds: string[];
@@ -221,4 +222,40 @@ function requireConnectedMemory(sourceId: unknown): ConnectedMemoryView {
     throw new FoldSourcesError("memory_not_found", "That connected memory was not found.");
   }
   return memory;
+}
+
+/**
+ * The connected memories a save from this agent in this project may go to:
+ * connected as "Use and update" to the project or to every project, on an
+ * account used automatically (one set to "only when you pick it" is not
+ * offered), kept by a provider that declares how it takes saves, and never
+ * for a sandboxed agent. `save_memory`'s route orders them with the Memory
+ * Spaces and names each one's system once.
+ */
+export async function connectedSaveMemories(
+  agentId: string | undefined,
+  projectId: string | undefined,
+): Promise<RouteMemory[]> {
+  if (!agentId || !projectId) {
+    return [];
+  }
+  const { agentHasLocalResourcePrincipal } = await import("../../agents/policy/local-resource-principal.js");
+  if (!agentHasLocalResourcePrincipal(agentId)) {
+    return [];
+  }
+  return listConnectedMemories().flatMap((memory): RouteMemory[] => {
+    const save = memoryProvider(memory.provider).save;
+    const reaches = memory.everyProject || memory.projectIds.includes(projectId);
+    if (!save || !memory.takesSaves || memory.access !== "update" || memory.account.place !== "automatic" || !reaches) {
+      return [];
+    }
+    return [
+      {
+        space: memory.sourceId,
+        description: `${memory.name}, kept at ${memory.providerName}`,
+        system: save,
+        everyProject: memory.everyProject,
+      },
+    ];
+  });
 }

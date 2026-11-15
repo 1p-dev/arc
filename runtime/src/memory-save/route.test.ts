@@ -153,4 +153,32 @@ describe("the save route", () => {
       locations: [],
     });
   });
+
+  it("places a memory connected from an account as the project's own, or as one every project reads, under its provider's system", () => {
+    const route = saveRoute(
+      { agentId: AGENT },
+      {
+        spaces: SPACES,
+        policies: POLICIES,
+        systemOf: () => INSTANCE,
+        memories: [
+          {
+            space: "manual-fold:launch",
+            description: "Launch notes, kept at Fold",
+            system: ELSEWHERE,
+            everyProject: false,
+          },
+          { space: "manual-fold:brand", description: "Brand, kept at Fold", system: ELSEWHERE, everyProject: true },
+        ],
+      },
+    );
+    const order = route.locations.map((location) => location.space);
+    expect(order.slice(0, 2)).toEqual(["manual-fold:launch", "own-project"]);
+    expect(order.indexOf("manual-fold:brand")).toBeGreaterThan(order.indexOf("mine"));
+    expect(route.locations[0]).toMatchObject({
+      system: "elsewhere",
+      when: "This project's memory: what holds for this project",
+    });
+    expect(route.systems.map((system) => system.id)).toEqual(["elsewhere", "instance"]);
+  });
 });

@@ -58,4 +58,19 @@ export type RouteFacts = {
   policies?: ReadonlyMap<string, MemorySystemScopePolicy>;
   /** The system that keeps a space. */
   systemOf: (space: MemorySystemRow) => SaveSystem;
+  /** Memories connected from a memory account that the caller's project uses
+   *  as "Use and update" and whose provider takes saves; already filtered by
+   *  access, so the route only orders them. */
+  memories?: readonly RouteMemory[];
+};
+
+/** A memory connected from a memory account, as a place a save may go. */
+export type RouteMemory = {
+  /** What the agent names it by. */
+  space: string;
+  /** What it holds. */
+  description: string;
+  system: SaveSystem;
+  /** Connected to every project rather than to this one. */
+  everyProject: boolean;
 };
