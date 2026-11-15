@@ -91,18 +91,18 @@ async function askJudgement(
 export type LocateParams = { steps: readonly LocateStep[]; snapshot: string; page: LocatePage };
 
 /**
- * The most of the page's text a lone option is judged by: a page with one element to act on is small, and the
- * request must still fit one call.
+ * The most of a page's text a lone option is judged by: the text of a small page, where an element often sits
+ * with nothing around it. A larger page's options carry their own surroundings, as the benchmark ran them.
  */
 export const LOCATE_LONE_PAGE_MAX_CHARS = 4000;
 
 /**
- * The page a judgement request describes: with the page's text when every step it asks has a single option.
- * Jev weighs options against each other and against none, and a lone option has nothing else to be weighed by:
- * a bare lone button named as the agent asked got 0.30 against none (live, mai, 2026-11-15) and 0.31 to 0.37
- * on Jev 1.13 and 1.14 when probed, and 1.0 with the page's text, which still said none at 0.98 to 1.0 for an
- * element the page did not have or a button the phrase qualified away. Several options are left as they are:
- * with the page's text Jev chose the first of two identical buttons at 0.7 rather than decline.
+ * The page a judgement request describes: with the page's text when every step it asks has a single option and
+ * the page is small. Jev weighs options against each other and against none, and a lone option has nothing else
+ * to be weighed by: a bare lone button named as the agent asked got 0.30 against none (live, mai, 2026-11-15)
+ * and 0.31 to 0.37 on Jev 1.13 and 1.14 when probed, and 1.0 with the page's text, which still said none at 0.98
+ * to 1.0 for an element the page did not have or a button the phrase qualified away. Several options are left as
+ * they are: with the page's text Jev chose the first of two identical buttons at 0.7 rather than decline.
  */
 export function judgedPage(
   page: LocatePage,
@@ -110,9 +110,11 @@ export function judgedPage(
   pageText: (() => string) | undefined,
 ): LocatePage {
   const lone = optionsPerStep.length > 0 && optionsPerStep.every((options) => options.length === 1);
-  return lone && pageText && !page.content
-    ? { ...page, content: pageText().slice(0, LOCATE_LONE_PAGE_MAX_CHARS) }
-    : page;
+  if (!lone || !pageText || page.content) {
+    return page;
+  }
+  const text = pageText();
+  return text.length <= LOCATE_LONE_PAGE_MAX_CHARS ? { ...page, content: text } : page;
 }
 
 /**

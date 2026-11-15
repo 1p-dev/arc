@@ -749,8 +749,19 @@ export async function executeLocateAct(params: LocateActParams): Promise<AgentTo
           // stopped the click (live, mai, 2026-11-15). Only an element that has gone or changed is found again,
           // in the page as it is now; when nothing was pressed (the cover had gone by itself), the click is
           // simply made again.
-          if (!hasRef(step) && got.page && !stillShows(locatedSnapshot(), got.page.snapshot, decision.candidate.ref)) {
-            current = await locate(index, got.page);
+          const shown = locatedNow();
+          if (!hasRef(step) && got.page && !(shown && stillShows(shown, got.page, decision.candidate.ref))) {
+            try {
+              current = await locate(index, got.page);
+            } catch (error) {
+              // The press landed: said in the order it happened, after the click's failure, rather than lost.
+              const why = error instanceof Error ? error.message : String(error);
+              notes.push(
+                ...before.splice(0),
+                `The page could not be read after that (${why}), so it was not clicked again.`,
+              );
+              break;
+            }
             decision = current.outcome?.decisions[0];
           }
           // The overlay is gone: a cut-off after this compares against the page as it is now.

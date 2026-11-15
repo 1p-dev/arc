@@ -41,21 +41,28 @@ function surroundings(snapshot: string, ref: string): string | null {
   return found ? `${found.section}\n${found.after}\n${found.near}` : null;
 }
 
+type Page = { snapshot: string; url: string };
+
 /**
- * Whether `after` still shows the element `ref` named in `before`: the same ref on the same line, its role and
- * name (`refSignatures`). The managed browser keeps an element's ref while its role and name hold, but the
- * Sidekick extension can number refs anew, so where `after` has several elements on that line, the element's
- * surroundings must be unchanged too, or the ref may now name a look-alike.
+ * Whether `after` still shows the element `ref` named in `before`: the same address, and the same ref on the same
+ * line, its role and name (`refSignatures`). The managed browser keeps an element's ref while its role and name
+ * hold, but the Sidekick extension can number refs anew, so where either page has several elements on that line,
+ * the element's surroundings must be unchanged too, or the ref may now name a look-alike.
  */
-export function stillShows(before: string, after: string, ref: string): boolean {
-  const was = refSignatures(before).get(ref);
-  const now = refSignatures(after);
-  if (!was || now.get(ref) !== was) {
+export function stillShows(before: Page, after: Page, ref: string): boolean {
+  if (before.url !== after.url) {
     return false;
   }
-  if ([...now.values()].filter((line) => line === was).length === 1) {
+  const was = refSignatures(before.snapshot);
+  const now = refSignatures(after.snapshot);
+  const line = was.get(ref);
+  if (!line || now.get(ref) !== line) {
+    return false;
+  }
+  const alike = (lines: Map<string, string>) => [...lines.values()].filter((entry) => entry === line).length;
+  if (alike(was) === 1 && alike(now) === 1) {
     return true;
   }
-  const around = surroundings(before, ref);
-  return around !== null && around === surroundings(after, ref);
+  const around = surroundings(before.snapshot, ref);
+  return around !== null && around === surroundings(after.snapshot, ref);
 }

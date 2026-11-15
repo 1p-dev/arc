@@ -208,6 +208,17 @@ describe("locateSteps", () => {
       expect(outcome.decisions[0]).toMatchObject({ kind: "act", candidate: { ref: "e2" }, via: "judgement" });
     });
 
+    it("leaves a large page's text out, whose options carry their own surroundings", async () => {
+      doubles.choice = judgement;
+      doubles.judge.mockResolvedValue(answer("e4", 0.95));
+      await locateSteps(CTX, {
+        steps: [{ kind: "type", find: "the gift message box" }],
+        snapshot: `${LONE}\n- paragraph [ref=e5]: ${"A long article. ".repeat(400)}`,
+        page: { url: "https://shop.example/lamp" },
+      });
+      expect(doubles.judge.mock.calls[0]?.[0]?.state).not.toHaveProperty("content");
+    });
+
     it("leaves the page's text out when a step has several options, so a find that fits two stays a question between them", async () => {
       doubles.choice = judgement;
       doubles.judge.mockResolvedValue(answer("e23", 0.9));
