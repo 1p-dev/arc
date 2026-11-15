@@ -263,7 +263,7 @@ export function AccountStatusDetail({
       <div className="border-t border-border">
         {chip.provider ? (
           <ProviderUsagePanel provider={chip.provider} />
-        ) : chip.family === "Ollama" || chip.family === "Grok" ? (
+        ) : chip.countsTokens ? (
           <TokenUsagePanel name={chip.family} tokenUsage={chip.tokenUsage} />
         ) : (
           <p className="px-4 py-3 text-[13px] text-muted-foreground">Usage information is not available yet.</p>

@@ -447,6 +447,37 @@ describe("consolidated header status", () => {
     expect(buildHeaderStatusTabs([grok!])[0]?.label).toBe("ada@example.com");
   });
 
+  it("turns the Grok tile into each xAI sign-in's meter once it has a usage reading, leaving the API key no tile", () => {
+    const accounts: ProviderAccountsMap = {
+      byProvider: {},
+      byProfile: {
+        "xai:default": { provider: "xai", profileSource: "oauth", email: "ada@example.com", fetchedAt: 0 },
+        "xai:api-key": { provider: "xai", profileSource: "api_key", fetchedAt: 0 },
+      },
+      providerIds: ["xai"],
+    };
+    const busy = { hour: z(), day: { totalTokens: 31_000, sessionCount: 2 }, week: z() };
+
+    // Before the first reading: the one token-count tile, as before.
+    const [counted] = buildHeaderChips({ providers: [], accounts, ollamaTokens: null, grokTokens: busy });
+    expect(counted).toMatchObject({ family: "Grok", countsTokens: true });
+    expect(tileValueText(headerChipTileState(counted!, null))).toBe("31k tokens");
+
+    const snapshot: ProviderUsageSnapshot = {
+      provider: "xai",
+      displayName: "xAI",
+      profileId: "xai:default",
+      windows: [{ label: "Week", usedPercent: 64, resetAt: Date.now() + 86_400_000 }],
+    };
+    const chips = buildHeaderChips({ providers: [snapshot], accounts, ollamaTokens: null, grokTokens: busy });
+    expect(chips).toHaveLength(1);
+    const [meter] = chips;
+    expect(meter).toMatchObject({ family: "Grok", profileId: "xai:default", provider: snapshot, max: 64 });
+    expect(meter?.countsTokens).toBeUndefined();
+    expect(headerChipTileState(meter!, null)).toEqual({ kind: "meter", percent: 64, label: "Week" });
+    expect(buildHeaderStatusTabs([meter!])[0]?.label).toBe("ada@example.com");
+  });
+
   // What a tile says (2026-11-14, Frank: "a proper redesign of this"): one state in words per account, never the
   // slash-joined figures ("4/56/22") or the "·" the tiles used to carry.
   const cooldown = (until: number) => ({ profileId: "anthropic:default", provider: "anthropic", label: "default", until, reason: "rate-limit" });

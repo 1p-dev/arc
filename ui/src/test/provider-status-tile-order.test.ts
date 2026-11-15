@@ -12,8 +12,8 @@ import {
 } from "@/components/shell/provider-status/tile-order";
 import type { HeaderTileState } from "@/components/shell/provider-status/tile-state";
 
-function chip(key: string, family: HeaderChip["family"]): HeaderChip {
-  return { key, family, provider: null, percents: [], max: 0, tokenUsage: null, account: null };
+function chip(key: string, family: HeaderChip["family"], countsTokens?: true): HeaderChip {
+  return { key, family, provider: null, percents: [], max: 0, tokenUsage: null, account: null, ...(countsTokens ? { countsTokens } : {}) };
 }
 
 const FUTURE = Date.now() + 60_000;
@@ -42,13 +42,13 @@ describe("which tiles count as active", () => {
 });
 
 describe("which providers supply usage", () => {
-  it("is every family read from a usage snapshot, and neither Ollama nor Grok", () => {
-    for (const family of ["Claude", "ChatGPT", "Kimi Code", "Kimi API"] as const) {
+  it("is every family read from a usage snapshot, never Ollama, and Grok only as an xAI sign-in's meter", () => {
+    for (const family of ["Claude", "ChatGPT", "Kimi Code", "Kimi API", "Grok"] as const) {
       expect(headerChipSuppliesUsage({ family }), family).toBe(true);
     }
-    for (const family of ["Ollama", "Grok"] as const) {
-      expect(headerChipSuppliesUsage({ family }), family).toBe(false);
-    }
+    expect(headerChipSuppliesUsage({ family: "Ollama" })).toBe(false);
+    // Grok's token-count tile (an API key, or a sign-in not read yet) counts tokens, not usage.
+    expect(headerChipSuppliesUsage({ family: "Grok", countsTokens: true })).toBe(false);
   });
 });
 
@@ -56,9 +56,9 @@ describe("orderChipsActiveFirst", () => {
   // The usual order, as the operator set it: providers, then each provider's accounts.
   const usual = [
     chip("sent", "Claude"), // paused, back in 2d 20h
-    chip("grok", "Grok"), // tokens today
+    chip("grok", "Grok", true), // tokens today
     chip("d3", "Claude"), // 85%
-    chip("ollama", "Ollama"), // idle
+    chip("ollama", "Ollama", true), // idle
     chip("me", "Claude"), // idle
     chip("chatgpt", "ChatGPT"), // 31%
     chip("fresh", "Claude"), // not read yet: a provider that supplies usage, whatever is showing

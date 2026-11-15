@@ -1,6 +1,7 @@
 /**
  * The meters in the provider panel's detail: the shared `UsageBar` for each limit, the extra usage and the balance,
- * or, for a provider counted from the local session index (Ollama, Grok), its tokens over three windows.
+ * or, for a provider counted from the local session index (Ollama, or xAI before a sign-in's usage is read), its
+ * tokens over three windows.
  */
 import type { ProviderUsageSnapshot } from "@/gateway/jobsApi";
 import { formatProviderUsageBalance, providerUsageAccountIssue } from "@/gateway/providerUsage";
@@ -42,7 +43,7 @@ export function TokenUsagePanel({ name, tokenUsage }: { name: string; tokenUsage
         </div>
       ))}
       <p className="border-t border-border pt-2 text-xs text-muted-foreground">
-        Counted from the local session index. {name} does not report usage limits as Claude and ChatGPT do.
+        Counted from the local session index, because {name} reports no usage limits here.
       </p>
     </div>
   );

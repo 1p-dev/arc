@@ -87,16 +87,18 @@ const CHIP_PROVIDER_IDS: Partial<Record<HeaderProviderFamily, string[]>> = {
   ChatGPT: ["openai-codex", "openai"],
   "Kimi Code": ["kimi", "kimi-code", "kimi-coding"],
   "Kimi API": ["moonshot"],
+  // An xAI sign-in reports its usage; an xAI API key does not (see buildHeaderChips).
+  Grok: ["xai"],
 };
 
 /**
  * Does this tile's provider supply usage: a usage reader in the runtime (`UsageProviderId`,
  * runtime/src/infra/provider-usage.types.ts) reporting its limits or balance? True for every family above, whose tiles
- * read a usage snapshot, whether or not a figure has arrived yet. False for Ollama and Grok: neither has a reader, so
- * their tiles count tokens from the local session index instead.
+ * read a usage snapshot, whether or not a figure has arrived yet. False for a tile that counts tokens from the local
+ * session index instead: Ollama always, and Grok while no xAI sign-in has a usage reading.
  */
-export function headerChipSuppliesUsage(chip: Pick<HeaderChip, "family">): boolean {
-  return CHIP_PROVIDER_IDS[chip.family] !== undefined;
+export function headerChipSuppliesUsage(chip: Pick<HeaderChip, "family" | "countsTokens">): boolean {
+  return !chip.countsTokens && CHIP_PROVIDER_IDS[chip.family] !== undefined;
 }
 
 /** The active cooldown for a chip. Cooldown is per-ACCOUNT now (keyed by
@@ -135,6 +137,8 @@ export type HeaderChip = {
   max: number;
   tokenUsage: SessionTokenUsage | null;
   account: ProviderAccount | null;
+  /** The tile counts tokens from the local session index (`tokenUsage`) rather than reading a usage snapshot. */
+  countsTokens?: true;
 };
 
 /**
@@ -148,7 +152,8 @@ export type HeaderChip = {
  * subscription without a usage snapshot still gets a neutral placeholder until
  * the single rate-limit-sensitive usage read completes. Kimi Code is an
  * API-key-authenticated subscription meter; Kimi API is a pay-as-you-go balance.
- * Ollama / Grok stay a single token-aggregate chip each.
+ * Ollama stays a single token-aggregate chip, and so does Grok until an xAI
+ * sign-in has a usage reading: then each sign-in is a meter chip like Claude's.
  *
  * Pure (no hooks) so the per-account fan-out can be unit-tested directly.
  */
@@ -164,7 +169,7 @@ export function buildHeaderChips(args: {
   const { providers, accounts, ollamaTokens, grokTokens } = args;
   const now = args.now ?? Date.now();
 
-  const familyChips = (family: "Claude" | "ChatGPT"): HeaderChip[] => {
+  const familyChips = (family: "Claude" | "ChatGPT" | "Grok"): HeaderChip[] => {
     const ids = CHIP_PROVIDER_IDS[family] ?? [];
     const matchesFamily = (provider: string) => ids.includes(provider.toLowerCase());
     // Two shapes of operator intent, both hiding: the whole provider switched
@@ -302,8 +307,19 @@ export function buildHeaderChips(args: {
         max: 0,
         tokenUsage,
         account,
+        countsTokens: true,
       },
     ];
+  };
+
+  // xAI: a sign-in reports its usage (the Grok CLI billing read), so once the
+  // runtime has a reading for one, each sign-in gets its own meter tile, as
+  // Claude's accounts do. Before that, and for an API key alone, which has no
+  // reading, the provider keeps its one token-count tile.
+  const grokChips = (): HeaderChip[] => {
+    const ids = CHIP_PROVIDER_IDS.Grok ?? [];
+    const read = providers.some((provider) => ids.includes(provider.provider.toLowerCase()));
+    return read ? familyChips("Grok") : tokenChip("Grok", "xai", grokTokens);
   };
 
   return [
@@ -312,7 +328,7 @@ export function buildHeaderChips(args: {
     ...kimiChip("Kimi Code"),
     ...kimiChip("Kimi API"),
     ...tokenChip("Ollama", "ollama", ollamaTokens),
-    ...tokenChip("Grok", "xai", grokTokens),
+    ...grokChips(),
   ];
 }
 
@@ -329,7 +345,6 @@ export function headerChipProviderId(chip: HeaderChip): string | undefined {
   const ids = CHIP_PROVIDER_IDS[chip.family];
   if (ids?.length) return ids[0];
   if (chip.family === "Ollama") return "ollama";
-  if (chip.family === "Grok") return "xai";
   return undefined;
 }
 
@@ -509,8 +524,8 @@ export function headerChipHasAlert(
  * The active provider's own reading wins, because it carries the retry schedule
  * ("Updated 5m ago · retrying in 2m") -- the part an operator staring at a stale
  * meter actually needs. Indicators with no usage snapshot of their own (Ollama,
- * Grok, background services) fall back to when the usage sweep last ran, which
- * is the only reading that exists for them.
+ * an xAI API key's Grok tile, background services) fall back to when the usage
+ * sweep last ran, which is the only reading that exists for them.
  *
  * Deliberately blind to whether a refresh is in flight. Letting it through
  * swapped the label to "... · refreshing" and back inside a few hundred
