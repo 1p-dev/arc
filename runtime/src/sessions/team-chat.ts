@@ -403,7 +403,21 @@ export function buildTeamChatTranscriptMessage(
   } as unknown as AgentMessage;
 }
 
-export function buildTeamChatModelText(message: string, teamChat: TeamChatRecord): string {
+/**
+ * The model's copy of a delivered team-chat message: who sent it, its thread
+ * metadata, then the words.
+ *
+ * `fromManager` is the name of the session that started this one, given only
+ * by a caller that proved the sender is it (`acp/harness-manager.ts`, for a
+ * coding harness). The harness then reads the message as its manager's
+ * instead of a stranger's (roll 50 on mai, 2026-11-15: Claude Code refused its
+ * manager's "run `sleep 150`" as coming from "an unverified source").
+ */
+export function buildTeamChatModelText(
+  message: string,
+  teamChat: TeamChatRecord,
+  options: { fromManager?: string } = {},
+): string {
   if (teamChat.direction !== "incoming") {
     return message;
   }
@@ -415,8 +429,22 @@ export function buildTeamChatModelText(message: string, teamChat: TeamChatRecord
   ]
     .filter(Boolean)
     .join(" ");
-  const prefix = buildTeamChatModelMarker(teamChat);
+  // A sender on another instance is never this session's manager.
+  const prefix =
+    options.fromManager && !teamChat.remoteAuthor
+      ? buildHarnessManagerModelMarker(options.fromManager)
+      : buildTeamChatModelMarker(teamChat);
   return `${prefix}\nTeam-chat metadata: ${metadata}.\n\n${message}`;
+}
+
+/**
+ * The tag on a message from the session that started this one, for a coding
+ * harness: `[From your manager "Roll 50 test arc", who started you and directs
+ * this work. Not the operator.]`. It claims the manager's standing, never the
+ * operator's.
+ */
+export function buildHarnessManagerModelMarker(managerName: string): string {
+  return `[From your manager ${JSON.stringify(managerName)}, who started you and directs this work. Not the operator.]`;
 }
 
 export function buildTeamChatModelMarker(
@@ -642,7 +670,7 @@ export function isTeamChatGuidanceSystemEntry(message: unknown): boolean {
 }
 
 const RESERVED_TEAM_CHAT_HEADER_RE =
-  /^(?:\[Team chat notice\]|\[Team chat: (?:you sent this to agent "[^"\r\n]+"|message from agent "[^"\r\n]+", not the operator|message from another agent, not the operator)\]|This message is from your teammate "[^"\r\n]+", not the operator\.)(?:[ \t].*)?$/;
+  /^(?:\[Team chat notice\]|\[Team chat: (?:you sent this to agent "[^"\r\n]+"|message from agent "[^"\r\n]+", not the operator|message from another agent, not the operator)\]|\[From your manager "(?:\\.|[^"\\\r\n])*", who started you and directs this work\. Not the operator\.\]|This message is from your teammate "[^"\r\n]+", not the operator\.)(?:[ \t].*)?$/;
 const RESERVED_TEAM_CHAT_METADATA_RE =
   /^(?:\[thread=[^\]\r\n]+(?: [^\]\r\n]+)*\]|Team-chat metadata: thread=[^\r\n]+\.)$/;
 const RESERVED_TEAM_CHAT_REPLY_ROUTE_RE = /^\[Team chat reply route: [^\r\n]*\]$/;

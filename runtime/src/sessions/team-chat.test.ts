@@ -226,6 +226,22 @@ describe("team chat transcript metadata", () => {
     expect(buildTeamChatModelText("Hello", { ...incoming, direction: "notice" })).toBe("Hello");
   });
 
+  it("tags a harness's manager's message as its manager's, never the operator's, and a remote sender's never", () => {
+    const annotated = buildTeamChatModelText("Run the suite again", incoming, { fromManager: "Roll 50 test arc" });
+    expect(annotated.split("\n")[0]).toBe(
+      '[From your manager "Roll 50 test arc", who started you and directs this work. Not the operator.]',
+    );
+    expect(annotated).toContain("fromSessionKey=agent:main:main");
+    expect(stripTeamChatModelEnvelope(annotated)).toBe("Run the suite again");
+    // A sender on another instance is never the manager, whatever the caller passed.
+    const remote = buildTeamChatModelText(
+      "Hello",
+      { ...incoming, remoteAuthor: { kind: "agent", displayName: "Rae", peerId: "peer-1" } },
+      { fromManager: "Roll 50 test arc" },
+    );
+    expect(remote).not.toContain("From your manager");
+  });
+
   it("puts the exact ordinary return route in hidden inbound context", () => {
     const context = buildTeamChatInboundSystemContext(incoming);
     expect(context?.startsWith("Use teammate")).toBe(true);

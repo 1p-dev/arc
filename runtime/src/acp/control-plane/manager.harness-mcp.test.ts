@@ -12,11 +12,12 @@ import type { AcpRuntime, AcpRuntimeEnsureInput, AcpRuntimeEvent, AcpRuntimeHand
  * keeps it (`harness-mcp.ts`): minted before the session's runtime starts,
  * the same for every turn of that runtime however long it runs, revoked the
  * moment the manager lets the runtime go, and a new one for a runtime started
- * again. And the line a connected session's first prompt carries.
+ * again. And the lines a session's first prompt carries: who its manager is,
+ * and, when it is connected, how to report to it.
  */
 
 const hoisted = vi.hoisted(() => ({
-  store: new Map<string, { spawnedBy?: string; acp?: SessionAcpMeta }>(),
+  store: new Map<string, { spawnedBy?: string; label?: string; acp?: SessionAcpMeta }>(),
   requireAcpRuntimeBackendMock: vi.fn(),
 }));
 
@@ -48,6 +49,7 @@ vi.mock("../runtime/registry.js", async (importOriginal) => ({
 
 let AcpSessionManager: typeof import("./manager.js").AcpSessionManager;
 let MANAGER_RESPOND_BRIEF: string;
+let harnessManagerBrief: (managerName: string) => string;
 
 const cfg = { acp: { enabled: true, backend: "acpx", dispatch: { enabled: true } } } as const;
 const KEY = "agent:claude:acp:55555555-5555-4555-8555-555555555555";
@@ -101,7 +103,7 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
   beforeEach(async () => {
     vi.resetModules();
     ({ AcpSessionManager } = await import("./manager.js"));
-    ({ MANAGER_RESPOND_BRIEF } = await import("./harness-mcp.js"));
+    ({ MANAGER_RESPOND_BRIEF, harnessManagerBrief } = await import("./harness-mcp.js"));
     hoisted.store.clear();
     hoisted.store.set(KEY, { spawnedBy: STARTER });
     hoisted.requireAcpRuntimeBackendMock.mockReset();
@@ -189,24 +191,43 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
     expect(seenAtEnsure).toEqual([undefined]);
   });
 
-  it("is told on its first prompt, after the host's rules and before its task, how to report; later turns are not", async () => {
+  it("is told on its first prompt, after the host's rules and before its task, who its manager is and how to report; later turns are not", async () => {
+    hoisted.store.set(STARTER, { label: "Roll 50 test arc" });
     const { sent } = createRuntime();
     const manager = new AcpSessionManager();
     await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
     await turn(manager, "fix the test");
     await turn(manager, "now the docs");
 
-    expect(sent[0]?.endsWith(`\n\n---\n\n${MANAGER_RESPOND_BRIEF}\n\nfix the test`)).toBe(true);
+    expect(
+      sent[0]?.endsWith(`\n\n---\n\n${harnessManagerBrief("Roll 50 test arc")}\n${MANAGER_RESPOND_BRIEF}\n\nfix the test`),
+    ).toBe(true);
+    // The tag its manager's messages carry, so the harness knows them when they come.
+    expect(sent[0]).toContain(
+      '[From your manager "Roll 50 test arc", who started you and directs this work. Not the operator.]',
+    );
     expect(sent[1]).toBe("now the docs");
   });
 
-  it("tells a session that is not connected nothing about it", async () => {
+  it("tells a session that is not connected who its manager is, and nothing about manager_respond", async () => {
     const { sent } = createRuntime(() => false);
     const manager = new AcpSessionManager();
     await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
     await turn(manager, "fix the test");
 
     expect(sent[0]).not.toContain("manager_respond");
+    // A manager with no label is named by its agent.
+    expect(sent[0]?.endsWith(`\n\n---\n\n${harnessManagerBrief("main")}\n\nfix the test`)).toBe(true);
+  });
+
+  it("tells a session nobody started nothing about a manager", async () => {
+    hoisted.store.set(KEY, {});
+    const { sent } = createRuntime();
+    const manager = new AcpSessionManager();
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
+    await turn(manager, "fix the test");
+
+    expect(sent[0]).not.toContain("Your manager is");
     expect(sent[0]?.endsWith("\n\n---\n\nfix the test")).toBe(true);
   });
 });

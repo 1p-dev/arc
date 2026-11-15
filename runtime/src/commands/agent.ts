@@ -11,6 +11,7 @@ import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { getAcpSessionManager } from "../acp/control-plane/manager.js";
+import { teamChatFromHarnessManager } from "../acp/harness-manager.js";
 import { resolveAcpAgentPolicyError, resolveAcpDispatchPolicyError } from "../acp/policy.js";
 import { AcpRuntimeError, toAcpRuntimeError } from "../acp/runtime/errors.js";
 import { resolveAcpSessionCwd } from "../acp/runtime/session-identifiers.js";
@@ -1495,9 +1496,14 @@ async function agentCommandInternalAdmitted(
           throw agentPolicyError;
         }
 
+        // A message from the session that started this harness is tagged as
+        // its manager's, so the harness acts on it as it does on its start's
+        // directive (`acp/harness-manager.ts`); anyone else's keeps the teammate tag.
         const acpPrompt =
           opts.teamChat && !isToolsLoadContinuationInputProvenance(opts.inputProvenance)
-            ? buildTeamChatModelText(body, opts.teamChat.record)
+            ? buildTeamChatModelText(body, opts.teamChat.record, {
+                fromManager: teamChatFromHarnessManager({ entry: sessionEntry, record: opts.teamChat.record }),
+              })
             : body;
         const timedPrompt = buildAgentTurnPromptWithTimeContext({
           requestSystemContext,

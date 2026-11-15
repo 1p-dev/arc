@@ -17,7 +17,7 @@ import { loadConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import type { HarnessSessionPrincipal } from "./credential.js";
 
-/** The longest session label the starter is shown, before the session key. */
+/** The longest session label a harness tag quotes. */
 const LABEL_MAX_CHARS = 80;
 
 /**
@@ -29,20 +29,27 @@ export function harnessSessionStarter(entry: SessionEntry | undefined): string |
 }
 
 /**
- * The name the starter sees the harness session by: its key, which is also
- * the route to answer it (a teammate send to that key), led by its label when
- * it has one. A label is the spawner's free text, so it is cut and stripped of
- * control and format characters; the tag quotes it either way.
+ * A session label as a harness tag may quote it. A label is free text, so it
+ * is cut and stripped of control characters, and of format characters such
+ * as bidirectional overrides and zero-width joiners, which could make one
+ * name read as another.
  */
-export function harnessSessionDisplayName(sessionKey: string, label: string | undefined): string {
-  // Control characters, and format characters such as bidirectional
-  // overrides and zero-width joiners, which could make one name read as another.
-  const clean = (label ?? "")
+export function cleanHarnessTagLabel(label: string | undefined): string {
+  return (label ?? "")
     .replace(/[\p{Cc}\p{Cf}]/gu, " ")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, LABEL_MAX_CHARS)
     .trim();
+}
+
+/**
+ * The name the starter sees the harness session by: its key, which is also
+ * the route to answer it (a teammate send to that key), led by its label when
+ * it has one; the tag quotes it either way.
+ */
+export function harnessSessionDisplayName(sessionKey: string, label: string | undefined): string {
+  const clean = cleanHarnessTagLabel(label);
   return clean ? `${clean} (${sessionKey})` : sessionKey;
 }
 

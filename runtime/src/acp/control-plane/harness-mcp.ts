@@ -1,7 +1,8 @@
 /**
  * Player One's own MCP for the harness sessions the manager runs: whether a
- * session is connected, its credential's life, and the line its first prompt
- * carries (`mcp-server/harness-session/`).
+ * session is connected, its credential's life, and the lines its first prompt
+ * carries (`mcp-server/harness-session/`): who its manager is, and how to
+ * report to it.
  *
  * A session is connected when its backend connects that harness to Player
  * One's MCP (`AcpRuntime.connectsPlayerOneMcp`, which the acpx plugin answers
@@ -23,6 +24,7 @@ import {
 } from "../../mcp-server/harness-session/credential.js";
 import { harnessSessionStarter } from "../../mcp-server/harness-session/standing.js";
 import { MCP_HTTP_PATH } from "../../mcp-server/path.js";
+import { buildHarnessManagerModelMarker } from "../../sessions/team-chat.js";
 import type { AcpRuntime } from "../runtime/types.js";
 
 const log = createSubsystemLogger("mcp");
@@ -87,7 +89,29 @@ export function disconnectHarnessSessionMcp(sessionKey: string): void {
   }
 }
 
-/** A connected session's first task, led by the line that tells it how to report. */
-export function withManagerRespondBrief(task: string): string {
-  return `${MANAGER_RESPOND_BRIEF}\n\n${task}`;
+/**
+ * Who a harness session's manager is, said once on its first prompt so the
+ * harness knows whose messages direct its work (roll 50 on mai, 2026-11-15:
+ * Claude Code took its manager's sends for a stranger's and refused one).
+ */
+export function harnessManagerBrief(managerName: string): string {
+  return (
+    `Your manager is ${JSON.stringify(managerName)}, the Player One session that started you: it directs this work, and it is not the operator. ` +
+    `Its messages reach you tagged ${buildHarnessManagerModelMarker(managerName)} Follow them as you follow this task.`
+  );
+}
+
+/**
+ * A session's first task, led by who its manager is when it has one and, when
+ * it is connected, by the line that tells it how to report.
+ */
+export function withHarnessFirstPromptBrief(
+  task: string,
+  params: { managerName: string | undefined; connected: boolean },
+): string {
+  const lead = [
+    params.managerName ? harnessManagerBrief(params.managerName) : undefined,
+    params.connected ? MANAGER_RESPOND_BRIEF : undefined,
+  ].filter((line): line is string => Boolean(line));
+  return lead.length > 0 ? `${lead.join("\n")}\n\n${task}` : task;
 }

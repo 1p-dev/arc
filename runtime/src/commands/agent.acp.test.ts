@@ -735,6 +735,47 @@ describe("agentCommand ACP runtime routing", () => {
       });
     });
 
+    it("is tagged as its manager's when the session that started it sends it, and a sibling's or a stranger's keeps the teammate tag", async () => {
+      // Roll 50 on mai, 2026-11-15: every send reached Claude Code as `[Team
+      // chat: message from agent "main", not the operator]`, and it refused its
+      // own manager's "run `sleep 150`" as coming from "an unverified source".
+      await withAcpSessionEnvInfo(async ({ storePath }) => {
+        const store = JSON.parse(fs.readFileSync(storePath, "utf8")) as Record<string, Record<string, unknown>>;
+        store["agent:codex:acp:test"] = { ...store["agent:codex:acp:test"], spawnedBy: "agent:main:main" };
+        store["agent:main:main"] = { sessionId: "manager-session", updatedAt: Date.now(), label: "Roll 50 test arc" };
+        fs.writeFileSync(storePath, JSON.stringify(store, null, 2));
+        const sent: string[] = [];
+        mockAcpManager({
+          runTurn: async (input: unknown) => {
+            sent.push((input as { text: string }).text);
+          },
+        });
+        const from = (fromSessionKey: string, fromAgentId: string, runId: string) =>
+          agentCommand(
+            {
+              message: "Run sleep 150",
+              sessionKey: "agent:codex:acp:test",
+              runId,
+              teamChat: { ...teamChat(fromSessionKey), record: { ...teamChat(fromSessionKey).record, fromAgentId }, runId },
+            },
+            runtime,
+          );
+        await from("agent:main:main", "main", "acp-team-manager");
+        await from("agent:general:subagent:sibling", "general", "acp-team-sibling");
+        await from("agent:other:main", "other", "acp-team-stranger");
+
+        expect(sent).toHaveLength(3);
+        expect(sent[0]).toContain(
+          '[From your manager "Roll 50 test arc", who started you and directs this work. Not the operator.]\nTeam-chat metadata: thread=thread-acp fromSessionKey=agent:main:main',
+        );
+        expect(sent[1]).toContain('[Team chat: message from agent "general", not the operator]');
+        expect(sent[2]).toContain('[Team chat: message from agent "other", not the operator]');
+        for (const text of sent.slice(1)) {
+          expect(text).not.toContain("From your manager");
+        }
+      });
+    });
+
     it("sends nothing for the operator's own typing, or for a message the session sent itself", async () => {
       await withAcpSessionEnv(async () => {
         const runTurn = createRunTurnFromTextDeltas(["OK"]);

@@ -11,6 +11,7 @@ import { prependHostRules } from "../../plugins/operator-extensions/first-prompt
 import { getOperatorExtensions } from "../../plugins/operator-extensions/state.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
 import { isAcpSessionKey } from "../../sessions/session-key-utils.js";
+import { harnessManagerName } from "../harness-manager.js";
 import { AcpRuntimeError, toAcpRuntimeError, withAcpRuntimeErrorBoundary } from "../runtime/errors.js";
 import {
   applySessionIdentityReconcile,
@@ -30,7 +31,7 @@ import type {
   AcpRuntimeSessionMode,
   AcpRuntimeStatus,
 } from "../runtime/types.js";
-import { connectHarnessSessionMcp, disconnectHarnessSessionMcp, withManagerRespondBrief } from "./harness-mcp.js";
+import { connectHarnessSessionMcp, disconnectHarnessSessionMcp, withHarnessFirstPromptBrief } from "./harness-mcp.js";
 import {
   ACP_IDENTITY_RECONCILE_SUMMARY_KEY_LIMIT,
   type AcpIdentityReconcileFailureGroup,
@@ -986,7 +987,10 @@ export class AcpSessionManager {
             handle,
             text: carriesOperatorPrompt
               ? prependHostRules(
-                  connectedToPlayerOneMcp ? withManagerRespondBrief(input.text) : input.text,
+                  withHarnessFirstPromptBrief(input.text, {
+                    managerName: this.harnessManagerNameOf(input.cfg, sessionKey),
+                    connected: connectedToPlayerOneMcp,
+                  }),
                   operatorPackages,
                 )
               : input.text,
@@ -2117,6 +2121,13 @@ export class AcpSessionManager {
   private clearCachedRuntimeState(sessionKey: string): void {
     this.runtimeCache.clear(normalizeActorKey(sessionKey));
     disconnectHarnessSessionMcp(sessionKey);
+  }
+
+  /** The name of the session that started this one, which a harness is told is its manager; none for a session nobody started. */
+  private harnessManagerNameOf(cfg: PlayerOneConfig, sessionKey: string): string | undefined {
+    const readEntry = (key: string) => this.deps.readSessionEntry({ cfg, sessionKey: key })?.entry;
+    const manager = harnessSessionStarter(readEntry(sessionKey));
+    return manager ? harnessManagerName(manager, readEntry) : undefined;
   }
 
   /** Connects the session to Player One's MCP when it should be; see `connectHarnessSessionMcp`. */
