@@ -2,16 +2,26 @@
  * A read-only copy's files: the images and attachments its items name, copied
  * into the snapshot's own folder so the public page never reads a workspace.
  *
- * An upload is read only from inside its workspace: the path must resolve
- * there, through no symbolic link, to a regular file with one link, and no
- * segment may be hidden (`.env`, `.ssh`). Anything else is named in the copy
- * and left out. Text files are masked like every other text in the copy;
- * images and other binaries cannot be, which the dialog's words say.
+ * An upload is read only when the copied chat's own agent may use it (the
+ * check `chat.send` makes on an attachment, `requireChatAttachmentRefsAccess`,
+ * which is `requireWorkspaceFileAccess` for each file),
+ * and only from inside its workspace: the path and its real path must stay
+ * there, no segment of either may be hidden (`.env`, `.ssh`), and the file is
+ * opened without following a link and must be a regular file with one link.
+ * Anything else is named in the copy and left out.
+ *
+ * What a file IS is decided from its bytes, never from the type a message
+ * declared: a file is an image the page shows only when its bytes start like
+ * that image, and text when they read as text. Text is masked like every
+ * other text in the copy, and text too large to mask is left out. Images and
+ * other binaries cannot be masked, which the dialog's words say.
  */
 
-import fs from "node:fs/promises";
+import { constants as fsConstants } from "node:fs";
+import fs, { type FileHandle } from "node:fs/promises";
 import path from "node:path";
 import { containedPath } from "../../sessions/chat-attachment-files.js";
+import { requireWorkspaceFileAccess } from "../../workspaces/access.js";
 import { workspaceGet } from "../../workspaces/manager.js";
 import type { ReadonlyFileRequest } from "./snapshot-build.js";
 import { readonlyStageFile } from "./snapshot-store.js";
@@ -23,45 +33,101 @@ import {
 } from "./types.js";
 
 const TEXT_MASK_MAX_BYTES = 2 * 1024 * 1024;
-const MIME_SHAPE = /^[a-z0-9][a-z0-9!#$&^_.+-]{0,63}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,127}$/;
+const SNIFF_BYTES = 8192;
 
 type Bytes = { ok: true; bytes: Buffer } | { ok: false; left: NonNullable<ReadonlyFile["left"]> };
 
-function isMaskableText(mimeType: string): boolean {
-  return mimeType.startsWith("text/") || mimeType === "application/json" || mimeType === "application/xml";
+export type ReadonlyMediaDeps = {
+  /** The workspace's root on this machine, or null. */
+  workspaceRoot?: (workspaceId: string) => Promise<string | null>;
+  /** Throws when the copied chat's agent may not use the upload. */
+  access?: (ref: { workspaceId: string; path: string }) => Promise<void>;
+};
+
+/** The image type the bytes are, by their first bytes, or null. */
+export function sniffImageType(bytes: Buffer): string | null {
+  const starts = (...values: number[]) => values.every((value, index) => bytes[index] === value);
+  if (starts(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) {
+    return "image/png";
+  }
+  if (starts(0xff, 0xd8, 0xff)) {
+    return "image/jpeg";
+  }
+  if (bytes.subarray(0, 6).toString("latin1") === "GIF87a" || bytes.subarray(0, 6).toString("latin1") === "GIF89a") {
+    return "image/gif";
+  }
+  if (bytes.subarray(0, 4).toString("latin1") === "RIFF" && bytes.subarray(8, 12).toString("latin1") === "WEBP") {
+    return "image/webp";
+  }
+  if (bytes.subarray(4, 12).toString("latin1") === "ftypavif") {
+    return "image/avif";
+  }
+  return null;
 }
 
-function cleanMime(value: string): string {
-  const lower = value.trim().toLowerCase();
-  return MIME_SHAPE.test(lower) ? lower : "application/octet-stream";
+/** Whether the bytes read as text: no NUL, and valid UTF-8, in the first few KB. */
+function looksLikeText(bytes: Buffer): boolean {
+  const head = bytes.subarray(0, SNIFF_BYTES);
+  if (head.includes(0)) {
+    return false;
+  }
+  try {
+    // `stream`: a character the first few KB cut in two is not an error.
+    new TextDecoder("utf-8", { fatal: true }).decode(head, { stream: head.length < bytes.length });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function hasHiddenSegment(relative: string): boolean {
+  return relative.split(/[\\/]/).some((segment) => segment.startsWith("."));
+}
+
+async function defaultRoot(workspaceId: string): Promise<string | null> {
+  return (await workspaceGet(workspaceId).catch(() => null))?.localPath ?? null;
 }
 
 /** An upload's bytes from inside its workspace, or why it is left out. */
 export async function readUploadBytes(
   ref: { workspaceId: string; path: string },
-  deps: { workspaceRoot?: (workspaceId: string) => Promise<string | null> } = {},
+  deps: ReadonlyMediaDeps = {},
 ): Promise<Bytes> {
   const missing: Bytes = { ok: false, left: "missing" };
-  const rootOf = deps.workspaceRoot ?? (async (id: string) => (await workspaceGet(id).catch(() => null))?.localPath ?? null);
-  const root = await rootOf(ref.workspaceId);
-  if (!root || typeof ref.path !== "string" || ref.path.split(/[\\/]/).some((segment) => segment.startsWith("."))) {
-    return missing;
-  }
-  const absolute = containedPath(root, ref.path);
-  if (!absolute) {
+  if (typeof ref.path !== "string" || hasHiddenSegment(ref.path)) {
     return missing;
   }
   try {
-    const [realRoot, real, stat] = await Promise.all([fs.realpath(root), fs.realpath(absolute), fs.lstat(absolute)]);
-    if (!stat.isFile() || stat.nlink > 1 || !real.startsWith(`${realRoot}${path.sep}`)) {
+    await deps.access?.(ref);
+  } catch {
+    return missing;
+  }
+  const root = await (deps.workspaceRoot ?? defaultRoot)(ref.workspaceId);
+  const absolute = root ? containedPath(root, ref.path) : null;
+  if (!root || !absolute) {
+    return missing;
+  }
+  let handle: FileHandle | null = null;
+  try {
+    const [realRoot, real] = await Promise.all([fs.realpath(root), fs.realpath(absolute)]);
+    const relative = path.relative(realRoot, real);
+    if (!relative || relative.startsWith("..") || path.isAbsolute(relative) || hasHiddenSegment(relative)) {
+      return missing;
+    }
+    // No link followed at the last step, and the checks made on what was opened.
+    handle = await fs.open(real, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
+    const stat = await handle.stat();
+    if (!stat.isFile() || stat.nlink > 1) {
       return missing;
     }
     if (stat.size > READONLY_FILE_MAX_BYTES) {
       return { ok: false, left: "too_large" };
     }
-    return { ok: true, bytes: await fs.readFile(real) };
+    return { ok: true, bytes: await handle.readFile() };
   } catch {
     return missing;
+  } finally {
+    await handle?.close().catch(() => undefined);
   }
 }
 
@@ -74,6 +140,21 @@ function inlineBytes(data: string): Bytes {
   return bytes.length > 0 ? { ok: true, bytes } : { ok: false, left: "missing" };
 }
 
+/** What a file is to the page, from its bytes: an image to show, text (masked) or a download. */
+function settle(bytes: Buffer, mask: (text: string) => string): { bytes: Buffer; mimeType: string } | null {
+  const image = sniffImageType(bytes);
+  if (image) {
+    return { bytes, mimeType: image };
+  }
+  if (looksLikeText(bytes)) {
+    // Text is masked whole or not copied: a mask cut short would publish the rest.
+    return bytes.length > TEXT_MASK_MAX_BYTES
+      ? null
+      : { bytes: Buffer.from(mask(bytes.toString("utf8")), "utf8"), mimeType: "text/plain" };
+  }
+  return { bytes, mimeType: "application/octet-stream" };
+}
+
 /**
  * Write each requested file into the stage under its index, and answer what
  * the snapshot says about each. A file past one of the caps is left out and
@@ -83,13 +164,12 @@ export async function stageReadonlyFiles(
   stage: string,
   requests: readonly ReadonlyFileRequest[],
   mask: (text: string) => string,
-  deps: Parameters<typeof readUploadBytes>[1] = {},
+  deps: ReadonlyMediaDeps = {},
 ): Promise<ReadonlyFile[]> {
   const files: ReadonlyFile[] = [];
   let total = 0;
   for (const [index, request] of requests.entries()) {
-    const mimeType = cleanMime(request.kind === "inline" ? request.mimeType : request.ref.mimeType);
-    const entry: ReadonlyFile = { name: request.name, mimeType, bytes: 0 };
+    const entry: ReadonlyFile = { name: request.name, mimeType: "application/octet-stream", bytes: 0 };
     if (index >= READONLY_FILES_MAX_COUNT) {
       files.push({ ...entry, left: "too_large" });
       continue;
@@ -99,17 +179,21 @@ export async function stageReadonlyFiles(
       files.push({ ...entry, left: read.left });
       continue;
     }
-    let bytes = read.bytes;
-    if (isMaskableText(mimeType) && bytes.length <= TEXT_MASK_MAX_BYTES) {
-      bytes = Buffer.from(mask(bytes.toString("utf8")), "utf8");
-    }
-    if (total + bytes.length > READONLY_FILES_MAX_BYTES) {
+    const settled = settle(read.bytes, mask);
+    if (!settled || total + settled.bytes.length > READONLY_FILES_MAX_BYTES) {
       files.push({ ...entry, left: "too_large" });
       continue;
     }
-    total += bytes.length;
-    await fs.writeFile(readonlyStageFile(stage, index), bytes, { mode: 0o600 });
-    files.push({ ...entry, bytes: bytes.length });
+    total += settled.bytes.length;
+    await fs.writeFile(readonlyStageFile(stage, index), settled.bytes, { mode: 0o600 });
+    files.push({ ...entry, mimeType: settled.mimeType, bytes: settled.bytes.length });
   }
   return files;
+}
+
+/** The access check `chat.send` makes on an attachment, for the copied chat's own agent. */
+export function chatAgentAccess(agentId: string, sessionKey: string): ReadonlyMediaDeps["access"] {
+  return async (ref) => {
+    await requireWorkspaceFileAccess(ref.workspaceId, undefined, ref.path, { agentId, sessionKey }, "use");
+  };
 }

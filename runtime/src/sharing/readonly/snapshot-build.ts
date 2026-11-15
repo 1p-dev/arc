@@ -47,6 +47,13 @@ export type ReadonlyBuildOptions = {
   includeToolDetails: boolean;
   agentMessages: ReadonlyAgentMessages;
   agentName: string;
+  /**
+   * Whether the operator's rows are the operator's own uploads to honor: false
+   * in a chat on a channel, where those rows are an outside sender's words
+   * and an attachment manifest in them is only text (the security review's
+   * first finding). Absent means true.
+   */
+  honorAttachments?: boolean;
 };
 
 export type ReadonlyBuildDeps = {
@@ -71,6 +78,22 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
 
 function cut(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max)}\n… (cut short)` : text;
+}
+
+/** Every string in a value, masked, so a tool's arguments are masked before they are written as JSON. */
+function maskValue(value: unknown, mask: (text: string) => string, depth = 0): unknown {
+  if (typeof value === "string") {
+    return mask(value);
+  }
+  if (depth > 8 || !value || typeof value !== "object") {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => maskValue(item, mask, depth + 1));
+  }
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>).map(([key, item]) => [mask(key), maskValue(item, mask, depth + 1)]),
+  );
 }
 
 function timeOf(message: Record<string, unknown>): number | null {
@@ -185,7 +208,7 @@ export function buildReadonlyItems(
         if (record.type === "text" && typeof record.text === "string") {
           const text = stripInlineDirectiveTagsForDisplay(record.text).text.trim();
           if (text && !isSilentReplyText(text)) {
-            agent.parts.push({ type: "text", text: mask(cut(text, READONLY_TEXT_MAX_CHARS)) });
+            agent.parts.push({ type: "text", text: cut(mask(text), READONLY_TEXT_MAX_CHARS) });
           }
         } else if (record.type === "image") {
           const image = inlineImage(record, "image");
@@ -197,8 +220,10 @@ export function buildReadonlyItems(
           const step: ReadonlyToolStep = { type: "tool", name: mask(name) };
           const args = record.arguments ?? record.input;
           if (options.includeToolDetails && args !== undefined) {
-            const input = typeof args === "string" ? args : JSON.stringify(args, null, 2);
-            step.input = maskDetail(cut(input ?? "", READONLY_TOOL_DETAIL_MAX_CHARS));
+            // Masked before it is written as JSON and before it is cut, so no
+            // escaping and no cut can split a secret out of the mask's reach.
+            const input = typeof args === "string" ? mask(args) : JSON.stringify(maskValue(args, mask), null, 2);
+            step.input = cut(maskDetail(input ?? ""), READONLY_TOOL_DETAIL_MAX_CHARS);
           }
           agent.parts.push(step);
           if (typeof record.id === "string") {
@@ -217,13 +242,14 @@ export function buildReadonlyItems(
         step.failed = true;
       }
       if (options.includeToolDetails) {
-        step.output = maskDetail(cut(plainText(message), READONLY_TOOL_DETAIL_MAX_CHARS));
+        step.output = cut(maskDetail(plainText(message)), READONLY_TOOL_DETAIL_MAX_CHARS);
       }
       continue;
     }
     closeAgent();
     if (speaker === "operator" || speaker === "owner") {
-      const { text, attachments } = extractAttachmentManifestFromText(plainText(message));
+      const { text, attachments: named } = extractAttachmentManifestFromText(plainText(message));
+      const attachments = options.honorAttachments === false ? [] : named;
       const fileIds: number[] = [];
       blocksOf(message).forEach((block, index) => {
         const record = asRecord(block);
@@ -237,7 +263,7 @@ export function buildReadonlyItems(
       }
       const shown = text.replace(COMMENT, "").trim();
       if (shown || fileIds.length > 0) {
-        items.push({ kind: "operator", at: timeOf(message), text: mask(cut(shown, READONLY_TEXT_MAX_CHARS)), files: fileIds });
+        items.push({ kind: "operator", at: timeOf(message), text: cut(mask(shown), READONLY_TEXT_MAX_CHARS), files: fileIds });
       }
       continue;
     }
@@ -260,7 +286,7 @@ export function buildReadonlyItems(
     }
     const text = plainText(message).replace(COMMENT, "").trim();
     if (text) {
-      items.push({ kind: "other", at, from, text: mask(cut(text, READONLY_TEXT_MAX_CHARS)) });
+      items.push({ kind: "other", at, from, text: cut(mask(text), READONLY_TEXT_MAX_CHARS) });
     }
   }
   closeAgent();

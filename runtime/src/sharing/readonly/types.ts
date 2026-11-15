@@ -39,8 +39,8 @@ export const READONLY_FILE_MAX_BYTES = 25 * MIB;
 export const READONLY_FILES_MAX_BYTES = 200 * MIB;
 /** How many files one copy carries; past it, later files are named and left out. */
 export const READONLY_FILES_MAX_COUNT = 500;
-/** Reads of one copy's page and files from one address a minute (the public links' window). */
-export const READONLY_READS_PER_MINUTE = 120;
+/** Reads of copies' pages and files from one address a minute (the public links' window); a page with many images fits. */
+export const READONLY_READS_PER_MINUTE = 300;
 
 /** Image types a copy shows inline; every other file is offered as a download. */
 export const READONLY_INLINE_IMAGE_TYPES: ReadonlySet<string> = new Set([

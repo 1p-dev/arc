@@ -25,7 +25,7 @@ import { expiryFromDays } from "../decide.js";
 import { emitSharesChanged } from "../events.js";
 import type { ShareAuthority, ShareRefusal, ShareView } from "../types.js";
 import { deriveReadonlyLink, mintReadonlyDigest } from "./link.js";
-import { deleteReadonlySnapshot } from "./snapshot-store.js";
+import { deleteReadonlySnapshot, removeReadonlyLeftovers } from "./snapshot-store.js";
 import {
   deleteReadonlyCopyRow,
   getReadonlyCopy,
@@ -95,6 +95,8 @@ function liveCopy(shareId: string): ReadonlyCopyRecord | null {
 
 export type ReadonlyCreateInput = {
   sessionKey: string;
+  /** The page's title an approved card named; otherwise the chat's title. */
+  name?: string;
   expiresInDays?: number | null;
   includeToolDetails?: boolean;
   operatorLabel?: ReadonlyOperatorLabel;
@@ -126,7 +128,15 @@ export async function createReadonlyShare(
   const includeToolDetails = input.includeToolDetails === true;
   const operatorLabel = input.operatorLabel ?? "name";
   const taken = await takeReadonlySnapshot(
-    { localId, sessionKey: input.sessionKey, agentId, includeToolDetails, operatorLabel, now },
+    {
+      localId,
+      sessionKey: input.sessionKey,
+      agentId,
+      includeToolDetails,
+      operatorLabel,
+      ...(input.name ? { title: input.name } : {}),
+      now,
+    },
     deps,
   );
   if (!taken.ok) {
@@ -137,7 +147,7 @@ export async function createReadonlyShare(
       localId,
       sessionKey: input.sessionKey,
       agentId,
-      name: taken.taken.title.slice(0, 200),
+      name: taken.taken.title,
       linkDigest,
       expiresAt: expiryFromDays(input.expiresInDays ?? null, now),
       includeToolDetails,
@@ -188,7 +198,15 @@ export async function updateReadonlyShare(
   const includeToolDetails = input.includeToolDetails ?? copy.includeToolDetails;
   const operatorLabel = input.operatorLabel ?? copy.operatorLabel;
   const taken = await takeReadonlySnapshot(
-    { localId: copy.localId, sessionKey: copy.sessionKey, agentId: copy.agentId, includeToolDetails, operatorLabel, now },
+    {
+      localId: copy.localId,
+      sessionKey: copy.sessionKey,
+      agentId: copy.agentId,
+      includeToolDetails,
+      operatorLabel,
+      title: copy.name,
+      now,
+    },
     deps,
   );
   if (!taken.ok) {
@@ -197,7 +215,6 @@ export async function updateReadonlyShare(
   const updated = await updateReadonlyCopy(
     copy.localId,
     {
-      name: taken.taken.title.slice(0, 200),
       includeToolDetails,
       operatorLabel,
       snapshotAt: taken.taken.takenAt,
@@ -206,7 +223,9 @@ export async function updateReadonlyShare(
     },
     now,
   );
-  if (!updated) {
+  if (!updated || updated.state !== "active") {
+    // Ended while the snapshot was being taken: the snapshot just put in place goes too.
+    await deleteReadonlySnapshot(copy.localId);
     return NOT_FOUND;
   }
   emitSharesChanged({ shareId: copy.localId, sessionKey: copy.sessionKey });
@@ -269,11 +288,16 @@ export async function endReadonlyShare(
   return { ok: true, view: { ...readonlyShareView(copy, now), state: "ended", hasLink: false, endedAt: now } };
 }
 
-/** The sweep's part: copies past their expiry are deleted like an ended one. Answers how many. */
+/**
+ * The sweep's part: copies past their expiry are deleted like an ended one,
+ * and any snapshot folder no copy owns any more (a crash, an End racing an
+ * Update) goes too. Answers how many copies expired.
+ */
 export async function sweepExpiredReadonlyCopies(now: number = Date.now()): Promise<number> {
   const expired = listExpiredReadonlyCopies(now);
   for (const copy of expired) {
     await removeCopy(copy);
   }
+  await removeReadonlyLeftovers((localId) => getReadonlyCopy(localId) !== null, now);
   return expired.length;
 }

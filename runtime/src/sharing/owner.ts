@@ -9,7 +9,6 @@
 import { randomUUID } from "node:crypto";
 import { resolveA2aExpectedOrigin } from "../a2a/http/request-url.js";
 import { loadA2aInstanceIdentity } from "../a2a/identity.js";
-import { getChat } from "../chat-catalog/store.js";
 import { readPanels } from "../panels/store.js";
 import { parseAgentSessionKey } from "../sessions/session-key-utils.js";
 import { resolveShareAgent } from "./agent.js";
@@ -98,11 +97,9 @@ export async function createOwnedShare(
   if (!linkDigest) {
     return refuse("link_unavailable", "The link secret cannot be read on this instance.");
   }
-  const name =
-    named ??
-    readShareName(admitted.documents[0]?.filename) ??
-    readShareName(getChat(input.sessionKey)?.title ?? undefined) ??
-    "Working together";
+  // Never the chat's title: it says what the conversation is about, and the
+  // conversation is never sent (the security review of the read-only copy).
+  const name = named ?? readShareName(admitted.documents[0]?.filename) ?? "Working together";
   await runShareTransaction((database) => {
     insertShareRowInTransaction(database, {
       localId: shareId,

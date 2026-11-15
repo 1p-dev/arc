@@ -25,7 +25,7 @@ import { scrubExactValues } from "../../vault/exact-scrub.js";
 import { shareAgentName } from "../self-profile.js";
 import type { ShareRefusal } from "../types.js";
 import { buildReadonlyItems } from "./snapshot-build.js";
-import { stageReadonlyFiles } from "./snapshot-media.js";
+import { chatAgentAccess, stageReadonlyFiles } from "./snapshot-media.js";
 import {
   commitReadonlyStage,
   discardReadonlyStage,
@@ -45,6 +45,8 @@ export type TakeReadonlyInput = {
   agentId: string;
   includeToolDetails: boolean;
   operatorLabel: ReadonlyOperatorLabel;
+  /** The page's title when the operator approved one on a card; otherwise the chat's title. */
+  title?: string;
   now: number;
 };
 
@@ -56,6 +58,8 @@ export type TakeReadonlyDeps = {
   agentName: (agentId: string) => string;
   chatTitle: (sessionKey: string) => string | null;
   workspaceRoot?: (workspaceId: string) => Promise<string | null>;
+  /** Throws when the copied chat's agent may not use an upload; the check `chat.send` makes by default. */
+  access?: (ref: { workspaceId: string; path: string }) => Promise<void>;
 };
 
 async function readChatMessages(sessionKey: string): Promise<unknown[] | null> {
@@ -103,15 +107,20 @@ export async function takeReadonlySnapshot(
   const mask = readonlyMask(await deps.secretValues());
   const agentName = deps.agentName(input.agentId);
   const agentMessages = deps.agentMessages();
+  // In a chat on a channel the "operator" rows are an outside sender's: their attachment markers are text, never files.
+  const honorAttachments = externalSenderLabel(input.sessionKey) === undefined;
   const built = buildReadonlyItems(
     messages,
-    { includeToolDetails: input.includeToolDetails, agentMessages, agentName },
+    { includeToolDetails: input.includeToolDetails, agentMessages, agentName, honorAttachments },
     { mask, maskDetail: (text) => redactSensitiveText(text, { mode: "tools" }), agentNameOf: deps.agentName },
   );
-  const title = mask(deps.chatTitle(input.sessionKey) ?? `Chat with ${agentName}`);
+  const title = mask(input.title?.trim() || deps.chatTitle(input.sessionKey) || `Chat with ${agentName}`).slice(0, 200);
   const stage = await openReadonlyStage(input.localId);
   try {
-    const files = await stageReadonlyFiles(stage, built.files, mask, { workspaceRoot: deps.workspaceRoot });
+    const files = await stageReadonlyFiles(stage, built.files, mask, {
+      ...(deps.workspaceRoot ? { workspaceRoot: deps.workspaceRoot } : {}),
+      access: deps.access ?? chatAgentAccess(input.agentId, input.sessionKey),
+    });
     const snapshot: ReadonlySnapshot = {
       v: 1,
       title,

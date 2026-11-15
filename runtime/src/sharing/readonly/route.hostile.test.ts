@@ -53,6 +53,12 @@ const deps: TakeReadonlyDeps = {
   agentName: () => "Mai",
   chatTitle: () => "Quarterly plan",
   workspaceRoot: async () => workspace,
+  // The copied chat's agent may use every upload but the one this test refuses.
+  access: async (ref) => {
+    if (ref.path.endsWith("refused.txt")) {
+      throw new Error("no access");
+    }
+  },
 };
 
 beforeEach(async () => {
@@ -64,6 +70,8 @@ beforeEach(async () => {
   fs.mkdirSync(path.join(workspace, "uploads"));
   fs.writeFileSync(path.join(workspace, "uploads", "chart.svg"), '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
   fs.writeFileSync(path.join(workspace, "uploads", "notes.txt"), `remember ${SECRET}`);
+  fs.writeFileSync(path.join(workspace, "uploads", "fake.png"), "<html><script>alert(3)</script></html>");
+  fs.writeFileSync(path.join(workspace, "uploads", "refused.txt"), "the agent may not use this");
   fs.writeFileSync(path.join(workspace, ".env"), `KEY=${SECRET}`);
   const outside = fs.mkdtempSync(path.join(os.tmpdir(), "readonly-outside-"));
   fs.writeFileSync(path.join(outside, "secret.txt"), "outside the workspace");
@@ -81,6 +89,8 @@ beforeEach(async () => {
             { path: ".env", fileName: "env", mimeType: "text/plain" },
             { path: "uploads/link.txt", fileName: "link.txt", mimeType: "text/plain" },
             { path: "../../etc/passwd", fileName: "passwd", mimeType: "text/plain" },
+            { path: "uploads/fake.png", fileName: "fake.png", mimeType: "image/png" },
+            { path: "uploads/refused.txt", fileName: "refused.txt", mimeType: "text/plain" },
           ])}`,
         },
         { type: "image", data: PNG, mimeType: "image/png", fileName: "dot.png" },
@@ -174,7 +184,7 @@ describe("the page", () => {
     const copy = await made();
     messages.push({ role: "assistant", content: [{ type: "text", text: "A later reply" }] });
     expect(await (await get(copy.path)).text()).not.toContain("A later reply");
-    const updated = await updateReadonlyShare(PERSON, { shareId: copy.id }, Date.now(), deps);
+    const updated = await updateReadonlyShare(PERSON, { shareId: copy.id }, Date.now() + 1000, deps);
     expect(updated.ok).toBe(true);
     expect(await (await get(copy.path)).text()).toContain("A later reply");
   });
@@ -196,6 +206,19 @@ describe("its files", () => {
     expect(svg.headers.get("content-type")).toBe("application/octet-stream");
     expect(svg.headers.get("content-disposition")).toMatch(/^attachment/);
     expect(svg.headers.get("content-security-policy")).toContain("sandbox");
+  });
+
+  it("are what their bytes are, not what the message said: an HTML file named as a PNG is a download", async () => {
+    const copy = await made();
+    const fake = await get(`${copy.path}/f/6`);
+    expect(fake.status).toBe(200);
+    expect(fake.headers.get("content-type")).toBe("application/octet-stream");
+    expect(fake.headers.get("content-disposition")).toMatch(/^attachment/);
+  });
+
+  it("leave out an upload the copied chat's agent may not use", async () => {
+    const copy = await made();
+    expect((await get(`${copy.path}/f/7`)).status).toBe(404);
   });
 
   it("mask a text attachment", async () => {

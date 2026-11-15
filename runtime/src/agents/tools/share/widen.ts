@@ -120,8 +120,8 @@ export async function shareCreate(ctx: ShareToolContext, sessionKey: string, arg
       `No tab in this chat shows ${JSON.stringify(picks.unknown)}. Open the file in a tab (panels open) and name the tab or its path.`,
     );
   }
-  const name =
-    text(args.name) ?? picks.picks[0]?.path.split("/").at(-1) ?? chatTitle(sessionKey) ?? "Working together";
+  // Never the chat's title as a default: the members read the name, and the conversation is never sent.
+  const name = text(args.name) ?? picks.picks[0]?.path.split("/").at(-1) ?? "Working together";
   const raised = await ask(
     ctx,
     sessionKey,

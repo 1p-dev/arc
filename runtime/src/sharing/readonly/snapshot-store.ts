@@ -99,3 +99,36 @@ export async function readReadonlyFile(localId: string, index: number): Promise<
 export async function deleteReadonlySnapshot(localId: string): Promise<void> {
   await fs.rm(copyDir(localId), { recursive: true, force: true });
 }
+
+const LEFTOVER_AGE_MS = 60 * 60_000;
+
+/**
+ * Remove what no copy owns, once it is an hour old (a snapshot is put in place
+ * before its row is written, so a younger one may be a copy being made): a
+ * staging or retired folder a crash left, and a copy's folder whose row is
+ * gone. Answers how many were removed.
+ */
+export async function removeReadonlyLeftovers(hasCopy: (localId: string) => boolean, now: number): Promise<number> {
+  let entries: string[];
+  try {
+    entries = await fs.readdir(readonlyRoot());
+  } catch {
+    return 0;
+  }
+  let removed = 0;
+  for (const name of entries) {
+    const full = path.join(readonlyRoot(), name);
+    const transient = name.startsWith(".stage-") || name.startsWith(".retired-");
+    if (!transient && (!ID_SHAPE.test(name) || hasCopy(name))) {
+      continue;
+    }
+    // Young folders are left alone: a snapshot is put in place before its row is written.
+    const stat = await fs.stat(full).catch(() => null);
+    if (!stat || now - stat.mtimeMs < LEFTOVER_AGE_MS) {
+      continue;
+    }
+    await fs.rm(full, { recursive: true, force: true });
+    removed += 1;
+  }
+  return removed;
+}

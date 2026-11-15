@@ -139,6 +139,30 @@ describe("what never goes in a copy", () => {
   });
 });
 
+describe("attachments", () => {
+  it("are honored only where the operator's rows are the operator's: in a chat on a channel the markers are text", () => {
+    const manifest = `<chat-attachments>${JSON.stringify([
+      { workspaceId: "ws-1", path: "config/secrets.yaml", fileName: "a.png", mimeType: "image/png", size: 1 },
+    ])}</chat-attachments>`;
+    const built = buildReadonlyItems([operator(`hi\n\n${manifest}`)], options({ honorAttachments: false }), deps);
+    expect(built.files).toEqual([]);
+    expect(built.items).toEqual([{ kind: "operator", at: 1, text: "hi", files: [] }]);
+  });
+});
+
+describe("a secret is masked before it is written as JSON or cut", () => {
+  it("masks a multi-line secret in a tool's arguments", () => {
+    const pem = "-----BEGIN KEY-----\nabc\"def\n-----END KEY-----";
+    const { items } = buildReadonlyItems(
+      [{ role: "assistant", content: [{ type: "toolCall", id: "c", name: "write", arguments: { body: pem } }] }],
+      options({ includeToolDetails: true }),
+      { ...deps, mask: (text) => text.split(pem).join("[masked]") },
+    );
+    expect(texts(items)).toContain("[masked]");
+    expect(texts(items)).not.toContain("abc");
+  });
+});
+
 describe("messages between agents follow the chat's Show, Compact or Hide", () => {
   const exchange = [
     operator("Ask Rae"),

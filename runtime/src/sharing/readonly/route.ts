@@ -41,7 +41,12 @@ import { READONLY_PAGE_STYLE_HASH } from "./page-style.js";
 import { renderReadonlyPage } from "./render.js";
 import { readReadonlyFile, readReadonlySnapshot } from "./snapshot-store.js";
 import { countReadonlyView, findReadonlyCopyByDigest, type ReadonlyCopyRecord } from "./store.js";
-import { READONLY_INLINE_IMAGE_TYPES, READONLY_READS_PER_MINUTE, READONLY_ROUTE_PREFIX } from "./types.js";
+import {
+  READONLY_INLINE_IMAGE_TYPES,
+  READONLY_READS_PER_MINUTE,
+  READONLY_ROUTE_PREFIX,
+  type ReadonlySnapshot,
+} from "./types.js";
 
 const log = createSubsystemLogger("sharing");
 const READ_SCOPE = "a2a-share-read";
@@ -124,6 +129,52 @@ function tooMany(res: ServerResponse, retryAfterSeconds: number, head: boolean):
   );
 }
 
+/**
+ * The last few snapshots read, parsed, and their pages drawn: a page with many
+ * images is one parse, and a busy link is no load on the gateway's loop. Keyed
+ * by the copy and when it was taken, so Update copy is read afresh; a page is
+ * kept per link generation, since its file links carry the token.
+ */
+const CACHE_MAX = 8;
+type Cached = { snapshot: ReadonlySnapshot; page: { generation: number; html: string } | null };
+const cache = new Map<string, Cached>();
+
+async function cachedSnapshot(copy: ReadonlyCopyRecord): Promise<Cached | null> {
+  const key = `${copy.localId}:${copy.snapshotAt ?? 0}:${copy.rev}`;
+  const held = cache.get(key);
+  if (held) {
+    cache.delete(key);
+    cache.set(key, held);
+    return held;
+  }
+  const snapshot = await readReadonlySnapshot(copy.localId);
+  if (!snapshot) {
+    return null;
+  }
+  const entry: Cached = { snapshot, page: null };
+  cache.set(key, entry);
+  while (cache.size > CACHE_MAX) {
+    const oldest = cache.keys().next().value;
+    if (oldest === undefined) {
+      break;
+    }
+    cache.delete(oldest);
+  }
+  return entry;
+}
+
+function pageOf(entry: Cached, copy: ReadonlyCopyRecord, token: string): string {
+  if (entry.page?.generation !== copy.linkGeneration) {
+    entry.page = { generation: copy.linkGeneration, html: renderReadonlyPage(entry.snapshot, token) };
+  }
+  return entry.page.html;
+}
+
+/** For a test that wants every read to go to the disk. */
+export function resetReadonlyPageCacheForTests(): void {
+  cache.clear();
+}
+
 function liveCopy(token: string, now: number): ReadonlyCopyRecord | null {
   const digest = shareLinkDigest(token);
   const copy = digest ? findReadonlyCopyByDigest(digest) : null;
@@ -162,12 +213,13 @@ export async function readonlyHttpHandler(req: IncomingMessage, res: ServerRespo
     log.debug("evt=share-readonly-miss", { evt: "share-readonly-miss" });
     return notFound(req, res, head, true);
   }
-  const snapshot = await readReadonlySnapshot(copy.localId);
-  if (!snapshot) {
+  const entry = await cachedSnapshot(copy);
+  if (!entry) {
     return notFound(req, res, head, false);
   }
+  const snapshot = entry.snapshot;
   if (parsed.file === null) {
-    const page = renderReadonlyPage(snapshot, parsed.token);
+    const page = pageOf(entry, copy, parsed.token);
     if (!head) {
       await countReadonlyView(copy.localId, now).catch(() => undefined);
     }
