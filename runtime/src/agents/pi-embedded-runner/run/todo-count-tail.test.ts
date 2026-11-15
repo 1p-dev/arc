@@ -125,9 +125,7 @@ describe("the open todo count on the trailing context", () => {
       .find((entry) => entry.type === "message" && text(entry.message).includes("And then?"));
     expect(kept).toBeDefined();
     transcript.appendCompaction("The operator asked for the work to continue.", kept?.id ?? "", 1_000);
-    expect(transcript.buildSessionContext().messages.some((message) => text(message).includes(OPEN_LINE))).toBe(
-      false,
-    );
+    expect(transcript.buildSessionContext().messages.some((message) => text(message).includes(OPEN_LINE))).toBe(false);
 
     const call = await run(transcript, OPEN, "Where were we?");
 

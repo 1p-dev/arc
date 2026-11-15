@@ -29,9 +29,7 @@ describe("the open todo count", () => {
   });
 
   it("leaves out the in-progress note when nothing is in progress", () => {
-    expect(renderOpenTodosLine([item("a", "pending")])).toBe(
-      "Todo: 1 open. The `todo` tool's view action lists them.",
-    );
+    expect(renderOpenTodosLine([item("a", "pending")])).toBe("Todo: 1 open. The `todo` tool's view action lists them.");
   });
 
   it("is nothing at all once every item is completed or failed, or the list is empty", () => {
