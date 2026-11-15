@@ -16,7 +16,7 @@ disable-model-invocation: true
 
 - **Memory systems**: your private primary Memory, explicit Global Memory, shared Memory Spaces linked to the effective project, and retained legacy grants, searched through their attached Fold projects.
 - **Workspaces**: a Workspace contributes semantic results only when it has a durable Fold binding; access comes from canonical ownership or an effective project or Global connection.
-- **Full-text search index**: chats and their messages, jobs, tasks, workspace files, agents and skills, matched by keyword (FTS5).
+- **Full-text search index**: chats and their messages, jobs, tasks, workspace files, agents and skills, matched by keyword (FTS5). When the operator has switched on Search chats by meaning, a call with a `query` also finds chats by meaning, through their titles and compaction summaries, inside the same access rules; a keywords-only call stays keywords-only.
 - **Skill catalogue**: live skill metadata with stemmed matching. The current project's searchable skills take precedence by name; routed project `skill-data` remains exact-load only.
 - **Tool catalogue**: so "what tool do I have for X" finds the tool, including ones not yet loaded.
 - **Flows and triggers**: Flowdown flows in the workspace and shared locations (agent-local flows are boosted over shared ones), and the triggers that start them.
@@ -156,6 +156,7 @@ Reading a raw result:
 - Errors and timeouts from any source are shown inline; the sources that answered in time still return their hits.
 - `Fold hits are index summaries of each span, not the text: read path:lines before quoting a number, date, URL, quote or name.` Relative Fold paths resolve against the `Roots (Fold file paths above are relative):` block at the end. A root there is either a path on this machine, which the file tool opens, or, for files only Fold holds, the call that opens them: a GitHub or GitLab project shows as `owner/repo@branch: files open with context_search({ action: "read", source: "fold:<slug>", path, lines })`, and any other root with no copy here shows that note alone.
 - `Chat hits are truncated snippets of the matching messages, not the chat: open it with oc_sessions_history before quoting it or saying that is all that happened.` A chat shows a few of its matches at most, each cut short, so the list is never the whole of what was said.
+- A chat row ending `matched by meaning` (raw) or reading `summary, matched by meaning` or `the chat's title, matched by meaning` (ranked) was found by what it is about, not by your words: none of them may be in it. Open the chat before relying on it.
 - Full-text job and task rows show the title and the text that matched (`<title>: <matched text>`), a task with its agent after it. A workspace file row shows the matched text alone, since its path already names the file. With no matched text of its own, a row shows its title alone.
 
 ```
