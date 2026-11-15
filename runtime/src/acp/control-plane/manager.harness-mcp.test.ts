@@ -200,7 +200,9 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
     await turn(manager, "now the docs");
 
     expect(
-      sent[0]?.endsWith(`\n\n---\n\n${harnessManagerBrief("Roll 50 test arc")}\n${MANAGER_RESPOND_BRIEF}\n\nfix the test`),
+      sent[0]?.endsWith(
+        `\n\n---\n\n${harnessManagerBrief("Roll 50 test arc")}\n${MANAGER_RESPOND_BRIEF}\n\nfix the test`,
+      ),
     ).toBe(true);
     // The tag its manager's messages carry, so the harness knows them when they come.
     expect(sent[0]).toContain(
