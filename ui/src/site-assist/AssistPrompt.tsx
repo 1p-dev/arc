@@ -74,11 +74,26 @@ export function AssistPromptButton({
  * explaining a page, updating routing -- and three copies of these classes had
  * already started to differ in height. h-8 is the repo's standard control height, and
  * matches the icon buttons it sits beside in a header row.
+ *
+ * On a touch screen it takes a 44px press and still looks 32px (dev-skills/ui-responsive,
+ * hit areas). The house's press layer, an absolute child reaching past the control, cannot
+ * work here: the shine's `overflow: hidden` clips it, and taps with it. So the pill's own box
+ * grows instead: a 6px transparent border all round (44px tall), the paint clipped to the
+ * padding box, the hairline drawn inside it as an inset shadow, and -6px margins giving the
+ * extra back, so the row lays out as before (13px of padding where the 1px border and 12px
+ * of padding were, so the drawn pill keeps its width too). The overflow clip follows the padding
+ * box's corners (22 less 6 is 16, a round end on 32px), so the shine stays inside the pill.
  */
+const ASSIST_PILL_TOUCH_REACH =
+  "[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:-m-1.5 "
+  + "[@media(pointer:coarse)]:px-[13px] [@media(pointer:coarse)]:border-[6px] [@media(pointer:coarse)]:border-transparent "
+  + "[@media(pointer:coarse)]:bg-clip-padding [@media(pointer:coarse)]:shadow-[inset_0_0_0_1px_hsl(var(--brand-icon)/0.3)]";
+
 export const ASSIST_PILL_CLASS =
   "assist-shine inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-brand-icon/30 "
   + "bg-background px-3 text-xs font-medium text-brand-icon transition-colors hover:bg-brand-icon/10 "
-  + "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  + "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring "
+  + ASSIST_PILL_TOUCH_REACH;
 
 interface AssistExplainButtonProps {
   /** What the panel should answer. Write it as the operator would ask it. */
