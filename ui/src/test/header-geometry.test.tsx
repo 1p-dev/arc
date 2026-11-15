@@ -9,7 +9,7 @@ import * as headerPopover from "@/lib/header-popover";
 import { PageBackButton } from "@/components/shell/PageBackButton";
 import { SHELL_PILL_CLASS } from "@/components/shell/ShellSearch";
 import { CORNER_PILL_CLASS, CORNER_POPUP_PLACEMENT } from "@/components/shell/corner-segments";
-import { SHELL_PHONE_ROW_CLEAR_PX, SHELL_PHONE_ROW_PX } from "@/components/shell/usePhoneShellRow";
+import { SHELL_PHONE_ROW_CLEAR_PX, SHELL_PHONE_ROW_INSET_PX, SHELL_PHONE_ROW_PX } from "@/components/shell/usePhoneShellRow";
 import { MOBILE_NAVIGATION_DRAWER_ID, SidebarToggle } from "@/components/sidebar/SidebarToggle";
 import { SIDEBAR_HIDDEN_STORAGE_KEY, SidebarCollapseProvider, useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 
@@ -137,13 +137,15 @@ describe("there is no top bar", () => {
   it("puts the phone's icon at the same spot in the frame's top row, as the Menu's trigger, with the page below the row", () => {
     const shell = read("mobile/PhoneShell.tsx");
     const row = read("mobile/TopRow.tsx");
-    expect(row).toMatch(/<div data-sidebar-toggle-holder className="absolute left-3 top-2\.5 z-50">\s*\{toggle\}/);
+    expect(row).toMatch(/<div data-sidebar-toggle-holder className="absolute left-3 z-50" style=\{\{ top: SHELL_PHONE_ROW_INSET_PX \}\}>\s*\{toggle\}/);
     expect(shell).toContain("toggle={<SidebarToggle ref={menuButtonRef} drawer={{ open: menuOpen, onOpen: openMenu }} />}");
     // The Menu returns focus to it, and its tap is the Menu button's.
     expect(shell).toContain("triggerRef={menuButtonRef}");
     expect(shell).toMatch(/const openMenu = useCallback\(\(\) => \{\s*haptic\("light"\);\s*setMenuOpen\(true\);/);
-    // The lane: the row's 10px inset, 32px controls and 10px under them, a row of its own in the frame.
-    expect(SHELL_PHONE_ROW_PX).toBe(10 + 32 + 10);
+    // The row: its 6px inset, 32px controls and 6px under them, a row of its own in the frame.
+    // 44px since Frank's answer of 2026-11-15: the 32px controls with 6px over and under them.
+    expect(SHELL_PHONE_ROW_PX).toBe(6 + 32 + 6);
+    expect(SHELL_PHONE_ROW_INSET_PX).toBe(6);
     expect(SHELL_PHONE_ROW_CLEAR_PX).toBe(12 + 32 + 6);
     expect(row).toContain('<div data-phone-top-row className="relative shrink-0" style={{ height: SHELL_PHONE_ROW_PX }}>');
     // The lane is no bar: it wears the pages' own wash from the top, so no

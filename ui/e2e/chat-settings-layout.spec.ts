@@ -24,7 +24,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 
 const GALLERY = "/dev-cards/gallery-chat-settings.html";
 /** The phone's floating row (SHELL_PHONE_ROW_PX in ui/src/components/shell/usePhoneShellRow.ts). */
-const PHONE_ROW = 52;
+const PHONE_ROW = 44;
 
 type Box = { x: number; y: number; width: number; height: number };
 

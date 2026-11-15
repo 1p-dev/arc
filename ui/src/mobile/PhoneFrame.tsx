@@ -4,9 +4,9 @@ import { phoneFrameFoot, phoneFrameHead } from "./frame-edges";
 import "./phone-shell.css";
 
 export interface PhoneFrameProps {
-  /** The top row (TopRow), or null where it steps aside: Admin, offline reading, the chat's Preview. */
+  /** The top row (TopRow), or null where it steps aside: offline reading, the chat's Preview. */
   topRow: ReactNode | null;
-  /** A row of its own under the top row's place: the assistant's strip where there is no top row (Admin). */
+  /** A row of its own under the top row's place: the assistant's strip where there is no top row. */
   subRow?: ReactNode | null;
   /** How tall the rows above the page are together (the top row and the sub-row), for what floats over the page. */
   headRowsPx: number;

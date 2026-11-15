@@ -201,10 +201,10 @@ function measure(): Report {
   return { viewport, controls, pills: pillEls.map((b) => (b.textContent ?? "").trim()), underControls, underPills, footerFaults, footers, footerShown };
 }
 
-/** The phone's lane (usePhoneShellRow): its 10px inset, the row's 32px controls and 10px under them. */
-const LANE_PX = 52;
+/** The phone's top row (usePhoneShellRow): its 6px inset, the row's 32px controls and 6px under them. */
+const LANE_PX = 44;
 /** The row's top inset, the controls' height, the left clearance (SHELL_PHONE_ROW_CLEAR_PX) and the corner's gap. */
-const ROW_TOP_PX = 10;
+const ROW_TOP_PX = 6;
 const ROW_PX = 32;
 const LANE_CLEAR_PX = 50;
 const LANE_GAP_PX = 8;

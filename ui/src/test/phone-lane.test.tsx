@@ -172,7 +172,7 @@ describe("the phone frame's lane slot", () => {
   it("stands in the top row, at the lane's left clearance", () => {
     const slot = row.slice(row.indexOf("data-shell-phone-lane-slot") - 200, row.indexOf("data-shell-phone-lane-slot") + 300);
     expect(slot).toContain("ref={onLaneSlot}");
-    expect(slot).toContain('className="pointer-events-none absolute top-2.5 z-50 flex h-8 items-center"');
-    expect(slot).toContain("left: `${SHELL_PHONE_ROW_CLEAR_PX}px`");
+    expect(slot).toContain('className="pointer-events-none absolute z-50 flex h-8 items-center"');
+    expect(slot).toContain("left: `${SHELL_PHONE_ROW_CLEAR_PX}px`, top: SHELL_PHONE_ROW_INSET_PX");
   });
 });

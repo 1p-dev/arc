@@ -1,4 +1,5 @@
 import type { LucideIcon } from "lucide-react";
+import { AdminParentLink } from "@/components/shell/AdminParentLink";
 import type { ReactNode } from "react";
 import { useInRouterContext, useLocation } from "react-router-dom";
 import { PageFilterInput } from "@/components/shell/PageFilterInput";
@@ -59,6 +60,11 @@ export interface PageHeaderProps {
   underDescription?: ReactNode;
   /** Extra className applied to the outer flex container. */
   className?: string;
+  /**
+   * Off for a detail page that has its own back control to its page (a Vault item), so a phone does not show the
+   * Admin section's back link over it as well.
+   */
+  sectionBackLink?: boolean;
 }
 
 export function PageHeader({
@@ -70,6 +76,7 @@ export function PageHeader({
   titleAction,
   underDescription,
   className,
+  sectionBackLink = true,
 }: PageHeaderProps) {
   return (
     /* flex-wrap + a basis on the title column: when the actions no longer fit
@@ -83,7 +90,8 @@ export function PageHeader({
           <Icon className="w-[25px] h-[25px] text-brand-icon" strokeWidth={2} />
         </div>
         <div className="min-w-0 flex-1">
-          {eyebrow ? <p className="mb-0.5 text-xs font-medium text-muted-foreground">{eyebrow}</p> : null}
+          {/* A page's own line over its title; else, on a phone, an Admin page's back control to its section's hub. */}
+          {eyebrow ? <p className="mb-0.5 text-xs font-medium text-muted-foreground">{eyebrow}</p> : sectionBackLink ? <AdminParentLink /> : null}
           {titleAction ? (
             /* Wraps rather than shrinking the heading: a long title on a narrow
                page pushes the adornment to the next line instead of chopping

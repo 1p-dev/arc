@@ -69,7 +69,7 @@ test("information and the ⋮ stand in the lane at the top, and nothing of the c
     }), "the controls are in the lane").toBe(true);
     expect(await labelsOf(bar(page))).toEqual(["Chat information", "Chat actions"]);
     const b = await boxOf(bar(page));
-    expect(b.y, "on the lane's 10px row").toBeCloseTo(10, 0);
+    expect(b.y, "on the top row's 6px inset").toBeCloseTo(6, 0);
     // No strip beside the input, and no ⋮ above it: the composer area holds only the composer and its pills.
     await expect(page.locator("[data-chat-controls-strip]")).toBeHidden();
     const area = await boxOf(page.locator("[data-thread-composer-area]"));

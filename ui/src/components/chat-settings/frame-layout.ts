@@ -8,7 +8,7 @@
  *   over it, and the tab's sections sit on surface cards (ui-surfaces: three tones, three tiers). The floating tier
  *   with 20px corners and no border ring, as dialogs and sheets take (ui-surfaces, B36).
  * - **Phone (and the Sidekick panel, which is as narrow): a sheet.** The whole width and the whole height under the
- *   phone's floating row (`SHELL_PHONE_ROW_PX`, 52px: the sidebar icon and the chat's controls stand there and the
+ *   phone's top row (`SHELL_PHONE_ROW_PX`, 44px: the sidebar icon and the chat's controls stand there and the
  *   chat's controls float above dialogs), rising from the bottom over 500ms on the sheet curve (ui-motion), with the
  *   title and close in a header row, the tabs as an underline strip under it, and the safe area kept clear below.
  */
@@ -27,7 +27,7 @@ export const FRAME_DESKTOP =
  * (e2e/chat-settings-layout.spec.ts reads the variables off the sheet).
  */
 export const FRAME_PHONE =
-  "inset-x-0 bottom-0 top-[52px] flex h-auto max-h-none w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-b-none rounded-t-[20px] border-0 bg-background p-0 shadow-floating sm:rounded-b-none sm:rounded-t-[20px] " +
+  "inset-x-0 bottom-0 top-[44px] flex h-auto max-h-none w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-b-none rounded-t-[20px] border-0 bg-background p-0 shadow-floating sm:rounded-b-none sm:rounded-t-[20px] " +
   "ease-[cubic-bezier(0.32,0.72,0,1)] data-[state=closed]:duration-300 data-[state=open]:duration-500 " +
   "data-[state=open]:!slide-in-from-bottom-full data-[state=open]:!slide-in-from-right-0 data-[state=open]:!zoom-in-100 " +
   "data-[state=closed]:!slide-out-to-bottom-full data-[state=closed]:!slide-out-to-right-0 data-[state=closed]:!zoom-out-100 " +

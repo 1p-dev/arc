@@ -90,7 +90,7 @@ describe("the phone's frame", () => {
   it("marks <html> while it is up, and takes the mark and the page's edges back when it goes", () => {
     const { unmount } = renderShell();
     expect(html.hasAttribute("data-phone-shell")).toBe(true);
-    expect(html.style.getPropertyValue("--phone-frame-head")).toBe("calc(var(--safe-top) + 52px)");
+    expect(html.style.getPropertyValue("--phone-frame-head")).toBe("calc(var(--safe-top) + 44px)");
     expect(html.style.getPropertyValue("--phone-frame-foot")).toBe("calc(52px + var(--safe-bottom))");
     unmount();
     expect(html.hasAttribute("data-phone-shell")).toBe(false);

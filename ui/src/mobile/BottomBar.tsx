@@ -3,8 +3,12 @@
  * (private-repo/1p/plans/mobile-shell/, section 03), never fixed over the
  * page, so it ends where the frame ends.
  *
- * 3 slots in iOS-style: Chat / Home / Admin. Home is the Dashboard and lights
- * across its whole section (private-repo/1p/plans/ui-shell/ B65). A shared active-pill
+ * 3 slots in iOS-style: Chat / Home / Admin, on every page and never renamed
+ * (private-repo/1p/plans/mobile-shell/, Frank 2026-11-15): a slot is a
+ * place, lit while you are in it, and none opens a menu; the Menu opens from
+ * its icon at the top left of every page, Admin included. Home is the
+ * Dashboard and lights across its whole section (ui-shell B65); Admin is the
+ * Overview, lit across Admin. A shared active-pill
  * slides between icons via CSS transform so tab switching feels native
  * without pulling in framer-motion.
  *
@@ -20,7 +24,7 @@
  */
 import { useCallback, useMemo } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Home, MessageSquare, MoreVertical, Settings } from "lucide-react";
+import { Home, MessageSquare, Settings } from "lucide-react";
 import { isAdminPath } from "@/lib/admin-routes";
 import { MAIN_NAV, openGroupForPath } from "@/components/nav/nav-tree";
 import { useHaptic } from "@/hooks/use-haptic";
@@ -66,9 +70,6 @@ const TABS: TabDef[] = [
 ];
 
 export interface BottomBarProps {
-  /** Opens the navigation drawer. In Admin the last slot becomes the menu
-   *  button, because Admin has no header and therefore no other way in. */
-  onOpenMenu?: () => void;
   /** Slides the bar down out of view while its row closes (the keyboard, a
    *  voice session, the chat's Preview). Kept mounted so the slide animates;
    *  while hidden it is inert and aria-hidden, so neither a pointer, the Tab
@@ -76,38 +77,20 @@ export interface BottomBarProps {
   collapsed?: boolean;
 }
 
-export default function BottomBar({
-  collapsed = false,
-  onOpenMenu,
-}: BottomBarProps) {
+export default function BottomBar({ collapsed = false }: BottomBarProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const haptic = useHaptic();
   const { resetChat } = useSession();
   const { enabled: projectsEnabled, allProjects } = useProject();
 
-  const inAdmin = isAdminPath(location.pathname);
-  // Inside Admin the last slot stops being "go to Admin" -- you are already
-  // there -- and becomes the drawer opener, which is otherwise unreachable now
-  // that Admin has no header.
-  const tabs = useMemo<TabDef[]>(
-    () => TABS.map((tab) => (tab.key === "admin" && inAdmin
-      ? { ...tab, label: "Menu", icon: MoreVertical }
-      : tab)),
-    [inAdmin],
-  );
-
   const activeIndex = useMemo(() => {
-    return tabs.findIndex((tab) => tab.matches?.(location.pathname));
-  }, [location.pathname, tabs]);
+    return TABS.findIndex((tab) => tab.matches?.(location.pathname));
+  }, [location.pathname]);
 
   const onTap = useCallback(
     (tab: TabDef) => {
       haptic("light");
-      if (tab.key === "admin" && inAdmin) {
-        onOpenMenu?.();
-        return;
-      }
       if (tab.route === "/") {
         // A blank chat route restores a concrete project, so in All projects
         // this tab would quietly drop the operator out of the mode. The desktop
@@ -123,11 +106,11 @@ export default function BottomBar({
       }
       navigate(tab.route);
     },
-    [allProjects, haptic, inAdmin, navigate, onOpenMenu, projectsEnabled, resetChat],
+    [allProjects, haptic, navigate, projectsEnabled, resetChat],
   );
 
   // Each pill occupies one tab's share of the bar's width.
-  const tabShare = 100 / tabs.length;
+  const tabShare = 100 / TABS.length;
   const pillStyle: React.CSSProperties = {
     left: `calc(${activeIndex * tabShare}% + 8px)`,
     width: `calc(${tabShare}% - 16px)`,
@@ -160,7 +143,7 @@ export default function BottomBar({
             style={pillStyle}
           />
         ) : null}
-        {tabs.map((tab, i) => {
+        {TABS.map((tab, i) => {
           const isActive = i === activeIndex;
           const Icon = tab.icon;
           return (

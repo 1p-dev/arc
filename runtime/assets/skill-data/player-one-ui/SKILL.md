@@ -108,7 +108,7 @@ The Overview and every hub have **Search Admin…** at the top: it finds any Adm
 |-------|-------|------------------------|
 | **System Logs** *(Advanced)* | `/admin/logs` | Live-tailing platform log viewer with filters and historical time ranges. |
 | **Observe** *(development mode, and `diagnostics.promptCapture`)* | `/admin/observe` | Read-only LLM trace viewer — per agent turn, the system prompt, last user turn, tools loaded, and token counts — plus a Conversations diagnostics view. A debug surface: prompt capture is off by default, and the page appears once it is switched on. |
-| **Development Testing** *(development mode)* | `/admin/development-testing` | Internal test surfaces: the Viewport card (what the screen reports about its size, safe areas and display mode, and a switch for the iPhone status-bar style) and disk-health simulation. |
+| **Development Testing** *(development mode)* | `/admin/development-testing` | Internal test surfaces: the Viewport card (what the screen reports about its size, safe areas and display mode, and the steps to check the iPhone's clock colour after adding the app to the Home Screen again) and disk-health simulation. |
 | **Voice Harness** *(Advanced)* | `/admin/voice-harness` | Standalone voice-chat page. Regular voice usage sits inline in chat; this is the dedicated page for voice-only interaction and diagnostics. |
 
 ## Other pages

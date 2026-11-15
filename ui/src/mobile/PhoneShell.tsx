@@ -32,9 +32,9 @@ export interface PhoneShellProps {
 /**
  * The app shell on a phone (private-repo/1p/plans/mobile-shell/): the phone's frame with the top row, the page and
  * the bottom bar as its rows, and the Menu. Layout renders it below the tablet breakpoint and the desktop's shell
- * above it; the page inside is the same either way. Today's menus are here as they were: the top row holds the
- * sidebar icon, the chat's controls and the corner, the assistant's strip stands in the row's lane or, on Admin, is a
- * row of its own, and the bar holds Chat, Home and Admin.
+ * above it; the page inside is the same either way. The top row holds the Menu's icon on every page, Admin included,
+ * the chat's controls and the corner (none on Admin); the assistant's strip stands in the row's lane; and the bar
+ * holds Chat, Home and Admin, which never change.
  */
 export default function PhoneShell({ corner, cornerAnchor, banner = null, children }: PhoneShellProps) {
   const location = useLocation();
@@ -47,7 +47,8 @@ export default function PhoneShell({ corner, cornerAnchor, banner = null, childr
   const keyboardOpen = useKeyboardOpen();
   const voiceSessionActive = useAnyVoiceSessionActive();
   const barOpen = !(offlineReadingMode || previewActive || keyboardOpen || voiceSessionActive);
-  // The top row: a phone page off Admin, outside offline reading mode and the full-screen Preview (usePhoneShellRow).
+  // The top row: every phone page, Admin included, outside offline reading mode and the full-screen Preview
+  // (usePhoneShellRow).
   const topRow = usePhoneShellRow();
   const assistTabs = useMobileAssistTabsVisible();
   const [laneSlot, setLaneSlot] = useState<HTMLDivElement | null>(null);
@@ -63,8 +64,8 @@ export default function PhoneShell({ corner, cornerAnchor, banner = null, childr
   const setMenuOpen = useCallback((open: boolean) => {
     setMenuRouteKey(open ? location.key : null);
   }, [location.key]);
-  // The sidebar icon opens the Menu with the tap the bar's Menu button gave (private-repo/1p/plans/ui-shell/, B1
-  // as overturned).
+  // The sidebar icon opens the Menu, on every page: the bar's slots are places and none opens it (mobile shell,
+  // section 04).
   const openMenu = useCallback(() => {
     haptic("light");
     setMenuOpen(true);
@@ -91,7 +92,7 @@ export default function PhoneShell({ corner, cornerAnchor, banner = null, childr
           <PhoneMenu open={menuOpen} onOpenChange={setMenuOpen} triggerRef={menuButtonRef} />
         )}
         // Kept mounted while it is hidden, so it slides down (and bounces back) rather than vanishing.
-        bar={offlineReadingMode ? null : <BottomBar collapsed={!barOpen} onOpenMenu={() => setMenuOpen(true)} />}
+        bar={offlineReadingMode ? null : <BottomBar collapsed={!barOpen} />}
         barOpen={barOpen}
         keyboardOpen={keyboardOpen}
       >

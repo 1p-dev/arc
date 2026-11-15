@@ -569,6 +569,7 @@ export function VaultItemDetails({
 
         <TabsContent value="overview" className="mt-0 space-y-10">
           <PageHeader
+            sectionBackLink={false}
             icon={(item.metadata.exposure === "legacy-exposed" ? LegacyKeyIcon : NativeKeyIcon) as LucideIcon}
             title={item.metadata.title}
             titleAction={<div className="flex flex-wrap items-center gap-1.5"><VaultItemBadges item={item} /></div>}

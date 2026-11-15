@@ -356,6 +356,18 @@ describe("mobile sidebar drawer", () => {
     expect(frame).toMatch(/prefers-reduced-motion: reduce\) \{\s*\.phone-frame__bar \{\s*transition: none;/);
   });
 
+  // Frank, 2026-11-15: the bar's slots are places and never change, Admin included; the Menu opens from the top left.
+  it("keeps Chat, Home and Admin inside Admin, with Admin lit and no slot reading Menu", () => {
+    for (const path of ["/admin", "/admin/accounts", "/admin/ai-providers", "/admin/vault/items"]) {
+      const { unmount } = render(<BottomRouteHarness path={path} />);
+      const bar = screen.getByRole("navigation", { name: "Primary navigation" });
+      expect(within(bar).getAllByRole("button").map((tab) => tab.getAttribute("aria-label")), path)
+        .toEqual(["Chat", "Home", "Admin"]);
+      expect(within(bar).getByRole("button", { current: "page" }), path).toHaveAttribute("aria-label", "Admin");
+      unmount();
+    }
+  });
+
   it("does not mark Chat active on routes outside the three bottom tabs", () => {
     render(<UnmatchedBottomRouteHarness />);
 

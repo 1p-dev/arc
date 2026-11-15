@@ -182,5 +182,5 @@ test("the page's edges are published for what floats over it: the toasts stand u
   });
   expect(edges.head).toBeCloseTo(edges.pageTop, 0);
   expect(edges.foot).toBeCloseTo(edges.pageBottom, 0);
-  expect(edges.head).toBeCloseTo(FRANK.top + 52, 0);
+  expect(edges.head).toBeCloseTo(FRANK.top + 44, 0);
 });

@@ -22,7 +22,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 const EDGE = 16;
 /** The phone's floating row (SHELL_PHONE_ROW_PX in ui/src/components/shell/usePhoneShellRow.ts). */
-const PHONE_ROW = 52;
+const PHONE_ROW = 44;
 
 type Box = { left: number; top: number; right: number; bottom: number };
 type Watched = { first: Box; stacks: Box[]; toast: Box };
