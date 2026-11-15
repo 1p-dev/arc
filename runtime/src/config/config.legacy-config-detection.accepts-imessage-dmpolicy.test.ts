@@ -250,9 +250,9 @@ describe("legacy config detection", () => {
       expectRoutingAllowFromLegacySnapshot(ctx, ["+15555550123"]);
     });
   });
-  it("flags top-level memorySearch as legacy in snapshot", async () => {
+  it("flags top-level memorySearch as legacy in snapshot, and accepts it on load: it was retired with the memory index", async () => {
     await withSnapshotForConfig({ memorySearch: { provider: "local", fallback: "none" } }, async (ctx) => {
-      expect(ctx.snapshot.valid).toBe(false);
+      expect(ctx.snapshot.valid).toBe(true);
       expect(ctx.snapshot.legacyIssues.some((issue) => issue.path === "memorySearch")).toBe(true);
     });
   });
