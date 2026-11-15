@@ -41,9 +41,11 @@ describe("the sidebar's chat search field", () => {
     const classes = box.className.split(/\s+/);
     // The inputs' hairline on no fill, 30px, the inputs' corners, inset to the rows' words and the icon column.
     expect(classes).toEqual(expect.arrayContaining(["border", "border-input", "bg-transparent", "h-[30px]", "rounded-xl", "mx-[9px]"]));
-    expect(classes.some((name) => name.startsWith("bg-sidebar") || name.includes("color-mix"))).toBe(false);
-    // Focus: the hairline takes the focus ring's grey; no outline, no ring, no offset.
-    expect(classes).toContain("focus-within:border-[hsl(var(--focus-ring))]");
+    // No fill in any state: the only background class is transparent.
+    expect(classes.filter((name) => /^(?:[\w-]+:)*bg-/.test(name))).toEqual(["bg-transparent"]);
+    // Focus: the hairline steps to a soft mid-grey, the muted text tone at 45% ("the dark border is very dark,
+    // softer"); no outline, no ring, no offset.
+    expect(classes).toContain("focus-within:border-[color-mix(in_srgb,hsl(var(--muted-foreground))_45%,hsl(var(--sidebar-background)))]");
     expect(classes.some((name) => /^(?:[\w-]+:)*-?(?:outline|ring|shadow)/.test(name))).toBe(false);
   });
 
@@ -58,8 +60,10 @@ describe("the sidebar's chat search field", () => {
     expect(path.getAttribute("fill")).toBe("currentColor");
     expect(path.getAttribute("fill-rule")).toBe("evenodd");
     expect(clear.querySelector("svg [stroke]")).toBeNull();
-    // A 24px target.
+    // A 24px target, in a quiet light grey that hover takes a step darker ("and the close button, softer").
     expect(clear.className).toContain("h-6 w-6");
+    expect(clear.className).toContain("text-[color-mix(in_srgb,hsl(var(--muted-foreground))_35%,hsl(var(--sidebar-background)))]");
+    expect(clear.className).toContain("hover:text-[color-mix(in_srgb,hsl(var(--muted-foreground))_55%,hsl(var(--sidebar-background)))]");
 
     fireEvent.click(clear);
     expect(onClear).toHaveBeenCalledTimes(1);

@@ -39,8 +39,10 @@ export interface SidebarChatSearchFieldProps {
  * to the column's text: its left edge on the rows' words and the section headings (17px in), its right edge on the
  * right of the icon column (the filter's sliders, the pins). No placeholder, the search glyph inside its left
  * edge, and the clear button at the right only while there is text. Focused, by pointer or keyboard, the hairline
- * steps to the focus ring's mid-grey (4:1 or better on the sidebar in both themes) and nothing else: the 2px ring
- * standing 1px off read as a heavy double outline (Frank, 2026-11-16: "ugly select thing is showing").
+ * steps to the muted text tone at 45% on the sidebar and nothing else: the 2px ring standing 1px off read as a
+ * heavy double outline (Frank, 2026-11-16: "ugly select thing is showing"), and the focus ring's own grey as near
+ * black ("the dark border is very dark, softer"). The step is about 1.9:1 on the sidebar, under the 3:1 the global
+ * ring keeps; the caret marks the focused field as well.
  */
 export function SidebarChatSearchField({ value, onChange, onClear, disabled = false }: SidebarChatSearchFieldProps) {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -61,7 +63,7 @@ export function SidebarChatSearchField({ value, onChange, onClear, disabled = fa
       <label
         className={cn(
           "relative mx-[9px] flex h-[30px] cursor-text items-center gap-2 rounded-xl border border-input bg-transparent pl-2 pr-[2px] transition-colors",
-          "focus-within:border-[hsl(var(--focus-ring))]",
+          "focus-within:border-[color-mix(in_srgb,hsl(var(--muted-foreground))_45%,hsl(var(--sidebar-background)))]",
           disabled && "cursor-default",
         )}
       >
@@ -87,10 +89,10 @@ export function SidebarChatSearchField({ value, onChange, onClear, disabled = fa
             // Keeps the caret in the field through the press.
             onMouseDown={(event) => event.preventDefault()}
             onClick={clear}
-            // A 24px target round the 16px glyph, grown to 44px under a finger. The glyph is the switch track's
-            // mid-grey, the house's filled-control grey at 3:1 or better on the sidebar's tones in both themes, and a
-            // press or hover takes it a step towards the text.
-            className="relative flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-[hsl(var(--switch-off))] transition-colors hover:text-[color-mix(in_srgb,hsl(var(--switch-off))_70%,hsl(var(--sidebar-foreground)))] focus-visible:outline-offset-0"
+            // A 24px target round the 16px glyph, grown to 44px under a finger. A quiet light grey, the muted text
+            // tone at 35% on the sidebar, with the × cut through to the sidebar's own tone (Frank, 2026-11-16: "and
+            // the close button, softer"); hover takes it to 55%, a step towards the text in either theme.
+            className="relative flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-[color-mix(in_srgb,hsl(var(--muted-foreground))_35%,hsl(var(--sidebar-background)))] transition-colors hover:text-[color-mix(in_srgb,hsl(var(--muted-foreground))_55%,hsl(var(--sidebar-background)))] focus-visible:outline-offset-0"
           >
             <span aria-hidden="true" className="absolute -inset-2.5 hidden [@media(pointer:coarse)]:block" />
             <ClearGlyph />
