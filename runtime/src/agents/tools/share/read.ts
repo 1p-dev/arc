@@ -6,13 +6,15 @@
  * Asking moves a document's base when the copy now equals a received send.
  * Every member is a foreign agent; their names are data. A chat another
  * installation started also lists its invites (the chat kind), whose ids
- * `rotate` and `end` take; never a link.
+ * `rotate` and `end` take; never a link. So does a read-only copy of the chat.
  */
 
 import { settleDocumentBase } from "../../../sharing/files/copy-hash.js";
 import { latestArrivedFrom } from "../../../sharing/files/sends-queries.js";
 import { readShareChatWakeState } from "../../../sharing/files/wake-state.js";
 import { shareMemberAuthorName } from "../../../sharing/labels.js";
+import { readonlyShareView } from "../../../sharing/readonly/arm.js";
+import { listReadonlyCopiesForSession } from "../../../sharing/readonly/store.js";
 import { listShareDocuments } from "../../../sharing/store-documents.js";
 import { listShareRoster } from "../../../sharing/store-roster.js";
 import { listShares } from "../../../sharing/store.js";
@@ -59,9 +61,12 @@ export async function shareList(sessionKey: string) {
   const invites = listShares({ kind: "chat" })
     .filter((share) => share.role === "owner" && share.localSessionKey === sessionKey)
     .map((share) => shareView(share, now));
+  // This chat's read-only copies, by id, views and when each was taken: never a link.
+  const readonlyCopies = listReadonlyCopiesForSession(sessionKey).map((copy) => readonlyShareView(copy, now));
   return shareDone({
     shares,
     ...(invites.length > 0 ? { invites } : {}),
+    ...(readonlyCopies.length > 0 ? { readonlyCopies } : {}),
     wake: readShareChatWakeState(sessionKey, now),
   });
 }

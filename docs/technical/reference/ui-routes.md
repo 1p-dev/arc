@@ -88,7 +88,7 @@ Generated from commit `28ac56937` by `scripts/docs/generate-ui-routes.py`, which
 
 | Route | Menu | Gate | Page |
 |---|---|---|---|
-| `/admin/agent-sharing` | Admin > Communications > Sharing | none | Everything this installation shares: shared files, public links to a sandboxed agent and chat invites with their links; join requests to answer; the shares it joined; agents paired with other installations (publish, ask from a link, approve with a code, the agents that arrived); and everybody who has talked to your agents from outside. |
+| `/admin/agent-sharing` | Admin > Communications > Sharing | none | Everything this installation shares: files other agents work on with yours in a chat, read-only copies of chats for people, public links to a sandboxed agent and chat invites with their links; join requests to answer; the shares it joined; agents paired with other installations (publish, ask from a link, approve with a code, the agents that arrived); and everybody who has talked to your agents from outside. |
 | `/admin/alerts` | Admin > Communications > Alerts | none | What the platform contacts you about, and where it arrives. |
 | `/admin/channels` | Admin > Communications > Messaging | none | Messaging and email connections: connect, test and inspect status. |
 | `/admin/mcp` | Admin > Communications > MCP | none | The Access tab: the server address and a key (create one, or paste or reissue an existing one, held in the page's memory only) a coding harness connects to this installation with. The other tabs are `/admin/mcp/:tab`. |

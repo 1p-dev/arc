@@ -36,6 +36,7 @@ import { originStamp } from "../../sessions/message-origin.js";
 import { postShareVerb } from "../client.js";
 import { fileTabSource } from "../documents.js";
 import { deriveShareLink, parseShareLink } from "../link.js";
+import { createReadonlyShare } from "../readonly/arm.js";
 import { addShareDocuments, askToJoin, createShare, lookupShare, updateShareSettings } from "../service.js";
 import { getShareRosterMember } from "../store-roster.js";
 import { SHARE_WIRE_VERSION, type ShareAuthority, type ShareRefusal } from "../types.js";
@@ -154,6 +155,23 @@ export async function applyShareRequest(
   const sessionKey = sessionOf(record);
   switch (change.action) {
     case "create": {
+      if (change.shareKind === "readonly") {
+        // A read-only copy of the chat that asked: its link is the copy box's value, never the agent's text.
+        const made = ensure(
+          await createReadonlyShare(authority, {
+            sessionKey,
+            expiresInDays: change.expiresInDays,
+            includeToolDetails: change.includeToolDetails,
+            operatorLabel: change.operatorLabel,
+          }),
+        );
+        return {
+          outcomeData: {
+            shareId: made.view.shareId,
+            ...(made.link ? { copy: { kind: "share_link", value: made.link } } : {}),
+          },
+        };
+      }
       if (change.shareKind === "agent") {
         // A public link of a sandboxed agent (fold's arm, D29): its address is the copy box's value.
         const opened = ensure(

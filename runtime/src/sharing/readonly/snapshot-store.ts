@@ -1,0 +1,101 @@
+/**
+ * Where a read-only copy's snapshot lives: `state/sharing/readonly/<id>/`,
+ * apart from the chat's transcript, as `snapshot.json` and `files/<index>`.
+ *
+ * A snapshot is written whole into a staging folder and renamed into place, so
+ * the public page never reads half of one: an update replaces the folder in
+ * one rename, and the old one is deleted after. Ending a copy deletes the
+ * folder. The id is the copy's own UUID, checked here before it names a path.
+ */
+
+import { randomUUID } from "node:crypto";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { playerOneStatePath } from "../../canon/paths.js";
+import type { ReadonlySnapshot } from "./types.js";
+
+const ID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const SNAPSHOT_FILE = "snapshot.json";
+const FILES_DIR = "files";
+
+export function readonlyRoot(): string {
+  return playerOneStatePath("sharing", "readonly");
+}
+
+function copyDir(localId: string): string {
+  if (!ID_SHAPE.test(localId)) {
+    throw new Error("not a copy id");
+  }
+  return path.join(readonlyRoot(), localId);
+}
+
+/** A staging folder for one snapshot: write `snapshot.json` and `files/` into it, then `commitReadonlyStage`. */
+export async function openReadonlyStage(localId: string): Promise<string> {
+  copyDir(localId);
+  const stage = path.join(readonlyRoot(), `.stage-${localId}-${randomUUID()}`);
+  await fs.mkdir(path.join(stage, FILES_DIR), { recursive: true, mode: 0o700 });
+  return stage;
+}
+
+export function readonlyStageFile(stage: string, index: number): string {
+  return path.join(stage, FILES_DIR, String(index));
+}
+
+export async function writeReadonlyStageSnapshot(stage: string, snapshot: ReadonlySnapshot): Promise<number> {
+  const body = JSON.stringify(snapshot);
+  await fs.writeFile(path.join(stage, SNAPSHOT_FILE), body, { mode: 0o600 });
+  return Buffer.byteLength(body, "utf8");
+}
+
+export async function discardReadonlyStage(stage: string): Promise<void> {
+  await fs.rm(stage, { recursive: true, force: true });
+}
+
+/** Put a staged snapshot in place of the copy's current one, in one rename. */
+export async function commitReadonlyStage(localId: string, stage: string): Promise<void> {
+  const target = copyDir(localId);
+  const retired = path.join(readonlyRoot(), `.retired-${localId}-${randomUUID()}`);
+  let moved = false;
+  try {
+    await fs.rename(target, retired);
+    moved = true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+      throw error;
+    }
+  }
+  await fs.rename(stage, target);
+  if (moved) {
+    await fs.rm(retired, { recursive: true, force: true });
+  }
+}
+
+/** The copy's snapshot, or null when it has none (ended, never taken, a backup restored without it). */
+export async function readReadonlySnapshot(localId: string): Promise<ReadonlySnapshot | null> {
+  try {
+    const parsed = JSON.parse(await fs.readFile(path.join(copyDir(localId), SNAPSHOT_FILE), "utf8")) as unknown;
+    const record = parsed && typeof parsed === "object" ? (parsed as Partial<ReadonlySnapshot>) : null;
+    return record?.v === 1 && Array.isArray(record.items) && Array.isArray(record.files)
+      ? (record as ReadonlySnapshot)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** One file of the snapshot by its index, or null. */
+export async function readReadonlyFile(localId: string, index: number): Promise<Buffer | null> {
+  if (!Number.isSafeInteger(index) || index < 0) {
+    return null;
+  }
+  try {
+    return await fs.readFile(path.join(copyDir(localId), FILES_DIR, String(index)));
+  } catch {
+    return null;
+  }
+}
+
+/** Delete the copy's snapshot and its files. */
+export async function deleteReadonlySnapshot(localId: string): Promise<void> {
+  await fs.rm(copyDir(localId), { recursive: true, force: true });
+}

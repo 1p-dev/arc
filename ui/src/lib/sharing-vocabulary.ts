@@ -16,7 +16,8 @@
  * is English (Player One is used in every language; the page words its own).
  */
 
-export const SHARE_KINDS = ["files", "agent", "chat"] as const;
+/** `readonly` is a read-only copy of a chat for people (the Share dialog's first choice). */
+export const SHARE_KINDS = ["files", "agent", "chat", "readonly"] as const;
 export type ShareKind = (typeof SHARE_KINDS)[number];
 
 export const SHARE_ROLES = ["owner", "member"] as const;
@@ -257,6 +258,29 @@ export function isShareJoinLink(value: unknown): value is string {
   const params = [...url.searchParams.entries()];
   // A chat invite names its host agent; an `agent` with no value is no link the runtime reads.
   return params.length === 0 || (params.length === 1 && params[0][0] === "agent" && params[0][1] !== "");
+}
+
+/** A read-only copy's page (`runtime/src/sharing/readonly/types.ts`, `READONLY_ROUTE_PREFIX`). */
+export const READONLY_COPY_PATH_PREFIX = "/__a2a__/read/";
+const READONLY_TOKEN_SHAPE = /^[A-Za-z0-9_-]{43}$/;
+
+/**
+ * Whether a value is a read-only copy's link the page may draw and copy: one
+ * line, `https:` (`http:` only to a loopback host), no credentials, query or
+ * fragment, the copy prefix and one token segment.
+ */
+export function isReadonlyCopyLink(value: unknown): value is string {
+  if (typeof value !== "string" || value.length === 0 || value.length > LINK_MAX_CHARS || /\s/.test(value)) return false;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && LOOPBACK_HOSTS.has(url.hostname))) return false;
+  if (url.username || url.password || url.hash || url.search || value.includes("#") || value.includes("?")) return false;
+  if (!url.pathname.startsWith(READONLY_COPY_PATH_PREFIX)) return false;
+  return READONLY_TOKEN_SHAPE.test(url.pathname.slice(READONLY_COPY_PATH_PREFIX.length));
 }
 
 /** UTF-8 length, for the note cap (A42). */

@@ -51,6 +51,8 @@ export const A2A_PEER_RATE_LIMIT_SCOPES = {
   // The sharing round's link and member routes (private-repo/1p/plans/shared-documents/ D1).
   shareJoin: "a2a-share-join",
   shareMember: "a2a-share-member",
+  // A read-only copy's page: an unknown, ended or rotated token (`sharing/readonly/route.ts`).
+  shareRead: "a2a-share-read-miss",
 } as const;
 
 export type A2aPeerRateLimitScope = (typeof A2A_PEER_RATE_LIMIT_SCOPES)[keyof typeof A2A_PEER_RATE_LIMIT_SCOPES];

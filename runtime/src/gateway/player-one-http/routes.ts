@@ -44,6 +44,8 @@ import { isValidAgentId } from "../../routing/session-key.js";
 import { SHARE_JOIN_ROUTE_PREFIX, shareJoinHttpHandler } from "../../sharing/http/join-route.js";
 import { SHARE_MEMBER_ROUTE_PREFIX, shareMemberHttpHandler } from "../../sharing/http/member-route.js";
 import { installSharing } from "../../sharing/install.js";
+import { readonlyHttpHandler } from "../../sharing/readonly/route.js";
+import { READONLY_ROUTE_PREFIX } from "../../sharing/readonly/types.js";
 import { handleWebPictureRequest } from "../../web-pictures/route.js";
 import { loadSessionEntry } from "../session-utils.lookup.js";
 import { authorizesOperatorWrite, jobsHttpHandler } from "./handler.js";
@@ -224,6 +226,17 @@ export function installPlayerOneHttpRoutes(): void {
   api.registerHttpRoute({
     path: SHARE_MEMBER_ROUTE_PREFIX,
     handler: shareMemberHttpHandler,
+    auth: "plugin",
+    match: "prefix",
+  });
+  // A read-only copy of a chat (`/__a2a__/read/<token>`): a page anybody with
+  // the link reads, on a longer prefix than the pairing one, under `/__a2a__`
+  // because every front door already sends that to the gateway. `auth:
+  // "plugin"` because a reader has no operator token, and the route reads no
+  // cookie or header of one: it serves the copy's snapshot and nothing else.
+  api.registerHttpRoute({
+    path: READONLY_ROUTE_PREFIX,
+    handler: readonlyHttpHandler,
     auth: "plugin",
     match: "prefix",
   });

@@ -17,6 +17,7 @@
  * `hosted-chat`), so this tool has no `create` of kind chat.
  */
 
+import { getChat } from "../../../chat-catalog/store.js";
 import { holdShareAskLink, shareAskLinkDigest } from "../../../permission-requests/share-ask-links.js";
 import { parseShareLink } from "../../../sharing/link.js";
 import { shareAgentName } from "../../../sharing/self-profile.js";
@@ -99,18 +100,28 @@ async function ask(ctx: ShareToolContext, sessionKey: string, change: unknown, a
   return { asked };
 }
 
+function chatTitle(sessionKey: string): string | undefined {
+  return getChat(sessionKey)?.title?.trim() || undefined;
+}
+
 export async function shareCreate(ctx: ShareToolContext, sessionKey: string, args: Args) {
   if (args.kind === "agent") {
     return await shareCreateAgentLink(ctx, sessionKey, args);
   }
-  const picks = picksFromTabs(sessionKey, args.documents, Date.now());
+  if (args.kind === "readonly") {
+    return await shareCreateReadonly(ctx, sessionKey, args);
+  }
+  // A share may start with no files: the other agents join and work in the chat until some are added.
+  const named = Array.isArray(args.documents) && args.documents.length > 0;
+  const picks = named ? picksFromTabs(sessionKey, args.documents, Date.now()) : { ok: true as const, picks: [] };
   if (!picks.ok) {
     return shareRefused(
       "share_document_unknown",
       `No tab in this chat shows ${JSON.stringify(picks.unknown)}. Open the file in a tab (panels open) and name the tab or its path.`,
     );
   }
-  const name = text(args.name) ?? picks.picks[0]?.path.split("/").at(-1) ?? "Shared files";
+  const name =
+    text(args.name) ?? picks.picks[0]?.path.split("/").at(-1) ?? chatTitle(sessionKey) ?? "Working together";
   const raised = await ask(
     ctx,
     sessionKey,
@@ -121,6 +132,30 @@ export async function shareCreate(ctx: ShareToolContext, sessionKey: string, arg
       name,
       documents: picks.picks,
       expiresInDays: expiryOf(args),
+    },
+    args,
+  );
+  return "asked" in raised ? shareWaiting({ ...raised.asked, message: raised.asked.message }) : raised;
+}
+
+/**
+ * A read-only copy of this chat for people (the Share dialog's first choice):
+ * only ever suggested, on the operator's card; the operator makes it there,
+ * and its link is the approved card's copy box, never this tool's text.
+ */
+async function shareCreateReadonly(ctx: ShareToolContext, sessionKey: string, args: Args) {
+  const agentName = ctx.agentId ? shareAgentName(ctx.agentId) : "the agent";
+  const raised = await ask(
+    ctx,
+    sessionKey,
+    {
+      kind: "share",
+      action: "create",
+      shareKind: "readonly",
+      name: (text(args.name) ?? chatTitle(sessionKey) ?? `Chat with ${agentName}`).slice(0, 200),
+      includeToolDetails: args.includeToolDetails === true,
+      operatorLabel: args.operatorLabel === "operator" ? "operator" : "name",
+      expiresInDays: args.noExpiry === true || typeof args.expiresInDays !== "number" ? null : args.expiresInDays,
     },
     args,
   );

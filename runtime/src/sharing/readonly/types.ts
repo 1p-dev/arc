@@ -1,0 +1,93 @@
+/**
+ * A read-only copy of a chat: the names, caps and snapshot shape the copy's
+ * modules share (the Share dialog's "Share a read-only copy").
+ *
+ * A copy is a SNAPSHOT, taken when it is shared and again on "Update copy",
+ * never a live view of the chat. It is stored apart from the transcript, and
+ * the public route serves that snapshot and nothing else. A LEAF: it imports
+ * nothing, so the builder, the renderer and the route load it alone.
+ */
+
+/** The public page, on the prefix every front door already sends to the gateway (`/__a2a__`). */
+export const READONLY_ROUTE_PREFIX = "/__a2a__/read";
+
+/** What a token is derived for, so a copy's token can never be a share link's (and back). */
+export const READONLY_TOKEN_DOMAIN = "readonly:";
+
+/** How the operator is named in a copy: their display name, or "Operator". */
+export const READONLY_OPERATOR_LABELS = ["name", "operator"] as const;
+export type ReadonlyOperatorLabel = (typeof READONLY_OPERATOR_LABELS)[number];
+
+/** The chat's Show/Compact/Hide setting for messages between agents, as the copy was taken with it. */
+export type ReadonlyAgentMessages = "show" | "compact" | "hide";
+
+export const READONLY_STATES = ["active", "ended", "expired"] as const;
+export type ReadonlyState = (typeof READONLY_STATES)[number];
+
+const KIB = 1024;
+const MIB = 1024 * KIB;
+
+/** One message's text in a copy, past which it is cut with a note. */
+export const READONLY_TEXT_MAX_CHARS = 100_000;
+/** A tool step's input or output with "Include tool details", past which it is cut. */
+export const READONLY_TOOL_DETAIL_MAX_CHARS = 16_000;
+/** The snapshot's JSON, past which a copy is refused as too long. */
+export const READONLY_SNAPSHOT_MAX_BYTES = 24 * MIB;
+/** One image or attachment carried into a copy; a larger one is named and left out. */
+export const READONLY_FILE_MAX_BYTES = 25 * MIB;
+/** All of a copy's files together; past it, later files are named and left out. */
+export const READONLY_FILES_MAX_BYTES = 200 * MIB;
+/** How many files one copy carries; past it, later files are named and left out. */
+export const READONLY_FILES_MAX_COUNT = 500;
+/** Reads of one copy's page and files from one address a minute (the public links' window). */
+export const READONLY_READS_PER_MINUTE = 120;
+
+/** Image types a copy shows inline; every other file is offered as a download. */
+export const READONLY_INLINE_IMAGE_TYPES: ReadonlySet<string> = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+  "image/avif",
+]);
+
+/** A file the snapshot carries, by its index; `bytes` 0 and `left` set when it was left out. */
+export type ReadonlyFile = {
+  name: string;
+  mimeType: string;
+  bytes: number;
+  /** Why it is not in the copy (too large, missing); the page names it without a link. */
+  left?: "too_large" | "missing";
+};
+
+export type ReadonlyToolStep = {
+  type: "tool";
+  name: string;
+  /** Present only with "Include tool details", masked. */
+  input?: string;
+  output?: string;
+  failed?: boolean;
+};
+
+export type ReadonlyAgentPart = { type: "text"; text: string } | { type: "image"; file: number } | ReadonlyToolStep;
+
+export type ReadonlyItem =
+  | { kind: "operator"; at: number | null; text: string; files: number[] }
+  | { kind: "agent"; at: number | null; parts: ReadonlyAgentPart[] }
+  /** A message between agents, shown in full (Show). */
+  | { kind: "other"; at: number | null; from: string; text: string }
+  /** A run of messages between agents, folded to one line (Compact). */
+  | { kind: "others"; at: number | null; from: string[]; count: number };
+
+/** What the public page draws, and nothing else. Every text in it is already masked. */
+export type ReadonlySnapshot = {
+  v: 1;
+  title: string;
+  takenAt: number;
+  operatorName: string;
+  agentName: string;
+  includeToolDetails: boolean;
+  agentMessages: ReadonlyAgentMessages;
+  items: ReadonlyItem[];
+  files: ReadonlyFile[];
+};

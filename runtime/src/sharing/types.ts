@@ -14,7 +14,12 @@
  * every reader two homes to look in.
  */
 
-export const SHARE_KINDS = ["files", "agent", "chat"] as const;
+/**
+ * `readonly` is a read-only copy of a chat for people: its rows live in their
+ * own table (`share_readonly_copies`, `sharing/readonly/`), never in `shares`,
+ * and the service answers them as shares of this kind.
+ */
+export const SHARE_KINDS = ["files", "agent", "chat", "readonly"] as const;
 export type ShareKind = (typeof SHARE_KINDS)[number];
 
 export const SHARE_ROLES = ["owner", "member"] as const;
@@ -338,6 +343,15 @@ export type ShareRequestView = {
 /** Fold's agent-kind and chat-kind views ride on a share view (A16); fold narrows these. */
 export type AgentShareViewSlot = Readonly<Record<string, unknown>>;
 export type ChatShareViewSlot = Readonly<Record<string, unknown>>;
+/** A read-only copy's settings and counters (`sharing/readonly/view.ts`); never its link. */
+export type ReadonlyShareViewSlot = {
+  takenAt: number | null;
+  messages: number;
+  views: number;
+  lastViewedAt: number | null;
+  includeToolDetails: boolean;
+  operatorLabel: "name" | "operator";
+};
 
 export type ShareView = {
   shareId: string;
@@ -362,6 +376,7 @@ export type ShareView = {
   pendingRequests: number;
   agent?: AgentShareViewSlot;
   chat?: ChatShareViewSlot;
+  readonlyCopy?: ReadonlyShareViewSlot;
   rev: number;
   createdAt: number;
   updatedAt: number;

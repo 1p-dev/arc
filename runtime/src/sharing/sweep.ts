@@ -17,7 +17,8 @@
  * The owed calls go through the same detached sender the acts start
  * (`deliveries.ts`), one run per share, queued behind a run already going.
  *
- * The `chat` kind expires by state alone, with no roster (U9). A failed pass
+ * The `chat` kind expires by state alone, with no roster (U9). A read-only
+ * copy past its expiry is deleted with its snapshot. A failed pass
  * throws, so Background Tasks counts it.
  */
 
@@ -36,6 +37,7 @@ import {
 import { emitSharesChanged } from "./events.js";
 import { shareFilesHooks } from "./files-hooks.js";
 import { closeOwnedShare } from "./membership.js";
+import { sweepExpiredReadonlyCopies } from "./readonly/arm.js";
 import { listOwedShareRefusals } from "./store-requests.js";
 import { listOwedRosterPushes } from "./store-roster.js";
 import { rowToShare, type ShareRecord } from "./store-rows.js";
@@ -88,6 +90,8 @@ export async function runShareSweep(now: number = Date.now()): Promise<ShareSwee
     emitSharesChanged({ shareId: share?.shareId, sessionKey: share?.localSessionKey ?? share?.askedFromSessionKey });
     counts.expired += 1;
   }
+  // A read-only copy past its expiry is deleted, snapshot and row, as End does.
+  counts.expired += await sweepExpiredReadonlyCopies(now);
   // Every share that owes something, delivered by the same sender the acts
   // start, queued behind any run of theirs still going (deliveries.ts).
   const owing = new Set<string>([

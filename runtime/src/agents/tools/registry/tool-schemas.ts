@@ -1199,13 +1199,13 @@ export const ShareInput = {
     share: {
       type: "string",
       description:
-        "Every action but list, create and ask: the share's id from list (or its name when only one share has it). Leave it out in a chat with one live share. rotate and end also take the id of this chat's invite (list shows it) or of a public link.",
+        "Every action but list, create and ask: the share's id from list (or its name when only one share has it). Leave it out in a chat with one live share. rotate and end also take the id of this chat's invite (list shows it), of a public link, or of a read-only copy of this chat (list shows it).",
     },
     documents: {
       type: "array",
       items: { type: "string" },
       description:
-        "create and add: the files to share, each the id of a file tab open in this chat or that tab's workspace path.",
+        "create and add: the files to share, each the id of a file tab open in this chat or that tab's workspace path. create may name none: the share starts empty and the agents work in the chat until files are added.",
     },
     name: { type: "string", description: "create: the share's name, one line. update: a new name." },
     expiresInDays: {
@@ -1217,9 +1217,18 @@ export const ShareInput = {
     noExpiry: { type: "boolean", description: "create and update: true for a share with no end date." },
     kind: {
       type: "string",
-      enum: ["files", "agent"],
+      enum: ["files", "agent", "readonly"],
       description:
-        "create: files (the default) shares this chat's file tabs; agent opens a sandboxed agent to anyone with its address.",
+        "create: files (the default) lets other installations' agents work with you in this chat on the file tabs you name; agent opens a sandboxed agent to anyone with its address; readonly suggests a read-only copy of this chat that anyone with its link can read.",
+    },
+    includeToolDetails: {
+      type: "boolean",
+      description: "create with kind readonly: true to show each tool step's input and output, not only its name.",
+    },
+    operatorLabel: {
+      type: "string",
+      enum: ["name", "operator"],
+      description: "create with kind readonly: name shows the operator's display name, operator shows them as Operator.",
     },
     agent: { type: "string", description: "create with kind agent: the id of the sandboxed agent to open." },
     terms: {

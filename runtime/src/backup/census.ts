@@ -482,6 +482,12 @@ export const CENSUS: readonly CensusEntry[] = [
     "A known_hosts file for each server in the machines list, the host key its first connection recorded (accept-new); it travels with the table, so a restored server is still checked against the key already seen.",
   ),
   pathOwner("leave", "state", "sharing/outbox", "Send snapshots, alive only for their transfer (D15)."),
+  pathOwner(
+    "leave",
+    "state",
+    "sharing/readonly",
+    "Read-only copies' snapshots, served by link from this instance's own address.",
+  ),
   carry("state", "sharing/link-secret", "The secret every share link is derived from; travels with the identity.", {
     secret: true,
   }),
@@ -694,6 +700,14 @@ export const CENSUS: readonly CensusEntry[] = [
     "Public-link conversations and their turn counts; domain-bound.",
   ),
   table("1p.db", "share_rooms", { owner: "instance" }, "Chat invites' rooms and use counts; domain-bound."),
+  // Read-only copies of a chat: a public page of this instance, left behind
+  // with its snapshot files (`state/sharing/readonly`); the target makes its own.
+  table(
+    "1p.db",
+    "share_readonly_copies",
+    { owner: "leave" },
+    "Read-only copies of chats, readable by link; their snapshots stay behind too.",
+  ),
   table("1p.db", "a2a_seen_nonces", { owner: "leave" }, "A2A replay nonces, in flight."),
   table("1p.db", "instance_transfer_sets", { owner: "leave" }, "Instance transfers, in flight."),
   table("1p.db", "instance_transfer_files", { owner: "leave" }, "Instance transfer files, in flight."),

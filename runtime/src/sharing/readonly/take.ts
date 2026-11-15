@@ -1,0 +1,137 @@
+/**
+ * Taking a read-only copy's snapshot: read the chat as the page reads it,
+ * decide what the copy holds (`snapshot-build.ts`), mask every text with the
+ * runtime's stored-secret mask, copy its files into the snapshot's own folder,
+ * and put the whole snapshot in place in one rename.
+ *
+ * The stored-secret mask is the tool results' (`agents/tool-result-mask`):
+ * every exact value the vault and the gateway's credential environment hold,
+ * replaced with `[masked]`. A copy has no way back from it, by design: no
+ * `tool_result_unmask` hint is written. Tool inputs and outputs are also put
+ * through the log redaction's token shapes, since a reader of a copy needs
+ * no key a command printed.
+ */
+
+import { maskableSecrets } from "../../agents/tool-result-mask/secrets.js";
+import { MASKED_VALUE } from "../../browser/secret-fields.js";
+import { getChat } from "../../chat-catalog/store.js";
+import { getOperatorIdentity, readOperatorTeamChatDisplay } from "../../flowdown/runtime/operator-card.js";
+import { stripEnvelopeFromMessages } from "../../gateway/chat-sanitize.js";
+import { readSessionMessagesAsync } from "../../gateway/session-utils.fs.js";
+import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
+import { redactSensitiveText } from "../../logging/redact.js";
+import { externalSenderLabel } from "../../sessions/chat-row-speaker.js";
+import { scrubExactValues } from "../../vault/exact-scrub.js";
+import { shareAgentName } from "../self-profile.js";
+import type { ShareRefusal } from "../types.js";
+import { buildReadonlyItems } from "./snapshot-build.js";
+import { stageReadonlyFiles } from "./snapshot-media.js";
+import {
+  commitReadonlyStage,
+  discardReadonlyStage,
+  openReadonlyStage,
+  writeReadonlyStageSnapshot,
+} from "./snapshot-store.js";
+import {
+  READONLY_SNAPSHOT_MAX_BYTES,
+  type ReadonlyAgentMessages,
+  type ReadonlyOperatorLabel,
+  type ReadonlySnapshot,
+} from "./types.js";
+
+export type TakeReadonlyInput = {
+  localId: string;
+  sessionKey: string;
+  agentId: string;
+  includeToolDetails: boolean;
+  operatorLabel: ReadonlyOperatorLabel;
+  now: number;
+};
+
+export type TakeReadonlyDeps = {
+  readMessages: (sessionKey: string) => Promise<unknown[] | null>;
+  secretValues: () => Promise<readonly string[]>;
+  agentMessages: () => ReadonlyAgentMessages;
+  operatorName: () => string;
+  agentName: (agentId: string) => string;
+  chatTitle: (sessionKey: string) => string | null;
+  workspaceRoot?: (workspaceId: string) => Promise<string | null>;
+};
+
+async function readChatMessages(sessionKey: string): Promise<unknown[] | null> {
+  const { storePath, entry } = loadSessionEntry(sessionKey);
+  if (!entry?.sessionId) {
+    return null;
+  }
+  return stripEnvelopeFromMessages(await readSessionMessagesAsync(entry.sessionId, storePath, entry.sessionFile));
+}
+
+const DEFAULT_DEPS: TakeReadonlyDeps = {
+  readMessages: readChatMessages,
+  secretValues: async () => (await maskableSecrets()).map((secret) => secret.value),
+  agentMessages: readOperatorTeamChatDisplay,
+  operatorName: () => getOperatorIdentity().displayName,
+  agentName: shareAgentName,
+  chatTitle: (sessionKey) => getChat(sessionKey)?.title?.trim() || null,
+};
+
+/** The mask every text in a copy goes through: each stored secret's exact value, longest first. */
+export function readonlyMask(values: readonly string[]): (text: string) => string {
+  return (text) => (text ? scrubExactValues(text, values, MASKED_VALUE).text : text);
+}
+
+function operatorNameFor(input: TakeReadonlyInput, deps: TakeReadonlyDeps): string {
+  if (input.operatorLabel === "operator") {
+    return "Operator";
+  }
+  // A chat on a channel is somebody else's words on the operator's side (`chat-row-speaker.ts`).
+  const external = externalSenderLabel(input.sessionKey);
+  return external ? `${external[0]?.toUpperCase() ?? ""}${external.slice(1)}` : deps.operatorName();
+}
+
+export type TakenReadonly = { takenAt: number; messages: number; title: string };
+
+/** Take the copy's snapshot now and put it in place, or refuse with nothing changed. */
+export async function takeReadonlySnapshot(
+  input: TakeReadonlyInput,
+  deps: TakeReadonlyDeps = DEFAULT_DEPS,
+): Promise<{ ok: true; taken: TakenReadonly } | ShareRefusal> {
+  const messages = await deps.readMessages(input.sessionKey);
+  if (!messages) {
+    return { ok: false, code: "share_not_found", message: "That chat has nothing to copy yet." };
+  }
+  const mask = readonlyMask(await deps.secretValues());
+  const agentName = deps.agentName(input.agentId);
+  const agentMessages = deps.agentMessages();
+  const built = buildReadonlyItems(
+    messages,
+    { includeToolDetails: input.includeToolDetails, agentMessages, agentName },
+    { mask, maskDetail: (text) => redactSensitiveText(text, { mode: "tools" }), agentNameOf: deps.agentName },
+  );
+  const title = mask(deps.chatTitle(input.sessionKey) ?? `Chat with ${agentName}`);
+  const stage = await openReadonlyStage(input.localId);
+  try {
+    const files = await stageReadonlyFiles(stage, built.files, mask, { workspaceRoot: deps.workspaceRoot });
+    const snapshot: ReadonlySnapshot = {
+      v: 1,
+      title,
+      takenAt: input.now,
+      operatorName: mask(operatorNameFor(input, deps)),
+      agentName: mask(agentName),
+      includeToolDetails: input.includeToolDetails,
+      agentMessages,
+      items: built.items,
+      files,
+    };
+    const bytes = await writeReadonlyStageSnapshot(stage, snapshot);
+    if (bytes > READONLY_SNAPSHOT_MAX_BYTES) {
+      await discardReadonlyStage(stage);
+      return { ok: false, code: "too_large", message: "This chat is too long to copy." };
+    }
+    await commitReadonlyStage(input.localId, stage);
+    return { ok: true, taken: { takenAt: input.now, messages: built.items.length, title } };
+  } catch (error) {
+    await discardReadonlyStage(stage);
+    throw error;
+  }
+}

@@ -1,0 +1,199 @@
+/**
+ * The read-only copy's public page: `GET /__a2a__/read/<token>` draws the
+ * snapshot, and `GET /__a2a__/read/<token>/f/<index>` serves one of its files.
+ *
+ * THIS ROUTE SERVES ONE SNAPSHOT AND NOTHING ELSE. It resolves a copy only by
+ * its token's digest in the copies' own table, reads only that copy's folder,
+ * and never the chat, a workspace, a session or any other route's data. It
+ * needs no sign-in and honors none: no cookie and no Authorization header is
+ * read here, so a signed-in operator opening the link sees what a stranger
+ * sees.
+ *
+ * ONE ANSWER FOR EVERY MISS: a token that never existed, a rotated one, an
+ * ended or expired copy and a file that is not there are the same 404, so the
+ * route is no oracle for which copies exist. A miss also costs the caller's
+ * address on the A2A stranger limiter (ten a minute, as the share link's
+ * route), and every read costs it on the route's own, wider limiter.
+ *
+ * THE TOKEN IS A CREDENTIAL: it never enters a log line or an answer body.
+ *
+ * Every answer carries `noindex`, `no-referrer` and `no-store`; the page's
+ * Content-Security-Policy allows its one stylesheet by hash, images from this
+ * origin and nothing else (no script, no form, no frame); a file is
+ * sandboxed, and only plain image types are served inline, every other type
+ * as an `application/octet-stream` download, so an uploaded SVG or HTML file
+ * can never run on this origin.
+ */
+
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { resolveA2aClientAddress } from "../../a2a/http/client-address.js";
+import {
+  A2A_PEER_RATE_LIMIT_SCOPES,
+  chargeA2aPeerRateLimit,
+  checkA2aPeerRateLimit,
+} from "../../a2a/http/peer-rate-limit.js";
+import { createAuthRateLimiter, type AuthRateLimiter } from "../../gateway/auth-rate-limit.js";
+import { buildContentDisposition } from "../../gateway/player-one-http/content-disposition.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { shareLinkDigest } from "../link.js";
+import { parseReadonlyPath } from "./link.js";
+import { READONLY_PAGE_STYLE_HASH } from "./page-style.js";
+import { renderReadonlyPage } from "./render.js";
+import { readReadonlyFile, readReadonlySnapshot } from "./snapshot-store.js";
+import { countReadonlyView, findReadonlyCopyByDigest, type ReadonlyCopyRecord } from "./store.js";
+import { READONLY_INLINE_IMAGE_TYPES, READONLY_READS_PER_MINUTE, READONLY_ROUTE_PREFIX } from "./types.js";
+
+const log = createSubsystemLogger("sharing");
+const READ_SCOPE = "a2a-share-read";
+
+const COMMON_HEADERS: Readonly<Record<string, string>> = {
+  "Cache-Control": "no-store",
+  "X-Robots-Tag": "noindex, nofollow, noarchive",
+  "Referrer-Policy": "no-referrer",
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Cross-Origin-Resource-Policy": "same-origin",
+};
+
+const PAGE_CSP = [
+  "default-src 'none'",
+  "img-src 'self'",
+  `style-src ${READONLY_PAGE_STYLE_HASH}`,
+  "base-uri 'none'",
+  "form-action 'none'",
+  "frame-ancestors 'none'",
+].join("; ");
+
+const FILE_CSP = "default-src 'none'; sandbox; frame-ancestors 'none'";
+
+const NOT_FOUND_BODY =
+  '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>Not available</title></head><body><p>This copy is not available. Ask whoever sent you the link for a new one.</p></body></html>';
+
+// Built on first use, never at module scope: the limiter starts an interval.
+let reads: AuthRateLimiter | null = null;
+
+function readLimiter(): AuthRateLimiter {
+  reads ??= createAuthRateLimiter({
+    maxAttempts: READONLY_READS_PER_MINUTE,
+    windowMs: 60_000,
+    lockoutMs: 60_000,
+    exemptLoopback: false,
+  });
+  return reads;
+}
+
+/** For a test that wants the next case to start from an empty counter. */
+export function resetReadonlyReadLimitForTests(): void {
+  reads?.dispose();
+  reads = null;
+}
+
+function send(
+  res: ServerResponse,
+  status: number,
+  headers: Record<string, string>,
+  body: string | Buffer,
+  head: boolean,
+): true {
+  const bytes = typeof body === "string" ? Buffer.from(body, "utf8") : body;
+  res.writeHead(status, { ...COMMON_HEADERS, ...headers, "Content-Length": String(bytes.length) });
+  res.end(head ? undefined : bytes);
+  return true;
+}
+
+function notFound(req: IncomingMessage, res: ServerResponse, head: boolean, charge: boolean): true {
+  if (charge) {
+    chargeA2aPeerRateLimit(req, A2A_PEER_RATE_LIMIT_SCOPES.shareRead);
+  }
+  return send(
+    res,
+    404,
+    { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": "default-src 'none'" },
+    NOT_FOUND_BODY,
+    head,
+  );
+}
+
+function tooMany(res: ServerResponse, retryAfterSeconds: number, head: boolean): true {
+  return send(
+    res,
+    429,
+    { "Content-Type": "text/plain; charset=utf-8", "Retry-After": String(retryAfterSeconds) },
+    "Too many requests. Wait a minute and try again.",
+    head,
+  );
+}
+
+function liveCopy(token: string, now: number): ReadonlyCopyRecord | null {
+  const digest = shareLinkDigest(token);
+  const copy = digest ? findReadonlyCopyByDigest(digest) : null;
+  if (!copy || copy.state !== "active" || (copy.expiresAt !== null && copy.expiresAt <= now)) {
+    return null;
+  }
+  return copy;
+}
+
+export async function readonlyHttpHandler(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
+  const path = (req.url ?? "").split("?")[0] ?? "";
+  // path-comparison-allow: a URL route prefix on a request path, not a filesystem path
+  if (path !== READONLY_ROUTE_PREFIX && !path.startsWith(`${READONLY_ROUTE_PREFIX}/`)) {
+    return false;
+  }
+  const method = (req.method ?? "").toUpperCase();
+  const head = method === "HEAD";
+  if (method !== "GET" && !head) {
+    return send(res, 405, { Allow: "GET, HEAD", "Content-Type": "text/plain; charset=utf-8" }, "", head);
+  }
+  const misses = checkA2aPeerRateLimit(req, A2A_PEER_RATE_LIMIT_SCOPES.shareRead);
+  if (!misses.allowed) {
+    return tooMany(res, misses.retryAfterSeconds, head);
+  }
+  const address = resolveA2aClientAddress(req);
+  const verdict = readLimiter().check(address, READ_SCOPE);
+  if (!verdict.allowed) {
+    return tooMany(res, Math.ceil(verdict.retryAfterMs / 1000), head);
+  }
+  readLimiter().recordFailure(address, READ_SCOPE);
+
+  const parsed = parseReadonlyPath(req.url);
+  const now = Date.now();
+  const copy = parsed ? liveCopy(parsed.token, now) : null;
+  if (!parsed || !copy) {
+    log.debug("evt=share-readonly-miss", { evt: "share-readonly-miss" });
+    return notFound(req, res, head, true);
+  }
+  const snapshot = await readReadonlySnapshot(copy.localId);
+  if (!snapshot) {
+    return notFound(req, res, head, false);
+  }
+  if (parsed.file === null) {
+    const page = renderReadonlyPage(snapshot, parsed.token);
+    if (!head) {
+      await countReadonlyView(copy.localId, now).catch(() => undefined);
+    }
+    return send(
+      res,
+      200,
+      { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": PAGE_CSP },
+      page,
+      head,
+    );
+  }
+  const file = snapshot.files[parsed.file];
+  const bytes = file && !file.left ? await readReadonlyFile(copy.localId, parsed.file) : null;
+  if (!file || !bytes) {
+    return notFound(req, res, head, false);
+  }
+  const inline = READONLY_INLINE_IMAGE_TYPES.has(file.mimeType);
+  return send(
+    res,
+    200,
+    {
+      "Content-Type": inline ? file.mimeType : "application/octet-stream",
+      "Content-Disposition": buildContentDisposition(file.name, inline ? "inline" : "attachment"),
+      "Content-Security-Policy": FILE_CSP,
+    },
+    bytes,
+    head,
+  );
+}

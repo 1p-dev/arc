@@ -198,7 +198,7 @@ Descriptions are the tool's own first sentence, trimmed. A parenthesised list of
 | `session_reports` | Fetch compaction history summaries for one visible session, including navigation anchors and covered entry or turn ranges | core | - | coordinator, main, worker | - |
 | `sessions_send` | Send to session | core | - | coordinator, main, worker | - |
 | `sessions_yield` | End turn to receive sub-agent results | core | - | main, worker | - |
-| `share` | Share files in this chat with other Player One instances, and work in a share: list the chat's shares and where your copy stands; send a document or words to members; fetch what a member last sent; ask to make a share, add files, hand its... | deferred | - | coordinator, main, worker | - |
+| `share` | Let other Player One installations' agents work with you in this chat, on the files you share, and work in a share: list the chat's shares and where your copy stands; send a document or words to members; fetch what a member last sent... | deferred | - | coordinator, main, worker | - |
 | `signed_request` | Send an HTTP request, signed with this Player One instance's identity, to a service the operator approved as a signed-request destination. | deferred | - | main | - |
 | `site_admin` | Manage site configuration, agent identity, and skills. | deferred | `agent-admin` | main | - |
 | `skills_load` | Load one or more skills by exact name. | deferred | - | coordinator, main, support, worker | - |

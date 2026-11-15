@@ -65,8 +65,51 @@ describe("the share permission kind", () => {
     expect(normalized).toMatchObject({ ok: false, reason: expect.stringContaining("name_taken") });
   });
 
+  it("a share may start with no files: an empty or absent document list is a create (Frank, 2026-11-15)", () => {
+    for (const documents of [[], undefined]) {
+      expect(normalizePermissionRequestChange(create({ documents }))).toEqual({
+        ok: true,
+        change: expect.objectContaining({ action: "create", shareKind: "files", documents: [] }),
+      });
+    }
+    const empty = normalizePermissionRequestChange(create({ documents: [] }));
+    if (!empty.ok) {
+      throw new Error("refused");
+    }
+    expect(describePermissionRequest(PARTIES, empty.change)).toMatch(/no files yet/);
+  });
+
+  it("a read-only copy is asked with its settings, and nothing else", () => {
+    const readonly = {
+      kind: "share",
+      action: "create",
+      shareKind: "readonly",
+      name: "Quarterly plan",
+      includeToolDetails: false,
+      operatorLabel: "operator",
+      expiresInDays: null,
+    };
+    const normalized = normalizePermissionRequestChange(readonly);
+    expect(normalized).toEqual({ ok: true, change: readonly });
+    if (normalized.ok) {
+      expect(describePermissionRequest(PARTIES, normalized.change)).toMatch(/read-only copy of this chat/);
+    }
+    for (const bad of [
+      { ...readonly, includeToolDetails: "yes" },
+      { ...readonly, operatorLabel: "someone else" },
+      { ...readonly, name: "two\nlines" },
+      { ...readonly, expiresInDays: 0 },
+      { ...readonly, sessionKey: "agent:other:web:x" },
+    ]) {
+      expect(normalizePermissionRequestChange(bad).ok, JSON.stringify(bad)).toBe(false);
+    }
+  });
+
   it.each([
-    ["an empty document list", create({ documents: [] })],
+    [
+      "an empty document list to add",
+      { kind: "share", action: "add", shareId: SHARE_ID, shareName: "Lease", documents: [] },
+    ],
     ["a sessionKey field", create({ sessionKey: "agent:other:web:x" })],
     ["a traversal path", create({ documents: [{ tabId: "t1", workspaceId: "ws", path: "../secret.md" }] })],
     ["an absolute path", create({ documents: [{ tabId: "t1", workspaceId: "ws", path: "/etc/passwd" }] })],

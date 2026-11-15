@@ -12,7 +12,8 @@
  * no chat at all. The service's narrowing check decides who may (core's
  * `requireNarrowing`): the invite's chat's own agent, and for a public link
  * the main agent or the agent it publishes; any other agent is refused there,
- * never here.
+ * never here. A read-only copy of this chat is narrowed the same way, by its
+ * id (`list` shows it), and only this chat's own.
  */
 
 import type { ShareRequestChange } from "../../../canon/permission-requests-share.js";
@@ -20,6 +21,8 @@ import { SHARE_DAILY_WAKE_LIMIT_RULE, isShareDailyWakeLimit } from "../../../sha
 import { readShareChatBudget } from "../../../sharing/files/budget-store.js";
 import { classifyOwnedShareUpdate } from "../../../sharing/owner-update.js";
 import { noteShareTouched } from "../../../sharing/presence.js";
+import { endReadonlyShare, rotateReadonlyShare } from "../../../sharing/readonly/arm.js";
+import { getReadonlyCopy } from "../../../sharing/readonly/store.js";
 import {
   endShare,
   leaveShare,
@@ -161,7 +164,23 @@ function ownedShareNamed(sessionKey: string, ref: unknown): ShareRecord | null {
   return share?.role === "owner" ? share : null;
 }
 
+/** A read-only copy of THIS chat by its id: the only copy the chat's agent may narrow. */
+function chatCopyNamed(sessionKey: string, ref: unknown): string | null {
+  const copy = typeof ref === "string" ? getReadonlyCopy(ref.trim()) : null;
+  return copy && copy.sessionKey === sessionKey ? copy.localId : null;
+}
+
 export async function shareRotate(ctx: ShareToolContext, sessionKey: string, args: Args) {
+  const copyId = chatCopyNamed(sessionKey, args.share);
+  if (copyId) {
+    const moved = await rotateReadonlyShare(agentAuthority(ctx, sessionKey), { shareId: copyId });
+    return moved.ok
+      ? shareDone({
+          rotated: copyId,
+          note: "The old link to the read-only copy no longer works. The operator reads the new one in the Share dialog.",
+        })
+      : shareServiceRefused(moved);
+  }
   const share = ownedShareNamed(sessionKey, args.share);
   if (!share) {
     return shareRefused(
@@ -210,6 +229,12 @@ export async function shareLeave(ctx: ShareToolContext, sessionKey: string, args
 }
 
 export async function shareEnd(ctx: ShareToolContext, sessionKey: string, args: Args) {
+  const copyId = chatCopyNamed(sessionKey, args.share);
+  if (copyId) {
+    // Ending a read-only copy deletes it: its link stops and its snapshot is gone.
+    const ended = await endReadonlyShare(agentAuthority(ctx, sessionKey), { shareId: copyId });
+    return ended.ok ? shareDone({ ended: copyId }) : shareServiceRefused(ended);
+  }
   const share = ownedShareNamed(sessionKey, args.share);
   if (!share) {
     return shareRefused(

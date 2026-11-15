@@ -25,6 +25,7 @@ import { ensureMemoryAccountsSchema } from "./memory-accounts-schema.js";
 import { ensureProjectParentsSchema } from "./project-parents-schema.js";
 import { ensureSeatKeysSchema } from "./seat-keys-schema.js";
 import { ensureShareKindTables } from "./share-kinds-schema.js";
+import { ensureShareReadonlyTable } from "./share-readonly-schema.js";
 import { ensureShareTables } from "./share-schema.js";
 import { ensureTeamsSchema } from "./teams-schema.js";
 
@@ -2598,6 +2599,7 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
   ensureA2aShareProfileColumns(db);
   ensureShareTables(db);
   ensureShareKindTables(db);
+  ensureShareReadonlyTable(db);
   ensureA2aTaskDeliveryColumns(db);
   ensureProjectAvatarColumns(db);
   ensureProjectPinnedColumn(db);

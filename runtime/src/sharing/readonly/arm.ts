@@ -1,0 +1,279 @@
+/**
+ * The `readonly` kind's arm of the sharing service: a read-only copy of a chat
+ * that anyone with its link can read, made, updated, given a new link and
+ * ended (the Share dialog's "Share a read-only copy", the Sharing page's
+ * "Read-only copies").
+ *
+ * Who may do what, by the share rules (`authority.ts`):
+ * - Making a copy and updating it (a new snapshot, or new settings) publish
+ *   more of the chat: widening, a person's own connection or an approved card,
+ *   never an agent on its own say.
+ * - A new link and an end only narrow: any operator connection, an approved
+ *   card, or the copied chat's own agent.
+ * - The link is handed back only to a person or an approved card, never to a
+ *   list, an event, a log or an agent's text.
+ *
+ * Ending a copy deletes it: the snapshot's folder and its row go, so nothing
+ * of it is kept and its link answers the route's one 404.
+ */
+
+import { randomUUID } from "node:crypto";
+import { resolveA2aExpectedOrigin } from "../../a2a/http/request-url.js";
+import { parseAgentSessionKey } from "../../sessions/session-key-utils.js";
+import { requireNarrowing, requireWidening } from "../authority.js";
+import { expiryFromDays } from "../decide.js";
+import { emitSharesChanged } from "../events.js";
+import type { ShareAuthority, ShareRefusal, ShareView } from "../types.js";
+import { deriveReadonlyLink, mintReadonlyDigest } from "./link.js";
+import { deleteReadonlySnapshot } from "./snapshot-store.js";
+import {
+  deleteReadonlyCopyRow,
+  getReadonlyCopy,
+  insertReadonlyCopy,
+  listExpiredReadonlyCopies,
+  updateReadonlyCopy,
+  type ReadonlyCopyRecord,
+} from "./store.js";
+import { takeReadonlySnapshot, type TakeReadonlyDeps } from "./take.js";
+import type { ReadonlyOperatorLabel } from "./types.js";
+
+export type ReadonlyResult<T> = ({ ok: true } & T) | ShareRefusal;
+
+const NOT_FOUND: ShareRefusal = { ok: false, code: "share_not_found", message: "No read-only copy with that id here." };
+
+/** A copy as the RPCs answer it: a share of kind `readonly`, owned here, with no roster and no documents. */
+export function readonlyShareView(copy: ReadonlyCopyRecord, now: number): ShareView {
+  const expired = copy.state === "active" && copy.expiresAt !== null && copy.expiresAt <= now;
+  return {
+    shareId: copy.localId,
+    kind: "readonly",
+    role: "owner",
+    state: expired ? "expired" : copy.state,
+    name: copy.name,
+    sessionKey: copy.sessionKey,
+    askedFromSessionKey: null,
+    agentId: copy.agentId,
+    ownerDisplayName: null,
+    ownerInstallation: null,
+    ownerHost: "",
+    expiresAt: copy.expiresAt,
+    linkRotatedAt: copy.linkRotatedAt,
+    hasLink: copy.linkDigest !== null,
+    showPresence: false,
+    rosterNumber: 0,
+    members: [],
+    documents: [],
+    pendingRequests: 0,
+    readonlyCopy: {
+      takenAt: copy.snapshotAt,
+      messages: copy.snapshotMessages,
+      views: copy.views,
+      lastViewedAt: copy.lastViewedAt,
+      includeToolDetails: copy.includeToolDetails,
+      operatorLabel: copy.operatorLabel,
+    },
+    rev: copy.rev,
+    createdAt: copy.createdAt,
+    updatedAt: copy.updatedAt,
+    endedAt: null,
+  };
+}
+
+/** The copy's link for whoever may read it: a person's connection or an approved card. */
+export function readonlyLinkFor(copy: ReadonlyCopyRecord, authority: ShareAuthority): string | null {
+  return requireWidening(authority).ok ? deriveReadonlyLink(copy, resolveA2aExpectedOrigin()) : null;
+}
+
+function narrowing(authority: ShareAuthority, copy: ReadonlyCopyRecord) {
+  return requireNarrowing(authority, { localSessionKey: copy.sessionKey, kind: "readonly", agentId: copy.agentId });
+}
+
+function liveCopy(shareId: string): ReadonlyCopyRecord | null {
+  const copy = getReadonlyCopy(shareId);
+  return copy && copy.state === "active" ? copy : null;
+}
+
+export type ReadonlyCreateInput = {
+  sessionKey: string;
+  expiresInDays?: number | null;
+  includeToolDetails?: boolean;
+  operatorLabel?: ReadonlyOperatorLabel;
+};
+
+/** Make a read-only copy of a chat now: widening. Answers its view and its link. */
+export async function createReadonlyShare(
+  authority: ShareAuthority,
+  input: ReadonlyCreateInput,
+  now: number = Date.now(),
+  deps?: TakeReadonlyDeps,
+): Promise<ReadonlyResult<{ view: ShareView; link: string | null }>> {
+  const allowed = requireWidening(authority);
+  if (!allowed.ok) {
+    return allowed;
+  }
+  const agentId = parseAgentSessionKey(input.sessionKey)?.agentId;
+  if (!agentId) {
+    return { ok: false, code: "share_not_found", message: "No such chat." };
+  }
+  if (!resolveA2aExpectedOrigin()) {
+    return { ok: false, code: "no_public_address", message: "This instance has no public address a reader could open." };
+  }
+  const localId = randomUUID();
+  const linkDigest = mintReadonlyDigest(localId, 0);
+  if (!linkDigest) {
+    return { ok: false, code: "link_unavailable", message: "The link secret cannot be read on this instance." };
+  }
+  const includeToolDetails = input.includeToolDetails === true;
+  const operatorLabel = input.operatorLabel ?? "name";
+  const taken = await takeReadonlySnapshot(
+    { localId, sessionKey: input.sessionKey, agentId, includeToolDetails, operatorLabel, now },
+    deps,
+  );
+  if (!taken.ok) {
+    return taken;
+  }
+  try {
+    await insertReadonlyCopy({
+      localId,
+      sessionKey: input.sessionKey,
+      agentId,
+      name: taken.taken.title.slice(0, 200),
+      linkDigest,
+      expiresAt: expiryFromDays(input.expiresInDays ?? null, now),
+      includeToolDetails,
+      operatorLabel,
+      snapshotAt: taken.taken.takenAt,
+      snapshotMessages: taken.taken.messages,
+      now,
+    });
+  } catch (error) {
+    await deleteReadonlySnapshot(localId);
+    throw error;
+  }
+  const copy = getReadonlyCopy(localId);
+  if (!copy) {
+    await deleteReadonlySnapshot(localId);
+    return { ok: false, code: "share_not_found", message: "The copy could not be recorded." };
+  }
+  emitSharesChanged({ shareId: localId, sessionKey: input.sessionKey });
+  return { ok: true, view: readonlyShareView(copy, now), link: readonlyLinkFor(copy, authority) };
+}
+
+export type ReadonlyUpdateInput = {
+  shareId: string;
+  includeToolDetails?: boolean;
+  operatorLabel?: ReadonlyOperatorLabel;
+  expiresInDays?: number | null;
+};
+
+/**
+ * "Update copy": a new snapshot of the chat as it is now, with the settings
+ * given (or the copy's own), in place of the old one. Widening, since it can
+ * publish more of the chat. The link and the count of views stay.
+ */
+export async function updateReadonlyShare(
+  authority: ShareAuthority,
+  input: ReadonlyUpdateInput,
+  now: number = Date.now(),
+  deps?: TakeReadonlyDeps,
+): Promise<ReadonlyResult<{ view: ShareView }>> {
+  const allowed = requireWidening(authority);
+  if (!allowed.ok) {
+    return allowed;
+  }
+  const copy = liveCopy(input.shareId);
+  if (!copy) {
+    return NOT_FOUND;
+  }
+  const includeToolDetails = input.includeToolDetails ?? copy.includeToolDetails;
+  const operatorLabel = input.operatorLabel ?? copy.operatorLabel;
+  const taken = await takeReadonlySnapshot(
+    { localId: copy.localId, sessionKey: copy.sessionKey, agentId: copy.agentId, includeToolDetails, operatorLabel, now },
+    deps,
+  );
+  if (!taken.ok) {
+    return taken;
+  }
+  const updated = await updateReadonlyCopy(
+    copy.localId,
+    {
+      name: taken.taken.title.slice(0, 200),
+      includeToolDetails,
+      operatorLabel,
+      snapshotAt: taken.taken.takenAt,
+      snapshotMessages: taken.taken.messages,
+      ...(input.expiresInDays !== undefined ? { expiresAt: expiryFromDays(input.expiresInDays, now) } : {}),
+    },
+    now,
+  );
+  if (!updated) {
+    return NOT_FOUND;
+  }
+  emitSharesChanged({ shareId: copy.localId, sessionKey: copy.sessionKey });
+  return { ok: true, view: readonlyShareView(updated, now) };
+}
+
+/** New link: narrowing. The old link stops at once; the snapshot and its views stay. */
+export async function rotateReadonlyShare(
+  authority: ShareAuthority,
+  input: { shareId: string },
+  now: number = Date.now(),
+): Promise<ReadonlyResult<{ view: ShareView; link: string | null }>> {
+  const copy = liveCopy(input.shareId);
+  if (!copy) {
+    return NOT_FOUND;
+  }
+  const allowed = narrowing(authority, copy);
+  if (!allowed.ok) {
+    return allowed;
+  }
+  const generation = copy.linkGeneration + 1;
+  const linkDigest = mintReadonlyDigest(copy.localId, generation);
+  if (!linkDigest) {
+    return { ok: false, code: "link_unavailable", message: "The link secret cannot be read on this instance." };
+  }
+  const updated = await updateReadonlyCopy(
+    copy.localId,
+    { linkDigest, linkGeneration: generation, linkRotatedAt: now },
+    now,
+  );
+  if (!updated) {
+    return NOT_FOUND;
+  }
+  emitSharesChanged({ shareId: copy.localId, sessionKey: copy.sessionKey });
+  return { ok: true, view: readonlyShareView(updated, now), link: readonlyLinkFor(updated, authority) };
+}
+
+async function removeCopy(copy: ReadonlyCopyRecord): Promise<void> {
+  // The row first: from this moment the link resolves to nothing, whatever the folder's fate.
+  await deleteReadonlyCopyRow(copy.localId);
+  await deleteReadonlySnapshot(copy.localId);
+  emitSharesChanged({ shareId: copy.localId, sessionKey: copy.sessionKey });
+}
+
+/** End: narrowing. The copy is deleted, snapshot and row; the answer is its last view, marked ended. */
+export async function endReadonlyShare(
+  authority: ShareAuthority,
+  input: { shareId: string },
+  now: number = Date.now(),
+): Promise<ReadonlyResult<{ view: ShareView }>> {
+  const copy = getReadonlyCopy(input.shareId);
+  if (!copy) {
+    return NOT_FOUND;
+  }
+  const allowed = narrowing(authority, copy);
+  if (!allowed.ok) {
+    return allowed;
+  }
+  await removeCopy(copy);
+  return { ok: true, view: { ...readonlyShareView(copy, now), state: "ended", hasLink: false, endedAt: now } };
+}
+
+/** The sweep's part: copies past their expiry are deleted like an ended one. Answers how many. */
+export async function sweepExpiredReadonlyCopies(now: number = Date.now()): Promise<number> {
+  const expired = listExpiredReadonlyCopies(now);
+  for (const copy of expired) {
+    await removeCopy(copy);
+  }
+  return expired.length;
+}
