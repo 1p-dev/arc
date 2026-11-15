@@ -87,6 +87,9 @@ const ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES = new Set<SystemEntryType>([
   // D5): the person asked the agent to take in what members sent and act, so a
   // tool-free turn could only describe it.
   "share-wake",
+  // The operator asked for something on a Fast voice call and the voice model
+  // passed it on (`voice/fast-voice-tools.ts`): the turn is the agent doing it.
+  "voice-request",
 ]);
 
 export function isEngramAgentId(agentId: string | undefined): boolean {

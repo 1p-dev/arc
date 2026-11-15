@@ -37,7 +37,9 @@ vi.mock("../config/config.js", async (importOriginal) => ({
 const {
   buildRealtimeVoiceInstructions,
   FAST_VOICE_CLOSING,
+  FAST_VOICE_CLOSING_WITH_TOOLS,
   FAST_VOICE_FRAME,
+  FAST_VOICE_FRAME_WITH_TOOLS,
   REALTIME_INSTRUCTIONS_MAX_CHARS,
   realtimeVoiceEnabled,
   realtimeVoiceFor,
@@ -107,6 +109,22 @@ describe("which calls run on OpenAI Realtime", () => {
       voice: OPENAI_REALTIME_DEFAULT_VOICE,
     });
     expect(realtime?.instructions).toContain("You speak as Ada");
+    // A voice-bot that has not announced Fast voice's tools gets none, and the voice is told it has none.
+    expect(realtime?.tools).toEqual([]);
+    expect(realtime?.instructions.startsWith(FAST_VOICE_FRAME)).toBe(true);
+  });
+
+  it("gives the tools, and the frame that names them, only to a voice-bot that runs them", async () => {
+    const realtime = await resolveRealtimeVoiceSession({
+      agentId: "ada",
+      sessionKey: "agent:ada:voice:c1",
+      agentVoice: { realtimeMode: true },
+      connectedProviders: openai,
+      toolsSupported: true,
+    });
+    expect(realtime?.tools.map((tool) => tool.name)).toEqual(["look_up", "ask_agent"]);
+    expect(realtime?.instructions.startsWith(FAST_VOICE_FRAME_WITH_TOOLS)).toBe(true);
+    expect(realtime?.instructions.endsWith(FAST_VOICE_CLOSING_WITH_TOOLS)).toBe(true);
   });
 
   it("runs the ordinary call when the catalogue names no OpenAI Realtime model", async () => {
@@ -269,6 +287,25 @@ describe("the fixed Fast voice frame", () => {
     expect(FAST_VOICE_FRAME).toContain("tell me now, and your agent can take it from there after the call");
     expect(FAST_VOICE_FRAME).toContain("can make basic mistakes");
     expect(FAST_VOICE_FRAME).toContain("does not apply on this call");
+  });
+
+  it("has the voice warn the caller in its first reply that it is not the full agent, with tools or without", () => {
+    for (const frame of [FAST_VOICE_FRAME, FAST_VOICE_FRAME_WITH_TOOLS]) {
+      expect(frame).toContain("In your first reply of the call, before anything else, tell the caller");
+      expect(frame).toContain("it is not the full agent");
+    }
+  });
+
+  it("with tools, names the two tools, sends work to the agent, and claims nothing before the agent's answer", () => {
+    expect(FAST_VOICE_FRAME_WITH_TOOLS).toContain("you are not the full Player One agent");
+    expect(FAST_VOICE_FRAME_WITH_TOOLS).toContain("look_up searches the agent's memory");
+    expect(FAST_VOICE_FRAME_WITH_TOOLS).toContain("ask_agent hands a request to the full agent");
+    expect(FAST_VOICE_FRAME_WITH_TOOLS).toContain(
+      "Never say the agent has done something, or found something, before its answer says so",
+    );
+    expect(FAST_VOICE_FRAME_WITH_TOOLS).toContain("describes the full agent, not you: reach it with ask_agent");
+    expect(FAST_VOICE_FRAME_WITH_TOOLS).not.toContain("no tools");
+    expect(FAST_VOICE_CLOSING_WITH_TOOLS).toContain("not the full agent");
   });
 
   it.each([

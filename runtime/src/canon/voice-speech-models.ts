@@ -77,6 +77,15 @@ export const VOICE_CALL_PROVIDERS: readonly string[] = ["elevenlabs", "openai"];
  */
 export const VOICE_TUNNEL_CAPABILITY_TEXT_TO_DIALOGUE = "elevenlabs-text-to-dialogue-v1";
 
+/**
+ * The tunnel capability a voice-bot announces when it gives a Fast voice
+ * call's model the tools the runtime declares (`voice/fast-voice-tools.ts`)
+ * and runs each over the tunnel (`control.tool`). Without it a Fast voice call
+ * is offered no tools and told it has none, since a model told of tools its
+ * voice-bot cannot run would promise work that never happens.
+ */
+export const VOICE_TUNNEL_CAPABILITY_FAST_VOICE_TOOLS = "fast-voice-tools-v1";
+
 /** Whether the connected voice-bot announced a tunnel capability. */
 export type VoiceBotSupports = (capability: string) => boolean;
 

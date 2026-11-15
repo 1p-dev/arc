@@ -1,5 +1,5 @@
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
-import { VOICE_CALL_PROVIDERS } from "../../canon/voice-speech-models.js";
+import { VOICE_CALL_PROVIDERS, VOICE_TUNNEL_CAPABILITY_FAST_VOICE_TOOLS } from "../../canon/voice-speech-models.js";
 import type { VoiceDetail } from "../../catalog/catalogue-format.js";
 import {
   curatedCatalogueRevision,
@@ -478,6 +478,7 @@ export const voiceHandlers: GatewayRequestHandlers = {
         sessionKey: requestedSessionKey,
         agentVoice,
         connectedProviders: connected,
+        toolsSupported: connectedVoiceBotSupports(VOICE_TUNNEL_CAPABILITY_FAST_VOICE_TOOLS),
       });
       // Helper: use request value, fall back to agent config, then undefined.
       const withDefault = (requestVal: string | undefined, configVal: string | undefined) =>
@@ -688,6 +689,7 @@ export const voiceHandlers: GatewayRequestHandlers = {
               realtimeProvider: resolvedSttProvider,
               realtimeVoice: realtime.voice,
               realtimeInstructions: realtime.instructions,
+              realtimeTools: realtime.tools,
             }
           : {}),
         metadata:

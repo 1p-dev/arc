@@ -16,8 +16,9 @@ import { ROUTING_SURFACE_HEADER, pickWireHeaders } from "../canon/wire-headers.j
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { setAgentVoiceConfig } from "./config.js";
 import { liveCallUse, resolveVoiceCallConnections, voiceCallKeys } from "./connection.js";
+import { runFastVoiceTool } from "./fast-voice-tools.js";
 import { deriveGatewayIdFromCredential, deriveVoiceBotCredential, signVoiceStart } from "./gateway-identity.js";
-import { appendRealtimeVoiceTranscript } from "./realtime-transcript.js";
+import { queueRealtimeVoiceTranscript } from "./realtime-transcript.js";
 import {
   acknowledgeVoiceSessionPreparation,
   armVoiceSessionPreparationLease,
@@ -416,8 +417,10 @@ export class VoiceTunnelClient {
       });
       const runtime = voiceCallKeys(connections);
       const supportsPreparationAck = this.supportsCapability(VOICE_TUNNEL_CAPABILITY_PREPARATION_ACK);
+      // A Fast voice call's tools are the gateway's to offer (voice.session.start), never the tunnel peer's.
+      const { realtimeTools: _peerTools, ...peerBody } = body ?? {};
       const session = startVoiceSession({
-        ...body,
+        ...peerBody,
         instanceIdRequired: supportsPreparationAck,
         sttCredentialId: runtime.sttCredentialId,
         ttsCredentialId: runtime.ttsCredentialId,
@@ -484,8 +487,10 @@ export class VoiceTunnelClient {
 
     if (action === "transcript") {
       // A fast-voice call's finished line: the only way its words reach the
-      // chat, since OpenAI Realtime answered instead of the agent.
-      const result = appendRealtimeVoiceTranscript({
+      // chat, since a speech-to-speech model answered instead of the agent.
+      // Queued behind any turn running in the chat (`realtime-transcript.ts`)
+      // and answered at once, so a line never waits out the voice-bot's timeout.
+      const result = queueRealtimeVoiceTranscript({
         sessionKey: body?.sessionKey,
         callId: body?.callId,
         instanceId: body?.instanceId ?? body?.instance_id,
@@ -502,6 +507,30 @@ export class VoiceTunnelClient {
         return;
       }
       this.sendResponse(correlationId, 200, { ok: true, status: result.status });
+      return;
+    }
+
+    if (action === "tool") {
+      // A fast-voice call's model called one of its tools (`fast-voice-tools.ts`).
+      // `ask_agent` runs a whole agent turn, so this can take minutes; the
+      // voice-bot's request for a tool waits longer than any tool does.
+      const args = body?.arguments;
+      const result = await runFastVoiceTool({
+        sessionKey: body?.sessionKey,
+        callId: body?.callId,
+        instanceId: body?.instanceId ?? body?.instance_id,
+        toolCallId: body?.toolCallId,
+        name: body?.name,
+        arguments: args && typeof args === "object" && !Array.isArray(args) ? args : {},
+      });
+      if (result.status === "refused") {
+        this.sendResponse(correlationId, result.reason === "not_realtime_call" ? 409 : 400, {
+          error: result.reason,
+          message: result.detail,
+        });
+        return;
+      }
+      this.sendResponse(correlationId, 200, { ok: true, output: result.output });
       return;
     }
 

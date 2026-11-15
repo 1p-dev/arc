@@ -1,0 +1,53 @@
+/**
+ * Fast voice's tools as the voice bot is given them: names, what each is for,
+ * and their arguments as JSON Schema, in no provider's format. Data only, so
+ * the session code and the instructions can name them without loading what
+ * runs them (`fast-voice-tools.ts`).
+ */
+
+/** One tool as the voice bot is given it: a name, what it is for, and its arguments as JSON Schema. */
+export type FastVoiceTool = {
+  name: string;
+  description: string;
+  parameters: {
+    type: "object";
+    properties: Record<string, { type: "string"; description: string }>;
+    required: string[];
+  };
+};
+
+export const FAST_VOICE_LOOK_UP = "look_up";
+export const FAST_VOICE_ASK_AGENT = "ask_agent";
+
+export const FAST_VOICE_TOOLS: readonly FastVoiceTool[] = [
+  {
+    name: FAST_VOICE_LOOK_UP,
+    description:
+      "Search what the agent knows: its memory and notes. Use it for a quick fact the caller asks about, such as a decision, a name, a date or something said before. Say a few words first, such as 'one moment', since it takes a second or two. When it finds nothing that answers, say so and offer to ask the agent.",
+    parameters: {
+      type: "object",
+      properties: {
+        query: {
+          type: "string",
+          description: "What to look for, as a sentence, with any names or exact words the caller used.",
+        },
+      },
+      required: ["query"],
+    },
+  },
+  {
+    name: FAST_VOICE_ASK_AGENT,
+    description:
+      "Hand a request to the full agent, which has all its tools: it can search thoroughly, read files, write, send messages and run tasks. Use it when the caller wants something done, or for anything look_up cannot answer. Word the request completely, as the caller meant it, with every detail they gave. Tell the caller you have passed it on and keep talking with them while the agent works; it can take a minute or more. When the answer comes back, tell them what it says. Never say the agent has done something before its answer says so.",
+    parameters: {
+      type: "object",
+      properties: {
+        request: {
+          type: "string",
+          description: "The request in full, in the caller's words where they matter, with every detail they gave.",
+        },
+      },
+      required: ["request"],
+    },
+  },
+];

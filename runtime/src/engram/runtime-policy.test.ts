@@ -120,6 +120,9 @@ describe("Engram runtime policy", () => {
       // The operator pressed Clean up storage: a tool-free turn here would be
       // an agent that can only apologise. Engram still gets no exception.
       "storage-cleanup-requested",
+      // The operator's request on a Fast voice call, passed on with ask_agent:
+      // the turn is the agent doing it. Engram still gets no exception.
+      "voice-request",
     ] as const) {
       expect(
         resolveSystemEntryToolDisable({

@@ -95,6 +95,12 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "abort", // run interrupted
   "gateway-restart", // runtime went down / came back
   "mode-change", // a conversation mode was enabled or disabled
+  // What the caller asked for on a Fast voice call, passed on by the voice
+  // model with its `ask_agent` tool (`voice/fast-voice-tools.ts`): the turn it
+  // starts is the agent doing that work, with the chat's tools, and its reply
+  // is read back into the live call. Listed in
+  // ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES.
+  "voice-request",
   "team-chat-guidance", // hidden delivery guidance paired with an incoming teammate message
   "engram-session-context", // context and admitted work injected for an Engram turn
   // The trailing model context (surfaces, conversation mode, job counters, the
@@ -571,6 +577,7 @@ export type SystemEntryMemoryPolicy = "keep" | "omit";
 export const SYSTEM_ENTRY_MEMORY_POLICY = {
   // Durable facts.
   "mode-change": "keep", // which conversation mode is on
+  "voice-request": "keep", // what the operator asked for on a Fast voice call
   "sidekick-mode-changed": "keep", // the access a Sidekick computer grants
   "connection-status": "keep", // an account connected, or stopped working
   "job-completion": "keep", // a delegated job's outcome and summary

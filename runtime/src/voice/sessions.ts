@@ -17,6 +17,7 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { ensureAppendableSession } from "../sessions/chat-append-session.js";
 import { attachSurface, detachSurface } from "../sessions/surface-presence.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import type { FastVoiceTool } from "./fast-voice-tool-specs.js";
 import {
   pinRemoteLiveVoiceSkill,
   REMOTE_LIVE_VOICE_SKILL,
@@ -89,6 +90,8 @@ export type VoiceSessionRecord = {
   realtimeVoice?: string;
   /** The Realtime session's instructions. Tunnel-only: never returned to the browser. */
   realtimeInstructions?: string;
+  /** The tools a Fast voice call's model may call (`fast-voice-tools.ts`). Tunnel-only, like the instructions. */
+  realtimeTools?: FastVoiceTool[];
   metadata?: Record<string, unknown>;
 };
 
@@ -115,6 +118,7 @@ export type VoiceSessionStartInput = {
   realtimeModel?: string;
   realtimeVoice?: string;
   realtimeInstructions?: string;
+  realtimeTools?: FastVoiceTool[];
   metadata?: Record<string, unknown>;
 };
 
@@ -417,7 +421,7 @@ function realtimeFields(
   existing: VoiceSessionRecord | undefined,
 ): Pick<
   VoiceSessionRecord,
-  "realtimeMode" | "realtimeProvider" | "realtimeModel" | "realtimeVoice" | "realtimeInstructions"
+  "realtimeMode" | "realtimeProvider" | "realtimeModel" | "realtimeVoice" | "realtimeInstructions" | "realtimeTools"
 > {
   // Each kept on its own: a Realtime model on the session says the call COULD
   // run speech to speech; only `realtimeMode`, from the agent's switch, says it does.
@@ -426,18 +430,24 @@ function realtimeFields(
   const realtimeModel = cleanString(input.realtimeModel) ?? existing?.realtimeModel;
   const realtimeVoice = cleanString(input.realtimeVoice) ?? existing?.realtimeVoice;
   const realtimeInstructions = cleanString(input.realtimeInstructions) ?? existing?.realtimeInstructions;
+  const realtimeTools = Array.isArray(input.realtimeTools) ? input.realtimeTools : existing?.realtimeTools;
   return {
     ...(realtimeMode === undefined ? {} : { realtimeMode }),
     ...(realtimeProvider === undefined ? {} : { realtimeProvider }),
     ...(realtimeModel === undefined ? {} : { realtimeModel }),
     ...(realtimeVoice === undefined ? {} : { realtimeVoice }),
     ...(realtimeInstructions === undefined ? {} : { realtimeInstructions }),
+    ...(realtimeTools === undefined ? {} : { realtimeTools }),
   };
 }
 
-/** A voice session as the browser may see it: without the Realtime instructions, which carry the operator's notes. */
+/**
+ * A voice session as the browser may see it: without the Realtime
+ * instructions, which carry the operator's notes, or the tools, which only
+ * the voice bot uses.
+ */
 export function browserVoiceSession(session: VoiceSessionRecord): VoiceSessionRecord {
-  const { realtimeInstructions: _instructions, ...rest } = session;
+  const { realtimeInstructions: _instructions, realtimeTools: _tools, ...rest } = session;
   return rest;
 }
 
