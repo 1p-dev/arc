@@ -232,7 +232,9 @@ describe("cron.update delivery", () => {
 
     expect(updateMock).toHaveBeenCalledWith(
       "job-1",
-      expect.objectContaining({ delivery: expect.objectContaining({ mode: "none", channel: "last", bestEffort: true }) }),
+      expect.objectContaining({
+        delivery: expect.objectContaining({ mode: "none", channel: "last", bestEffort: true }),
+      }),
     );
   });
 
