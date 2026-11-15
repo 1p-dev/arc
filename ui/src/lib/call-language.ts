@@ -11,8 +11,8 @@ export const AUTOMATIC_CALL_LANGUAGE = "";
 /**
  * The languages a call can take: those OpenAI Realtime's input transcription lists, the narrowest of the call paths
  * (services/voice-bot `OPENAI_REALTIME_TRANSCRIPTION_LANGUAGES`, less `iw`, the old spelling of `he`). Each is a BCP 47
- * language subtag. A regional tag (`en-GB`) is left out: both call paths reduce it to its language. The voice bot's
- * list is Python, so `call-language.test.ts` pins this copy to it.
+ * language subtag. A regional tag (`en-GB`) is left out: Fast voice keeps only its language, so the list offers
+ * languages alone. The voice bot's list is Python, so `call-language.test.ts` pins this copy to it.
  */
 export const CALL_LANGUAGES: readonly string[] = (
   "af ar az be bg bs ca cs cy da de el en es et fa fi fr gl he hi hr hu hy id is it ja kk kn ko lt lv mi mk mr ms " +
