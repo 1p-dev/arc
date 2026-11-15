@@ -21,6 +21,7 @@ import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
 import { ensureAgentProfilesSchema } from "./agent-profiles-schema.js";
 import { ensureLocksSchema } from "./locks-schema.js";
 import { ensureMachinesSchema } from "./machines-schema.js";
+import { ensureMemoryAccountsSchema } from "./memory-accounts-schema.js";
 import { ensureProjectParentsSchema } from "./project-parents-schema.js";
 import { ensureSeatKeysSchema } from "./seat-keys-schema.js";
 import { ensureShareKindTables } from "./share-kinds-schema.js";
@@ -179,7 +180,14 @@ const MACHINES_SCHEMA_VERSION = LOCKS_SCHEMA_VERSION + 1;
  * after machines, never a literal.
  */
 const SEAT_KEYS_SCHEMA_VERSION = MACHINES_SCHEMA_VERSION + 1;
-export const PLAYER_ONE_DB_SCHEMA_VERSION = SEAT_KEYS_SCHEMA_VERSION;
+/**
+ * Memory accounts (private-repo/1p/plans/memory-space-providers/sections/
+ * 03-accounts-billing-and-access.md): the `memory_accounts` table and its
+ * index, owned by `ensureMemoryAccountsSchema` in `memory-accounts-schema.ts`.
+ * A new table only. Chained after seat keys, never a literal.
+ */
+const MEMORY_ACCOUNTS_SCHEMA_VERSION = SEAT_KEYS_SCHEMA_VERSION + 1;
+export const PLAYER_ONE_DB_SCHEMA_VERSION = MEMORY_ACCOUNTS_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -2601,6 +2609,7 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
   ensureLocksSchema(db);
   ensureMachinesSchema(db);
   ensureSeatKeysSchema(db);
+  ensureMemoryAccountsSchema(db);
   ensureChatHistoryColumns(db);
   ensureSessionReportRepairColumns(db);
   ensureSessionIndexMetadataColumns(db);

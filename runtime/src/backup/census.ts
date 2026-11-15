@@ -782,6 +782,12 @@ export const CENSUS: readonly CensusEntry[] = [
     { owner: "instance", filter: MACHINES_CARRIED },
     "The servers work can run on, with their address, the vault reference of their key, what was found installed and their notes. The installation's own machine does not travel: its record describes the source host. A key reference whose vault item did not travel names nothing on the target, and the machine fails to connect until the key is added there.",
   ),
+  table(
+    "1p.db",
+    "memory_accounts",
+    { owner: "instance" },
+    "The memory accounts the operator added: a Fold Community server or Fold, with its address, the vault reference of its key or token, and its place for Memory. A key reference whose vault item did not travel names nothing on the target, and the account fails to open until the key is added there.",
+  ),
   table("1p.db", "trash_index", { owner: "leave" }, "The trash index, with the trash it indexes."),
   table("1p.db", "player_one_meta", { owner: "keepTarget" }, "Schema and migration markers of this instance."),
 

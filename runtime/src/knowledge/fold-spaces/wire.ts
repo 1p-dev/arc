@@ -46,6 +46,17 @@ export type FoldSpacesFileText = {
 /** A space as its status names it, as far as connecting one needs. */
 export type FoldSpacesSpace = { id: string; title: string };
 
+/** One space the caller can use, as `GET /v1/spaces` lists it: its title,
+ *  the first sentence of its overview, the caller's level and its owner. */
+export type FoldSpacesListedSpace = {
+  id: string;
+  title: string;
+  summary: string;
+  /** The caller's level on it: `read`, `contribute`, `edit` or `admin`. */
+  access: string;
+  organization: string;
+};
+
 export type FoldSpacesErrorBody = { error: string; detail: string };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -103,6 +114,29 @@ export function parseFoldSpacesSpace(body: unknown): FoldSpacesSpace {
     throw unreadable("a space's status");
   }
   return { id: body.id, title: typeof body.title === "string" ? body.title : "" };
+}
+
+/** `GET /v1/spaces`: every space the caller can use. An entry this build
+ *  cannot read is left out rather than failing the list. */
+export function parseFoldSpacesSpaceList(body: unknown): FoldSpacesListedSpace[] {
+  if (!isRecord(body) || !Array.isArray(body.spaces)) {
+    throw unreadable("the list of spaces");
+  }
+  return body.spaces.flatMap((entry): FoldSpacesListedSpace[] => {
+    if (!isRecord(entry) || !isFoldSpaceId(entry.id)) {
+      return [];
+    }
+    const organization = isRecord(entry.organization) && typeof entry.organization.name === "string";
+    return [
+      {
+        id: entry.id,
+        title: typeof entry.title === "string" && entry.title.trim() ? entry.title.trim() : entry.id,
+        summary: typeof entry.summary === "string" ? entry.summary : "",
+        access: typeof entry.access === "string" ? entry.access : "read",
+        organization: organization ? String((entry.organization as Record<string, unknown>).name) : "",
+      },
+    ];
+  });
 }
 
 export function parseFoldSpacesErrorBody(body: unknown): FoldSpacesErrorBody | null {

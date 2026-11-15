@@ -72,6 +72,7 @@ export async function planSearch(
     admitWithinMs: searchCallBudgetMs(),
     foldSources,
     ownSourceIds: policy.ownSourceIds,
+    pickedSourceIds: policy.pickedSourceIds,
     resourceSnapshot: policy.resourceSnapshot,
   };
   const sources = inPolicyOrder(
@@ -115,6 +116,9 @@ export async function planSearch(
     planned.push({ source, limit });
   }
   skipped.push(...unusable);
+  skipped.push(
+    ...policy.waitingForPick.map((id) => `${id} (only when you pick it: name it in \`sources\` to search it)`),
+  );
 
   const angles: SourceQuery[] = [
     {

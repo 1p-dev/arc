@@ -39,10 +39,11 @@ function insertSeatKey(db: DatabaseSync, over: Record<string, unknown> = {}): vo
 }
 
 describe("the schema version", () => {
-  it("is a named constant chained after machines, never a literal, and is the head of the chain", () => {
+  it("is a named constant chained after machines, never a literal, so the next table chains after it", () => {
     const source = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "schema.ts"), "utf8");
     expect(source).toMatch(/const SEAT_KEYS_SCHEMA_VERSION = MACHINES_SCHEMA_VERSION \+ 1;/);
-    expect(source).toMatch(/export const PLAYER_ONE_DB_SCHEMA_VERSION = SEAT_KEYS_SCHEMA_VERSION;/);
+    // The next table chains after this one: memory accounts (`memory-accounts.migration.test.ts`).
+    expect(source).toMatch(/const MEMORY_ACCOUNTS_SCHEMA_VERSION = SEAT_KEYS_SCHEMA_VERSION \+ 1;/);
     expect(PLAYER_ONE_DB_SCHEMA_VERSION).toBeGreaterThanOrEqual(64);
   });
 });

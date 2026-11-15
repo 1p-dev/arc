@@ -59,6 +59,7 @@ import { judgeProbeHandlers } from "./server-methods/judge-probe.js";
 import { locksHandlers } from "./server-methods/locks.js";
 import { logsHandlers } from "./server-methods/logs.js";
 import { maintenanceTasksHandlers } from "./server-methods/maintenance-tasks.js";
+import { memoryAccountsHandlers } from "./server-methods/memory-accounts.js";
 import { memorySystemsHandlers } from "./server-methods/memory-systems.js";
 import { modelPurposesHandlers } from "./server-methods/model-purposes.js";
 import { modelsHandlers } from "./server-methods/models.js";
@@ -218,6 +219,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...contextConnectionsHandlers,
   ...foldHandlers,
   ...foldSourcesHandlers,
+  ...memoryAccountsHandlers,
   ...searchEventsHandlers,
   ...sessionIndexHandlers,
   ...trashHandlers,

@@ -28,7 +28,7 @@ export function foldSearchSource(caller: SearchCaller, source: ContextSource): S
     // dated call it cannot bound (`searchFoldSource`), with the reason.
     dateFilter: true,
     own: caller.ownSourceIds.has(source.id),
-    billed: "automatic",
+    billed: caller.pickedSourceIds.has(source.id) ? "when-named" : "automatic",
     deadlineMs,
     gated: true,
     search: (query, limit) =>

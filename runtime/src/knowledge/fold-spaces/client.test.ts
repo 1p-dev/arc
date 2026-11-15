@@ -210,3 +210,40 @@ describe("a path cannot leave its space", () => {
     }
   });
 });
+
+describe("the list of spaces a token can use", () => {
+  it("reads each space's id, title, summary, level and owner, and leaves out an entry it cannot read", async () => {
+    const { client, calls, base } = clientOver([
+      {
+        body: {
+          count: 3,
+          spaces: [
+            {
+              id: "team-notes",
+              title: "Team notes",
+              summary: "What the team decided.",
+              organization: { id: "org-1", name: "Rose Bakery" },
+              access: "contribute",
+              via: "team",
+              state: "ready",
+              revision: "4",
+            },
+            { id: "Not A Space", title: "Broken" },
+            { id: "bare", access: "read" },
+          ],
+        },
+      },
+    ]);
+    await expect(client.listSpaces()).resolves.toEqual([
+      {
+        id: "team-notes",
+        title: "Team notes",
+        summary: "What the team decided.",
+        access: "contribute",
+        organization: "Rose Bakery",
+      },
+      { id: "bare", title: "bare", summary: "", access: "read", organization: "" },
+    ]);
+    expect(calls[0]).toMatchObject({ url: `${base}/v1/spaces`, method: "GET" });
+  });
+});

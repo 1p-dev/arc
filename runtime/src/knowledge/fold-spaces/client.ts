@@ -17,7 +17,9 @@ import {
   parseFoldSpacesFileText,
   parseFoldSpacesSearchResults,
   parseFoldSpacesSpace,
+  parseFoldSpacesSpaceList,
   type FoldSpacesFileText,
+  type FoldSpacesListedSpace,
   type FoldSpacesSearchResults,
   type FoldSpacesSpace,
 } from "./wire.js";
@@ -89,6 +91,8 @@ function worthWaitingFor(error: unknown): error is FoldSpacesError {
 }
 
 export type FoldSpacesClient = {
+  /** Every space the token's holder can use, which also proves the token. */
+  listSpaces(): Promise<FoldSpacesListedSpace[]>;
   /** The space's status, which also proves the token can see it: a space
    *  the caller cannot see answers `not-found`, never a refusal. */
   getSpace(space: string): Promise<FoldSpacesSpace>;
@@ -175,6 +179,9 @@ export function createFoldSpacesClient(options: FoldSpacesClientOptions): FoldSp
   }
 
   return {
+    async listSpaces() {
+      return parseFoldSpacesSpaceList(await call("GET", "/v1/spaces", undefined));
+    },
     async getSpace(space) {
       return parseFoldSpacesSpace(await call("GET", spacePath(space), undefined));
     },

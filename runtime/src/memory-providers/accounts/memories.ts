@@ -1,0 +1,224 @@
+/**
+ * Memories connected from an account (section 03): a fold space, or a project
+ * on a Fold Community server, connected to projects or to every project, as
+ * "Use" or "Use and update". Each is a Fold source made through the Fold
+ * Sources service, which proves the space with the account's key before
+ * anything is saved, holds the vault grant and links the projects; this
+ * module adds what makes it a memory (`connection.ts`) and lists them for the
+ * Memories page.
+ */
+
+import { listSources, type ContextSource } from "../../context-sources/service.js";
+import { listFoldSourceProjectLinks, setFoldSourceMemoryConnection } from "../../context-sources/store.js";
+import { FoldSourcesError } from "../../knowledge/fold-sources/types.js";
+import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
+import { memoryProvider, providerFor } from "../registry.js";
+import type { MemoryAccountFacts } from "../types.js";
+import { isMemoryConnectionAccess, memoryConnectionOf, type MemoryConnection } from "./connection.js";
+import { requireStoredMemoryAccount } from "./service.js";
+import type { MemoryAccountPlace } from "./store.js";
+
+export type ConnectMemoryInput = {
+  account: unknown;
+  /** The space's id at the provider. */
+  space: unknown;
+  /** What the memory is called here; the space's own title when absent. */
+  title?: unknown;
+  /** The projects it is connected to. */
+  projects?: unknown;
+  /** Every project uses it. */
+  everyProject?: unknown;
+  /** "use" or "update". */
+  access?: unknown;
+};
+
+/** One connected memory, as the Memories page draws its card. */
+export type ConnectedMemoryView = MemoryAccountFacts & {
+  sourceId: string;
+  /** What an agent names it by in a search or a read: `fold:<slug>`. */
+  ref: string;
+  name: string;
+  /** The space's id at the provider. */
+  space: string;
+  account: { id: string; name: string; place: MemoryAccountPlace; stepOpen: boolean };
+  provider: string;
+  providerName: string;
+  host: string;
+  projectIds: string[];
+  everyProject: boolean;
+  access: MemoryConnection["access"];
+};
+
+const UI = { actor: "ui" } as const;
+
+function cleanProjects(value: unknown): string[] {
+  if (value === undefined) {
+    return [];
+  }
+  if (!Array.isArray(value) || value.some((entry) => typeof entry !== "string" || !entry.trim())) {
+    throw new FoldSourcesError("projects_invalid", "projects is a list of project ids.");
+  }
+  return [...new Set(value.map((entry: string) => entry.trim()))];
+}
+
+function cleanConnection(
+  account: { id: string; provider: "fold-community" | "fold-cloud" },
+  input: { everyProject?: unknown; access?: unknown },
+  projects: readonly string[],
+): MemoryConnection {
+  const access = input.access === undefined ? "use" : input.access;
+  if (!isMemoryConnectionAccess(access)) {
+    throw new FoldSourcesError("memory_access_invalid", 'The access is "use" or "update".');
+  }
+  const facts = memoryProvider(account.provider).added;
+  if (access === "update" && !facts?.takesSaves) {
+    throw new FoldSourcesError(
+      "memory_takes_no_saves",
+      `${memoryProvider(account.provider).name} memories on a server you run are searched and read, not saved to. Connect it as "use".`,
+    );
+  }
+  const everyProject = input.everyProject === true;
+  if (!everyProject && projects.length === 0) {
+    throw new FoldSourcesError("projects_required", "Connect it to at least one project, or to every project.");
+  }
+  return { account: account.id, everyProject, access };
+}
+
+async function foldSources() {
+  const { getFoldSourcesService } = await import("../../knowledge/fold-sources/default-service.js");
+  return getFoldSourcesService();
+}
+
+/** Links the source to exactly these projects. */
+async function linkProjects(sourceId: string, projects: readonly string[]): Promise<void> {
+  const service = await foldSources();
+  const current = listFoldSourceProjectLinks(sourceId).map((link) => link.projectId);
+  for (const projectId of projects.filter((id) => !current.includes(id))) {
+    await service.update({ project: projectId, id: sourceId, linkToProject: true }, UI);
+  }
+  for (const projectId of current.filter((id) => !projects.includes(id))) {
+    await service.update({ project: projectId, id: sourceId, linkToProject: false }, UI);
+  }
+}
+
+/** Connects one of an account's spaces as a memory. Connecting the same space
+ *  again updates its connection. */
+export async function connectMemory(input: ConnectMemoryInput): Promise<ConnectedMemoryView> {
+  const account = requireStoredMemoryAccount(input.account);
+  const projects = cleanProjects(input.projects);
+  const connection = cleanConnection(account, input, projects);
+  const space = typeof input.space === "string" ? input.space.trim() : "";
+  if (!space) {
+    throw new FoldSourcesError("memory_space_required", "Name the space to connect.");
+  }
+  const title = typeof input.title === "string" && input.title.trim() ? input.title.trim() : space;
+  const provider = memoryProvider(account.provider);
+  const service = await foldSources();
+  const created = await service.create(
+    {
+      project: projects[0] ?? DEFAULT_PROJECT_ID,
+      displayName: title,
+      backend: provider.sourceBackend,
+      endpointUrl: account.url,
+      foldProjectId: space,
+      ...(account.controlUrl ? { controlUrl: account.controlUrl } : {}),
+      ...(account.credentialRef ? { credentialRef: account.credentialRef } : {}),
+      linkToProject: projects.length > 0,
+    },
+    UI,
+  );
+  setFoldSourceMemoryConnection(created.source.id, connection);
+  await linkProjects(created.source.id, projects);
+  return requireConnectedMemory(created.source.id);
+}
+
+/** Changes where a connected memory is used and whether agents may update it. */
+export async function updateMemoryConnection(input: {
+  source: unknown;
+  projects?: unknown;
+  everyProject?: unknown;
+  access?: unknown;
+}): Promise<ConnectedMemoryView> {
+  const current = requireConnectedMemory(input.source);
+  const account = requireStoredMemoryAccount(current.account.id);
+  const projects = input.projects === undefined ? current.projectIds : cleanProjects(input.projects);
+  const connection = cleanConnection(
+    account,
+    {
+      everyProject: input.everyProject === undefined ? current.everyProject : input.everyProject,
+      access: input.access === undefined ? current.access : input.access,
+    },
+    projects,
+  );
+  setFoldSourceMemoryConnection(current.sourceId, connection);
+  await linkProjects(current.sourceId, projects);
+  return requireConnectedMemory(current.sourceId);
+}
+
+/** Disconnects a memory: its Fold source, its project links and its grant on
+ *  the account's key go. Nothing at the provider is touched. */
+export async function disconnectMemory(sourceId: unknown): Promise<{ disconnected: string }> {
+  const current = requireConnectedMemory(sourceId);
+  const service = await foldSources();
+  await service.delete(
+    { project: current.projectIds[0] ?? DEFAULT_PROJECT_ID, id: current.sourceId, confirm: current.sourceId },
+    UI,
+  );
+  return { disconnected: current.sourceId };
+}
+
+function viewOf(source: ContextSource, connection: MemoryConnection): ConnectedMemoryView | null {
+  let account;
+  try {
+    account = requireStoredMemoryAccount(connection.account);
+  } catch {
+    return null;
+  }
+  const provider = providerFor(source);
+  const facts = provider.added;
+  if (!facts) {
+    return null;
+  }
+  const slug =
+    typeof (source.config as { slug?: unknown }).slug === "string"
+      ? (source.config as { slug: string }).slug
+      : source.id;
+  const { connect: _connect, ...accountFacts } = facts;
+  let host = account.url;
+  try {
+    host = new URL(account.url).host;
+  } catch {
+    // Shown as stored.
+  }
+  return {
+    ...accountFacts,
+    sourceId: source.id,
+    ref: `fold:${slug}`,
+    name: source.name,
+    space: source.foldProjectId ?? slug,
+    account: { id: account.id, name: account.name, place: account.place, stepOpen: !account.confirmed },
+    provider: provider.id,
+    providerName: provider.name,
+    host,
+    projectIds: listFoldSourceProjectLinks(source.id).map((link) => link.projectId),
+    everyProject: connection.everyProject,
+    access: connection.access,
+  };
+}
+
+/** Every memory connected from an account, for the Memories page. */
+export function listConnectedMemories(): ConnectedMemoryView[] {
+  return listSources().flatMap((source) => {
+    const connection = memoryConnectionOf(source.config);
+    return connection ? (viewOf(source, connection) ?? []) : [];
+  });
+}
+
+function requireConnectedMemory(sourceId: unknown): ConnectedMemoryView {
+  const id = typeof sourceId === "string" ? sourceId.trim() : "";
+  const memory = listConnectedMemories().find((entry) => entry.sourceId === id);
+  if (!memory) {
+    throw new FoldSourcesError("memory_not_found", "That connected memory was not found.");
+  }
+  return memory;
+}

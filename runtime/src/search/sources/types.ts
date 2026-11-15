@@ -94,8 +94,9 @@ export type SearchSource = {
   dateFilter: boolean;
   /** The caller's own memory: first, and never trimmed by the limit of eight. */
   own: boolean;
-  /** Whether it is used on every search or only when a call names it. Every
-   *  source is automatic today; a paying memory account will be `when-named`. */
+  /** Whether it is used on every search or only when a call names it: a
+   *  memory on an account set to "only when you pick it" is `when-named`, and
+   *  the policy leaves it out of a call that does not name it. */
   billed: "automatic" | "when-named";
   deadlineMs: number;
   /** It enforces its own deadline behind its backend's gate, counted from
@@ -122,6 +123,8 @@ export type SearchCaller = {
    *  caller's own first, already within the limit of eight. */
   foldSources: readonly ContextSource[];
   ownSourceIds: ReadonlySet<string>;
+  /** The sources a paying account serves, searched because the call named them. */
+  pickedSourceIds: ReadonlySet<string>;
   resourceSnapshot: ContextSourceResourceSnapshot;
 };
 

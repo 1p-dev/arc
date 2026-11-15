@@ -32,6 +32,7 @@ import { memorySystemScopePolicy, resolveMemorySystemScopePolicies } from "../kn
 import { resolveMemorySystemAccess, type MemorySystemScopePolicy } from "../knowledge/memory-system-access.js";
 import { foldIndexedRoot, listMemorySystems } from "../knowledge/memory-systems.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { memoryConnectionOf } from "../memory-providers/accounts/connection.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
 import {
   listInheritedKnowledge,
@@ -565,9 +566,30 @@ export function getProjectEffectiveSourceBindings(projectId: string): ProjectCon
   const inherited = [...resolveInheritedAccess(projectId, "source", projectDirectSourceAccess).values()].filter(
     (item) => !directIds.has(item.itemId),
   );
-  if (inherited.length === 0) {
-    return bindings;
+  if (inherited.length > 0) {
+    bindings.push(...inheritedSourceBindings(inherited));
   }
+  // A memory connected to every project reaches this one as its own
+  // connection would, after the project's own and inherited sources.
+  const reached = new Set(bindings.map((binding) => binding.sourceId));
+  for (const sourceId of everyProjectMemorySourceIds()) {
+    if (!reached.has(sourceId)) {
+      bindings.push({ sourceId, relation: "direct" });
+    }
+  }
+  return bindings;
+}
+
+/** The memories connected from an account to every project (`memory-providers/accounts/connection.ts`). */
+function everyProjectMemorySourceIds(): string[] {
+  return listSources()
+    .filter((source) => memoryConnectionOf(source.config)?.everyProject === true)
+    .map((source) => source.id);
+}
+
+/** Inherited sources in search order: nearest level first, each in its origin's own order. */
+function inheritedSourceBindings(inherited: readonly InheritedKnowledgeItem[]): ProjectContextSourceBinding[] {
+  const bindings: ProjectContextSourceBinding[] = [];
   const originOrder = new Map<string, Map<string, number>>();
   const positionAtOrigin = (item: InheritedKnowledgeItem): number => {
     let order = originOrder.get(item.fromProjectId);

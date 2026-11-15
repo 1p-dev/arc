@@ -236,6 +236,15 @@ const ADVERTISED = [
   "node.pending.enqueue",
   "node.pending.pull",
   "node.unpair.self",
+  // Memory accounts and the memories connected from them (memory-space-providers, section 03).
+  "memory_accounts.add",
+  "memory_accounts.connect",
+  "memory_accounts.disconnect",
+  "memory_accounts.list",
+  "memory_accounts.remove",
+  "memory_accounts.set_place",
+  "memory_accounts.spaces",
+  "memory_accounts.update_connection",
   // The Memory Space surface, core handlers since plugin-migration chunk 20.
   // All twenty-two were already in the live frame as plugin registrations;
   // becoming core handlers moves them from that bucket into this derived one,

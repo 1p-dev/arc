@@ -149,6 +149,19 @@ describe("method scope resolution", () => {
   });
 
   it.each([
+    ["memory_accounts.list", ["operator.read"]],
+    ["memory_accounts.spaces", ["operator.read"]],
+    ["memory_accounts.add", ["operator.write"]],
+    ["memory_accounts.set_place", ["operator.write"]],
+    ["memory_accounts.remove", ["operator.write"]],
+    ["memory_accounts.connect", ["operator.write"]],
+    ["memory_accounts.update_connection", ["operator.write"]],
+    ["memory_accounts.disconnect", ["operator.write"]],
+  ])("classifies memory account method %s", (method, expected) => {
+    expect(resolveLeastPrivilegeOperatorScopesForMethod(method)).toEqual(expected);
+  });
+
+  it.each([
     ["memory_systems.global_access_get", ["operator.read"]],
     ["memory_systems.global_access_set", ["operator.write"]],
   ])("classifies Memory global-access method %s", (method, expected) => {

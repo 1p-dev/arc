@@ -736,6 +736,25 @@ export function updateManualFoldSource(sourceIdValue: string, input: Omit<Manual
   return getFoldSource(sourceId)!;
 }
 
+/**
+ * Records, or clears with null, that a source is a memory connected from a
+ * memory account (`memory-providers/accounts/connection.ts` owns the shape and
+ * is its one writer). Kept on the row's config, which every manual write
+ * merges into rather than replaces, so the Fold Sources service's own writes
+ * leave it as it is.
+ */
+export function setFoldSourceMemoryConnection(sourceIdValue: string, memory: Record<string, unknown> | null): void {
+  const sourceId = sourceIdValue.trim();
+  const db = getPlayerOneDb();
+  const row = requireManualSource(db, sourceId);
+  const { memory: _previous, ...config } = rowToFoldSource(row).config as Record<string, unknown>;
+  db.prepare("UPDATE fold_sources SET config_json = ?, updated_at = ? WHERE id = ?").run(
+    serializeConfig(memory ? { ...config, memory } : config),
+    new Date().toISOString(),
+    sourceId,
+  );
+}
+
 export function listFoldSourceProjectLinks(sourceIdValue: string): ProjectFoldSource[] {
   const sourceId = sourceIdValue.trim();
   if (!sourceId) {

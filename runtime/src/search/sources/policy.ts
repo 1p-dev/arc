@@ -15,6 +15,8 @@ import {
   type ContextSourceResourceSnapshot,
 } from "../../context-sources/service.js";
 import { memoryBindingOwnedByCaller } from "../../knowledge/context-source-resolver.js";
+import { memoryConnectionOf } from "../../memory-providers/accounts/connection.js";
+import { memoryAccountPlaces } from "../../memory-providers/accounts/store.js";
 import { foldRootLocations, formatError } from "../context-search-format.js";
 import { foldSourceSlug } from "../context-search-providers.js";
 import {
@@ -43,6 +45,11 @@ export type PolicySources = {
   trimmedSources: string[];
   /** Allowed by the policy but not a registered Fold source. */
   unusableSourceIds: string[];
+  /** Memories on an account set to "only when you pick it" that this call
+   *  did not name: never searched, and listed with the reason. */
+  waitingForPick: string[];
+  /** The searched sources a paying account serves because the call named them. */
+  pickedSourceIds: ReadonlySet<string>;
   /** Where each searched Fold source's files are (`foldRootLocations`). */
   foldRoots: Map<string, FoldRootLocation>;
   /** Pinned `sources` this chat cannot search, ignored: never searched. */
@@ -184,6 +191,12 @@ export function resolvePolicySources(
     }
   }
 
+  // A memory on an account set to "only when you pick it" is searched only
+  // when the call names it (section 03, "No surprise bills"), and leaves no
+  // gap in the limit of eight below for the others.
+  const { kept, waitingForPick, picked } = withoutUnpicked(foldSources, params.sources);
+  foldSources.splice(0, foldSources.length, ...kept);
+
   // Source-count ceiling. An explicitly pinned oversized list is the caller's
   // specific request, refused above before any promise is created. An
   // automatic project/resource list is trimmed instead: refusing a mid-task
@@ -211,9 +224,40 @@ export function resolvePolicySources(
     ownSourceIds: ownFoldIds,
     trimmedSources,
     unusableSourceIds,
+    waitingForPick,
+    pickedSourceIds: picked,
     foldRoots,
     ignoredSourceIds,
     ...(sourceNote ? { sourceNote } : {}),
     pinned,
   };
+}
+
+/** The sources a paying account's place keeps out of this call, unless the call named them. */
+export function withoutUnpicked(
+  sources: readonly ContextSource[],
+  named: readonly string[] | undefined,
+  readPlaces: () => ReadonlyMap<string, string> = memoryAccountPlaces,
+): { kept: ContextSource[]; waitingForPick: string[]; picked: ReadonlySet<string> } {
+  if (!sources.some((source) => memoryConnectionOf(source.config))) {
+    // No memory from an account: nothing to read, as on most instances.
+    return { kept: [...sources], waitingForPick: [], picked: new Set() };
+  }
+  const places = readPlaces();
+  const pinned = new Set(named ?? []);
+  const kept: ContextSource[] = [];
+  const waitingForPick: string[] = [];
+  const picked = new Set<string>();
+  for (const source of sources) {
+    const account = memoryConnectionOf(source.config)?.account;
+    if (!account || places.get(account) !== "when-picked") {
+      kept.push(source);
+    } else if (pinned.has(source.id)) {
+      kept.push(source);
+      picked.add(source.id);
+    } else {
+      waitingForPick.push(source.id);
+    }
+  }
+  return { kept, waitingForPick, picked };
 }

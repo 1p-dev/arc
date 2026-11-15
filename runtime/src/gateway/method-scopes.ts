@@ -272,6 +272,10 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "context_connections.entity_projects",
     "context_connections.preview",
     "fold_sources.list",
+    // Memory accounts and the memories connected from them
+    // (private-repo/1p/plans/memory-space-providers/sections/03-accounts-billing-and-access.md).
+    "memory_accounts.list",
+    "memory_accounts.spaces",
     "memory_systems.global_access_get",
     // A file under a Memory Space's indexed root, through the jail boundary.
     // New in core rather than moved, so it is classified for what it does: it
@@ -622,6 +626,12 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "fold_sources.create",
     "fold_sources.update",
     "fold_sources.delete",
+    "memory_accounts.add",
+    "memory_accounts.set_place",
+    "memory_accounts.remove",
+    "memory_accounts.connect",
+    "memory_accounts.update_connection",
+    "memory_accounts.disconnect",
     "memory_systems.global_access_set",
     // First-party webhook RPCs already fall back to WRITE for incoming
     // authorization. Classify them explicitly so least-privilege internal
