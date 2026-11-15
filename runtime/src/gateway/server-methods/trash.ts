@@ -13,6 +13,7 @@ import { sessionIndexGet } from "../../chat-catalog/session-index.js";
 import { emitSessionIndexUpdated } from "../../infra/domain-events/publishers.js";
 import { refreshAuthoritativeSessionTitleCache } from "../../sessions/session-title-authority.js";
 import { freeTrashedChatLabels, restoreTrashedChatLabels } from "../../trash/chat-trash-label.js";
+import { releaseTrashedChatLocks } from "../../trash/chat-trash-locks.js";
 import {
   CHAT_TRASH_TYPE,
   trashChatCount,
@@ -313,8 +314,10 @@ export const trashHandlers: GatewayRequestHandlers = {
       const items = move.items;
       const sessionKeys = items.map((item) => item.sessionKey);
       if (sessionKeys.length > 0) {
-        // A chat in the Trash gives its label up, so a new chat can take it.
+        // A chat in the Trash gives its label up, so a new chat can take it,
+        // and its locks, so nobody waits behind a chat that will not run.
         await freeTrashedChatLabels(sessionKeys);
+        await releaseTrashedChatLocks(sessionKeys);
         emitSessionIndexUpdated("*", {
           action: "trash_bulk",
           trashType: CHAT_TRASH_TYPE,

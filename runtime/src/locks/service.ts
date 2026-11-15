@@ -161,32 +161,50 @@ export async function releaseLock(sessionKey: string, resource: string): Promise
  * resources it left.
  */
 export async function leaveLockQueues(sessionKey: string): Promise<string[]> {
-  const waits = new Set(
+  return await endSessionClaims(sessionKey, new Set(["waiting"]));
+}
+
+/**
+ * Release everything `sessionKey` holds and leave every queue it waits in,
+ * as its own releases do: no notice to it, and each queue behind it is
+ * served. A chat moved to the Trash does this (`trash/chat-trash-locks.ts`):
+ * on roll 55 a trashed harness held its lock until the claim timed out, and
+ * the time-out's notice then tried three times to run a turn in the trashed
+ * chat. Returns the resources it gave up.
+ */
+export async function releaseSessionLocks(sessionKey: string): Promise<string[]> {
+  return await endSessionClaims(sessionKey, new Set(["held", "waiting"]));
+}
+
+/** Ends the session's claims in the given states, one resource at a time, settling each queue behind them. */
+async function endSessionClaims(sessionKey: string, states: ReadonlySet<LockRow["state"]>): Promise<string[]> {
+  const resources = new Set(
     listActiveLockRows()
-      .filter((row) => row.sessionKey === sessionKey && row.state === "waiting")
+      .filter((row) => row.sessionKey === sessionKey && states.has(row.state))
       .map((row) => row.resource),
   );
-  if (waits.size === 0) {
+  if (resources.size === 0) {
     return [];
   }
   const now = state.deps.now();
-  const left: string[] = [];
-  for (const resource of waits) {
-    const leftIt = await changeResource<boolean>(resource, (rows) => {
-      // Still waiting: one granted since the read is held, and stays.
-      const own = rows.find((row) => row.sessionKey === sessionKey && row.state === "waiting");
+  const ended: string[] = [];
+  for (const resource of resources) {
+    const endedIt = await changeResource<boolean>(resource, (rows) => {
+      // Read again under the change: a wait granted since the read is held
+      // now, and stays when only waits are being left.
+      const own = rows.find((row) => row.sessionKey === sessionKey && states.has(row.state));
       if (!own) {
         return { write: { update: settleResource(rows, now) }, result: false };
       }
       const rest = rows.filter((row) => row.id !== own.id);
       return { write: { update: [releaseRow(own, now), ...settleResource(rest, now)] }, result: true };
     });
-    if (leftIt) {
-      left.push(resource);
+    if (endedIt) {
+      ended.push(resource);
     }
   }
   await afterLockChange();
-  return left;
+  return ended;
 }
 
 export type LockBreakOutcome = { status: "broken" | "not-held"; broken: LockBoardEntry[]; board: LockBoardEntry[] };
