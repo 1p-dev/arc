@@ -1,0 +1,57 @@
+/**
+ * The instance's own full-text index: chats, jobs, tasks, workspace files,
+ * agents and skills, by keyword. Its chat rows have already passed the
+ * per-chat rule (`chat-hit-access.ts`) when they leave it.
+ */
+
+import { projectSkillScope, readScopeSearchableSkills } from "../../../agents/skills/project-skill-scope.js";
+import { searchFts5 } from "../../context-search-providers.js";
+import { DEFAULT_FTS5_TIMEOUT_MS } from "../../context-search-shared.js";
+import type { SourceKind } from "../types.js";
+import { THIS_INSTANCE } from "./catalogue-source.js";
+
+export const instanceIndexKind: SourceKind = {
+  id: "instance-index",
+  async sources(caller) {
+    const { agentId, workspaceDir, projectId, projectScope, profile } = caller;
+    // Keyed on the chat's project alone, as this read always was: the skills
+    // source and the loadability filter pass the agent too, so a passthrough
+    // caller's project drops out of those and not out of this. Aligning them
+    // changes what a passthrough caller sees; not done here.
+    const skillScope = projectSkillScope({ projectId });
+    const projectSkillNames =
+      skillScope.layers.length > 0
+        ? new Set((await readScopeSearchableSkills(skillScope)).map((skill) => skill.name))
+        : undefined;
+    const deadlineMs = profile.timeout ?? DEFAULT_FTS5_TIMEOUT_MS;
+    return [
+      {
+        ref: "fts5",
+        provider: THIS_INSTANCE,
+        bucket: "full text",
+        limitName: "fts5",
+        needs: "keywords",
+        dateFilter: true,
+        own: false,
+        billed: "automatic",
+        deadlineMs,
+        gated: true,
+        search: (query, limit) =>
+          searchFts5(
+            query.keywords,
+            profile.types,
+            limit,
+            query.after,
+            query.before,
+            { timeoutMs: deadlineMs, admitWithinMs: caller.admitWithinMs },
+            projectScope,
+            projectSkillNames,
+            // The context skills_load resolves in, so a skill row is one it loads.
+            { agentId, workspaceDir, projectId },
+            // Whose chats it may read: public chats only fenced, and only on request.
+            { requesterAgentId: agentId, publicChats: caller.publicChats },
+          ),
+      },
+    ];
+  },
+};

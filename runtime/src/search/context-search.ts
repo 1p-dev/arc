@@ -12,7 +12,7 @@
 import type { PlayerOneConfig } from "../config/config.js";
 import { getSessionProjectId } from "../projects/store.js";
 import { PUBLIC_CHATS_PARAM, PUBLIC_CHATS_PARAM_DESCRIPTION } from "../sessions/public-chat.js";
-import { runContextSearchFanOut, type ContextSearchCallerPolicy } from "./context-search-fanout.js";
+import { runContextSearchFanOut } from "./context-search-fanout.js";
 import { formatError, formatResults } from "./context-search-format.js";
 import {
   foldSourceProjectRef,
@@ -71,6 +71,7 @@ import {
   handleSync,
 } from "./context-search-sources.js";
 import { pointersOnly, readHydrateOptions } from "./hydrate/options.js";
+import type { ContextSearchCallerPolicy } from "./sources/types.js";
 
 export {
   buildContextSearchResourceScope,

@@ -11,12 +11,9 @@ import {
   buildCandidates,
   candidateLabel,
   cleanCandidateText,
-  fillBucketBudget,
   formatCandidateDate,
   hasExactName,
   hasExactPhrase,
-  mergeDuplicateCandidates,
-  mergeRankedBuckets,
   prioritiseNameMatches,
   type Candidate,
   type CandidateRoots,
@@ -24,6 +21,8 @@ import {
 import { buildFts5RankFacts } from "./context-search-providers.js";
 import { RANKED_BUCKETS, RANKED_SPARE_SHARE, RANKED_TOTAL_BUDGET, rankedSourceCap } from "./context-search-rankers.js";
 import type { UnifiedResult } from "./context-search-shared.js";
+import { fillBucketBudget, mergeDuplicateCandidates, mergeQueryAngles } from "./sources/merge.js";
+import type { SourceBucket } from "./sources/types.js";
 
 const ROOTS: CandidateRoots = {
   foldRoots: new Map([
@@ -1080,12 +1079,30 @@ describe("chats", () => {
   });
 });
 
+/** The bucket each source declares (`sources/kinds/`). */
+function bucketOf(source: string): SourceBucket {
+  if (source.startsWith("fold:")) {
+    return "memory";
+  }
+  const buckets: Record<string, SourceBucket> = {
+    fts5: "full text",
+    tools: "tools",
+    skills: "skills",
+    flows: "flows",
+    triggers: "flows",
+    agents: "agents",
+    forge_templates: "agents",
+  };
+  return buckets[source];
+}
+
 function candidate(overrides: Partial<Candidate> & Pick<Candidate, "kind" | "id" | "source">): Candidate {
   return {
     label: overrides.id,
     text: overrides.id,
     sources: [overrides.source],
     budgetSource: overrides.source,
+    bucket: bucketOf(overrides.source),
     ...overrides,
   };
 }
@@ -1185,13 +1202,13 @@ describe("duplicate merging", () => {
   });
 });
 
-describe("query buckets", () => {
+describe("query angles", () => {
   it("interleave by rank, keep the first sighting, and keep two distinct jobs with one title", () => {
     const job = (id: string) =>
       hit({ provider: "fts5", type: "job", path: `job:${id}`, snippet: "Send the daily summary email of new tasks" });
     const fold = (lines: string) =>
       hit({ provider: "fold:player-one-docs", path: `a.md:${lines}`, filePath: "a.md", snippet: lines });
-    const merged = mergeRankedBuckets([
+    const merged = mergeQueryAngles([
       [job("1"), fold("1-9")],
       [job("2"), job("1"), fold("20-30")],
     ]);

@@ -19,17 +19,14 @@ import { PUBLIC_CHATS_PARAM, UNTRUSTED_CHAT_NOTICE } from "../sessions/public-ch
 import {
   applyCatalogueGates,
   buildCandidates,
-  fillBucketBudget,
   hasExactName,
   hasExactPhrase,
-  mergeDuplicateCandidates,
-  mergeRankedBuckets,
   prioritiseNameMatches,
   type Candidate,
   type UnjudgeableHit,
 } from "./context-search-candidates.js";
 import { HEADER_EXPLANATION, ignoredParameterKey } from "./context-search-explained.js";
-import { runContextSearchFanOut, type FanOutProfile, type FanOutRan } from "./context-search-fanout.js";
+import { runContextSearchFanOut, type FanOutRan } from "./context-search-fanout.js";
 import { foldProjectSlugFromProvider } from "./context-search-format.js";
 import { foldSourceSlug } from "./context-search-providers.js";
 import {
@@ -54,6 +51,8 @@ import {
   type RankedSearchLog,
 } from "./context-search-rankers.js";
 import { ALL_FTS5_TYPES, resultCap, type ContextSearchParams } from "./context-search-shared.js";
+import { fillBucketBudget, mergeDuplicateCandidates, mergeQueryAngles } from "./sources/merge.js";
+import type { FanOutProfile } from "./sources/types.js";
 
 // ---------------------------------------------------------------------------
 // The call's shape
@@ -525,7 +524,7 @@ export async function gatherRankedCandidates(
   if (fan.kind === "refused") {
     return { kind: "refused", text: fan.text };
   }
-  const results = applyCatalogueGates(mergeRankedBuckets(fan.buckets.map((bucket) => bucket.results)));
+  const results = applyCatalogueGates(mergeQueryAngles(fan.buckets.map((bucket) => bucket.results)));
   const workspaceIds = [
     ...new Set(
       results.flatMap((result) =>

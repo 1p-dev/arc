@@ -23,6 +23,7 @@ import {
 import type { JudgementQuestions, JudgementResult } from "../canon/judgement-contract.js";
 import { fenceExternalLines } from "../security/external-content.js";
 import type { Candidate, CandidateKind } from "./context-search-candidates.js";
+import type { BudgetBucket } from "./sources/merge.js";
 
 // ---------------------------------------------------------------------------
 // Numbers
@@ -66,18 +67,20 @@ export const RANKED_TOTAL_BUDGET = 80;
  * (operator's steer, 2026-09-25, after five Fold sources took most of the
  * budget on a live test project). A bucket with fewer candidates than its
  * share gives the rest, with the spare, to the buckets that still have
- * candidates, one place each in turn. `fold` stands for every Fold source;
- * inside that bucket each source first gets its top two, then the share fills
- * by best Fold score (`fillBucketBudget`). Per-source caps apply first.
+ * candidates, one place each in turn. A source waits in the bucket it declares
+ * (`SearchSource.bucket`): every Fold source in memory; the tools and toolsets
+ * in tools; flows and triggers in flows; agents and Forge templates in agents.
+ * Inside memory each source first gets its top two, then the share fills by
+ * best Fold score (`fillBucketBudget`). Per-source caps apply first.
  */
-export const RANKED_BUCKETS = [
-  { name: "memory", share: 24, sources: ["fold"] },
-  { name: "full text", share: 15, sources: ["fts5"] },
-  { name: "tools", share: 12, sources: ["tools", "toolsets"] },
-  { name: "skills", share: 10, sources: ["skills"] },
-  { name: "flows", share: 8, sources: ["flows", "triggers"] },
-  { name: "agents", share: 6, sources: ["agents", "forge_templates"] },
-] as const;
+export const RANKED_BUCKETS: readonly BudgetBucket[] = [
+  { name: "memory", share: 24 },
+  { name: "full text", share: 15 },
+  { name: "tools", share: 12 },
+  { name: "skills", share: 10 },
+  { name: "flows", share: 8 },
+  { name: "agents", share: 6 },
+];
 export const RANKED_SPARE_SHARE = 5;
 
 /**
