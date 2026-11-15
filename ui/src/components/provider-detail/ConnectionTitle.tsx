@@ -218,7 +218,7 @@ export function ConnectionTitle({
   return (
     <div
       className={cn(
-        "relative -mx-2 flex w-[calc(100%+1rem)] min-w-0 items-center gap-2 rounded-lg px-2",
+        "relative -mx-2 flex w-fit min-w-0 max-w-[calc(100%+1rem)] items-center gap-2 rounded-lg px-2",
         onRename && "group transition-colors hover:bg-accent",
       )}
     >

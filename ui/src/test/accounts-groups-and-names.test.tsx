@@ -163,7 +163,7 @@ describe("what an account is called", () => {
 });
 
 describe("the rename target", () => {
-  it("is the whole title line, with a pencil that shows when the row is hovered or has focus, and always on touch", async () => {
+  it("is the name and its pencil, with a pencil that shows when the row is hovered or has focus, and always on touch", async () => {
     serve([oauth("anthropic:a", "anthropic", { customName: "Work" })]);
     render(<ProvidersSection />);
     await waitFor(() => expect(titleOf("anthropic:a")).toBe("Work"));
@@ -171,7 +171,11 @@ describe("the rename target", () => {
     // 32px tall on desktop and 44px on touch, across the name's column, without making the row taller.
     expect(line.className).toContain("min-h-8");
     expect(line.className).toContain("[@media(pointer:coarse)]:min-h-11");
-    expect(line.className).toContain("w-[calc(100%+0.75rem)]");
+    // From the name's first character to the pencil's right edge, and no wider: the space right of it is the row's.
+    expect(line.className).toContain("w-fit");
+    expect(line.className).not.toContain("w-[calc");
+    expect(line.className).not.toMatch(/(^| )-?m[xl]-/);
+    expect(line.className).not.toMatch(/(^| )p[xlr]-/);
     expect(line.className).toContain("-my-1.5");
     // The pencil answers the row's hover and the row's focus, not only the name's, and stays on touch.
     const pencil = line.querySelector("svg")!;
@@ -180,7 +184,7 @@ describe("the rename target", () => {
     expect(classes).toContain("group-focus-within:opacity-100");
     expect(classes).toContain("[@media(pointer:coarse)]:opacity-100");
     expect(rowOf("anthropic:a").className).toContain("group");
-    // A press anywhere on the line, not just on the icon, opens the editor.
+    // A press on the name, not just on the icon, opens the editor.
     fireEvent.click(line.querySelector("span")!);
     expect(await screen.findByRole("textbox", { name: "Connection name" })).toBeInTheDocument();
   });

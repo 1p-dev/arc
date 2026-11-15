@@ -4,8 +4,10 @@ import { ConnectionNameField } from "@/components/provider-detail/ConnectionTitl
 
 /**
  * An account row's title on the Accounts page, renamed where it stands. The
- * whole title line is the button (the name, the pencil and a little padding:
- * 32px tall, 44px on a touch screen, without making the row taller). The pencil
+ * button is the name and its pencil, from the name's first character to the
+ * pencil's right edge and no further (vertical padding only: 32px tall, 44px on a
+ * touch screen, without making the row taller); the empty space right of it opens
+ * the account like the rest of the row. The pencil
  * beside the name shows whenever the pointer is anywhere on the row or focus is
  * inside it (and always on a coarse pointer, where there is no hover); a press
  * on the line opens the same field the account window's title uses (`ConnectionNameField`), so
@@ -69,7 +71,7 @@ export function AccountRowName({
         onEditingChange(true);
       }}
       onKeyDown={(event) => event.stopPropagation()}
-      className="-mx-1.5 -my-1.5 flex min-h-8 w-[calc(100%+0.75rem)] max-w-none items-center gap-1.5 rounded-md px-1.5 py-1.5 text-left text-sm font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:my-0 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:py-0"
+      className="-my-1.5 flex min-h-8 w-fit max-w-full items-center gap-1.5 rounded-md py-1.5 text-left text-sm font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:my-0 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:py-0"
     >
       <span className="truncate">{name}</span>
       <Pencil

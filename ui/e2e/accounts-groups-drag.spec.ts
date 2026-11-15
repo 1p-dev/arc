@@ -169,10 +169,19 @@ test.describe("the rename pencil", () => {
     await page.mouse.move(box!.x + box!.width * 0.62, box!.y + box!.height - 10);
     await expect.poll(opacity).toBe(1);
     await shoot(page, "pencil-hover");
-    // Clicking the title line away from the icon starts the rename.
     const title = await row(page, "anthropic:d1").locator("[data-rename-account]").boundingBox();
     expect(title!.height).toBeGreaterThanOrEqual(31);
-    await page.mouse.click(title!.x + title!.width - 6, title!.y + title!.height / 2);
+    // The target is the name and its pencil only: it ends at the pencil, not across the row.
+    const name = await row(page, "anthropic:d1").locator("[data-rename-account] > span").boundingBox();
+    expect(title!.width).toBeLessThan(name!.width + 40);
+    // A click just right of the pencil does not start the rename: it opens the account, like the rest of the row.
+    await page.mouse.click(title!.x + title!.width + 10, title!.y + title!.height / 2);
+    await expect(page.locator("[data-provider-detail]")).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "Connection name" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(page.locator("[data-provider-detail]")).toHaveCount(0);
+    // A click on the name starts it.
+    await page.mouse.click(name!.x + name!.width / 2, name!.y + name!.height / 2);
     await expect(page.getByRole("textbox", { name: "Connection name" })).toBeVisible();
   });
 });
