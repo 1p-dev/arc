@@ -46,6 +46,7 @@ import { SIDEBAR_GROUP_HEADER, SIDEBAR_GROUP_HEADING, SIDEBAR_GROUP_TOGGLE } fro
 import { SidebarFilterMenu } from "./SidebarFilterMenu";
 import { SidebarScopeRow } from "./SidebarScopeRow";
 import { SidebarAgentPicker } from "./SidebarAgentPicker";
+import { useAgentPickerOpen } from "./useAgentPickerOpen";
 import { nestedHarnessKeys, withoutNestedHarnessRows } from "./nested-harness";
 import { SidebarTeamRows } from "./SidebarTeamRows";
 import { togglesLeadHelpers, useLeadHelperCollapse } from "./lead-helper-collapse";
@@ -495,7 +496,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     setSelectedAgentId(sidebarAgents.some((agent) => agent.id === "main") ? "main" : null);
   }, [agentsReady, sidekick, sidebarAgents, projectSelectedAgentId, routeScopeIntent.kind, selectedAgentId, setSelectedAgentId]);
 
-  const [pickingAgent, setPickingAgent] = useState(false);
+  const { open: pickingAgent, setOpen: setPickingAgent, triggerRef: agentSwitcherRef, panelRef: agentPickerRef } = useAgentPickerOpen();
   // Clicking anything in the nav above collapses the picker back to the chat
   // list: navigations via the route, non-navigating interactions (menu
   // section toggles, New-chat-on-blank-chat) via the menuPulse counter.
@@ -1286,6 +1287,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // rather than the row fading: nothing under text is dimmed by opacity.
   const agentSwitcher = (
     <button
+      ref={agentSwitcherRef}
       type="button"
       data-sidebar-navigation-row
       disabled={!agentsReady || selectionMode}
@@ -1590,7 +1592,9 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       )}
       <div data-sidebar-chat-body className="px-2">
       {pickingAgent ? (
-        <SidebarAgentPicker agents={rankedAgents} currentAgentId={projectSelectedAgentId ?? null} onPick={pickAgent} />
+        <div ref={agentPickerRef}>
+          <SidebarAgentPicker agents={rankedAgents} currentAgentId={projectSelectedAgentId ?? null} onPick={pickAgent} />
+        </div>
       ) : (
       <>
       {/* Foldered chats stay visible in selection mode. Management controls do
