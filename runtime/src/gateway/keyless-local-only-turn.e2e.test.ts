@@ -179,8 +179,6 @@ describe("a turn on an instance whose only provider is a keyless local endpoint"
       configPath,
       token,
       clientDisplayName: "vitest-keyless-local-turn",
-      // A cold full boot leaves the first hello slow on a loaded runner.
-      connectTimeoutMs: scaleTestTimeout(60_000),
     });
     client = started.client;
     closeGateway = async () => {

@@ -2,7 +2,6 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { scaleTestTimeout } from "../../test/helpers/timeout-scale.js";
 import { clearAllBootstrapSnapshots } from "../agents/bootstrap-cache.js";
 import { clearConfigCache, clearRuntimeConfigSnapshot } from "../config/config.js";
 import { clearSessionStoreCacheForTest } from "../config/sessions/store.js";
@@ -152,11 +151,6 @@ describe("gateway e2e", () => {
         configPath: path.join(configDir, "1p.json"),
         token,
         clientDisplayName: "vitest-gateway-warmup",
-        // The warm-up exists to pay the cold boot, and the first hello is part
-        // of it: under the default ten seconds the whole file failed with
-        // "gateway connect timeout" in the full-boot lane on the NAS runner
-        // (2026-11-15) while it passed alone.
-        connectTimeoutMs: scaleTestTimeout(60_000),
       });
       await disconnectGatewayClient(started.client);
       await started.server.close({ reason: "gateway e2e warmup complete" });
