@@ -1,0 +1,76 @@
+/** @vitest-environment jsdom */
+
+/**
+ * The sidebar's chat search field (Frank, 2026-11-15): a search glyph at the left, no placeholder ("no watermark"),
+ * and at the right, only while there is text, the filled circle with the × cut out of it ("the x circle is the x
+ * fully in a circle, it's a common style - modern"), which empties the field. Escape empties it too.
+ */
+import { useState } from "react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { SIDEBAR_CHAT_SEARCH_LABEL, SidebarChatSearchField } from "@/components/sidebar/chat-search/SidebarChatSearchField";
+
+afterEach(cleanup);
+
+function Field({ onClear = vi.fn(), initial = "" }: { onClear?: () => void; initial?: string }) {
+  const [value, setValue] = useState(initial);
+  return (
+    <SidebarChatSearchField
+      value={value}
+      onChange={setValue}
+      onClear={() => {
+        onClear();
+        setValue("");
+      }}
+    />
+  );
+}
+
+describe("the sidebar's chat search field", () => {
+  it("is a labelled search box with no placeholder, and no clear button while it is empty", () => {
+    render(<Field />);
+    const input = screen.getByRole("searchbox", { name: SIDEBAR_CHAT_SEARCH_LABEL });
+    expect(input).not.toHaveAttribute("placeholder");
+    expect(screen.queryByRole("button", { name: "Clear search" })).toBeNull();
+  });
+
+  it("shows the filled clear circle once there is text, and the circle empties it and keeps the caret", () => {
+    const onClear = vi.fn();
+    render(<Field onClear={onClear} />);
+    const input = screen.getByRole("searchbox", { name: SIDEBAR_CHAT_SEARCH_LABEL });
+    fireEvent.change(input, { target: { value: "lisbon" } });
+    const clear = screen.getByRole("button", { name: "Clear search" });
+    // A solid circle with the cross cut out, not an outlined ring with a stroked ×.
+    const path = clear.querySelector("svg path")!;
+    expect(path.getAttribute("fill")).toBe("currentColor");
+    expect(path.getAttribute("fill-rule")).toBe("evenodd");
+    expect(clear.querySelector("svg [stroke]")).toBeNull();
+    // A 24px target.
+    expect(clear.className).toContain("h-6 w-6");
+
+    fireEvent.click(clear);
+    expect(onClear).toHaveBeenCalledTimes(1);
+    expect(input).toHaveValue("");
+    expect(document.activeElement).toBe(input);
+    expect(screen.queryByRole("button", { name: "Clear search" })).toBeNull();
+  });
+
+  it("empties on Escape and keeps the key from whatever holds the sidebar; with nothing to clear Escape passes on", () => {
+    const onClear = vi.fn();
+    const outer = vi.fn();
+    render(
+      <div onKeyDown={outer}>
+        <Field onClear={onClear} initial="garden" />
+      </div>,
+    );
+    const input = screen.getByRole("searchbox", { name: SIDEBAR_CHAT_SEARCH_LABEL });
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(onClear).toHaveBeenCalledTimes(1);
+    expect(input).toHaveValue("");
+    expect(outer).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(onClear).toHaveBeenCalledTimes(1);
+    expect(outer).toHaveBeenCalledTimes(1);
+  });
+});

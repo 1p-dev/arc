@@ -20,8 +20,9 @@ describe("the agent scope row", () => {
     expect(divider!.getAttribute("aria-hidden")).toBe("true");
     expect(divider!.className).toContain("h-px");
     expect(divider!.className).toContain("bg-sidebar-border");
-    // 10px above and below it (operator, 2026-10-27: "a little more space").
-    expect(divider!.className).toContain("my-2.5");
+    // 14px above and below it (operator, 2026-10-27: "a little more space";
+    // Frank, 2026-11-15: "a bit more spacing between manage and agents").
+    expect(divider!.className).toContain("my-3.5");
     expect(divider!.nextElementSibling?.hasAttribute("data-sidebar-scope-row")).toBe(true);
   });
 

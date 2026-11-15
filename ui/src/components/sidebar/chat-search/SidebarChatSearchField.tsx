@@ -1,0 +1,100 @@
+import { Search } from "lucide-react";
+import { useRef, type KeyboardEvent } from "react";
+import { SIDEBAR_PANEL_TONE } from "@/components/sidebar/panel-tone";
+import { cn } from "@/lib/utils";
+
+/** The field's accessible name: it has no placeholder (Frank, 2026-11-15: "no watermark"). */
+export const SIDEBAR_CHAT_SEARCH_LABEL = "Search chats";
+
+/**
+ * The clear glyph, the filled circle with the × cut out of it that iOS and macOS search fields wear (Frank,
+ * 2026-11-15: "the x circle is the x fully in a circle, it's a common style - modern"). Lucide has no filled
+ * circle-x, so it is one path: the circle, and the cross wound the other way so `evenodd` cuts it out and the
+ * field's own tone shows through it in either theme.
+ */
+function ClearGlyph() {
+  return (
+    <svg viewBox="0 0 16 16" className="h-4 w-4" aria-hidden="true" focusable="false">
+      <path
+        fill="currentColor"
+        fillRule="evenodd"
+        d="M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM5.91 11.15 8 9.06l2.09 2.09 1.06-1.06L9.06 8l2.09-2.09-1.06-1.06L8 6.94 5.91 4.85 4.85 5.91 6.94 8l-2.09 2.09Z"
+      />
+    </svg>
+  );
+}
+
+export interface SidebarChatSearchFieldProps {
+  value: string;
+  /** Every key: the field keeps its own text and the caller decides what waits. */
+  onChange: (value: string) => void;
+  /** The ×, and Escape while there is text. */
+  onClear: () => void;
+  disabled?: boolean;
+}
+
+/**
+ * The sidebar's chat search field, under the agent scope row (Frank, 2026-11-15): a 30px row on the pickers'
+ * recessed tone with the rows' 9px corners, the search glyph where the rows keep their icon, no placeholder, and
+ * the clear button at the right only while there is text. The keyboard ring is the house's (--focus-ring, 2px,
+ * 1px off), drawn round the whole field rather than the bare input.
+ */
+export function SidebarChatSearchField({ value, onChange, onClear, disabled = false }: SidebarChatSearchFieldProps) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const clear = () => {
+    onClear();
+    // The × leaves with the text, so focus goes back to the field rather than to the page.
+    inputRef.current?.focus();
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== "Escape" || !value) return;
+    // Escape empties the field; a second one, with nothing to clear, is left to whatever holds the sidebar.
+    event.preventDefault();
+    event.stopPropagation();
+    onClear();
+  };
+  return (
+    <div data-sidebar-chat-search className="px-2 pb-0.5 pt-1">
+      <label
+        className={cn(
+          "relative flex h-[30px] cursor-text items-center gap-2.5 rounded-[9px] pl-[9px] pr-[3px] transition-colors",
+          SIDEBAR_PANEL_TONE,
+          "has-[input:focus-visible]:outline has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-1 has-[input:focus-visible]:outline-[hsl(var(--focus-ring))]",
+          disabled && "cursor-default",
+        )}
+      >
+        <Search className="h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
+        <input
+          ref={inputRef}
+          type="search"
+          enterKeyHint="search"
+          autoComplete="off"
+          spellCheck={false}
+          aria-label={SIDEBAR_CHAT_SEARCH_LABEL}
+          value={value}
+          disabled={disabled}
+          onChange={(event) => onChange(event.target.value)}
+          onKeyDown={onKeyDown}
+          className="h-full min-w-0 flex-1 appearance-none bg-transparent text-sm text-sidebar-foreground outline-none disabled:text-muted-foreground [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden"
+        />
+        {value ? (
+          <button
+            type="button"
+            aria-label="Clear search"
+            data-sidebar-chat-search-clear
+            // Keeps the caret in the field through the press.
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={clear}
+            // A 24px target round the 16px glyph, grown to 44px under a finger. The glyph is the switch track's
+            // mid-grey, the house's filled-control grey at 3:1 or better on the sidebar's tones in both themes, and a
+            // press or hover takes it a step towards the text.
+            className="relative flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-[hsl(var(--switch-off))] transition-colors hover:text-[color-mix(in_srgb,hsl(var(--switch-off))_70%,hsl(var(--sidebar-foreground)))] focus-visible:outline-offset-0"
+          >
+            <span aria-hidden="true" className="absolute -inset-2.5 hidden [@media(pointer:coarse)]:block" />
+            <ClearGlyph />
+          </button>
+        ) : null}
+      </label>
+    </div>
+  );
+}
