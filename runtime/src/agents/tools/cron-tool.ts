@@ -1,6 +1,7 @@
 import { Type } from "@sinclair/typebox";
 import { loadConfig } from "../../config/config.js";
 import { normalizeCronJobCreate, normalizeCronJobPatch } from "../../cron/normalize.js";
+import { withCronResultsDestination } from "../../cron/results-destination.js";
 import type { CronDelivery, CronJobCreatedBy, CronMessageChannel } from "../../cron/types.js";
 import { compareAndUpdateWatchState, resolveCronWatchStatePath } from "../../cron/watch-state.js";
 import { normalizeHttpWebhookUrl } from "../../cron/webhook-url.js";
@@ -626,7 +627,7 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
               throw error;
             }
           }
-          return jsonResult(created);
+          return jsonResult(withCronResultsDestination(created));
         }
         case "update": {
           const id = readStringParam(params, "jobId") ?? readStringParam(params, "id");
@@ -688,7 +689,7 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
             isRecord(patch) && isRecord(patch.payload) ? patch.payload.model : undefined,
             loadConfig(),
           );
-          return jsonResult(updated);
+          return jsonResult(withCronResultsDestination(updated));
         }
         case "remove": {
           const id = readStringParam(params, "jobId") ?? readStringParam(params, "id");

@@ -288,6 +288,48 @@ describe("cron tool", () => {
     });
   });
 
+  it("says where a created task's answers go, so the agent can tell the operator", async () => {
+    // A task asked for in the web chat with no destination is created with
+    // nothing sent; the answer says its runs are kept in its run history.
+    callGatewayMock
+      .mockResolvedValueOnce({
+        id: "cron-9",
+        name: "weekly summary",
+        sessionTarget: "isolated",
+        payload: { kind: "agentTurn", message: "summarise the week" },
+        delivery: { mode: "none" },
+      })
+      .mockResolvedValueOnce({ ok: true });
+
+    const tool = createCronTool({ agentSessionKey: "agent:main:main" });
+    const result = await tool.execute("call-where", { action: "add", job: buildReminderAgentTurnJob() });
+
+    const details = result.details as { id?: string; resultsGoTo?: string };
+    expect(details.id).toBe("cron-9");
+    expect(details.resultsGoTo).toContain("run history");
+    expect(details.resultsGoTo).toContain('"cron-9"');
+  });
+
+  it("says where an edited task's answers go", async () => {
+    callGatewayMock.mockResolvedValueOnce({
+      id: "job-1",
+      sessionTarget: "isolated",
+      payload: { kind: "agentTurn", message: "summarise the week" },
+      delivery: { mode: "announce", channel: "telegram", to: "12345" },
+    });
+
+    const tool = createCronTool();
+    const result = await tool.execute("call-where-edit", {
+      action: "update",
+      jobId: "job-1",
+      patch: { delivery: { channel: "telegram", to: "12345" } },
+    });
+
+    expect((result.details as { resultsGoTo?: string }).resultsGoTo).toBe(
+      "Each run's answer is sent on telegram to 12345.",
+    );
+  });
+
   it("inherits the creating session project when no project is explicit", async () => {
     callGatewayMock.mockResolvedValueOnce({ id: "cron-2" }).mockResolvedValueOnce({ ok: true });
 

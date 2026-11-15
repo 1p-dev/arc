@@ -353,8 +353,10 @@ export const cronHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, timestampValidation.message));
       return;
     }
-    // Refuse a task that cannot reach the destination it claims, while the
-    // person who asked for it is still here to hear why (#482).
+    // Refuse a task that cannot reach the destination it named, while the
+    // person who asked for it is still here to hear why (#482). A task that
+    // named none is created: it delivers to its own conversation when that can
+    // receive a delivery, and otherwise keeps its answers in its run history.
     const cfg = loadConfig();
     const deliveryPreflight = await checkCronDeliveryResolvable({
       cfg,
@@ -364,6 +366,9 @@ export const cronHandlers: GatewayRequestHandlers = {
     if (!deliveryPreflight.ok) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, deliveryPreflight.reason));
       return;
+    }
+    if (deliveryPreflight.delivery) {
+      jobCreate.delivery = deliveryPreflight.delivery;
     }
     let job: CronJob;
     try {
@@ -447,7 +452,7 @@ export const cronHandlers: GatewayRequestHandlers = {
       }
     }
     // Editing where a task delivers goes through the same check as creating it:
-    // otherwise the guard holds only for tasks nobody ever edits (#482/#532).
+    // otherwise the rule holds only for tasks nobody ever edits (#482/#532).
     if (patchTouchesDestination(patch)) {
       const jobs = await context.cron.list({ includeDisabled: true });
       const current = jobs.find((entry) => entry.id === jobId);
@@ -462,6 +467,9 @@ export const cronHandlers: GatewayRequestHandlers = {
         if (!deliveryPreflight.ok) {
           respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, deliveryPreflight.reason));
           return;
+        }
+        if (deliveryPreflight.delivery) {
+          patch.delivery = deliveryPreflight.delivery;
         }
       }
     }

@@ -80,26 +80,28 @@ A `times` schedule holds up to 24 **rules**, and each rule has its own weekdays 
 
 `webhook` requires `delivery.to` to be an http(s) URL, and the POST runs through an SSRF guard: it blocks private, loopback, link-local and other special-use IPs plus cloud-metadata hosts (e.g. `metadata.google.internal`), checking both the literal host and where its DNS resolves, including across redirects. A blocked target is logged and the delivery is dropped, not sent. There is no positive *allowlist* though -- any reachable public endpoint is allowed -- so still point webhook jobs only at endpoints you control, and never let a webhook task's prompt emit secrets.
 
-## `announce` needs an explicit channel on multi-channel runtimes
+## Where a task that names no channel delivers
 
-When `announce` cannot resolve a single destination -- the runtime has more than one outbound channel and `delivery.channel` is unset, or `channel: "last"` is used on a session with no previous channel -- **the task is refused when you create it**, with the resolver's own message:
+A task that names no `delivery.channel` and no `delivery.to` delivers to the conversation it belongs to: the chat it was made in. When that chat is on a messaging channel (a Telegram or WhatsApp direct chat, say), each run's answer is sent there. When it cannot receive a channel delivery (the web chat, or no chat at all), the task is still created, with delivery `none`: each run's answer is kept in its run history (`oc_cron action:"runs"` with its `jobId`, and the task's runs on the Scheduled Tasks page) and nothing is sent. The `add` and `update` answers carry `resultsGoTo`, one sentence saying where the answers go: tell the operator, and offer a channel when they will want the answers sent to them.
+
+A destination you **name** is checked when you create or edit the task, and one that cannot resolve is refused with the resolver's own message, for example when several channels are configured and `delivery.to` came without `delivery.channel`:
 
 > "this task has nowhere to deliver: Channel is required when multiple channels are configured"
 
-Read that as "name the channel", not "scheduling is broken". A task saved before this check existed fails later instead, at delivery: the agent turn runs, and the run is marked **`error`** with `errorKind: "delivery-target"` -- output produced with nowhere valid to send it.
+Read that as "name a channel that exists here". A task saved before this check existed fails at delivery instead: the agent turn runs, and the run is marked **`error`** with `errorKind: "delivery-target"`.
 
 What to do:
 
-1. Set `delivery.channel` explicitly for any `announce` job (e.g. `"discord"`, `"telegram"`, `"slack"`) unless the runtime has exactly one channel.
+1. When the answers must reach a particular place, set `delivery.channel` (and `delivery.to`) explicitly, e.g. `"discord"`, `"telegram"`, `"email"`.
 2. If the user does not say which channel, check what is configured (runtime status) or ask.
-3. `"last"` is only safe when the task's **own** bound conversation has a known previous channel. It means "the conversation this task belongs to", never "whatever the agent spoke in most recently": a task that names no channel and is bound to no conversation is refused rather than delivered somewhere unrelated.
+3. An unnamed channel or `"last"` means "the conversation this task belongs to", never "whatever the agent spoke in most recently".
 4. If a missing target should be tolerated rather than fail the run, set `delivery.bestEffort: true`.
 
 ```json
 { "delivery": { "mode": "announce", "channel": "discord", "to": "general" } }
 ```
 
-**The web UI is not a reminder destination.** A reminder only works if it reaches the operator where they will actually notice it, and the web chat does not notify them -- there is no web push, so a reminder delivered "back to the web UI" goes unseen unless something else pings them. `webchat` is not an outbound `announce` channel either: a reminder raised in the web UI and `announce`d to the current web surface fails with the delivery-target error above (a real case -- the configured channels were `telegram, email`, and "the current channel" resolved to `webchat`, which is none of them). So when the operator asks for a reminder *from* the web UI and names no channel, **ask which messaging channel to ping them on** (telegram, email, …) -- never default to the web surface.
+**The web UI is not a reminder destination.** A reminder only works if it reaches the operator where they will notice it, and the web chat does not notify them: there is no web push. A reminder asked for in the web chat with no channel named keeps its answers in its run history, where nobody is pinged. So when the operator asks for a reminder *from* the web UI and names no channel, **ask which messaging channel to ping them on** (telegram, email, …).
 
 **`"last"` also drifts when it does resolve.** On a multi-channel runtime it re-resolves every run to whatever channel and recipient last touched the bound session, so an unrelated inbound message on another channel between runs silently redirects the task (a Telegram job starts posting to Discord, or to a stale recipient) with no error: `status: ok`, delivered, wrong chat. For any recurring `announce` on a multi-channel runtime, pin `delivery.channel` **and** `delivery.to` explicitly; reserve `"last"` for single-channel runtimes.
 
@@ -131,7 +133,7 @@ Once `delivery.channel` is pinned, `delivery.to` is the recipient on that channe
 | Session target | Delivery mode | Result |
 |---------------|--------------|--------|
 | `isolated` | `announce` | Runs in isolation, result delivered to channel. Standard pattern. |
-| `isolated` | `none` | Runs but output goes nowhere. Useful only if the agent writes to a workspace or external system. |
+| `isolated` | `none` | Runs; each answer is kept in the run history and nothing is sent. What an isolated task made in the web chat gets when it names no channel. |
 | `current` / `session:<id>` | `none` (the default) | Runs in that conversation; the answer is in its transcript, waiting to be read. This is what a task asked for inside a chat should normally be. |
 | `main` | `announce` | Runs in main session AND delivers to channel. Usually redundant. |
 | `main` | `none` | Runs in main session. Output visible only in chat. |
