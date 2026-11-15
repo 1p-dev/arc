@@ -3,6 +3,8 @@ import { Link } from "react-router-dom";
 import { Copy, Download, KeyRound, TerminalSquare } from "lucide-react";
 import PageShell from "@/components/PageShell";
 import PageHeader from "@/components/PageHeader";
+import { SectionHeader, SubsectionHeader } from "@/components/SectionHeader";
+import { KEYS_ACTION_BUTTON_CLASS } from "@/components/api-keys/page-classes";
 import { Button } from "@/components/ui/button";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { CopyBlock, HarnessConnect } from "@/components/mcp/HarnessSetup";
@@ -31,6 +33,7 @@ import { MCP_ANY_SCOPE, MCP_TOOL_SUMMARIES } from "@/lib/mcpTools";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
+import { cn } from "@/lib/utils";
 
 /**
  * Admin > Communications > MCP: connect a coding harness (Claude Code, Codex,
@@ -43,10 +46,11 @@ import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
  *    command and a short prompt to do it by hand, all with the key filled in.
  * 3. Watch: the line that has the harness take up work Player One leaves for it.
  *
- * The detail sits in closed panels below. Last come the signed connections
- * (`components/mcp/SignedConnections`): the services this installation signs
- * its requests to with its own identity. The page is instance-wide, so it
- * ignores the project scope.
+ * Those steps and the detail in closed panels under them are the section
+ * Connect a harness, the inbound side. The second section is Signed
+ * connections (`components/mcp/SignedConnections`): the services this
+ * installation signs its requests to with its own identity, the outbound
+ * side. The page is instance-wide, so it ignores the project scope.
  */
 
 const MCP_ASSIST_DEF = defineAssist({
@@ -58,17 +62,18 @@ const MCP_ASSIST_DEF = defineAssist({
       "The assistant can explain each step, what the prompts do, what a harness may do and what reissuing a key means. Keys are created, pasted and reissued by the operator on this page; no agent tool does any of it, and the assistant never sees a key.",
   },
   summary:
-    "Admin > Communications > MCP: connect a coding harness such as Claude Code, Codex, Cursor or VS Code to this " +
-    "installation over MCP. At the top is the server address (this installation's address followed by /mcp) with a " +
-    "copy button. Then three steps. 1, Key: a dropdown to create a new key (a name, what it may do as toggles, " +
+    "Admin > Communications > MCP, in two sections. First, Connect a harness: connect a coding harness such as Claude " +
+    "Code, Codex, Cursor or VS Code to this installation over MCP. It starts with the Server address (this installation's " +
+    "address followed by /mcp) with Copy, and Manage keys in the page header goes to API keys > MCP. Then three steps. 1, Key: a dropdown to create a new key (a name, what it may do as toggles, " +
     "Read, Chat, Decide, Notify and Memory on and Owner off, and an expiry) or choose an existing MCP key and either " +
     "paste the key the operator saved or reissue it. The key the page holds is shown masked with Show and Copy. " +
     "2, Harness: tabs for Claude Code (the default), Codex, Cursor, VS Code and Other, each with Let the agent do it " +
     "(one prompt to paste into the harness, which adds Player One's server to its own settings, says what the operator " +
     "must do for it to load, calls the setup tool, saves the Player One skill and says what it can do) and Do it myself " +
     "(the command or config, then a short setup prompt). 3, Watch: an optional line to paste when the harness " +
-    "should watch its Player One inbox. Below, closed panels: What a harness can do, The Player One skill, and Stdio-only clients. " +
-    "Last, Signed connections: the services this installation signs requests to, each a row with a state tag (Signing, " +
+    "should watch its Player One inbox. Under them, More about harnesses holds closed panels: What a harness can do, The " +
+    "Player One skill, and Stdio-only clients. " +
+    "Second, Signed connections: the services this installation signs requests to, each a row with a state tag (Signing, " +
     "Off, or Not signing while the identity cannot be read), its origin, signed paths and MCP server, an on switch, Edit " +
     "and Remove, added with Add connection, whose form has a Meme button that fills it in; then this installation's key " +
     "ID and public key with copy buttons, to give a service such as Meme so it can link the installation to the operator's account.",
@@ -125,19 +130,19 @@ function Step({
   children: ReactNode;
 }) {
   return (
-    <li className="flex gap-3">
+    <li className="flex gap-3 px-4 py-5 sm:gap-4 sm:px-5" aria-labelledby={id}>
       <span
-        className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary"
+        className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,hsl(var(--primary))_10%,hsl(var(--card)))] text-xs font-semibold text-foreground [corner-shape:round]"
         aria-hidden="true"
       >
         {n}
       </span>
       <div className="min-w-0 flex-1 space-y-3">
-        <div>
-          <h2 id={id} className="text-base font-semibold">
+        <div className="space-y-0.5">
+          <h3 id={id} className="text-base font-semibold text-foreground">
             {title}
-          </h2>
-          <p className="text-xs text-muted-foreground">{hint}</p>
+          </h3>
+          <p className="text-sm text-muted-foreground">{hint}</p>
         </div>
         {children}
       </div>
@@ -147,8 +152,8 @@ function Step({
 
 function Panel({ value, title, children }: { value: string; title: string; children: ReactNode }) {
   return (
-    <AccordionItem value={value} className="border-border" data-mcp-panel={value}>
-      <AccordionTrigger className="py-3 text-sm hover:no-underline">{title}</AccordionTrigger>
+    <AccordionItem value={value} className="border-border px-4 last:border-b-0 sm:px-5" data-mcp-panel={value}>
+      <AccordionTrigger className="min-h-11 py-3 text-sm font-medium hover:no-underline">{title}</AccordionTrigger>
       <AccordionContent className="space-y-3">{children}</AccordionContent>
     </AccordionItem>
   );
@@ -175,8 +180,8 @@ export default function Mcp() {
   };
 
   return (
-    <PageShell>
-      <div className="space-y-6" data-assist-surface="Admin › MCP">
+    <PageShell
+      pageHeader={(
         <PageHeader
           icon={TerminalSquare}
           title="MCP"
@@ -186,156 +191,175 @@ export default function Mcp() {
               title="Help with MCP"
             />
           }
-          description="Connect Claude Code, Codex, Cursor or another coding harness to Player One. It can then read your chats, talk to your agents and take on work they leave for it."
+          description="Connect coding harnesses such as Claude Code to this instance, and let its agents sign in to outside services and use their MCP servers."
           actions={
-            <Button asChild variant="outline" size="sm" className="h-8 text-xs">
+            <Button asChild variant="outline" size="sm" className="relative h-8 gap-1.5 px-3 text-xs">
               <Link to={HARNESS_KEYS_PATH}>
-                <KeyRound aria-hidden="true" />
+                {/* A 44px press on a touch screen. */}
+                <span aria-hidden="true" className="absolute inset-x-0 -inset-y-1.5 hidden [@media(pointer:coarse)]:block" />
+                <KeyRound className="h-4 w-4" aria-hidden="true" />
                 Manage keys
               </Link>
             </Button>
           }
         />
+      )}
+    >
+      <div className="space-y-12" data-mcp-page data-assist-surface="Admin › MCP">
+        <section aria-labelledby="mcp-harness-heading" className="space-y-5">
+          <SectionHeader
+            headingId="mcp-harness-heading"
+            title="Connect a harness"
+            testId="mcp-harness-header"
+            description="Claude Code, Codex, Cursor or any MCP client connects at this address with a key of its own. It can then read your chats, talk to your agents and take on work they leave for it."
+          />
 
-        <div className="flex items-center gap-2">
-          <span className="shrink-0 text-xs font-medium text-muted-foreground">Server</span>
-          <code
-            className="min-w-0 flex-1 truncate rounded bg-muted/60 px-2 py-1.5 font-mono text-xs"
-            title={serverUrl}
-            data-mcp-server-url
-          >
-            {serverUrl}
-          </code>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-8 w-8 shrink-0"
-            title="Copy server address"
-            aria-label="Copy server address"
-            onClick={() => copyText(serverUrl, "Server address")}
-          >
-            <Copy aria-hidden="true" />
-          </Button>
-        </div>
-
-        <ol className="space-y-8">
-          <Step n={1} id="mcp-step-key" title="Key" hint="The key your harness connects with.">
-            <div ref={keyStep} className="scroll-mt-24" data-assist-surface="Admin › MCP › Key">
-              <HarnessKeyPicker keys={keys} choice={keyChoice} onKeysChanged={refresh} />
+          <div className="grid gap-x-4 gap-y-1.5 sm:grid-cols-[7rem_minmax(0,1fr)] sm:items-center">
+            <span className="text-xs font-medium text-muted-foreground">Server address</span>
+            <div className="flex min-w-0 items-center gap-2">
+              <code
+                className="min-w-0 flex-1 break-all rounded-lg bg-muted px-2.5 py-1.5 font-mono text-xs leading-5 text-foreground"
+                title={serverUrl}
+                data-mcp-server-url
+              >
+                {serverUrl}
+              </code>
+              <Button
+                variant="outline"
+                size="sm"
+                className={cn(KEYS_ACTION_BUTTON_CLASS, "shrink-0")}
+                title="Copy server address"
+                aria-label="Copy server address"
+                onClick={() => copyText(serverUrl, "Server address")}
+              >
+                <Copy className="h-4 w-4" aria-hidden="true" />
+                <span className="hidden sm:inline">Copy</span>
+              </Button>
             </div>
-          </Step>
-          <Step n={2} id="mcp-step-harness" title="Harness" hint="Pick yours, then paste one prompt into it.">
-            <div data-assist-surface="Admin › MCP › Harness">
-              <HarnessConnect
-                origin={origin}
-                held={keyChoice.held}
-                revealed={keyChoice.revealed}
-                onNeedKey={backToKey}
-                onKeyCopied={keyChoice.markHeldCopied}
-              />
-            </div>
-          </Step>
-          <Step n={3} id="mcp-step-watch" title="Watch" hint="Optional: when you want it to take up work Player One's agents leave for it.">
-            <CopyBlock label="Paste into your harness" text={HARNESS_WATCH_PROMPT} copyWhat="Watch prompt" wrap />
-          </Step>
-        </ol>
+          </div>
 
-        <Accordion type="multiple" className="border-t border-border" data-assist-surface="Admin › MCP › More">
-          <Panel value="capabilities" title="What a harness can do">
-            <p className="text-xs text-muted-foreground">
-              A harness sees only the tools its key allows. You choose them when you create the key.
-            </p>
-            <div className="divide-y divide-border border-y border-border" data-mcp-capabilities>
-              {TOOLS_BY_SCOPE.map((group) => (
-                <div
-                  key={group.scope}
-                  className="flex flex-col gap-1 py-2.5 sm:flex-row sm:gap-4"
-                  data-mcp-scope={group.scope}
-                >
-                  <div className="sm:w-40 sm:shrink-0">
-                    <div className="text-sm font-medium text-foreground">{group.label}</div>
-                    <div className="text-xs text-muted-foreground">{group.hint}</div>
+          <ol className="rounded-xl bg-card shadow-surface divide-y divide-border">
+            <Step n={1} id="mcp-step-key" title="Key" hint="The key your harness connects with.">
+              <div ref={keyStep} className="scroll-mt-24" data-assist-surface="Admin › MCP › Key">
+                <HarnessKeyPicker keys={keys} choice={keyChoice} onKeysChanged={refresh} />
+              </div>
+            </Step>
+            <Step n={2} id="mcp-step-harness" title="Harness" hint="Pick yours, then paste one prompt into it.">
+              <div data-assist-surface="Admin › MCP › Harness">
+                <HarnessConnect
+                  origin={origin}
+                  held={keyChoice.held}
+                  revealed={keyChoice.revealed}
+                  onNeedKey={backToKey}
+                  onKeyCopied={keyChoice.markHeldCopied}
+                />
+              </div>
+            </Step>
+            <Step n={3} id="mcp-step-watch" title="Watch" hint="Optional: when you want it to take up work Player One's agents leave for it.">
+              <CopyBlock label="Paste into your harness" text={HARNESS_WATCH_PROMPT} copyWhat="Watch prompt" wrap />
+            </Step>
+          </ol>
+
+          <div className="space-y-3">
+            <SubsectionHeader title="More about harnesses" />
+            <Accordion type="multiple" className="rounded-xl bg-card shadow-surface" data-assist-surface="Admin › MCP › More">
+              <Panel value="capabilities" title="What a harness can do">
+                <p className="text-xs text-muted-foreground">
+                  A harness sees only the tools its key allows. You choose them when you create the key.
+                </p>
+                <div className="divide-y divide-border" data-mcp-capabilities>
+                  {TOOLS_BY_SCOPE.map((group) => (
+                    <div
+                      key={group.scope}
+                      className="flex flex-col gap-1 py-2.5 sm:flex-row sm:gap-4"
+                      data-mcp-scope={group.scope}
+                    >
+                      <div className="sm:w-40 sm:shrink-0">
+                        <div className="text-sm font-medium text-foreground">{group.label}</div>
+                        <div className="text-xs text-muted-foreground">{group.hint}</div>
+                      </div>
+                      <ul className="min-w-0 flex-1 space-y-0.5 text-xs text-muted-foreground">
+                        {group.tools.map((tool) => (
+                          <li key={tool.name}>
+                            <code className="font-mono text-foreground">{tool.name}</code> · {tool.what}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                  <div className="flex flex-col gap-1 py-2.5 sm:flex-row sm:gap-4" data-mcp-scope="mcp.model">
+                    <div className="sm:w-40 sm:shrink-0">
+                      <div className="text-sm font-medium text-foreground">{MCP_MODEL_LABEL}</div>
+                      <div className="text-xs text-muted-foreground">Off unless you turn it on. Needs Chat.</div>
+                    </div>
+                    <p className="min-w-0 flex-1 text-xs text-muted-foreground">
+                      A message that is only <code className="font-mono text-foreground">/model provider/model</code>{" "}
+                      sets the model of a chat the harness started or was given, and{" "}
+                      <code className="font-mono text-foreground">/model</code> alone reads it. Player One answers with
+                      one line in the chat. No other command in a message is run.
+                    </p>
                   </div>
-                  <ul className="min-w-0 flex-1 space-y-0.5 text-xs text-muted-foreground">
-                    {group.tools.map((tool) => (
-                      <li key={tool.name}>
-                        <code className="font-mono text-foreground">{tool.name}</code> · {tool.what}
-                      </li>
-                    ))}
-                  </ul>
+                  <div className="flex flex-col gap-1 py-2.5 sm:flex-row sm:gap-4" data-mcp-scope="mcp.owner">
+                    <div className="sm:w-40 sm:shrink-0">
+                      <div className="text-sm font-medium text-foreground">{MCP_OWNER_LABEL}</div>
+                      <div className="text-xs text-muted-foreground">Off unless you turn it on. Needs Chat.</div>
+                    </div>
+                    <p className="min-w-0 flex-1 text-xs text-muted-foreground">
+                      Agents treat the harness's messages with your authority, owner-only tools included. Without it,
+                      what the harness says is shown as its own and never carries your authority. Turn it on only for a
+                      harness you trust as yourself.
+                    </p>
+                  </div>
                 </div>
-              ))}
-              <div className="flex flex-col gap-1 py-2.5 sm:flex-row sm:gap-4" data-mcp-scope="mcp.model">
-                <div className="sm:w-40 sm:shrink-0">
-                  <div className="text-sm font-medium text-foreground">{MCP_MODEL_LABEL}</div>
-                  <div className="text-xs text-muted-foreground">Off unless you turn it on. Needs Chat.</div>
-                </div>
-                <p className="min-w-0 flex-1 text-xs text-muted-foreground">
-                  A message that is only <code className="font-mono text-foreground">/model provider/model</code>{" "}
-                  sets the model of a chat the harness started or was given, and{" "}
-                  <code className="font-mono text-foreground">/model</code> alone reads it. Player One answers with
-                  one line in the chat. No other command in a message is run.
-                </p>
-              </div>
-              <div className="flex flex-col gap-1 py-2.5 sm:flex-row sm:gap-4" data-mcp-scope="mcp.owner">
-                <div className="sm:w-40 sm:shrink-0">
-                  <div className="text-sm font-medium text-foreground">{MCP_OWNER_LABEL}</div>
-                  <div className="text-xs text-muted-foreground">Off unless you turn it on. Needs Chat.</div>
-                </div>
-                <p className="min-w-0 flex-1 text-xs text-muted-foreground">
-                  Agents treat the harness's messages with your authority, owner-only tools included. Without it,
-                  what the harness says is shown as its own and never carries your authority. Turn it on only for a
-                  harness you trust as yourself.
-                </p>
-              </div>
-            </div>
-          </Panel>
+              </Panel>
 
-          <Panel value="skill" title="The Player One skill">
-            <p className="text-xs text-muted-foreground">
-              The prompts have the harness save this itself.
-              {HARNESS_SKILL_VERSION ? <> This is version {HARNESS_SKILL_VERSION}.</> : null} To do it by hand, save
-              it as <code className="font-mono">{HARNESS_SKILL_FILE_NAME}</code> in the folder your harness reads:
-            </p>
-            <ul className="space-y-1 text-xs text-muted-foreground" data-mcp-skill-locations>
-              {HARNESS_SKILL_LOCATIONS.map((location) => (
-                <li key={location.harness}>
-                  <span className="font-medium text-foreground">{location.harness}</span> ·{" "}
-                  <code className="font-mono">{location.user}</code> for every project, or{" "}
-                  <code className="font-mono">{location.project}</code> for one
-                </li>
-              ))}
-              <li>{HARNESS_SKILL_FALLBACK}</li>
-            </ul>
-            <Button asChild variant="outline" size="sm" className="h-8 text-xs">
-              <a href={skillHref} download={HARNESS_SKILL_FILE_NAME}>
-                <Download aria-hidden="true" />
-                Download {HARNESS_SKILL_FILE_NAME}
-              </a>
-            </Button>
-            <CopyBlock
-              label="The Player One skill"
-              hint={HARNESS_SKILL_VERSION ? `version ${HARNESS_SKILL_VERSION}` : undefined}
-              text={HARNESS_SKILL_TEXT}
-              copyWhat="Player One skill"
-              wrap
-            />
-          </Panel>
+              <Panel value="skill" title="The Player One skill">
+                <p className="text-xs text-muted-foreground">
+                  The prompts have the harness save this itself.
+                  {HARNESS_SKILL_VERSION ? <> This is version {HARNESS_SKILL_VERSION}.</> : null} To do it by hand, save
+                  it as <code className="font-mono">{HARNESS_SKILL_FILE_NAME}</code> in the folder your harness reads:
+                </p>
+                <ul className="space-y-1 text-xs text-muted-foreground" data-mcp-skill-locations>
+                  {HARNESS_SKILL_LOCATIONS.map((location) => (
+                    <li key={location.harness}>
+                      <span className="font-medium text-foreground">{location.harness}</span> ·{" "}
+                      <code className="font-mono">{location.user}</code> for every project, or{" "}
+                      <code className="font-mono">{location.project}</code> for one
+                    </li>
+                  ))}
+                  <li>{HARNESS_SKILL_FALLBACK}</li>
+                </ul>
+                <Button asChild variant="outline" size="sm" className={KEYS_ACTION_BUTTON_CLASS}>
+                  <a href={skillHref} download={HARNESS_SKILL_FILE_NAME}>
+                    <Download aria-hidden="true" />
+                    Download {HARNESS_SKILL_FILE_NAME}
+                  </a>
+                </Button>
+                <CopyBlock
+                  label="The Player One skill"
+                  hint={HARNESS_SKILL_VERSION ? `version ${HARNESS_SKILL_VERSION}` : undefined}
+                  text={HARNESS_SKILL_TEXT}
+                  copyWhat="Player One skill"
+                  wrap
+                />
+              </Panel>
 
-          <Panel value="stdio" title="Stdio-only clients">
-            <p className="text-xs text-muted-foreground">
-              Some clients, such as Claude Desktop, run only local servers. <code className="font-mono">mcp-remote</code>{" "}
-              bridges them to Player One and needs Node.js on that computer. Add this to the client's MCP config (for Claude
-              Desktop, <code className="font-mono">claude_desktop_config.json</code>), then restart it.
-            </p>
-            <CopyBlock
-              label="Local server config"
-              text={harnessStdioConfig(origin, keyChoice.held?.token ?? null)}
-              copyWhat="Stdio config"
-              secret={secret}
-            />
-          </Panel>
-        </Accordion>
+              <Panel value="stdio" title="Stdio-only clients">
+                <p className="text-xs text-muted-foreground">
+                  Some clients, such as Claude Desktop, run only local servers. <code className="font-mono">mcp-remote</code>{" "}
+                  bridges them to Player One and needs Node.js on that computer. Add this to the client's MCP config (for Claude
+                  Desktop, <code className="font-mono">claude_desktop_config.json</code>), then restart it.
+                </p>
+                <CopyBlock
+                  label="Local server config"
+                  text={harnessStdioConfig(origin, keyChoice.held?.token ?? null)}
+                  copyWhat="Stdio config"
+                  secret={secret}
+                />
+              </Panel>
+            </Accordion>
+          </div>
+        </section>
 
         <SignedConnections />
       </div>

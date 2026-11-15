@@ -1,8 +1,8 @@
 ---
 name: ui-mcp
 parent: ui-admin
-description: "The MCP page (/admin/mcp): connecting a coding harness such as Claude Code, Codex, Cursor or VS Code to Player One over MCP, in three steps with a key picker. Load when the operator asks how to connect a harness, which key to use, what a lost key means, what the prompts do, or what a harness can do here; and for its Signed connections, the services such as Meme this installation signs in to and their MCP servers."
-tags: [mcp, harness, signed-connections, add-connection, signing, not-signing, signed-paths, mcp-server, key-id, public-key, meme, coding-harness, claude-code, codex, cursor, vs-code, vscode, claude-desktop, mcp-remote, stdio, local-only, other, server-address, key, key-picker, create-new-key, existing-key, paste, reissue, lost-key, owner, permissions, show, copy, your-key, agent-prompt, let-the-agent-do-it, do-it-myself, setup, setup-prompt, player-one-skill, skill-md, download, watch, inbox, connect-and-watch, what-can-a-harness-do, tools, scopes, read, chat, decide, notify, memory, unsaved-key, not-copied, leave-anyway]
+description: "The MCP page (/admin/mcp): Connect a harness, for a coding harness such as Claude Code, Codex, Cursor or VS Code reaching Player One over MCP, in three steps with a key picker. Load when the operator asks how to connect a harness, which key to use, what a lost key means, what the prompts do, or what a harness can do here; and for its Signed connections, the services such as Meme this installation signs in to and their MCP servers."
+tags: [mcp, harness, connect-a-harness, more-about-harnesses, manage-keys, signed-connections, add-connection, signing, not-signing, signed-paths, mcp-server, key-id, public-key, meme, coding-harness, claude-code, codex, cursor, vs-code, vscode, claude-desktop, mcp-remote, stdio, local-only, other, server-address, key, key-picker, create-new-key, existing-key, paste, reissue, lost-key, owner, permissions, show, copy, your-key, agent-prompt, let-the-agent-do-it, do-it-myself, setup, setup-prompt, player-one-skill, skill-md, download, watch, inbox, connect-and-watch, what-can-a-harness-do, tools, scopes, read, chat, decide, notify, memory, unsaved-key, not-copied, leave-anyway]
 metadata:
   player-one:
     emoji: "\U0001F9F0"
@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 # MCP (/admin/mcp)
 
-In the sidebar: Admin → Communications → MCP. The page where a coding harness is connected to this installation, in three steps, with the detail in closed panels below. At the top is the **Server** address, the installation's own address followed by `/mcp`, with a copy button; **Manage keys** goes to API keys → MCP.
+In the sidebar: Admin → Communications → MCP. The page has two sections: **Connect a harness**, where a coding harness is connected to this installation in three steps with the detail in closed panels under them, and **Signed connections**, where this installation's agents sign in to outside services and use their MCP servers. **Manage keys**, in the page header, goes to API keys → MCP. Connect a harness starts with the **Server address**, the installation's own address followed by `/mcp`, with **Copy**.
 
 1. **Key**: one dropdown. **Create new key** asks for a name, what the key may do as toggles (Read, Chat, Decide, Notify and Memory on, **Change a chat's model** and **Owner** off; Owner has a one-line warning), and an expiry. Or choose one of the existing MCP keys, shown with its permissions and last use. Player One keeps only a fingerprint of a key, so an existing key's secret can never be shown again, and the page offers two ways on:
    - **Paste the key** the operator saved. The page checks it starts with that key's stored prefix and keeps it in its own memory only.
@@ -23,7 +23,7 @@ In the sidebar: Admin → Communications → MCP. The page where a coding harnes
    With no key held, everything says `<your key>`, the agent prompt has the harness ask for the key first, and a **Choose a key** button goes back to step 1.
 3. **Watch** (optional): the line to paste when the harness should take up work Player One's agents leave for it: "Connect to Player One and watch your inbox; take up what arrives and answer in the same chat."
 
-Closed panels:
+Closed panels, under **More about harnesses**:
 
 - **What a harness can do**: the MCP tools grouped by the permission that opens each, with `setup` open to every key. With **Change a chat's model** on (it needs Chat), a message that is only `/model provider/model` sets the model of a chat the harness started or was given (`/model` alone reads it), and Player One answers with one line in the chat; no other command in a message is run. With **Owner** on, agents treat the harness's messages with the operator's authority, owner-only tools included; it needs Chat.
 - **The Player One skill**: the file `setup` hands over, with its version, to download or copy, and where each harness keeps it.

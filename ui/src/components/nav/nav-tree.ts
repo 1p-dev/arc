@@ -159,7 +159,7 @@ export const ADMIN_NAV: NavNode[] = [
     icon: PlugZap,
     children: [
       { key: "admin-agent-connections", to: "/admin/agent-sharing", label: CONNECTIONS_PAGE_LABEL, description: "Everything you share: files shared from a chat, public links to a sandboxed agent, chat invites, join requests to answer, and agents paired with other installations", icon: Share },
-      { key: "admin-mcp", to: "/admin/mcp", label: "MCP", description: "Connect a coding harness such as Claude Code, Codex or Cursor: the server address, setup lines, the setup prompt and what a harness can do", icon: TerminalSquare },
+      { key: "admin-mcp", to: "/admin/mcp", label: "MCP", description: "Connect coding harnesses such as Claude Code to this instance, and let its agents sign in to outside services and their MCP servers", icon: TerminalSquare },
       { key: "admin-channels", to: "/admin/channels", label: "Messaging", description: "Messaging and email connections: connect, disconnect, test and inspect status", icon: MessageCircle },
       { key: "admin-phone-lines", to: "/admin/phone-lines", label: "Phone lines", description: "Telephone lines your agents answer and call from, and the calls they have taken", icon: Phone },
       { key: "admin-webhooks", to: "/admin/webhooks", label: "Webhooks", description: "Inbound webhook endpoints that trigger flows and agents", icon: Webhook },

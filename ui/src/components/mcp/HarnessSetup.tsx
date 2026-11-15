@@ -14,6 +14,8 @@ import {
 } from "@/lib/harnessConnect";
 import { heldKeySecret, type HeldHarnessKey, type KeySecret } from "@/lib/harnessKeys";
 import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
+import { KEYS_ACTION_BUTTON_CLASS } from "@/components/api-keys/page-classes";
+import { cn } from "@/lib/utils";
 
 /**
  * Connecting a harness, drawn the same way everywhere it is shown: the MCP
@@ -43,29 +45,32 @@ export function CopyBlock({
   // A figure named for what it holds: a code block has no role of its own,
   // so a name on the <pre> itself would be dropped by assistive technology.
   return (
-    <figure className="space-y-1" aria-label={copyWhat}>
-      <div className="flex items-start justify-between gap-2">
+    <figure className="min-w-0 space-y-1.5" aria-label={copyWhat}>
+      <div className="flex items-center justify-between gap-2">
         <div className="min-w-0 text-xs text-muted-foreground">
           <span className="font-medium text-foreground">{label}</span>
           {hint ? <> · {hint}</> : null}
         </div>
-        <button
+        <Button
           type="button"
+          variant="ghost"
+          size="sm"
           onClick={() => {
             copyText(text, copyWhat);
             if (secret?.value && text.includes(secret.value)) secret.onCopied?.();
           }}
-          className="inline-flex shrink-0 items-center gap-1 rounded text-[11px] text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className={cn(KEYS_ACTION_BUTTON_CLASS, "-mr-2 shrink-0 text-muted-foreground hover:text-foreground")}
           title={`Copy ${copyWhat}`}
           aria-label={`Copy ${copyWhat}`}
         >
-          <Copy size={12} aria-hidden="true" /> Copy
-        </button>
+          <Copy className="h-4 w-4" aria-hidden="true" /> Copy
+        </Button>
       </div>
       <pre
-        className={`overflow-x-auto rounded-md bg-muted/60 p-2.5 font-mono text-[11px] leading-relaxed ${
-          wrap ? "whitespace-pre-wrap break-words" : "whitespace-pre"
-        }`}
+        className={cn(
+          "overflow-x-auto rounded-lg bg-muted p-3 font-mono text-[11px] leading-relaxed text-foreground",
+          wrap ? "whitespace-pre-wrap break-words" : "whitespace-pre",
+        )}
       >
         {shown}
       </pre>
@@ -122,7 +127,7 @@ export function HarnessConnect({
           </NoticeText>
           {onNeedKey ? (
             <NoticeEnd>
-              <Button variant="outline" size="sm" className="h-8 text-xs" onClick={onNeedKey}>
+              <Button variant="outline" size="sm" className={KEYS_ACTION_BUTTON_CLASS} onClick={onNeedKey}>
                 <KeyRound aria-hidden="true" />
                 Choose a key
               </Button>

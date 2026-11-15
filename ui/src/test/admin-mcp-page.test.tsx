@@ -189,6 +189,18 @@ describe("where the MCP page sits", () => {
   });
 });
 
+describe("the MCP page's two sides", () => {
+  it("is two sections, the harness coming in and the services going out, and its menu line names both", () => {
+    renderPage();
+    const sections = screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent);
+    expect(sections.indexOf("Connect a harness")).toBeGreaterThanOrEqual(0);
+    expect(sections.indexOf("Signed connections")).toBeGreaterThan(sections.indexOf("Connect a harness"));
+    const row = ADMIN_NAV.flatMap((node) => node.children ?? []).find((child) => child.to === MCP_PAGE_PATH);
+    expect(row?.description).toMatch(/harness/i);
+    expect(row?.description).toMatch(/outside services/i);
+  });
+});
+
 describe("the MCP page, before it holds a key", () => {
   it("gives the server address built from the instance's own origin, with a copy button", async () => {
     renderPage();
