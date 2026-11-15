@@ -16,7 +16,7 @@ import { SHARE_SMALL_BUTTON } from "./ShareSection";
 
 /**
  * How the asking button looks: `outline` beside other buttons, `quiet` for a
- * small text action in a row (Rotate link, Remove), `danger` for End and Leave
+ * small text action in a row (New link, Remove), `danger` for End and Leave
  * at the foot of a share. All are the compact h-8 controls.
  */
 export type ConfirmActionTone = "outline" | "quiet" | "danger";

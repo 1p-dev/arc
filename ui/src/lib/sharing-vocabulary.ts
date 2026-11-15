@@ -147,7 +147,7 @@ const SENTENCES: Readonly<Record<string, string>> = {
   hard_link: "That file is a hard link and cannot be shared.",
   no_access: "This chat's agent cannot read that file.",
   too_large: "The file is larger than 64 MiB, the most a share takes.",
-  link_unavailable: "This link cannot be shown. Rotate makes a new one.",
+  link_unavailable: "This link cannot be shown. New link makes a new one.",
   link_unreadable: "That is not a share link.",
   own_share: "That link is for a share this instance owns.",
   owner_unreachable: "The share's owner could not be reached.",
