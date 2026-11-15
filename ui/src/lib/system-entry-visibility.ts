@@ -50,7 +50,7 @@ export function isHiddenFromOperator(system: EntryFacts | undefined): boolean {
  * Entry types the card dispatch (`SystemNoticeCard`) has no branch for at all,
  * so it falls through to nothing whatever the entry carries. The runtime writes
  * them for the agent: a Sidekick computer's access changing, a worker's stop
- * order, a lock changing hands, the files a run was given. A type whose card
+ * order, the files a run was given. A type whose card
  * can still return nothing on bad data (`a2a-transfer`, `a2a-delivery-failed`),
  * one the chat draws from another component (`engram-session-context`) and the
  * catch-all `system-notice` are not here.
@@ -71,7 +71,6 @@ export const ENTRY_TYPES_WITH_NO_CARD: ReadonlySet<string> = new Set([
   "exec-event",
   "fold-unindexed",
   "inbound-media",
-  "lock",
   "manager-stop",
   "notification-event",
   "prepared-agent-attachment",

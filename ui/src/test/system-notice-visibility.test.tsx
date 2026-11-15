@@ -227,6 +227,25 @@ describe("SystemNoticeCard explicit notice visibility", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  // Roll 52: a harness's turn after a lock grant had no visible cause, because
+  // the lock entry drew nothing. It draws the runtime's short line, not the
+  // instruction written for the agent.
+  it.each([
+    ["granted", "Lock granted: lc-wait"],
+    ["expired", "Lock timed out: lc-ttl"],
+  ])("draws a lock entry (%s) as its short line", (event, uiMessage) => {
+    render(
+      <SystemNoticeCard
+        system={{ type: "lock", severity: "info", data: { source: "lock", event, uiMessage } }}
+        text="You now hold the exclusive lock. Carry on with the work."
+      />,
+    );
+
+    const line = screen.getByRole("status");
+    expect(line).toHaveTextContent(uiMessage);
+    expect(line).not.toHaveTextContent("Carry on with the work");
+  });
+
   // The converter does not let these entries part two notices because the card
   // has no branch for them (lib/system-entry-visibility.ts). The card does not
   // read that list, so this is the pin: an entry that later gets a card fails

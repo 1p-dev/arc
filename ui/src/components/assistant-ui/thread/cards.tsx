@@ -1948,6 +1948,12 @@ function SystemEventLines({ data }: { data?: Record<string, unknown> }) {
   );
 }
 
+/** The runtime's own short line for an entry (`data.uiMessage`), else `fallback`. The entry text is the model's. */
+function runtimeLine(system: SystemNoticeMeta, fallback: string): string {
+  const uiMessage = system.data?.uiMessage;
+  return typeof uiMessage === "string" && uiMessage.trim() ? uiMessage.trim() : fallback;
+}
+
 export function SystemNoticeCard(
   {
     system,
@@ -2145,18 +2151,16 @@ export function SystemNoticeCard(
   // chat, the answer handed back to it, a reply passed on. The runtime's own
   // short line; the entry text is the model's instruction, not for the page.
   if (system.type === "operator-request") {
-    const uiMessage =
-      typeof system.data?.uiMessage === "string" && system.data.uiMessage.trim()
-        ? system.data.uiMessage.trim()
-        : "Operator request";
-    return <SystemNoticeStrip severity="info" text={uiMessage} role="status" />;
+    return <SystemNoticeStrip severity="info" text={runtimeLine(system, "Operator request")} role="status" />;
   }
   if (system.type === "timer-callback") {
-    const uiMessage =
-      typeof system.data?.uiMessage === "string" && system.data.uiMessage.trim()
-        ? system.data.uiMessage.trim()
-        : "Scheduled callback";
-    return <SystemNoticeStrip severity="info" text={uiMessage} role="status" />;
+    return <SystemNoticeStrip severity="info" text={runtimeLine(system, "Scheduled callback")} role="status" />;
+  }
+  // A lock changing hands (runtime locks/notice.ts): granted, timed out, broken
+  // by the operator, or a wait that ran out. It is often why an agent or a
+  // coding harness starts a turn, so the chat shows that cause (roll 52).
+  if (system.type === "lock") {
+    return <SystemNoticeStrip severity="info" text={runtimeLine(system, "Lock changed")} role="status" />;
   }
   if (system.type === "browser-handback") {
     return (
