@@ -83,7 +83,7 @@ export function VaultItemsSection({
       <EmptyState
         icon={LockKeyhole}
         title="Nothing stored yet"
-        description="Add an API key, password, private key or secure note, or import a credential from below."
+        description="Add an API key, password, private key or secure note, and agents can use it without ever seeing it."
         action={(
           <Button type="button" size="sm" className={VAULT_BUTTON_CLASS} onClick={onAdd}>
             <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add secure item

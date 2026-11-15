@@ -1,5 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Check, Inbox, KeyRound, Loader2, ShieldAlert, X } from "lucide-react";
@@ -193,10 +193,13 @@ export function VaultPrincipalIdentity({
   resolution,
   compact = false,
   showScope = true,
+  adornment,
 }: {
   resolution: VaultPrincipalResolution;
   compact?: boolean;
   showScope?: boolean;
+  /** A state that belongs beside the name, such as a grant's Active or Blocked. */
+  adornment?: ReactNode;
 }) {
   return (
     <div className={cn("min-w-0", compact ? "text-xs" : "text-sm")}>
@@ -206,6 +209,7 @@ export function VaultPrincipalIdentity({
         </span>
         {resolution.status === "unknown" ? <VaultBadge tone="warning">Unverified</VaultBadge> : null}
         {resolution.status === "checking" ? <VaultBadge tone="neutral">Checking identity</VaultBadge> : null}
+        {adornment}
       </div>
       <div className="mt-0.5 flex flex-wrap gap-x-2 gap-y-0.5 text-muted-foreground">
         <code className="break-all font-mono" translate="no">{resolution.exactId}</code>

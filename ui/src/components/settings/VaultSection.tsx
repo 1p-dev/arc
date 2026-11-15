@@ -137,9 +137,9 @@ function VaultStatusLine({ status }: { status: Extract<VaultRuntimeStatus, { sta
     >
       <VaultBadge tone="success"><ShieldCheck aria-hidden="true" /> Unlocked</VaultBadge>
       <span>{vaultCount(status.itemCount, "item")} stored</span>
-      <span aria-hidden="true">·</span>
+      <span aria-hidden="true" className="hidden sm:inline">·</span>
       <span>Protected by {status.protection.replaceAll("_", " ")}</span>
-      <span aria-hidden="true">·</span>
+      <span aria-hidden="true" className="hidden sm:inline">·</span>
       <span>
         Key <code className="font-mono text-foreground" translate="no">{status.activeKeyId}</code>
       </span>
@@ -429,7 +429,12 @@ export function VaultSection({
             <AlertTriangle aria-hidden="true" />
             <NoticeText>{vaultCount(access.requests.length, "sharing request")} waiting for a decision.</NoticeText>
             <NoticeEnd>
-              <Button type="button" size="sm" variant="outline" className={VAULT_BUTTON_CLASS} onClick={() => setTab("requests")}>
+              <Button
+                type="button"
+                variant="link"
+                className="h-auto p-0 text-sm font-medium text-foreground underline underline-offset-2 [@media(pointer:coarse)]:min-h-11"
+                onClick={() => setTab("requests")}
+              >
                 Review
               </Button>
             </NoticeEnd>

@@ -583,7 +583,7 @@ export function VaultItemDetails({
               description="What the vault knows about this item. The stored value is never shown."
             />
             <div className="space-y-4 rounded-xl bg-card px-4 py-4 shadow-surface sm:px-5">
-              <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3 lg:grid-cols-6">
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
                 <Fact label="Type">{VAULT_KIND_LABELS[item.metadata.kind]}</Fact>
                 <Fact label="Project">{ownerProject}</Fact>
                 <Fact label="Version">{item.currentVersion}</Fact>
@@ -843,12 +843,14 @@ export function VaultItemDetails({
                         )}
                       >
                         <div className="min-w-0 space-y-2">
-                          <div className="flex flex-wrap items-start gap-2">
-                            <VaultPrincipalIdentity resolution={principal} />
-                            <VaultBadge tone={expired ? "neutral" : grantRecord.effect === "deny" ? "danger" : "success"}>
-                              {expired ? "Expired" : grantRecord.effect === "deny" ? "Blocked" : "Active"}
-                            </VaultBadge>
-                          </div>
+                          <VaultPrincipalIdentity
+                            resolution={principal}
+                            adornment={(
+                              <VaultBadge tone={expired ? "neutral" : grantRecord.effect === "deny" ? "danger" : "success"}>
+                                {expired ? "Expired" : grantRecord.effect === "deny" ? "Blocked" : "Active"}
+                              </VaultBadge>
+                            )}
+                          />
                           <p className="text-xs text-muted-foreground">
                             <span className="font-medium text-foreground">
                               {grantRecord.effect === "deny" ? "Blocked rights:" : "Rights:"}

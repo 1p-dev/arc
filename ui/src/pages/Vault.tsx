@@ -51,7 +51,7 @@ const VAULT_TAB_TITLES: Record<(typeof LIST_TABS)[number], string> = {
 };
 
 const VAULT_TAB_DESCRIPTIONS: Record<(typeof LIST_TABS)[number], string> = {
-  items: "Your encrypted API keys, passwords, private keys and secure notes. Agents use them without ever seeing the values, and neither does this page.",
+  items: "Your encrypted API keys, passwords, private keys and secure notes. Agents use them without ever seeing a value, and this page never shows one.",
   requests: "Agents asking for access to an item, or for a capability. Approve or deny each one; a value is never revealed either way.",
   activity: "Who shared, blocked or used what, and when. Reads are recorded as well as changes; values never are.",
 };

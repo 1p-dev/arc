@@ -144,7 +144,7 @@ export function VaultItemRow({
             <span className="min-w-0 truncate text-sm font-medium text-foreground">{item.metadata.title}</span>
             <VaultItemBadges item={item} />
           </div>
-          <p className="truncate text-xs text-muted-foreground" title={meta + provenanceText}>
+          <p className="break-words text-xs text-muted-foreground sm:truncate" title={meta + provenanceText}>
             {meta}{provenanceText}
           </p>
           {item.metadata.description && (
