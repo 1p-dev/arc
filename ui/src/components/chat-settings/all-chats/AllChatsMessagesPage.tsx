@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import { SECTION_LIST_CLASS, SubsectionHeader } from "@/components/SectionHeader";
 import { SegmentedFilter } from "@/components/SegmentedFilter";
 import { AUDIO_PLAYBACK_RATES, chooseAudioPlaybackRate, readAudioPlaybackRate } from "@/lib/audio-playback-rate";
+import type { ChatSettingsPageProps } from "../contract";
 import { ChatWideSettingRow } from "./ChatWideSettingRow";
 
 /** "1×", "1.25×": a speed as the player's button says it. */
@@ -15,7 +16,7 @@ const rateLabel = (rate: number) => `${rate}×`;
  * "Display/Messages/Security"). Recording, and whether an agent answers aloud (Speak back), stay in the voice options
  * beside the chat input.
  */
-export default function AllChatsMessagesPage() {
+export default function AllChatsMessagesPage(_props: ChatSettingsPageProps) {
   const voiceHeading = useId();
   const [rate, setRate] = useState(() => readAudioPlaybackRate());
 

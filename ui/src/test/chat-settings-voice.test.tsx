@@ -219,11 +219,29 @@ describe("the calls' language", () => {
     window.localStorage.setItem(VOICE_SETTINGS_KEY, JSON.stringify({ ...defaultVoiceSettings, sttLanguage: TYPED_ID }));
     renderPage();
     expect(languagePicker()).toHaveTextContent("Automatic");
-    await screen.findByTestId("agent-voice");
-    expect(JSON.parse(window.localStorage.getItem(VOICE_SETTINGS_KEY)!).sttLanguage).toBe(TYPED_ID);
+    // The page has settled (the agent's voices are in) and nothing rewrote the stored value.
+    await waitFor(() => expect(document.querySelector("[data-voice-choice]")).not.toBeNull());
+    expect(storedLanguage()).toBe(TYPED_ID);
+    expect(languagePicker()).toHaveTextContent("Automatic");
 
     await chooseLanguage("French");
     await waitFor(() => expect(storedLanguage()).toBe("fr"));
+  });
+
+  it("clears a stored value that is no language tag when Automatic, the choice it shows as, is chosen", async () => {
+    window.localStorage.setItem(VOICE_SETTINGS_KEY, JSON.stringify({ ...defaultVoiceSettings, sttLanguage: TYPED_ID }));
+    renderPage();
+    await chooseLanguage("Automatic");
+    await waitFor(() => expect(storedLanguage()).toBe(""));
+    expect(languagePicker()).toHaveTextContent("Automatic");
+  });
+
+  it("shows a tag stored in other capitals as its language, and writes the list's spelling when it is chosen", async () => {
+    window.localStorage.setItem(VOICE_SETTINGS_KEY, JSON.stringify({ ...defaultVoiceSettings, sttLanguage: "EN" }));
+    renderPage();
+    expect(languagePicker()).toHaveTextContent("English");
+    await chooseLanguage("English");
+    await waitFor(() => expect(storedLanguage()).toBe("en"));
   });
 
   it("is the Voice Harness's Language too: a choice, not a text box, and a typed id shows as Automatic", () => {
