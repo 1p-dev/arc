@@ -9,6 +9,9 @@ import type { SessionEntry } from "../config/sessions/types.js";
 import { createApiKey, listApiKeys, mintApiKeyId } from "../gateway/api-keys-store.js";
 import { abortChatRunsForSessionKey, type ChatAbortControllerEntry } from "../gateway/chat-abort.js";
 import { registerSessionStopper, type SessionStopper } from "../gateway/session-run-stop.js";
+import { setLockServiceDepsForTests } from "../locks/service-state.js";
+import { claimLock, releaseLock } from "../locks/service.js";
+import { readLockClaim } from "../locks/validate.js";
 import { insertSeatKeyRow, readSeatKeyRow } from "../seat-keys/store.js";
 import { isPidAlive } from "../shared/pid-alive.js";
 import { readAbortReason } from "./abort-reason.js";
@@ -20,6 +23,7 @@ import {
   type ProcessSession,
 } from "./bash-process-registry.js";
 import { createExecTool } from "./bash-tools.exec.js";
+import type { DeliverSessionInputParams } from "./session-input/types.js";
 import { __testing as runsTesting, setActiveEmbeddedRun } from "./pi-embedded-runner/runs.js";
 import {
   buildSpawnedSessionRunView,
@@ -453,6 +457,46 @@ describe("stopping a coding-harness session itself", () => {
       expect(result).toMatchObject({ status: "done", sessionKey: HARNESS });
       expect(cut).toEqual([]);
     } finally {
+      release();
+    }
+  });
+
+  // Roll 52 on mai: the harness queued for a lock and ended its turn, as the
+  // `lock` description says; the kill found nothing pending and left it, and
+  // the grant started it again. A queued claim is pending work: the halt takes
+  // the harness out of the queue, so the release that follows grants no one.
+  it("halts it when it is idle but queued on a lock, and a later release grants no one", async () => {
+    const { stopper } = harnessStopper([]);
+    const release = registerSessionStopper(stopper);
+    const delivered: DeliverSessionInputParams[] = [];
+    setLockServiceDepsForTests({
+      deliver: async (params) => {
+        delivered.push(params);
+        return { deliveryId: `d${delivered.length}`, status: "queued" };
+      },
+    });
+    try {
+      const wait = readLockClaim({ resource: "lc-wait", reason: "roll 52 wait check", ttl_minutes: 10 });
+      if ("error" in wait) {
+        throw new Error(wait.error);
+      }
+      await claimLock({ sessionKey: MANAGER, agentId: "main" }, wait, { queue: false });
+      expect(await claimLock({ sessionKey: HARNESS, agentId: "codex" }, wait, { queue: true })).toMatchObject({
+        status: "queued",
+      });
+
+      const result = await killControlledSubagentRun({
+        cfg,
+        controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+        entry: harnessView(),
+      });
+
+      expect(result).toMatchObject({ status: "done", halted: [{ label: HARNESS, why: ["lock wait"] }] });
+      expect(rowOf(HARNESS)).toMatchObject({ haltedAt: expect.any(Number), haltedBy: MAIN });
+      expect((await releaseLock(MANAGER, "lc-wait")).board).toEqual([]);
+      expect(delivered).toEqual([]);
+    } finally {
+      setLockServiceDepsForTests(null);
       release();
     }
   });

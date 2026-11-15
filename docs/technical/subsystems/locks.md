@@ -99,7 +99,7 @@ A malformed resource or reason is an `INVALID_REQUEST` frame. There is no page f
 
 `changeResource` hands every row its change ended to `emitLockClaimsEnded` once the transaction has committed, whatever ended it. A module that must know registers with `onLockClaimEnded`; a listener runs after the commit and outside the write slot, so it cannot hold up or undo the change, and one that throws is logged (`evt=lock-claim-ended-listener-failed`) and never fails the lock call. The listener set is a global singleton, so a second copy of the module in a bundle shares it. The one listener today is the seat keys' (`runtime/src/seat-keys/boot.ts`), which ends a seat's key the moment its claim ends ([Seat keys](../runtime/auth.md#seat-keys)).
 
-A halt does not end a session's claims: they stay held until released or timed out.
+A halt (`runtime/src/agents/session-branch-halt.ts`) takes each halted session out of every queue it waits in, as its own release of a wait does: no notice to it, and the queue behind it is served (`leaveLockQueues`). A queued claim counts as pending work, so an idle session waiting on a lock is halted rather than left: on roll 52 a harness that queued and ended its turn was killed between turns, the kill found nothing pending, and the grant started it again. Its held claims stay until released or timed out.
 
 ## Machine seats
 
@@ -111,7 +111,7 @@ The backup census leaves the table behind (`leave` in `runtime/src/backup/census
 
 ## The skills
 
-Arc's skills say when to take which lock: `arc-manager` ("Shared things are locked, and which lock and when is yours to say"), `arc-hand-down` (a brief opens with which lock, when) and `arc-coding` (a coder's brief names the lock; a harness takes it with `lock` on the Player One MCP, which has no `wait` or `break`, since nothing can wake a harness and its turn is never the operator's). The `machines` skill takes a seat with `lock` before starting work on a machine and gives it back after.
+Arc's skills say when to take which lock: `arc-manager` ("Shared things are locked, and which lock and when is yours to say"), `arc-hand-down` (a brief opens with which lock, when) and `arc-coding` (a coder's brief names the lock; a harness takes it with `lock` on the Player One MCP, which has `wait`, since a grant or a time-out reaches it as a system notice, and no `break`, since its turn is never the operator's). The `machines` skill takes a seat with `lock` before starting work on a machine and gives it back after.
 
 ## Related
 

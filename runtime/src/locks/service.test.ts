@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { SessionInputTargetNotFoundError, type DeliverSessionInputParams } from "../agents/session-input/types.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { setLockServiceDepsForTests } from "./service-state.js";
-import { breakLock, claimLock, lockStatus, releaseLock } from "./service.js";
+import { breakLock, claimLock, leaveLockQueues, lockStatus, releaseLock } from "./service.js";
 import { listEndedLockRows } from "./store.js";
 import { lockTimerArmedFor, runLockTick, startLockService, stopLockService } from "./sweeper.js";
 import type { LockHolder } from "./types.js";
@@ -115,6 +115,40 @@ describe("claim and release", () => {
     expect((await releaseLock("agent:main:b", "test-runner")).status).toBe("left");
     expect(delivered).toEqual([]);
     expect((await lockStatus("test-runner")).find((e) => e.sessionKey === "agent:main:c")?.position).toBe(1);
+  });
+});
+
+// A halt takes a session out of every queue it waits in (agents/session-branch-halt.ts).
+// Roll 52: a harness queued and ended its turn, was killed between turns, and
+// the grant started it again.
+describe("a halt leaves the session's queues", () => {
+  it("dequeues it with no notice, and a later release grants the next waiter, never it", async () => {
+    await claimLock(holder("a"), claim(), { queue: false });
+    await claimLock(holder("b"), claim(), { queue: true });
+    await claimLock(holder("c"), claim(), { queue: true });
+    // b also holds another lock, which the halt leaves held.
+    await claimLock(holder("b"), claim({ resource: "deploy-mai" }), { queue: false });
+
+    expect(await leaveLockQueues("agent:main:b")).toEqual(["test-runner"]);
+    expect(delivered).toEqual([]);
+    expect((await lockStatus()).map((e) => [e.resource, e.sessionKey, e.state])).toEqual([
+      ["deploy-mai", "agent:main:b", "held"],
+      ["test-runner", "agent:main:a", "held"],
+      ["test-runner", "agent:main:c", "waiting"],
+    ]);
+
+    await releaseLock("agent:main:a", "test-runner");
+    expect(events()).toEqual([["agent:main:c", "granted", undefined]]);
+  });
+
+  it("with nobody behind it, a later release grants no one and wakes no one", async () => {
+    await claimLock(holder("a"), claim(), { queue: false });
+    await claimLock(holder("b"), claim(), { queue: true });
+
+    expect(await leaveLockQueues("agent:main:b")).toEqual(["test-runner"]);
+    expect((await releaseLock("agent:main:a", "test-runner")).board).toEqual([]);
+    expect(delivered).toEqual([]);
+    expect(await leaveLockQueues("agent:main:b")).toEqual([]);
   });
 });
 

@@ -151,7 +151,45 @@ export async function releaseLock(sessionKey: string, resource: string): Promise
   return outcome;
 }
 
-export type LockBreakOutcome = { status: "broken" | "not-held"; broken: LockBoardEntry[]; board: LockBoardEntry[] };
+/**
+ * Leave every queue `sessionKey` waits in, as its own release of a wait does:
+ * no notice to it, and the queue behind it is served. A halt does this
+ * (`agents/session-branch-halt.ts`), so a grant cannot start a session its
+ * manager stopped: on roll 52 a harness queued, ended its turn as the `lock`
+ * description says, was killed between turns, and the grant started it
+ * again. Its held claims stay until released or timed out. Returns the
+ * resources it left.
+ */
+export async function leaveLockQueues(sessionKey: string): Promise<string[]> {
+  const waits = new Set(
+    listActiveLockRows()
+      .filter((row) => row.sessionKey === sessionKey && row.state === "waiting")
+      .map((row) => row.resource),
+  );
+  if (waits.size === 0) {
+    return [];
+  }
+  const now = state.deps.now();
+  const left: string[] = [];
+  for (const resource of waits) {
+    const leftIt = await changeResource<boolean>(resource, (rows) => {
+      // Still waiting: one granted since the read is held, and stays.
+      const own = rows.find((row) => row.sessionKey === sessionKey && row.state === "waiting");
+      if (!own) {
+        return { write: { update: settleResource(rows, now) }, result: false };
+      }
+      const rest = rows.filter((row) => row.id !== own.id);
+      return { write: { update: [releaseRow(own, now), ...settleResource(rest, now)] }, result: true };
+    });
+    if (leftIt) {
+      left.push(resource);
+    }
+  }
+  await afterLockChange();
+  return left;
+}
+
+export type LockBreakOutcome ={ status: "broken" | "not-held"; broken: LockBoardEntry[]; board: LockBoardEntry[] };
 
 /**
  * The operator's break: release every holder of `resource`, or the one claim

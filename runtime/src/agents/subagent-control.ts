@@ -17,6 +17,7 @@ import {
   stopGatewaySessionRuns,
 } from "../gateway/session-run-stop.js";
 import { logVerbose } from "../globals.js";
+import { leaveLockQueues } from "../locks/service.js";
 import { isSubagentSessionKey, parseAgentSessionKey, type ParsedAgentSessionKey } from "../routing/session-key.js";
 import { endSeatKeysOfSession } from "../seat-keys/end.js";
 import type { InputProvenance } from "../sessions/input-provenance.js";
@@ -698,8 +699,8 @@ function stopBranchBelow(params: {
 /**
  * After a manager's stop, keep the branch stopped (session-branch-halt.ts):
  * every session in it, idle ones included, is quieted (its own wakes removed,
- * its inputs queued before the halt dropped) and told who stopped it and who
- * resumes it. Runs whether or not a run was live: the halted manager in arc
+ * its inputs queued before the halt dropped, its lock queues left) and told
+ * who stopped it and who resumes it. Runs whether or not a run was live: the halted manager in arc
  * run 1 was idle, and its timer undid the stop.
  */
 async function haltStoppedBranch(params: {
@@ -735,13 +736,15 @@ async function haltStoppedBranch(params: {
       },
       quiet: quietGatewaySession,
       markBackgroundCommands: markerForOneHalt(),
+      leaveLockQueues,
       recordStop: recordGatewaySessionStop,
       nameOf,
     },
   });
-  // A halt leaves the sessions' lock claims as they are, so it ends the seat
-  // keys made for them here, for every session the halt walked, idle ones the
-  // halt left included: a harness on another machine stops with its starter
+  // A halt takes the sessions out of the lock queues they wait in, but leaves
+  // their held claims as they are, so it ends the seat keys made for them
+  // here, for every session the halt walked, idle ones the halt left
+  // included: a harness on another machine stops with its starter
   // (private-repo/1p/plans/machines/PLAN.md, "Inference, usage and the
   // seat's key"). The gate also refuses a seat key while a halt stands on its
   // holder, should this miss one.

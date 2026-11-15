@@ -44,6 +44,7 @@ function harness(overrides: Partial<BranchHaltDeps> = {}) {
       commandsEndedFor.push({ sessionKey, ...halt });
       return commands();
     },
+    leaveLockQueues: async () => [],
     nameOf: (key) => LABELS[key],
     // The listing names a stale row the stored links do not put below LEAD.
     listBelow: () => [
@@ -399,6 +400,56 @@ describe("a manager's stop halts its branch", () => {
       expect(result.halted).toEqual([DONE]);
       expect(result.commandsEnded).toBe(1);
       expect(marked.map((entry) => entry.sessionKey)).toEqual([DONE]);
+    });
+
+    // Roll 52: a harness queued for a lock and ended its turn, a kill between
+    // turns found nothing pending and left it, and the grant started it again.
+    it("halts an idle session queued on a lock, takes it out of the queue, and says so in its notice", async () => {
+      const left: string[] = [];
+      const { deps, marked, recorded } = reached({
+        leaveLockQueues: async (key) => {
+          left.push(key);
+          return key === HARNESS ? ["lc-wait"] : [];
+        },
+      });
+      const result = await haltSessionBranch({
+        sessionKey: LEAD,
+        includeSelf: true,
+        stopperKey: MAIN,
+        stoppedAtMs: STOPPED_AT,
+        stopped: new Set(),
+        deps,
+      });
+
+      expect(left).toEqual([LEAD, WORKER, DONE, HARNESS, UNDER_HARNESS, FINISHED_UNDER_WORKER]);
+      expect(result.halted).toEqual([HARNESS]);
+      expect(result.haltedSessions).toEqual([
+        { sessionKey: HARNESS, label: "codex", why: ["lock wait"], wakesRemoved: 0 },
+      ]);
+      expect(result.lockWaitsLeft).toBe(1);
+      expect(marked.map((entry) => entry.sessionKey)).toEqual([HARNESS]);
+      expect(noticeFor(recorded, HARNESS)).toContain(
+        'The halt took you out of the queue for the lock "lc-wait"; once resumed, wait for it again',
+      );
+    });
+
+    it("goes on with the halt when the lock queues cannot be read", async () => {
+      const { deps, marked } = reached({
+        leaveLockQueues: async () => {
+          throw new Error("database is locked");
+        },
+      });
+      const result = await haltSessionBranch({
+        sessionKey: LEAD,
+        includeSelf: true,
+        stopperKey: MAIN,
+        stoppedAtMs: STOPPED_AT,
+        stopped: new Set([WORKER]),
+        deps,
+      });
+      expect(result.halted).toEqual([LEAD, WORKER]);
+      expect(result.failed).toEqual([]);
+      expect(marked.map((entry) => entry.sessionKey)).toEqual([LEAD, WORKER]);
     });
 
     it("halts a finished session whose command it could not end, and does not count the command", async () => {
