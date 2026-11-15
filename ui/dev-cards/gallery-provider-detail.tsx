@@ -35,12 +35,30 @@ const USES: Record<string, Array<[kind: string, phrase: string]>> = {
   "xai:supergrok": [["chat", PLAN], ["image-description", PLAN]],
 };
 
+// The catalogue's own link sets (runtime/src/catalog/models/*.jsonc): Claude's is the longest, ChatGPT's leaves an odd
+// link on the About card's last row of pages.
 const ANTHROPIC_LINKS = {
-  status: "https://status.anthropic.com/",
-  models: "https://docs.anthropic.com/en/docs/about-claude/models",
-  pricing: "https://www.anthropic.com/pricing",
-  terms: "https://www.anthropic.com/legal/consumer-terms",
-  dataUse: "https://privacy.anthropic.com/",
+  models: "https://platform.claude.com/docs/en/models/overview",
+  pricing: "https://platform.claude.com/docs/en/about-claude/pricing",
+  deprecations: "https://platform.claude.com/docs/en/about-claude/model-deprecations",
+  changelog: "https://platform.claude.com/docs/en/release-notes/overview",
+  docs: "https://platform.claude.com/docs/en/api/overview",
+  status: "https://status.claude.com/",
+  keys: "https://platform.claude.com/settings/keys",
+  terms: "https://www.anthropic.com/legal/commercial-terms",
+  dataUse: "https://platform.claude.com/docs/en/manage-claude/api-and-data-retention",
+  subscriptionTerms: "https://www.anthropic.com/legal/consumer-terms",
+  subscriptionDataUse: "https://privacy.claude.com/en/articles/10023580-is-my-data-used-for-model-training",
+};
+const CHATGPT_LINKS = {
+  models: "https://learn.chatgpt.com/docs/models",
+  pricing: "https://learn.chatgpt.com/docs/pricing",
+  deprecations: "https://learn.chatgpt.com/docs/models#deprecated-codex-models",
+  changelog: "https://learn.chatgpt.com/docs/changelog",
+  docs: "https://learn.chatgpt.com/docs",
+  status: "https://status.openai.com/",
+  terms: "https://openai.com/policies/row-terms-of-use/",
+  dataUse: "https://help.openai.com/en/articles/5722486-how-your-data-is-used-to-improve-model-performance",
 };
 const OPENAI_LINKS = {
   status: "https://status.openai.com/",
@@ -110,7 +128,7 @@ const PROVIDERS: Array<{ id: string; customName?: string } & Record<string, unkn
       plan: "always",
       billingNote: "Usage draws on your ChatGPT plan's Codex usage limits. Past them, Plus and Pro can buy credits to keep working.",
     },
-    catalogueLinks: { status: "https://status.openai.com/", terms: "https://openai.com/policies/terms-of-use/" },
+    catalogueLinks: CHATGPT_LINKS,
   },
   {
     id: "openai:default",

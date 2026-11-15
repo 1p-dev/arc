@@ -2,9 +2,11 @@
  * Screenshots of the provider account detail modal (`gallery-provider-detail.html`), light and dark, at a desktop
  * width and at 390 px on a touch device: each account's details opened from its Providers row (a Claude Max sign-in
  * with its own name, a ChatGPT Plus sign-in, an OpenAI API key, a SuperGrok sign-in and a keyless Ollama endpoint),
- * the Claude one again with its name being renamed, and on the phone the Claude one scrolled to its end. Each shot
- * logs what a person would notice: the dialog's width and column count, sideways scroll, page errors, and touch
- * targets under 44 px. Run vite from `ui/` on a free port, then:
+ * the Claude one again with its name being renamed, and on the phone the Claude one scrolled to its end. The Claude
+ * and ChatGPT ones are also scrolled to their About card and shot on their own (`-about`), with the card's link grid
+ * measured: how many columns the links start in, whether any link's icon left its last word, and whether the service
+ * status row is the card's last. Each shot logs what a person would notice: the dialog's width and column count,
+ * sideways scroll, page errors, and touch targets under 44 px. Run vite from `ui/` on a free port, then:
  *
  *   node dev-cards/gallery-provider-detail.shoot.mjs http://127.0.0.1:3434 /path/to/out
  *
@@ -76,6 +78,61 @@ async function measure(page, touch) {
   }, touch);
 }
 
+/** The About card: where its links start, and what sits where. */
+async function measureAbout(page) {
+  return page.evaluate(() => {
+    const links = document.querySelector("[data-provider-detail] [data-provider-links]");
+    if (!links) return { about: null };
+    const card = links.parentElement;
+    const anchors = Array.from(links.querySelectorAll("a"));
+    const box = (el) => el.getBoundingClientRect();
+    // A link's icon is kept with its last word when both sit on the same line.
+    const iconApart = anchors
+      .filter((a) => {
+        const icon = a.querySelector("svg");
+        const walker = document.createTreeWalker(a, NodeFilter.SHOW_TEXT);
+        let last = null;
+        while (walker.nextNode()) if (walker.currentNode.textContent.trim()) last = walker.currentNode;
+        if (!icon || !last) return false;
+        const range = document.createRange();
+        range.selectNodeContents(last);
+        const lines = range.getClientRects();
+        const line = lines[lines.length - 1];
+        const mid = (r) => (r.top + r.bottom) / 2;
+        return Math.abs(mid(line) - mid(box(icon))) > 6;
+      })
+      .map((a) => a.textContent.trim());
+    return {
+      about: {
+        cardWidth: Math.round(box(card).width),
+        columnStarts: [...new Set(anchors.map((a) => Math.round(box(a).left)))].sort((x, y) => x - y),
+        rows: new Set(anchors.map((a) => Math.round(box(a).top))).size,
+        iconApart,
+        sideways: links.scrollWidth - links.clientWidth,
+        rowsInCard: Array.from(card.children).map((row) =>
+          row.hasAttribute("data-provider-links") ? "links" : row.hasAttribute("data-provider-terms") ? "terms" : row.textContent.includes("Service status") ? "status" : "?",
+        ),
+      },
+    };
+  });
+}
+
+/** The About card and the synced line under it, scrolled into the dialog's view. */
+async function shootAbout(page, file) {
+  const section = page.locator("[data-provider-detail] section", { has: page.locator("[data-provider-links]") });
+  await section.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await page.waitForTimeout(150);
+  const clip = await section.evaluate((el) => {
+    const parts = [el, el.nextElementSibling].filter(Boolean).map((node) => node.getBoundingClientRect());
+    const top = Math.min(...parts.map((r) => r.top)) - 16;
+    const bottom = Math.max(...parts.map((r) => r.bottom)) + 16;
+    const left = Math.min(...parts.map((r) => r.left)) - 16;
+    const right = Math.max(...parts.map((r) => r.right)) + 16;
+    return { x: Math.max(0, left), y: Math.max(0, top), width: right - Math.max(0, left), height: bottom - Math.max(0, top) };
+  });
+  await page.screenshot({ path: file, clip });
+}
+
 async function openDetails(page, id) {
   // A real click at the control's left edge (the rank), clear of the row's name, which is a rename button (44px tall
   // on a touch screen). A pointer click, so the dialog opens without a keyboard focus ring.
@@ -107,6 +164,10 @@ for (const theme of ["light", "dark"]) {
       await openDetails(page, id);
       await page.screenshot({ path: path.join(out, `${tag}-${label}.png`) });
       console.log(JSON.stringify({ shot: `${tag}-${label}`, ...(await measure(page, touch)) }));
+      if (label === "claude" || label === "chatgpt") {
+        await shootAbout(page, path.join(out, `${tag}-${label}-about.png`));
+        console.log(JSON.stringify({ shot: `${tag}-${label}-about`, ...(await measureAbout(page)) }));
+      }
       if (label === "claude" && touch) {
         // The phone stacks the columns: the facts follow usage and billing, down to the provider's own pages.
         await page.evaluate(() => {
