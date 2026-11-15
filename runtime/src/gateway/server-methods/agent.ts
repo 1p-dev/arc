@@ -362,11 +362,15 @@ function dispatchAgentRunFromGateway(params: {
       });
       const failureSessionKey = params.ingressOpts.sessionKey || "";
       const failureMessage = err instanceof Error ? err.message : String(err);
+      // A system turn's text is the runtime's: it is never written as the
+      // operator's message (roll 55 on mai drew a restart's resume as the operator's).
+      const failedSystemEntry = params.ingressOpts.inputSystemEntry ?? params.ingressOpts.inputSystemEntries?.at(-1);
       if (failureSessionKey) {
         try {
           const persisted = await persistChatRequestFailureInSessionLane({
             sessionKey: failureSessionKey,
             message: params.ingressOpts.message,
+            ...(failedSystemEntry ? { systemEntry: failedSystemEntry } : {}),
             idempotencyKey: params.idempotencyKey,
             ...(params.ingressOpts.clientMessageId ? { clientMessageId: params.ingressOpts.clientMessageId } : {}),
             ...(params.ingressOpts.inputProvenance ? { provenance: params.ingressOpts.inputProvenance } : {}),

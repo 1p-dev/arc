@@ -1551,6 +1551,9 @@ async function agentCommandInternalAdmitted(
       // relayed back (acp-teammate-reply.ts). Loaded here because the relay
       // reaches the session-input runtime, which no other turn needs.
       let teammateReply: { dispose: () => void } | undefined;
+      // A restart's resume tells the harness's manager how it ended, as the
+      // turn it replaces would have (acp-restart-relay.ts).
+      let restartRelay: { dispose: () => void } | undefined;
       try {
         const dispatchPolicyError = resolveAcpDispatchPolicyError(cfg);
         if (dispatchPolicyError) {
@@ -1600,6 +1603,21 @@ async function agentCommandInternalAdmitted(
             log.warn(`ACP teammate reply relay unavailable for ${sessionKey}: ${String(relayError)}`);
           }
         }
+        if (systemEntries?.some((entry) => entry.type === "gateway-restart")) {
+          try {
+            const { startHarnessRestartRelay } = await import("../agents/acp-restart-relay.js");
+            restartRelay = startHarnessRestartRelay({
+              runId,
+              sessionKey,
+              entry: sessionEntry,
+              agentId: acpAgent,
+              systemEntries,
+            });
+          } catch (relayError) {
+            // The manager loses the word, never the turn.
+            log.warn(`ACP restart relay unavailable for ${sessionKey}: ${String(relayError)}`);
+          }
+        }
         await acpManager.runTurn({
           cfg,
           sessionKey,
@@ -1625,6 +1643,7 @@ async function agentCommandInternalAdmitted(
             if (cancelled) {
               turnCancelled = true;
               teammateReply?.dispose();
+              restartRelay?.dispose();
             }
             return turnTranscript.settle({
               interrupted: failed || cancelled || stopReason === "cancelled",
@@ -1633,9 +1652,11 @@ async function agentCommandInternalAdmitted(
           },
         });
         sessionEntry = turnTranscript.sessionEntry;
-        // The harness itself reported a cancelled turn.
-        if (stopReason === "cancelled") {
+        // The harness itself reported a cancelled turn. A halted harness took
+        // no turn: its manager halted it and needs no word of the resume.
+        if (stopReason === "cancelled" || skippedWhileHalted) {
           teammateReply?.dispose();
+          restartRelay?.dispose();
         }
         // A turn that ends with nothing to read, and was not stopped on purpose,
         // is a failure the chat says so: a blank turn left the operator's next

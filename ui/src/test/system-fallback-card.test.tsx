@@ -411,6 +411,22 @@ describe("a turn the installation took away", () => {
     expect(screen.queryByText(/the agent is aware/)).not.toBeInTheDocument();
   });
 
+  // Roll 55 on mai: the boot's resume of a coding harness failed and the chat
+  // drew it as a model error with Switch model buttons. It is the restart's
+  // card, with why it failed and a retry.
+  it("says the resume failed, why, and offers a retry rather than a model switch", () => {
+    interruption({
+      restartCount: 1,
+      resumeFailed: true,
+      rawError: "ACP runtime backend is not configured.",
+    });
+
+    expect(screen.getByText(/resuming this response failed/)).toBeInTheDocument();
+    expect(screen.getByText(/ACP runtime backend is not configured/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(screen.queryByText(/Switch model/)).not.toBeInTheDocument();
+  });
+
   // The server's model-facing text is replaced either way -- that is
   // pre-existing behaviour and the branch must not have leaked it back.
   it("never shows the model-facing text", () => {

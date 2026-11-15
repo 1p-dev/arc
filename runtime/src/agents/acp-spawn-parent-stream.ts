@@ -106,6 +106,8 @@ export function startAcpSpawnParentStreamRelay(params: {
    * failure, and a turn that wrote no answer, still reach the parent as
    * entries. */
   deliverReply?: (text: string) => Promise<string | undefined>;
+  /** The run is the turn a boot resumed after a gateway restart cut it short: its end and its failure say so. */
+  afterGatewayRestart?: boolean;
   deps?: {
     deliverSystemSessionInput?: typeof deliverSystemSessionInput;
   };
@@ -410,10 +412,11 @@ export function startAcpSpawnParentStreamRelay(params: {
       const startedAt = toFiniteNumber((event.data as { startedAt?: unknown } | undefined)?.startedAt);
       const endedAt = toFiniteNumber((event.data as { endedAt?: unknown } | undefined)?.endedAt);
       const durationMs = startedAt != null && endedAt != null && endedAt >= startedAt ? endedAt - startedAt : undefined;
+      const resumedNote = params.afterGatewayRestart ? " (resumed after a gateway restart)" : "";
       const headline =
         durationMs != null
-          ? `${relayLabel} run completed in ${Math.max(1, Math.round(durationMs / 1000))}s.`
-          : `${relayLabel} run completed.`;
+          ? `${relayLabel} run${resumedNote} completed in ${Math.max(1, Math.round(durationMs / 1000))}s.`
+          : `${relayLabel} run${resumedNote} completed.`;
       // Deliver the harness's answer itself, newlines intact — the parent has
       // no other way to receive it (an external harness cannot call our tools).
       const answer = finalText.trim();
@@ -446,7 +449,15 @@ export function startAcpSpawnParentStreamRelay(params: {
     if (phase === "error") {
       flushPending();
       const errorText = toTrimmedString((event.data as { error?: unknown } | undefined)?.error);
-      if (errorText) {
+      if (params.afterGatewayRestart) {
+        emit(
+          `A gateway restart cut ${relayLabel}'s turn short, and resuming it failed` +
+            `${errorText ? `: ${errorText.replace(/\.+$/, "")}` : ""}. ` +
+            "Its chat and its work so far are kept: send it a message to have it carry on.",
+          `${contextPrefix}:error`,
+          "error",
+        );
+      } else if (errorText) {
         emit(`${relayLabel} run failed: ${errorText}`, `${contextPrefix}:error`, "error");
       } else {
         emit(`${relayLabel} run failed.`, `${contextPrefix}:error`, "error");

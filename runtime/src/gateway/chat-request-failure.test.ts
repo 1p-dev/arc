@@ -249,6 +249,57 @@ describe("persistChatRequestFailure", () => {
     });
   });
 
+  // Roll 55 on mai: the boot's resume of a harness failed, and the chat drew
+  // the restart notice's text as the operator's own message, then a model
+  // error with Switch model buttons. A system turn's text is the runtime's,
+  // and a failed resume is the restart's own entry.
+  it("records a restart's failed resume as the restart's entry, and never its text as the operator's", () => {
+    const sessionKey = "agent:main:aa:restart-resume";
+    const transcriptPath = createTranscript(sessionKey);
+    const rawError = "ACP runtime backend is not configured. Install and enable the acpx runtime plugin.";
+    const result = persistChatRequestFailure({
+      sessionKey,
+      message: "The gateway restarted while this conversation was mid-response. Resume the interrupted task.",
+      idempotencyKey: "resume-run-1",
+      clientMessageId: "root-1:gateway-restart:instance-1",
+      rawError,
+      systemEntry: {
+        type: "gateway-restart",
+        data: { runId: "root-1", restartId: "instance-1", restartCount: 1, rootRunId: "root-1" },
+      },
+    });
+
+    const entries = readEntries(transcriptPath).filter((entry) => entry.type === "message");
+    expect(result).toMatchObject({ ok: true, recorded: true });
+    expect(entries.filter((entry) => entry.message?.role === "user" && !entry.message.playerOneSystem)).toHaveLength(1);
+    const systemRows = entries.filter((entry) => entry.message?.playerOneSystem);
+    expect(systemRows).toHaveLength(1);
+    expect(systemRows[0]?.message?.playerOneSystem).toMatchObject({
+      type: "gateway-restart",
+      data: { runId: "root-1", restartCount: 1, resumeFailed: true, resumeRunId: "resume-run-1", rawError },
+    });
+  });
+
+  it("writes no user row for any other system turn that failed, only the error card", () => {
+    const sessionKey = "agent:main:aa:lock-grant";
+    const transcriptPath = createTranscript(sessionKey);
+    persistChatRequestFailure({
+      sessionKey,
+      message: "Lock granted: lc-test.",
+      idempotencyKey: "lock-run-1",
+      clientMessageId: "lock-grant-1",
+      rawError: "send blocked by session policy",
+      systemEntry: { type: "lock", data: { resource: "lc-test" } },
+    });
+
+    const entries = readEntries(transcriptPath).filter((entry) => entry.type === "message");
+    expect(entries.filter((entry) => entry.message?.role === "user" && !entry.message.playerOneSystem)).toHaveLength(1);
+    expect(entries.find((entry) => entry.message?.playerOneSystem)?.message?.playerOneSystem).toMatchObject({
+      type: "api-error",
+      data: { runId: "lock-run-1" },
+    });
+  });
+
   // A turn refused before any lifecycle event (nothing routable, so nothing was
   // tried) is the one the walk never wrote an entry for. The failure itself
   // carries the card, so the chat reads "No model is selected" and not a bare

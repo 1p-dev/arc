@@ -17,6 +17,7 @@ import { isEngramAgentId } from "../engram/runtime-policy.js";
 import { enqueueCommandInLane } from "../process/command-queue.js";
 import { isAcpSessionKey } from "../routing/session-key.js";
 import { readClientMessageId } from "../sessions/client-message-id.js";
+import type { InputSystemEntry } from "../sessions/system-entry.js";
 import { readMidTurnClientMessageId } from "../sessions/transcript-records.js";
 import { appendInjectedUserMessageToTranscript } from "./server-methods/chat-transcript-inject.js";
 import {
@@ -24,6 +25,7 @@ import {
   resolveSessionGenerationIdentity,
   type SessionGenerationIdentity,
 } from "./session-generation-identity.js";
+import { buildRestartResumeFailedEntry, isFailedRestartResume } from "./gateway-restart-resume-failed.js";
 import { loadSessionEntry } from "./session-utils.js";
 import { classifyRunErrorToSystemEntry } from "./system-entry-classify.js";
 import { appendSystemEntryToTranscript, type AppendSystemEntryResult } from "./system-entry.js";
@@ -104,6 +106,14 @@ type PersistChatRequestFailureParams = {
   failure?: unknown;
   clientMessageId?: string;
   provenance?: Record<string, unknown>;
+  /**
+   * The typed entry the failed turn carried, when it was a system turn (a
+   * lock grant, a timer, a restart's resume). Its text is the runtime's, not
+   * the operator's, so no user row is written for it, and a restart's resume
+   * that failed is recorded as the restart's own entry
+   * (`gateway-restart-resume-failed.ts`).
+   */
+  systemEntry?: Pick<InputSystemEntry, "type" | "data">;
 };
 
 /**
@@ -132,7 +142,7 @@ function persistChatRequestFailureToTranscript(
   heldByQueue: boolean,
 ): PersistChatRequestFailureResult {
   const existing = scanChatRequestFailureTranscript(transcriptPath, params.idempotencyKey);
-  if (!existing.userTurn && !heldByQueue && params.message.length > 0) {
+  if (!existing.userTurn && !heldByQueue && !params.systemEntry && params.message.length > 0) {
     const userResult = appendInjectedUserMessageToTranscript({
       transcriptPath,
       message: params.message,
@@ -160,13 +170,22 @@ function persistChatRequestFailureToTranscript(
       ? { modelFailure: serializeTerminalModelFailure(params.failure), rawError: params.rawError }
       : undefined,
   );
+  const entry =
+    params.systemEntry &&
+    isFailedRestartResume({ sessionKey: broadcastSessionKey ?? params.sessionKey, systemEntry: params.systemEntry, classified })
+      ? buildRestartResumeFailedEntry({
+          systemEntry: params.systemEntry,
+          rawError: params.rawError,
+          resumeRunId: params.idempotencyKey,
+        })
+      : { ...classified, data: { ...classified.data, runId: params.idempotencyKey } };
   const appended = appendSystemEntryToTranscript({
     transcriptPath,
-    type: classified.type,
-    severity: classified.severity,
-    text: classified.text,
-    rollupKey: classified.rollupKey,
-    data: { ...classified.data, runId: params.idempotencyKey },
+    type: entry.type,
+    severity: entry.severity,
+    text: entry.text,
+    rollupKey: entry.rollupKey,
+    data: entry.data,
     idempotencyKey: `${params.idempotencyKey}:system-error`,
     ...(broadcastSessionKey ? { sessionKey: broadcastSessionKey } : {}),
   });

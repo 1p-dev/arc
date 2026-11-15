@@ -1189,6 +1189,11 @@ const GATEWAY_INTERRUPTION_NOTICE_TEXT = {
   // short, so boot recovery started no turn.
   resumeExpired:
     "The installation was down for more than a day after this response was cut short, so it was not resumed automatically. The conversation is kept. Send a message to continue.",
+  // The boot did start the turn again, and that turn failed (runtime
+  // gateway-restart-resume-failed.ts). A model switch cannot help, so the card
+  // offers the retry itself.
+  resumeFailed:
+    "The runtime restarted mid-response, and resuming this response failed. The conversation and the work so far are kept.",
 } as const;
 
 /** Pre-#546 entries and the boot-recovery path carry no `interruptedBy`, and
@@ -1602,6 +1607,29 @@ const SystemNoticeStrip = ({
       <WhyExplainer data={explain} technical={technical} />
       {action && <div className="mt-1">{action}</div>}
     </Notice>
+  );
+};
+
+/** A restart's resume that failed: what happened, why, and a Retry that sends
+ *  "continue" as the Continue on a run that did not finish does. */
+const GatewayResumeFailedNotice = ({ data }: { data?: Record<string, unknown> }) => {
+  const sendRef = useChatModelSendRef();
+  const reason = typeof data?.rawError === "string" && data.rawError.trim() ? data.rawError.trim() : undefined;
+  return (
+    <SystemNoticeStrip
+      severity="warn"
+      text={GATEWAY_INTERRUPTION_NOTICE_TEXT.resumeFailed}
+      detail={reason ? `Why: ${reason}` : undefined}
+      action={
+        <button
+          type="button"
+          onClick={() => sendRef.current?.("continue", "continue")}
+          className="inline-flex items-center px-2 py-1 rounded-lg border border-info/30 bg-info/5 text-info text-[11px] font-medium hover:bg-info/10 transition-colors"
+        >
+          Retry
+        </button>
+      }
+    />
   );
 };
 
@@ -2182,6 +2210,9 @@ export function SystemNoticeCard(
         role="status"
       />
     );
+  }
+  if (system.type === "gateway-restart" && system.data?.resumeFailed === true) {
+    return <GatewayResumeFailedNotice data={system.data} />;
   }
   if (hasExplicitNoticeStrip(system)) {
     return (
