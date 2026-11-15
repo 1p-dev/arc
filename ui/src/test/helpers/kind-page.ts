@@ -1,9 +1,9 @@
 // What the kind pages' tests read and press on the routing list: its two
 // lists by their headings, a row by its key, and the three ways a row moves
-// (the grip's keyboard move, which is the drag's own write, and the buttons
-// that cross the line). Shared by the admin-* kind page tests.
+// (the grip's keyboard move, which is the drag's own write, and the row's
+// options that cross the line). Shared by the admin-* kind page tests.
 
-import { fireEvent, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 
 /** The upper list, "Used automatically", inside `scope` (a page with several lists names its section). */
 export function upperList(scope: HTMLElement = document.body): HTMLElement {
@@ -35,14 +35,25 @@ export function moveEarlier(key: string, name: string): void {
   fireEvent.keyDown(within(rowOf(key)).getByRole("button", { name: `Reorder ${name}, or press for options` }), { key: "ArrowUp", altKey: true });
 }
 
-/** Cross the line downwards: "Only when I pick it". */
-export function moveDown(key: string, name: string): void {
-  fireEvent.click(within(rowOf(key)).getByRole("button", { name: `Only when I pick it: ${name}` }));
+/** Open a row's options (the Accounts rows' sliders button) and return its panel of tiles. */
+export function openOptions(row: HTMLElement, name: string): HTMLElement {
+  fireEvent.click(within(row).getByRole("button", { name: `Options: ${name}` }));
+  return screen.getByRole("group", { name: `Options: ${name}` });
 }
 
-/** Cross the line upwards: "Use automatically". */
+/** Open a row's options and press one: "Use automatically", "Stop using automatically", "Open account". */
+export function chooseOption(row: HTMLElement, name: string, option: string): void {
+  fireEvent.click(within(openOptions(row, name)).getByRole("button", { name: option }));
+}
+
+/** Cross the line downwards: the options' "Stop using automatically". */
+export function moveDown(key: string, name: string): void {
+  chooseOption(rowOf(key), name, "Stop using automatically");
+}
+
+/** Cross the line upwards: the options' "Use automatically". */
 export function moveUp(key: string, name: string): void {
-  fireEvent.click(within(rowOf(key)).getByRole("button", { name: `Use automatically: ${name}` }));
+  chooseOption(rowOf(key), name, "Use automatically");
 }
 
 /** "Right now" at the top of a page. */

@@ -126,6 +126,29 @@ describe("one set of rows: an item is never in both lists", () => {
     expect(names(listOf("Used automatically"))).toEqual(["a", "c", "b"]);
     expect(names(listOf("Only when you pick it"))).toEqual(["x"]);
   });
+
+  it("a page's row options take the button's place, and move the row across the line as it did (the kind pages)", () => {
+    const moves: RoutingMove[] = [];
+    render(
+      <Page
+        start={three()}
+        moves={moves}
+        renderOptions={(r, _context, { across }) => (
+          <button type="button" onClick={across}>
+            {`Options: ${r.name}`}
+          </button>
+        )}
+      />,
+    );
+    // No button across the line on any row: the options hold the move.
+    expect(screen.queryByRole("button", { name: /^Only when I pick it: / })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Use automatically: / })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Options: b" }));
+    expect(names(listOf("Only when you pick it"))).toEqual(["b", "x"]);
+    expect(moves[0]).toMatchObject({ kind: "across", id: "b", via: "menu", to: { place: "notRoutable", index: 0 } });
+    fireEvent.click(screen.getByRole("button", { name: "Options: x" }));
+    expect(names(listOf("Used automatically"))).toEqual(["a", "c", "x"]);
+  });
 });
 
 describe("the place to drop", () => {

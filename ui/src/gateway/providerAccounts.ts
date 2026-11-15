@@ -153,6 +153,10 @@ export type ProviderAccountsMap = {
    *  only https URLs remain. Read by the status links (`providerStatusUrl`)
    *  and the provider panel. */
   catalogueLinks?: Record<string, ProviderPageLinks>;
+  /** Every stored connection's profile id (onboard.status's row id, the Accounts page's row), by provider id and
+   *  canonical provider id (lowercased), in onboard's order. Read by a surface that names a provider and links to
+   *  its account on the Accounts page (`?account=<id>`): a kind page's row options. */
+  profileIdsByProvider?: Record<string, string[]>;
 };
 
 type OnboardProvider = {
@@ -244,7 +248,11 @@ export async function loadProviderAccounts(
         const providerIds: string[] = [];
         const catalogueAccounts: Record<string, unknown> = {};
         const catalogueLinks: Record<string, ProviderPageLinks> = {};
+        const profileIdsByProvider: Record<string, string[]> = {};
         for (const p of providers) {
+          for (const id of new Set([p.provider, p.canonicalProvider].filter(Boolean).map((v) => v.toLowerCase()))) {
+            if (p.id) (profileIdsByProvider[id] ??= []).push(p.id);
+          }
           if (p.catalogueAccount !== undefined) {
             for (const id of [p.provider, p.canonicalProvider]) {
               if (id) catalogueAccounts[id.toLowerCase()] = p.catalogueAccount;
@@ -293,6 +301,7 @@ export async function loadProviderAccounts(
           accountOrder,
           catalogueAccounts,
           catalogueLinks,
+          profileIdsByProvider,
         };
         cache = { data, fetchedAt: Date.now() };
         return data;

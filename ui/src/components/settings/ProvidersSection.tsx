@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { ChevronDown, Loader2, Plus, Trash2, Key, Zap, Check, X, RefreshCw, ChevronLeft, SlidersHorizontal, Snowflake, Image as ImageIcon, Scale, UserX, Ban, Power, PowerOff, LogIn, type LucideIcon } from "lucide-react";
+import { ChevronDown, Loader2, Plus, Trash2, Key, Zap, Check, X, RefreshCw, ChevronLeft, SlidersHorizontal, Snowflake, Image as ImageIcon, Scale, UserX, Ban, Power, PowerOff, LogIn } from "lucide-react";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
+// The tile of an account's actions panel, shared with the kind pages' row options.
+import { RowOptionTile as ProviderAccountActionItem } from "@/components/row-options/RowOptions";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
@@ -438,55 +440,6 @@ type ProvidersSectionProps = {
   onProviderAdded?: () => void;
   embedded?: boolean;
 };
-
-/**
- * One tile in an account's actions panel: a big icon over a short label, in a
- * grid -- the "modern style popup" the account row's single "..." trigger
- * opens, replacing what used to be 4-5 bare icon buttons on the row itself.
- * The longer explanation rides the native title tooltip rather than taking
- * grid space. A loading state swaps the icon for a spinner rather than
- * adding a second control.
- */
-function ProviderAccountActionItem({
-  icon: Icon,
-  title,
-  description,
-  onClick,
-  tone = "default",
-  disabled,
-}: {
-  icon: LucideIcon;
-  title: string;
-  description: string;
-  onClick: () => void;
-  tone?: "default" | "primary" | "destructive";
-  disabled?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      aria-label={title}
-      title={description}
-      className="flex flex-col items-center gap-1.5 rounded-xl px-1.5 py-3 text-center transition-colors hover:bg-accent disabled:pointer-events-none disabled:opacity-50"
-    >
-      <span
-        className={cn(
-          "flex h-10 w-10 shrink-0 items-center justify-center rounded-full",
-          tone === "primary" &&
-            "bg-[color-mix(in_srgb,hsl(var(--primary))_12%,hsl(var(--card)))] text-primary",
-          tone === "destructive" &&
-            "bg-[color-mix(in_srgb,hsl(var(--destructive))_10%,hsl(var(--card)))] text-destructive",
-          tone === "default" && "bg-muted text-muted-foreground",
-        )}
-      >
-        {disabled ? <Loader2 className="h-[18px] w-[18px] animate-spin" /> : <Icon className="h-[18px] w-[18px]" />}
-      </span>
-      <span className="block text-[11px] font-medium leading-tight text-foreground">{title}</span>
-    </button>
-  );
-}
 
 /**
  * The Accounts page's header actions: routing.

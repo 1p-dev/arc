@@ -39,6 +39,8 @@ export interface RoutingRowViewProps {
   /** On the status line under the name, after the note and the fix: a test's result. */
   status?: ReactNode;
   footer?: ReactNode;
+  /** The page's options for the row (`renderOptions`): drawn in place of the button across the line. */
+  options?: ReactNode;
   onGripKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
   onEarlier: () => void;
   onLater: () => void;
@@ -179,7 +181,9 @@ export function RoutingRowView(props: RoutingRowViewProps) {
         <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-1.5 gap-y-1">
           {props.controls}
           <BillingChip phrase={row.billing} />
-          {line && !row.locked ? (
+          {props.options ? (
+            props.options
+          ) : line && !row.locked ? (
             lower ? (
               <button
                 type="button"

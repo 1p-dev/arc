@@ -14,6 +14,9 @@ export const ROUTING_COPY = {
   dropHereAutomatic: "Drop here to use it automatically",
   useAutomatically: "Use automatically",
   stopAutomatically: "Only when I pick it",
+  /** A kind page's row options (`KindRowOptions`): the move across the line as an action, and the way to the row's account. */
+  stopUsingAutomatically: "Stop using automatically",
+  openAccount: "Open account",
 } as const;
 
 /** The announcement a screen reader hears after a move. */

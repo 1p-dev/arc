@@ -6,7 +6,7 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelPurposes, PurposeLists } from "@/gateway/modelPurposesApi";
 import { fixtureModelPurposes, kindLists, listRow } from "@/test/helpers/model-purposes";
-import { keysIn, lowerList, upperList } from "@/test/helpers/kind-page";
+import { chooseOption, keysIn, lowerList, upperList } from "@/test/helpers/kind-page";
 
 /**
  * Admin > Image Models: two tabs, each its own route. Generation
@@ -194,7 +194,8 @@ const sectionOf = (kind: string) => {
 const routableIn = (kind: string) => upperList(sectionOf(kind));
 // The same model can be on two lists of the Vision tab, so a row is found inside its kind's section.
 const rowIn = (kind: string, key: string) => sectionOf(kind).querySelector(`[data-routing-row="${key}"]`) as HTMLElement;
-const pressIn = (kind: string, key: string, name: string) => fireEvent.click(within(rowIn(kind, key)).getByRole("button", { name }));
+/** Open a row's options in one kind's list and press one of them. */
+const chooseIn = (kind: string, key: string, name: string, option: string) => chooseOption(rowIn(kind, key), name, option);
 
 function calls(method: string): Array<Record<string, unknown>> {
   return state.gateway.request.mock.calls.filter(([m]) => m === method).map(([, params]) => params as Record<string, unknown>);
@@ -259,7 +260,7 @@ describe("Image Models: image generation, on the Generation tab", () => {
     renderPage(GENERATION_PATH);
     await waitFor(() => routableIn("image-generation"));
     expect(within(rowIn("image-generation", GOOGLE.key)).getByText(/Its account is off for this use/)).toBeTruthy();
-    pressIn("image-generation", GOOGLE.key, "Use automatically: Imagen 5");
+    chooseIn("image-generation", GOOGLE.key, "Imagen 5", "Use automatically");
     const dialog = await screen.findByRole("alertdialog");
     expect(within(dialog).getByText(/Imagen 5, for making images/)).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Use it automatically" }));
@@ -339,16 +340,16 @@ describe("Image Models: images, video and PDFs, on the Vision tab", () => {
     setLists("pdf-reading", kindLists([PDF_A], []));
     renderPage(VISION_PATH);
     await waitFor(() => routableIn("image-description"));
-    pressIn("image-description", VISION_A.key, "Only when I pick it: Claude 5 Sonnet");
+    chooseIn("image-description", VISION_A.key, "Claude 5 Sonnet", "Stop using automatically");
     await waitFor(() =>
       expect(calls("routing.model.setSwitch")).toEqual([{ kind: "image-description", modelKey: VISION_A.key, switch: "never" }]),
     );
     // In the plan: nothing can bill, so nothing asks. Only the operator's block kept it down, so the block is lifted.
-    pressIn("video-description", VIDEO_B.key, "Use automatically: Kimi video");
+    chooseIn("video-description", VIDEO_B.key, "Kimi video", "Use automatically");
     await waitFor(() =>
       expect(calls("routing.model.setSwitch")[1]).toEqual({ kind: "video-description", modelKey: VIDEO_B.key, switch: null }),
     );
-    pressIn("pdf-reading", PDF_A.key, "Only when I pick it: Claude 5 Sonnet");
+    chooseIn("pdf-reading", PDF_A.key, "Claude 5 Sonnet", "Stop using automatically");
     await waitFor(() =>
       expect(calls("routing.model.setSwitch")[2]).toEqual({ kind: "pdf-reading", modelKey: PDF_A.key, switch: "never" }),
     );

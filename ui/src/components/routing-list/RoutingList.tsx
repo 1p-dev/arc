@@ -200,6 +200,7 @@ export function RoutingList(props: RoutingListProps) {
                     controls={props.renderControls?.(row, context)}
                     status={props.renderStatus?.(row, context)}
                     footer={props.renderFooter?.(row, context)}
+                    options={props.renderOptions?.(row, context, { across: () => across(row, "menu") })}
                     onGripKeyDown={(e) => onGripKeyDown(e, row, index, items.length)}
                     onEarlier={() => commit(row, { place, index: stepIndex(items, index, -1) }, "menu")}
                     onLater={() => commit(row, { place, index: stepIndex(items, index, 1) }, "menu")}

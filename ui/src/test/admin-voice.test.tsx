@@ -6,7 +6,7 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-rou
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelPurpose, ModelPurposes, PurposeAnswer, PurposeProvider } from "@/gateway/modelPurposesApi";
 import { fixtureModelPurposes, kindLists, listRow } from "@/test/helpers/model-purposes";
-import { hasRow, keysIn, lowerList, moveDown, moveEarlier, rightNow, rowOf, upperList } from "@/test/helpers/kind-page";
+import { hasRow, keysIn, lowerList, moveDown, moveEarlier, moveUp, rightNow, rowOf, upperList } from "@/test/helpers/kind-page";
 
 /**
  * Admin > Voice Models: a tab for each kind of voice use, each its own route and
@@ -318,7 +318,7 @@ describe("Admin > Voice Models > Transcription", () => {
   it("asks before a model that bills is used automatically", async () => {
     renderAt("/admin/voice/transcription");
     await waitFor(() => upperList());
-    fireEvent.click(within(rowOf(SPARE.key)).getByRole("button", { name: `Use automatically: ${SPARE.name}` }));
+    moveUp(SPARE.key, SPARE.name);
     const dialog = await screen.findByRole("alertdialog");
     fireEvent.click(within(dialog).getByRole("button", { name: "Use it automatically" }));
     await waitFor(() =>

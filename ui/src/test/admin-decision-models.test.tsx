@@ -1,11 +1,11 @@
 /** @vitest-environment jsdom */
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelPurposes, PurposeLists } from "@/gateway/modelPurposesApi";
 import { fixtureModelPurposes, kindLists, listRow } from "@/test/helpers/model-purposes";
-import { hasRow, keysIn, lowerList, moveDown, moveEarlier, moveUp, rightNow, rowOf, upperList } from "@/test/helpers/kind-page";
+import { hasRow, keysIn, lowerList, moveDown, moveEarlier, moveUp, openOptions, rightNow, rowOf, upperList } from "@/test/helpers/kind-page";
 
 /**
  * Admin > Decision Models: the models the decide tool answers with when a call
@@ -28,6 +28,8 @@ const state = vi.hoisted(() => ({
   probe: null as unknown,
   // The write the runtime would make: the answer the page reads back.
   onOrder: null as null | ((params: { order: string[] }) => void),
+  // What `onboard.status` answers: the connections Open account finds the row's account among.
+  onboard: { ok: false, error: { message: "unexpected onboard.status" } } as unknown,
 }));
 
 vi.mock("@/gateway/store", async () => {
@@ -38,6 +40,7 @@ vi.mock("@/site-assist/SiteAssistContext", () => ({ useAssistDefinition: vi.fn()
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import { DecisionModelsSection } from "@/components/settings/DecisionModelsSection";
+import { invalidateProviderAccounts } from "@/gateway/providerAccounts";
 import { expectOpensOnGroup } from "@/test/helpers/add-account";
 
 const LEAD = listRow({ key: "fixture-media/judge-a", provider: "fixture-media", id: "judge-a", name: "Judge A", accountKind: "api", billing: "pay_per_use", decidedBy: "nothing" });
@@ -67,6 +70,7 @@ beforeEach(() => {
   setLists(kindLists([LEAD, SECOND], [LIMITED]));
   state.probe = { ok: false, error: { message: "unexpected probe" } };
   state.onOrder = null;
+  state.onboard = { ok: false, error: { message: "unexpected onboard.status" } };
   state.gateway.request.mockReset().mockImplementation(async (method: string, params: Record<string, unknown>) => {
     switch (method) {
       case "models.purposes":
@@ -79,6 +83,8 @@ beforeEach(() => {
         return { ok: true, payload: { ok: true } };
       case "judge.probe":
         return state.probe;
+      case "onboard.status":
+        return state.onboard;
       default:
         return { ok: false, error: { message: `unexpected ${method}` } };
     }
@@ -97,7 +103,7 @@ describe("Admin > Decision Models", () => {
     expect(keysIn(lowerList())).toEqual([LIMITED.key]);
     expect(within(rowOf(LEAD.key)).getByText("API")).toBeTruthy();
     expect(within(rowOf(LEAD.key)).getByText("Pay per use")).toBeTruthy();
-    // There are no arrows: a row moves by its grip, its menu, or the button across the line.
+    // There are no arrows: a row moves by its grip, its menu, or its options across the line.
     expect(screen.queryByRole("button", { name: /^Move up/ })).toBeNull();
   });
 
@@ -225,7 +231,7 @@ describe("Admin > Decision Models", () => {
     expect(within(row).getByText(/Its accounts can't be used right now\./)).toBeTruthy();
     expect(within(row).getByRole("link", { name: "Open Accounts" }).getAttribute("href")).toBe("/admin/accounts");
     expect(row.className).toContain("text-muted-foreground");
-    expect((within(row).getByRole("button", { name: "Only when I pick it: Judge A" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((within(row).getByRole("button", { name: "Options: Judge A" }) as HTMLButtonElement).disabled).toBe(false);
     expect(within(rowOf(SECOND.key)).queryByText(/can't be used/)).toBeNull();
     // Nothing was left out, so nothing offers to add a provider.
     expect(screen.queryByRole("button", { name: "Add a decision provider" })).toBeNull();
@@ -249,6 +255,75 @@ describe("Admin > Decision Models", () => {
     const row = rowOf(LEAD.key);
     expect(within(row).getByText(/^Ignored/)).toBeTruthy();
     expect(within(row).queryByRole("link", { name: "Open Accounts" })).toBeNull();
+  });
+
+  // Frank, 2026-11-15: "lets remove 'use automatically' and put it ... in an options dropdown like have on accounts".
+  describe("A row's options", () => {
+    const options = (panel: HTMLElement) => within(panel).getAllByRole("button").map((button) => button.getAttribute("aria-label"));
+
+    function Where() {
+      const location = useLocation();
+      return <p data-testid="where">{`${location.pathname}${location.search}`}</p>;
+    }
+
+    function renderWithAccounts() {
+      return render(
+        <MemoryRouter initialEntries={["/admin/decisions"]}>
+          <Routes>
+            <Route path="/admin/decisions" element={<DecisionModelsSection />} />
+            <Route path="/admin/accounts" element={<Where />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+    }
+
+    beforeEach(() => {
+      // Open account reads the connections through a cache the header shares: each test starts without one.
+      invalidateProviderAccounts();
+    });
+
+    it("hold the move across the line, then Open account, and no row has a button across the line", async () => {
+      renderPage();
+      await waitFor(() => routable());
+      expect(screen.queryByRole("button", { name: /^Use automatically: / })).toBeNull();
+      expect(screen.queryByRole("button", { name: /^Only when I pick it: / })).toBeNull();
+      expect(options(openOptions(rowOf(LEAD.key), "Judge A"))).toEqual(["Stop using automatically", "Open account"]);
+      expect(options(openOptions(rowOf(LIMITED.key), "Judge C"))).toEqual(["Use automatically", "Open account"]);
+    });
+
+    it("leave Open account out for a provider that needs no account", async () => {
+      const keyless = listRow({ ...LIMITED, key: "fixture-local/judge-l", provider: "fixture-local", id: "judge-l", name: "Judge L", accountKind: undefined, billing: "free" });
+      setLists(kindLists([LEAD, SECOND], [keyless]));
+      renderPage();
+      await waitFor(() => routable());
+      expect(options(openOptions(rowOf(keyless.key), "Judge L"))).toEqual(["Use automatically"]);
+    });
+
+    it("Open account opens the Accounts page on the row's connection, so its Used for panel opens there", async () => {
+      state.onboard = {
+        ok: true,
+        payload: {
+          providers: [
+            { id: "fixture-other:default", provider: "fixture-other" },
+            { id: "fixture-media:work", provider: "fixture-media", type: "api_key" },
+          ],
+        },
+      };
+      renderWithAccounts();
+      await waitFor(() => routable());
+      fireEvent.click(within(openOptions(rowOf(LIMITED.key), "Judge C")).getByRole("button", { name: "Open account" }));
+      await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("/admin/accounts?account=fixture-media%3Awork"));
+      // Opening an account writes nothing.
+      expect(calls("routing.model.setSwitch")).toEqual([]);
+      expect(calls("providers.setAccountPlace")).toEqual([]);
+    });
+
+    it("Open account still opens the Accounts page when the connections cannot be read", async () => {
+      renderWithAccounts();
+      await waitFor(() => routable());
+      fireEvent.click(within(openOptions(rowOf(LEAD.key), "Judge A")).getByRole("button", { name: "Open account" }));
+      await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("/admin/accounts"));
+    });
   });
 
   describe("Test button", () => {

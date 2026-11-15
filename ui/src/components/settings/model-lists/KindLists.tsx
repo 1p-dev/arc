@@ -11,6 +11,7 @@ import type { PurposeListRow, PurposeLists } from "@/gateway/modelPurposesApi";
 import { writeForMove } from "./kind-moves";
 import { hasAccount, rowBilling, servingRows, shownListRows, toRoutingRow } from "./kind-rows";
 import { listRowProviderTitle, saveErrorText } from "./purposes";
+import { KindRowOptions } from "./KindRowOptions";
 import { RightNow } from "./RightNow";
 
 /**
@@ -23,7 +24,9 @@ import { RightNow } from "./RightNow";
  * Add an account dialog on the kind's group (`AddProviderButton`).
  *
  * A move writes the kind's ORDER or one model's SWITCH, never both lists whole
- * (`kind-moves.ts`). Anything that can add to a bill asks once first.
+ * (`kind-moves.ts`). Anything that can add to a bill asks once first. A row's
+ * move across the line is in its options (`KindRowOptions`), with the way to
+ * its account, in place of the button Agent Models' rows keep.
  */
 
 type Props = {
@@ -154,6 +157,10 @@ export function KindLists(props: Props) {
         automaticAction={resetAction}
         renderControls={withSource(props.renderControls)}
         renderStatus={withSource(props.renderStatus)}
+        renderOptions={(row, _context, moves) => {
+          const source = byKey.get(row.id);
+          return source ? <KindRowOptions row={source} place={row.place} onAcross={moves.across} disabled={busy} /> : null;
+        }}
         footer={footer}
       />
       {asked && (askedPhrase === "pay_per_use" || askedPhrase === "plan_can_cost_extra") ? (
