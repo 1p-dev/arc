@@ -44,6 +44,7 @@ const jobState = vi.hoisted(() => ({
 
 const promptMocks = vi.hoisted(() => ({
   renderOpenOperatorQuestions: vi.fn((_sessionKey: string) => ""),
+  readOpenTodosLine: vi.fn((_sessionKey: string, _agentId?: string) => ""),
   getPromptConfig: vi.fn(),
   hasDynamicSurface: vi.fn(),
   readDiskSafeguard: vi.fn(),
@@ -200,6 +201,10 @@ vi.mock("../../runtime/src/flowdown/runtime/pending-asks-prompt.js", () => ({
 
 vi.mock("../../runtime/src/channels/operator/open-questions.js", () => ({
   renderOpenOperatorQuestionsSection: promptMocks.renderOpenOperatorQuestions,
+}));
+
+vi.mock("../../runtime/src/agents/prompt/todo-count-section.js", () => ({
+  readOpenTodosLine: promptMocks.readOpenTodosLine,
 }));
 
 vi.mock("../../runtime/src/update-gate/gate.js", async (importOriginal) => ({
@@ -977,6 +982,50 @@ describe("open operator questions in a channel conversation", () => {
     expect(result.appendTrailingModelContext).toContain("## Open questions to the operator in this conversation");
     expect(result.appendFinalSystemContext ?? "").not.toContain("Open questions to the operator");
     promptMocks.renderOpenOperatorQuestions.mockReset().mockReturnValue("");
+  });
+});
+
+// The todo list survives a compaction on the session row; this line is what
+// tells the model afterwards that items are still open. The count moves as
+// items close, so it rides the tail and never the cached prompt.
+describe("the open todo count", () => {
+  const TODO_LINE = "Todo: 2 open (1 in progress). The `todo` tool's view action lists them.";
+  const context = {
+    agentId: "owner",
+    sessionKey: "agent:owner:main",
+    config: { agents: { default: "owner", list: [{ id: "owner", workspace: "/workspaces/owner" }] } },
+  };
+  afterEach(() => {
+    promptMocks.readOpenTodosLine.mockReset().mockReturnValue("");
+  });
+
+  it("rides the model-bound tail on the default prompt path, never the cached prompt", async () => {
+    promptMocks.readOpenTodosLine.mockImplementation((sessionKey: string) =>
+      sessionKey === "agent:owner:main" ? TODO_LINE : "",
+    );
+
+    const result = await installPromptHandler()({ messages: [{ role: "user", content: "next" }] }, context);
+
+    expect(promptMocks.readOpenTodosLine).toHaveBeenCalledWith("agent:owner:main", "owner");
+    expect(result.appendTrailingModelContext).toContain(TODO_LINE);
+    expect(result.systemPrompt).not.toContain("Todo: 2 open");
+    expect(result.appendFinalSystemContext ?? "").not.toContain("Todo: 2 open");
+  });
+
+  it("rides the tail on a custom base prompt too", async () => {
+    promptState.customBase = "# Operator Custom Base";
+    promptMocks.readOpenTodosLine.mockReturnValue(TODO_LINE);
+
+    const result = await installPromptHandler()({ messages: [{ role: "user", content: "next" }] }, context);
+
+    expect(result.appendTrailingModelContext).toContain(TODO_LINE);
+    expect(result.systemPrompt).not.toContain("Todo: 2 open");
+  });
+
+  it("adds nothing to the tail when no item is open", async () => {
+    const result = await installPromptHandler()({ messages: [{ role: "user", content: "next" }] }, context);
+
+    expect(result.appendTrailingModelContext ?? "").not.toContain("Todo:");
   });
 });
 

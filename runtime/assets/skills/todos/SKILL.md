@@ -8,7 +8,7 @@ tags: [todos, tasks, planning, conversation, visualiser]
 
 # Conversation TODOs
 
-`todo` stores one ordered list on the current session metadata. It survives transcript compaction and clears when the chat is reset.
+`todo` stores one ordered list on the current session metadata. It survives transcript compaction and clears when the chat is reset. While any item is pending or in progress, each turn carries one line with the open count (`Todo: 3 open (1 in progress).`), never the items; `view` gives them.
 
 - `action: "view"` returns the current `revision`, items, and ready-to-send `markdown`.
 - `action: "edit"` replaces the complete list. Keep existing item IDs and pass the last `revision` as `expectedRevision`; on conflict, read the returned current list and reconcile.

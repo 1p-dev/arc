@@ -79,6 +79,7 @@ import { execReachesSidekickComputer, resolveSidekickLineEntries, resolveSidekic
 import { buildSkillSections } from "./skill-injections.js";
 import { buildForceLoadedSection } from "./skills-sections.js";
 import { buildSystemPathPromptSections } from "./system-paths.js";
+import { readOpenTodosLine } from "./todo-count-section.js";
 import { buildToolsPhaseResult } from "./tools-phase.js";
 import { buildHintedToolsSection, buildToolsetsSection } from "./tools-sections.js";
 import { buildUiCardsSection, holdsUiShow, turnShowsCards } from "./ui-cards-section.js";
@@ -384,6 +385,11 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     // here because it rides the custom base's tail as well as the others.
     const openOperatorQuestionsSection = sessionKey ? renderOpenOperatorQuestionsSection(sessionKey) : "";
 
+    // How many of the chat's todo items are open, one line, or nothing when
+    // none is (todo-count-section.ts). The list survives a compaction; this
+    // line is what tells the model it is still there. On both tails below.
+    const openTodosLine = sessionKey ? readOpenTodosLine(sessionKey, agentId === "unknown" ? undefined : agentId) : "";
+
     // The host rules (private-repo/1p/plans/install-extensions/): `nano-guard` and each
     // operator package's added skills, read from the packages and the bundle
     // only. The standard path carries them already, in the shared force-loaded
@@ -398,8 +404,14 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     if (customBase) {
       // The disk safeguard flips with disk state, so it rides the tail, not the
       // cached base (#867; the tail's rule is spelled out below). So do the
-      // open operator questions, which come and go with each question.
-      const diskSafeguardTail = [openOperatorQuestionsSection, diskSafeguardDirective, diskSafeguardSkillPrompt]
+      // open operator questions, which come and go with each question, and
+      // the open todo count, which moves as items close.
+      const diskSafeguardTail = [
+        openTodosLine,
+        openOperatorQuestionsSection,
+        diskSafeguardDirective,
+        diskSafeguardSkillPrompt,
+      ]
         .filter(Boolean)
         .join("\n\n");
       return {
@@ -710,6 +722,7 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
       [
         volatileModelContext,
         jobContextText,
+        openTodosLine,
         pendingFlowAsksSection,
         openOperatorQuestionsSection,
         largeUploadSection,
