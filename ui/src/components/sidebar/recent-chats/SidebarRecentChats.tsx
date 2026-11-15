@@ -502,7 +502,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // section toggles, New-chat-on-blank-chat) via the menuPulse counter.
   useEffect(() => {
     setPickingAgent(false);
-  }, [location.pathname, menuPulse]);
+  }, [location.pathname, menuPulse, setPickingAgent]);
   const scopeLabel = !agentsReady ? "Loading agents..." : projectSelectedAgentId ? filterAgentName : "All agents";
   const { usage } = useAgentUsage();
   const rankedAgents = useMemo(
@@ -528,7 +528,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     } else if (isNewChatPath(location.pathname) && (id === null || canChatWithAgent(id))) {
       navigate(newChatPathForSelection(id), { replace: true });
     }
-  }, [onPickerActivity, setSelectedAgentId, navigate, location.pathname]);
+  }, [onPickerActivity, setSelectedAgentId, setPickingAgent, navigate, location.pathname]);
 
   // No crossfade on scope change any more: useSidebarSessions seeds the new
   // scope's rows (cached, else empty) DURING the switch render, so the old
