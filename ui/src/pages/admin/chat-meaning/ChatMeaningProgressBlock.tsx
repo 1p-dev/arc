@@ -146,8 +146,9 @@ export function ChatMeaningProgressBlock({
             aria-label="Chat titles and summaries embedded"
             aria-valuenow={Math.floor(embeddedPercent(units, embedded))}
             aria-valuetext={`${embedded.toLocaleString()} of ${units.toLocaleString()} embedded`}
+            // The track is the foreground at a tenth: --muted and --secondary are the card's own tone in dark.
             className={cn(
-              "h-2 bg-muted",
+              "h-2 bg-foreground/10",
               progress.kind === "paused" && "[&>div]:bg-[hsl(var(--tone-warning))]",
             )}
           />
