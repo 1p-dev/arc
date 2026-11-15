@@ -139,6 +139,8 @@ export function AddAccountDialog({ open, opensOn, onClose, onConnected, onAdded,
         showCloseButton={false}
         data-add-account-dialog
         data-add-account-layout={wide ? "rail" : "sheet"}
+        // The sheet reaches the screen's foot: the dialog keeps the home indicator's room under the last step's buttons.
+        safeArea={wide ? undefined : "foot"}
         // The frame itself takes focus where no control should (a phone's chooser, the last step): it draws no ring.
         className={cn(
           wide ? FRAME_DESKTOP : FRAME_PHONE,

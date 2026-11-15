@@ -37,13 +37,10 @@ const OWNERS: readonly RegExp[] = [
 
 /**
  * Sheets and panels that open over a page and pad themselves, until the sheet primitive with its safe areas built in
- * reaches them (the mobile shell's phase 3, one sheet). They use the tokens meanwhile. The list only shrinks.
+ * reaches them (the mobile shell's phase 3, one sheet). The sheets from the bottom and the full-screen dialogs hold
+ * the room themselves now (`DrawerContent`, `SheetContent`, `DialogContent`'s `safeArea`). The list only shrinks.
  */
 const SHEETS_NOT_YET_ON_THE_PRIMITIVE = new Set<string>([
-  "src/components/chat/model-picker/ModelUseBar.tsx",
-  "src/components/memory-providers/MemoryLastStep.tsx",
-  "src/components/settings/used-for/AddProviderLastStep.tsx",
-  "src/components/chat-settings/frame-layout.ts",
   // The person's panel, which the Menu opens; lane 3 puts it on the sheet primitive with the account menu it replaced.
   "src/components/sidebar/account-panel/AccountPanel.tsx",
 ]);

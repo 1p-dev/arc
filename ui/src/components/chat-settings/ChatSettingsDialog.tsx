@@ -135,6 +135,8 @@ export function ChatSettingsDialog({
         data-assist-surface={["Chat settings", ...assistPlace(active.area, active.section, active.page)].join(" › ")}
         data-chat-settings-area={active.area.id}
         className={wide ? FRAME_DESKTOP : FRAME_PHONE}
+        // The sheet reaches the screen's foot: the dialog keeps the home indicator's room under the open page.
+        safeArea={wide ? undefined : "foot"}
         // Focus goes to the open page's item. Left to Radix it lands on the tab panel, the first tab stop when the
         // dialog mounts, which draws the page's focus ring round the whole panel.
         onOpenAutoFocus={(event) => {

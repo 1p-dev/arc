@@ -1,6 +1,6 @@
 import { useId, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Check, SlidersHorizontal } from "lucide-react";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { ResponsivePopover } from "@/components/ui/responsive-popover";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import {
@@ -212,113 +212,114 @@ export function SidebarFilterMenu({
     setOpenAndTell(false);
   };
 
+  const triggerButton = (
+    <button
+      type="button"
+      data-sidebar-touch-target
+      aria-label={`Filter chats (${summary})`}
+      className={cn(
+        "relative flex shrink-0 items-center justify-center text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-ring",
+        // Selected while its menu is open. Keyed on aria-expanded, not data-state: the Tooltip wrapping this trigger
+        // passes its own data-state ("closed", "delayed-open") down and overrides the Popover's "open".
+        inRow && "mr-[2px] h-[30px] w-[30px] rounded-[8px] hover:bg-sidebar-accent aria-expanded:bg-sidebar-accent aria-expanded:text-foreground",
+        !inRow && "aria-expanded:text-foreground",
+      )}
+    >
+      <SlidersHorizontal className={inRow ? "h-4 w-4" : "h-3.5 w-3.5"} strokeWidth={1.75} aria-hidden="true" />
+      {offDefault ? (
+        <span
+          data-testid="sidebar-filter-badge"
+          aria-hidden="true"
+          className={cn(
+            "absolute h-1.5 w-1.5 rounded-full bg-primary",
+            inRow ? "right-[5px] top-[6px]" : "-right-0.5 -top-0.5",
+          )}
+        />
+      ) : null}
+    </button>
+  );
+
+  // Desktop: beside the sidebar with a nub, the way the agent and project pickers open, so it reads as the sidebar's
+  // own panel rather than a dropdown over the list. A phone: the one sheet, since nothing but a sheet opens over a page
+  // there (private-repo/1p/plans/mobile-shell/, section 04).
   return (
-    <Popover open={open} onOpenChange={setOpenAndTell}>
-      <TooltipProvider>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <PopoverTrigger asChild>
+    <ResponsivePopover
+      open={open}
+      onOpenChange={setOpenAndTell}
+      trigger={triggerButton}
+      wrapTrigger={(trigger) => (
+        <TooltipProvider>
+          <Tooltip>
+            <TooltipTrigger asChild>{trigger}</TooltipTrigger>
+            {/* The tooltip says the selection in words, so the dot badge does not
+                have to carry the whole story. */}
+            <TooltipContent side="bottom">{summary}</TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
+      )}
+      title="Show in this list"
+      titleHidden
+      popover={{ side: "right", align: "start", arrow: true, collisionPadding: 8, className: "w-[248px] p-1.5", "data-sidebar-filter-menu": "" }}
+      sheetClassName="[&_[data-sidebar-filter-body]]:px-1.5"
+    >
+      <div data-sidebar-filter-body data-sidebar-filter-menu={isMobile ? "" : undefined}>
+          {/* The mock's .menu-head: the menu's name at 13px semibold, Reset as
+              bare muted text at its right while the selection is off default. */}
+          <div className="flex items-baseline justify-between px-2.5 pb-1.5 pt-2">
+            <span className="text-sm font-semibold leading-[1.45] text-foreground">Show in this list</span>
+            {offDefault ? (
               <button
                 type="button"
-                data-sidebar-touch-target
-                aria-label={`Filter chats (${summary})`}
-                className={cn(
-                  "relative flex shrink-0 items-center justify-center text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-ring",
-                  // Selected while its menu is open. Keyed on aria-expanded, not data-state: the Tooltip wrapping this trigger
-                  // passes its own data-state ("closed", "delayed-open") down and overrides the Popover's "open".
-                  inRow && "mr-[2px] h-[30px] w-[30px] rounded-[8px] hover:bg-sidebar-accent aria-expanded:bg-sidebar-accent aria-expanded:text-foreground",
-                  !inRow && "aria-expanded:text-foreground",
-                )}
+                onClick={() => choose(DEFAULT_SIDEBAR_FILTER)}
+                className="rounded-[4px] text-xs tracking-normal text-muted-foreground transition-colors hover:text-foreground focus-visible:text-foreground"
               >
-                <SlidersHorizontal className={inRow ? "h-4 w-4" : "h-3.5 w-3.5"} strokeWidth={1.75} aria-hidden="true" />
-                {offDefault ? (
-                  <span
-                    data-testid="sidebar-filter-badge"
-                    aria-hidden="true"
-                    className={cn(
-                      "absolute h-1.5 w-1.5 rounded-full bg-primary",
-                      inRow ? "right-[5px] top-[6px]" : "-right-0.5 -top-0.5",
-                    )}
-                  />
-                ) : null}
+                Reset
               </button>
-            </PopoverTrigger>
-          </TooltipTrigger>
-          {/* The tooltip says the selection in words, so the dot badge does not
-              have to carry the whole story. */}
-          <TooltipContent side="bottom">{summary}</TooltipContent>
-        </Tooltip>
-      </TooltipProvider>
+            ) : null}
+          </div>
 
-      {/* Desktop: beside the sidebar with a nub, the way the agent and project
-          pickers open, so it reads as the sidebar's own panel rather than a
-          dropdown over the list. Mobile keeps the drop-down: there is no room
-          to the right of a full-width sidebar. */}
-      <PopoverContent
-        side={isMobile ? "bottom" : "right"}
-        align={isMobile ? "end" : "start"}
-        arrow={!isMobile}
-        collisionPadding={8}
-        data-sidebar-filter-menu
-        className="w-[248px] p-1.5"
-      >
-        {/* The mock's .menu-head: the menu's name at 13px semibold, Reset as
-            bare muted text at its right while the selection is off default. */}
-        <div className="flex items-baseline justify-between px-2.5 pb-1.5 pt-2">
-          <span className="text-sm font-semibold leading-[1.45] text-foreground">Show in this list</span>
-          {offDefault ? (
-            <button
-              type="button"
-              onClick={() => choose(DEFAULT_SIDEBAR_FILTER)}
-              className="rounded-[4px] text-xs tracking-normal text-muted-foreground transition-colors hover:text-foreground focus-visible:text-foreground"
-            >
-              Reset
-            </button>
-          ) : null}
-        </div>
+          <Group<ChatsFilter>
+            label="Chats"
+            options={CHATS_FILTER_ORDER}
+            labels={CHATS_FILTER_LABELS}
+            value={filter.chats}
+            onSelect={(option) => choose({ ...filter, chats: option })}
+          />
 
-        <Group<ChatsFilter>
-          label="Chats"
-          options={CHATS_FILTER_ORDER}
-          labels={CHATS_FILTER_LABELS}
-          value={filter.chats}
-          onSelect={(option) => choose({ ...filter, chats: option })}
-        />
+          <Group<StatusFilter>
+            label="Status"
+            options={STATUS_ORDER}
+            labels={STATUS_FILTER_LABELS}
+            value={statusDisabled ? null : filter.status}
+            disabled={statusDisabled}
+            onSelect={(option) => choose({ ...filter, status: option })}
+          />
 
-        <Group<StatusFilter>
-          label="Status"
-          options={STATUS_ORDER}
-          labels={STATUS_FILTER_LABELS}
-          value={statusDisabled ? null : filter.status}
-          disabled={statusDisabled}
-          onSelect={(option) => choose({ ...filter, status: option })}
-        />
-
-        {/* A plain row under a hairline (the Hairline tone, the mock's --hair),
-            its count muted at the right where the corner's rows put a preview.
-            The label carries the number so a screen reader hears what the
-            click covers, and still starts with the visible words. */}
-        <div aria-hidden="true" className="mx-1.5 my-1 h-px bg-input" />
-        <button
-          type="button"
-          onClick={() => {
-            setOpenAndTell(false);
-            onMarkAllRead();
-          }}
-          disabled={markAllReadBusy || nothingUnread}
-          aria-label={typeof unreadCount === "number" ? `Mark all read (${unreadCount})` : undefined}
-          title={nothingUnread ? `Nothing unread under ${summary}` : `Mark every unread chat under ${summary} read`}
-          data-sidebar-filter-mark-all-read
-          className={MENU_ROW}
-        >
-          <span className="min-w-0 flex-1 truncate">Mark all read</span>
-          {typeof unreadCount === "number" ? (
-            <span aria-hidden="true" className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
-              {unreadCount}
-            </span>
-          ) : null}
-        </button>
-      </PopoverContent>
-    </Popover>
+          {/* A plain row under a hairline (the Hairline tone, the mock's --hair),
+              its count muted at the right where the corner's rows put a preview.
+              The label carries the number so a screen reader hears what the
+              click covers, and still starts with the visible words. */}
+          <div aria-hidden="true" className="mx-1.5 my-1 h-px bg-input" />
+          <button
+            type="button"
+            onClick={() => {
+              setOpenAndTell(false);
+              onMarkAllRead();
+            }}
+            disabled={markAllReadBusy || nothingUnread}
+            aria-label={typeof unreadCount === "number" ? `Mark all read (${unreadCount})` : undefined}
+            title={nothingUnread ? `Nothing unread under ${summary}` : `Mark every unread chat under ${summary} read`}
+            data-sidebar-filter-mark-all-read
+            className={MENU_ROW}
+          >
+            <span className="min-w-0 flex-1 truncate">Mark all read</span>
+            {typeof unreadCount === "number" ? (
+              <span aria-hidden="true" className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
+                {unreadCount}
+              </span>
+            ) : null}
+          </button>
+      </div>
+    </ResponsivePopover>
   );
 }

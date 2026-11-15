@@ -14,7 +14,7 @@ import {
 import { flushSync } from "react-dom";
 import { MoreHorizontal } from "lucide-react";
 import { Slot } from "@radix-ui/react-slot";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { ResponsivePopover } from "@/components/ui/responsive-popover";
 import { cn } from "@/lib/utils";
 
 const ACTIONS_EXPAND_DELAY_MS = 100;
@@ -510,9 +510,13 @@ function TabHeaderOverflow({
   open,
   onOpenChange,
 }: TabHeaderOverflowProps) {
+  // On a phone the one sheet, as everything that opens over a page there is (private-repo/1p/plans/mobile-shell/,
+  // section 04): the strip's tabs that did not fit, as full-width rows.
   return (
-    <Popover open={open} onOpenChange={onOpenChange}>
-      <PopoverTrigger asChild>
+    <ResponsivePopover
+      open={open}
+      onOpenChange={onOpenChange}
+      trigger={
         <button
           type="button"
           // One size at every width. At 44px it was taller than the strip it
@@ -522,15 +526,12 @@ function TabHeaderOverflow({
         >
           <MoreHorizontal className="h-4 w-4" />
         </button>
-      </PopoverTrigger>
-      <PopoverContent
-        align="end"
-        arrow
-        className={cn("w-64 max-w-[calc(100vw-1rem)] p-2", contentClassName)}
-      >
-        {children}
-      </PopoverContent>
-    </Popover>
+      }
+      title={label}
+      popover={{ align: "end", arrow: true, className: cn("w-64 max-w-[calc(100vw-1rem)] p-2", contentClassName) }}
+    >
+      {(surface) => (surface === "sheet" ? <div className="overflow-y-auto px-2 pb-2">{children}</div> : children)}
+    </ResponsivePopover>
   );
 }
 

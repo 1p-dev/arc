@@ -94,7 +94,7 @@ export function MemoryLastStep({
           </p>
         ) : null}
       </div>
-      <DialogFooter className="shrink-0 gap-2 px-[var(--add-account-gutter,1.5rem)] pb-[calc(1.25rem+var(--safe-bottom))] pt-1 sm:gap-0">
+      <DialogFooter className="shrink-0 gap-2 px-[var(--add-account-gutter,1.5rem)] pb-5 pt-1 sm:gap-0">
         {canBill ? (
           <Button
             type="button"

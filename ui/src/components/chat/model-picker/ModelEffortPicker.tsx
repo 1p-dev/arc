@@ -125,6 +125,10 @@ function ModelEffortPickerImpl({
         <DialogContent
           ref={contentRef}
           showCloseButton={false}
+          // Full screen on a phone: the dialog keeps the clock's room and the home indicator's, the strip under the
+          // sticky bar in the bar's own tone.
+          safeArea={stacked ? "screen" : undefined}
+          footClassName="bg-popover"
           aria-label="Choose a model"
           // A big modal: a sheet that fills the screen on a phone and in the
           // Sidekick panel, and on a desktop a window of up to 980 by 800px

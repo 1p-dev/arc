@@ -22,12 +22,7 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
-import {
-  Popover,
-  PopoverAnchor,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
+import { Drawer, DrawerContent, DrawerTitle, DrawerTrigger } from "@/components/ui/drawer";
 import { useProject } from "@/contexts/ProjectContext";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useInfiniteSentinel } from "@/hooks/useInfiniteSentinel";
@@ -47,7 +42,6 @@ import {
   shouldOpenProjectDashboardAfterSwitch,
 } from "@/lib/project-routes";
 import { ALL_PROJECTS_TRIGGER_CLASS } from "@/lib/all-projects-tone";
-import { CORNER_POPOVER_SIDE_OFFSET, HEADER_POPOVER_MARKER } from "@/lib/header-popover";
 import { cn } from "@/lib/utils";
 import {
   SIDEBAR_PANEL_CMDK_SELECTED,
@@ -408,7 +402,8 @@ export function ProjectSelector({
               // takes all the height the column gives it.
               inline
                 ? cn("max-h-none pr-1", SIDEBAR_PANEL_CMDK_SELECTED)
-                : "max-h-[calc(90dvh-5.5rem)] p-1.5",
+                // In the phone's sheet the list takes what the sheet leaves it (up to 85% of the frame).
+                : "max-h-none p-1.5",
             )}
             onScroll={(event) => {
               const list = event.currentTarget;
@@ -703,7 +698,7 @@ export function ProjectSelector({
       aria-describedby={panelPath ? panelPathDescriptionId : undefined}
       aria-expanded={open}
       aria-controls={inline && open ? "project-picker-inline" : undefined}
-      // The drawer's PopoverTrigger owns the press there.
+      // The sheet's DrawerTrigger owns the press there.
       onClick={inline ? () => (open ? close() : setInlineOpen(true)) : undefined}
     >
       <span className="min-w-0 flex-1 leading-[1.2]">
@@ -757,7 +752,7 @@ export function ProjectSelector({
     >
       {dashboardButton}
       <span data-testid="project-selector-anchor" className="flex min-w-0 flex-1">
-        {inline ? triggerButton : <PopoverTrigger asChild>{triggerButton}</PopoverTrigger>}
+        {inline ? triggerButton : <DrawerTrigger asChild>{triggerButton}</DrawerTrigger>}
       </span>
     </div>
   );
@@ -798,11 +793,13 @@ export function ProjectSelector({
     );
   }
 
+  // A phone: the one sheet from the bottom, over the Menu (private-repo/1p/plans/mobile-shell/, section 04), where a
+  // popover under the title row once opened. The list scrolls inside it under a finger; the sheet closes on a swipe
+  // down, a press outside, Escape and the phone's Back.
   return (
     <>
-      <Popover
+      <Drawer
         open={open}
-        modal
         onOpenChange={(nextOpen) => {
           setOpen(nextOpen);
           if (!nextOpen) {
@@ -814,23 +811,17 @@ export function ProjectSelector({
           }
         }}
       >
-        {wrapRow(<PopoverAnchor asChild>{row}</PopoverAnchor>)}
-        <PopoverContent
-          side="bottom"
-          align="start"
-          // A plain 8px drop below the row with no nub; the corner marker
-          // keeps the rounding while the opaque backing stays (index.css,
-          // data-shell-corner).
-          sideOffset={CORNER_POPOVER_SIDE_OFFSET}
-          {...HEADER_POPOVER_MARKER}
-          data-shell-corner=""
-          collisionPadding={8}
+        {wrapRow(row)}
+        <DrawerContent
+          data-project-picker-sheet
+          aria-describedby={undefined}
           onOpenAutoFocus={() => setContentReady(true)}
-          className="flex max-h-[min(90dvh,calc(var(--radix-popover-content-available-height,90dvh)-8px))] w-[min(24rem,calc(100vw-1rem))] flex-col overflow-hidden rounded-[14px] border-0 p-0 shadow-floating"
+          className="overflow-hidden bg-popover"
         >
-          {projectPicker}
-        </PopoverContent>
-      </Popover>
+          <DrawerTitle className="sr-only">Choose a project</DrawerTitle>
+          <div className="flex min-h-0 flex-1 flex-col pt-2">{projectPicker}</div>
+        </DrawerContent>
+      </Drawer>
       {createDialog}
     </>
   );

@@ -1379,11 +1379,15 @@ describe("on a phone", () => {
     const providers = within(panel).getByRole("group", { name: "Providers" });
     expect(providers.className).toContain("overflow-x-auto");
     expect(within(panel).getByText(FLAGSHIP.name, { selector: "[data-model-row] span" })).toBeInTheDocument();
-    // The bar is the panel's last child and keeps clear of the home indicator.
+    // The bar is the panel's last child; the dialog keeps the home indicator's room under it, in the bar's tone, and
+    // the clock's above the panel (DialogContent's safeArea).
     const children = [...panel.children];
     const bar = children[children.length - 1];
     expect(bar).toHaveAttribute("data-model-use-bar");
-    expect(bar.className).toContain("var(--safe-bottom)");
+    expect(bar.className).not.toContain("safe-bottom");
+    const foot = dialog.querySelector("[data-dialog-foot]");
+    expect(foot).toHaveClass("h-safe-bottom", "bg-popover");
+    expect(dialog.className).toContain("pt-safe-top");
     expect(bar.querySelector("[data-model-use]")).toBeTruthy();
     expect(panel.querySelector("[data-effort-shape]")).toBeTruthy();
     // Account kinds are left off the pills on a phone.

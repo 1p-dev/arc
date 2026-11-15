@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { ChevronDown, Search, Users } from "lucide-react";
 
 import { RemoteAgentBadge } from "@/components/agents/RemoteAgentBadge";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { ResponsivePopover } from "@/components/ui/responsive-popover";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { isRemoteAgent } from "@/lib/agent-detail-policy";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
@@ -157,12 +157,20 @@ export function AgentPicker({
   );
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>{trigger ?? defaultTrigger}</PopoverTrigger>
-      <PopoverContent align="start" side="bottom" arrow collisionPadding={8} className="w-72 p-0">
+    <ResponsivePopover
+      open={open}
+      onOpenChange={setOpen}
+      trigger={trigger ?? defaultTrigger}
+      title="Choose an agent"
+      titleHidden
+      popover={{ align: "start", side: "bottom", arrow: true, collisionPadding: 8, className: "w-72 p-0" }}
+    >
+      {(surface) => (
+        <>
         <div
           className={cn(
-            "relative z-10 rounded-t-[14px] bg-popover transition-shadow",
+            "relative z-10 bg-popover transition-shadow",
+            surface === "popover" && "rounded-t-[14px]",
             scrolled && "shadow-[0_5px_8px_-4px_rgba(0,0,0,0.18)]",
           )}
         >
@@ -177,7 +185,7 @@ export function AgentPicker({
           />
         </div>
         <div
-          className="max-h-72 overflow-y-auto rounded-b-[14px]"
+          className={surface === "popover" ? "max-h-72 overflow-y-auto rounded-b-[14px]" : "min-h-0 flex-1 overflow-y-auto"}
           onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 0)}
         >
           <div className="p-1.5">
@@ -284,7 +292,8 @@ export function AgentPicker({
             )}
           </div>
         </div>
-      </PopoverContent>
-    </Popover>
+        </>
+      )}
+    </ResponsivePopover>
   );
 }

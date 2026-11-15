@@ -619,7 +619,7 @@ describe("ProjectSelector", () => {
     expect(screen.queryByTestId("project-picker-inline")).not.toBeInTheDocument();
   });
 
-  it("on a phone, opens a viewport-safe popover below the row and selects another project", async () => {
+  it("on a phone, opens the one sheet and selects another project", async () => {
     viewport.phone = true;
     const secondProject = {
       ...project,
@@ -642,20 +642,12 @@ describe("ProjectSelector", () => {
     const panel = (await screen.findByText("New project")).closest(
       '[role="dialog"]',
     );
-    expect(panel).toHaveAttribute("data-side", "bottom");
-    expect(panel).toHaveAttribute("data-align", "start");
-    // The floating tier's popup (B36): 14px corners, no border, kept round
-    // over its opaque backing (data-shell-corner), no nub.
-    expect(panel).toHaveClass(
-      "max-h-[min(90dvh,calc(var(--radix-popover-content-available-height,90dvh)-8px))]",
-      "w-[min(24rem,calc(100vw-1rem))]",
-      "rounded-[14px]",
-      "border-0",
-      "shadow-floating",
-    );
-    expect(panel).toHaveAttribute("data-header-popover", "");
-    expect(panel).toHaveAttribute("data-shell-corner", "");
-    expect(panel?.querySelector("[data-popup-arrow]")).toBeNull();
+    // The one sheet from the bottom (mobile shell, section 04), as tall as the list up to 85% of the frame, on the
+    // popover's tone; nothing but a sheet opens over a page at phone width.
+    expect(panel).toHaveAttribute("data-project-picker-sheet");
+    expect(panel).toHaveAttribute("data-sheet-height", "content");
+    expect(panel).toHaveClass("max-h-[85%]", "bg-popover");
+    expect(panel?.querySelector("[data-sheet-foot]")).not.toBeNull();
     const secondProjectOption = screen.getByRole("option", {
       name: "Second Project",
     });
@@ -748,7 +740,7 @@ describe("ProjectSelector", () => {
 
   it.each([
     ["the desktop column", false, "text-sidebar-foreground"],
-    ["the phone's popover", true, "text-popover-foreground"],
+    ["the phone's sheet", true, "text-popover-foreground"],
   ])(
     "in %s, pins New project under the list, bold in the full text colour, with the raised shadow along its top (Frank, 2026-11-15)",
     async (_where, phone, textTone) => {

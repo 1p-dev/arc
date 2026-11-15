@@ -10,7 +10,8 @@
  * - **Phone (and the Sidekick panel, which is as narrow): a sheet.** The whole width and the whole height under the
  *   phone's top row (`SHELL_PHONE_ROW_PX`, 44px: the sidebar icon and the chat's controls stand there and the
  *   chat's controls float above dialogs), rising from the bottom over 500ms on the sheet curve (ui-motion), with the
- *   title and close in a header row, the tabs as an underline strip under it, and the safe area kept clear below.
+ *   title and close in a header row, the tabs as an underline strip under it, and the home indicator's room kept
+ *   under it by the dialog itself (`DialogContent`'s `safeArea="foot"`).
  */
 
 /** The dialog on a desktop. The primitive's centring, entrance and exit stay as they are. */
@@ -111,4 +112,4 @@ const BODY_BASE = `mt-0 min-h-0 flex-1 ${FRAME_SCROLLER} overflow-x-hidden focus
 const BODY_EDGE_FADE =
   "before:pointer-events-none before:sticky before:-top-4 before:z-10 before:-mx-8 before:-mt-4 before:block before:h-4 before:bg-[linear-gradient(to_bottom,hsl(var(--background)),hsl(var(--background)/0))] before:content-['']";
 export const BODY_DESKTOP = `${BODY_BASE} isolate px-8 pb-8 pt-4 ${BODY_EDGE_FADE}`;
-export const BODY_PHONE = `${BODY_BASE} px-4 pt-4 pb-[calc(2rem+var(--safe-bottom))]`;
+export const BODY_PHONE = `${BODY_BASE} px-4 pt-4 pb-8`;

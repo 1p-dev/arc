@@ -350,14 +350,11 @@ describe("the floating row's popups", () => {
       "components/shell/provider-status/ProviderStatusIndicator.tsx",
       "components/system-resources/SystemResourcesChip.tsx",
       "components/notes/NotesPopover.tsx",
-      "components/ProjectSelector.tsx",
+      // The project picker left this list: a popover only on a phone, it is the one sheet there now (mobile shell).
     ]) {
       const source = read(file);
-      // The corner's own popups take its placement and nub (B45); the
-      // sidebar's project row keeps its plain 8px.
-      expect(source, file).toContain(
-        file === "components/ProjectSelector.tsx" ? "sideOffset={CORNER_POPOVER_SIDE_OFFSET}" : "{...CORNER_POPUP_PLACEMENT}",
-      );
+      // The corner's own popups take its placement and nub (B45).
+      expect(source, file).toContain("{...CORNER_POPUP_PLACEMENT}");
       expect(source, file).toContain('data-shell-corner=""');
       expect(source, file).not.toContain("rounded-t-none");
       expect(source, file).not.toContain("HeaderSelectedCaret");

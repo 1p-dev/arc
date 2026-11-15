@@ -89,14 +89,14 @@ describe("ClearType guards", () => {
       "src/components/shell/provider-status/ProviderStatusIndicator.tsx",
       "src/components/system-resources/SystemResourcesChip.tsx",
       "src/components/notes/NotesPopover.tsx",
-      "src/components/ProjectSelector.tsx",
+      // The project picker left this list: a popover only on a phone, it is the one sheet there now (mobile shell).
     ]) {
       const source = readFileSync(file, "utf8");
       expect(source, file).toContain("{...HEADER_POPOVER_MARKER}");
       expect(source, file).toContain('data-shell-corner=""');
       // The corner's own popups hang at its placement, with the nub (B45).
       expect(source, file).toContain(
-        file.endsWith("ProjectSelector.tsx") ? "sideOffset={CORNER_POPOVER_SIDE_OFFSET}" : "{...CORNER_POPUP_PLACEMENT}",
+        "{...CORNER_POPUP_PLACEMENT}",
       );
     }
   });
