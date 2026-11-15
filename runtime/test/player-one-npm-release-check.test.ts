@@ -144,8 +144,6 @@ describe("collectReleasePackageMetadataErrors", () => {
       license: "MIT",
       repository: { url: "git+https://github.com/1p-dev/1p.git" },
       bin: { "1p": "1p.mjs" },
-      peerDependencies: { "node-llama-cpp": "3.16.2" },
-      peerDependenciesMeta: { "node-llama-cpp": { optional: true } },
       ...overrides,
     };
   }
@@ -163,9 +161,4 @@ describe("collectReleasePackageMetadataErrors", () => {
     );
   });
 
-  it("requires node-llama-cpp to stay an optional peer", () => {
-    expect(collectReleasePackageMetadataErrors(releasePackage({ peerDependenciesMeta: undefined }))).toContain(
-      'package.json peerDependenciesMeta["node-llama-cpp"].optional must be true.',
-    );
-  });
 });

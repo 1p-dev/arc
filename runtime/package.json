@@ -835,7 +835,6 @@
     "qrcode-terminal": "^0.12.0",
     "sharp": "^0.34.5",
     "snowball-stemmers": "^0.6.0",
-    "sqlite-vec": "0.1.7",
     "tar": "7.5.16",
     "tslog": "^4.10.2",
     "undici": "^7.27.2",
@@ -871,13 +870,7 @@
     "vitest": "^4.1.8"
   },
   "peerDependencies": {
-    "@napi-rs/canvas": "^0.1.89",
-    "node-llama-cpp": "3.16.2"
-  },
-  "peerDependenciesMeta": {
-    "node-llama-cpp": {
-      "optional": true
-    }
+    "@napi-rs/canvas": "^0.1.89"
   },
   "optionalDependencies": {
     "openshell": "0.1.0"
@@ -918,7 +911,6 @@
       "@whiskeysockets/baileys",
       "authenticate-pam",
       "esbuild",
-      "node-llama-cpp",
       "protobufjs",
       "sharp"
     ],
