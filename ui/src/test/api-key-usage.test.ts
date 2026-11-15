@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
 import { normaliseApiKeyUsage } from "@/lib/api-key-usage";
 
 /**
@@ -92,7 +92,10 @@ describe("normaliseApiKeyUsage", () => {
 });
 
 describe("the surfaces that show per-key spend", () => {
-  const apiKeys = readFileSync("src/pages/ApiKeys.tsx", "utf8");
+  // The page and the parts beside it (its rows live in pages/api-keys/).
+  const apiKeys = ["src/pages/ApiKeys.tsx", ...globSync("src/pages/api-keys/*.tsx")]
+    .map((file) => readFileSync(file, "utf8"))
+    .join("\n");
   const usage = readFileSync("src/pages/Usage.tsx", "utf8");
 
   it("puts spend beside the key on the API keys page", () => {
