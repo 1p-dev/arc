@@ -408,7 +408,7 @@ function ExistingKey({
         <p id={`${ids}-paste`} className={wrong ? "text-destructive" : "text-muted-foreground"}>
           {wrong
             ? `That is not this key: it starts with ${record.keyPrefix}.`
-            : "It stays on this page only, and fills in everything below."}
+            : "It stays on this page only, and fills in every setup prompt and line."}
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
@@ -452,10 +452,10 @@ function ExistingKey({
 }
 
 const HELD_LINES: Record<HeldHarnessKey["how"], string> = {
-  created: "New key, filled into everything below. Once you leave this page it cannot be shown again.",
+  created: "New key, filled into every setup prompt and line. Once you leave this page it cannot be shown again.",
   reissued:
-    "New secret; the old one no longer works. Filled into everything below, and once you leave this page it cannot be shown again.",
-  pasted: "Filled into everything below, and kept on this page only.",
+    "New secret; the old one no longer works. Filled into every setup prompt and line, and once you leave this page it cannot be shown again.",
+  pasted: "Filled into every setup prompt and line, and kept on this page only.",
 };
 
 function HeldKey({

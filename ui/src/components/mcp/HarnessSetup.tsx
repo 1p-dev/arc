@@ -92,7 +92,7 @@ function SubStep({ n, title, children }: { n: number; title: string; children: R
 type ConnectMode = "agent" | "manual";
 
 /**
- * Step 2 of the MCP page: pick the harness (Claude Code first), then either
+ * The MCP page's Harnesses tab: pick the harness (Claude Code first), then either
  * one prompt that has the harness do everything itself, or the command and
  * the short setup prompt to do it by hand. Every block carries the held key,
  * or `<your key>` with a way back to the key step when there is none.
@@ -123,7 +123,7 @@ export function HarnessConnect({
         <Notice tone="warning" accent data-harness-no-key>
           <NoticeText>
             No key yet, so everything below says <code className="font-mono text-foreground">{HARNESS_KEY_PLACEHOLDER}</code>
-            . Choose or create one in step 1 and it fills in.
+            . Choose or create one on Access and it fills in.
           </NoticeText>
           {onNeedKey ? (
             <NoticeEnd>

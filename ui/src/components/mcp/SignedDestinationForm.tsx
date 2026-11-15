@@ -1,15 +1,6 @@
-import { useId, useState, type FormEvent, type ReactNode } from "react";
-import { Loader2, X } from "lucide-react";
+import { useId, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Notice, NoticeText } from "@/components/ui/notice";
@@ -23,14 +14,18 @@ import {
   type SignedRequestDestination,
   type SignedRequestDestinationInput,
 } from "@/lib/signed-requests";
-import { SIGNED_DIALOG_CONTROL_CLASS } from "./signed-connection-classes";
+import { SIGNED_ACTION_BUTTON_CLASS, SIGNED_DIALOG_CONTROL_CLASS } from "./signed-connection-classes";
 
 /**
  * Add or edit one signed-request destination, and the MCP server bound to it,
- * in one form of two parts: the service, then its MCP server. The runtime
- * checks the id, origin and paths and answers a readable refusal, which stays
- * in the dialog so the operator can correct it. On a phone the dialog keeps a
- * 16px gutter and scrolls inside itself, so its title and buttons stay reachable.
+ * in one form of two parts: the service, then its MCP server. It opens in the
+ * Signed connections tab itself, not over it (Frank, 2026-11-15: "maybe it
+ * doesnt need to be a modal"): Add opens it at the top of the list, Edit
+ * opens the row in place. Seven fields on a tab of their own read better in
+ * the page, which owns the scrolling, than in a dialog that had to scroll
+ * inside itself on a phone. The runtime checks the id, origin and paths and
+ * answers a readable refusal, which stays in the form so the operator can
+ * correct it. Escape or Cancel closes it without a write.
  */
 
 function Part({ title, children }: { title: string; children: ReactNode }) {
@@ -52,18 +47,21 @@ function Field({ id, label, hint, children }: { id: string; label: string; hint?
   );
 }
 
-function DestinationForm({
+export function SignedDestinationForm({
   editing,
   profiles,
   onSave,
   onCancel,
 }: {
+  /** The destination being edited, or null to add one. */
   editing: SignedRequestDestination | null;
   profiles: string[];
+  /** Writes the destination; throws with the runtime's words when it is refused. */
   onSave: (input: SignedRequestDestinationInput) => Promise<void>;
   onCancel: () => void;
 }) {
   const ids = useId();
+  const titleId = `${ids}-title`;
   const boundPath = editing ? boundMcpPath(editing) : "";
   const [id, setId] = useState(editing?.id ?? "");
   const [label, setLabel] = useState(editing?.label ?? "");
@@ -115,16 +113,34 @@ function DestinationForm({
     }
   };
 
+  const cancelOnEscape = (event: KeyboardEvent) => {
+    if (event.key !== "Escape" || saving) return;
+    // An open Select's list sits outside the form, so its Escape closes only the list.
+    event.preventDefault();
+    onCancel();
+  };
+
   return (
     <form
       onSubmit={(event) => void submit(event)}
-      className="space-y-4"
-      aria-label={editing ? `Edit ${editing.label}` : "Add a signed connection"}
+      onKeyDown={cancelOnEscape}
+      className="space-y-5"
+      aria-labelledby={titleId}
+      data-signed-form={editing ? "edit" : "add"}
     >
+      <div className="space-y-1">
+        <h3 id={titleId} className="text-base font-semibold text-foreground">
+          {editing ? `Edit ${editing.label}` : "Add a signed connection"}
+        </h3>
+        <p className="max-w-2xl text-sm text-muted-foreground">
+          This installation signs its requests to the service with its own identity. Give the service this
+          installation&rsquo;s key ID and public key first; both are on this tab, under the services.
+        </p>
+      </div>
       {editing ? null : (
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <span>Start from a service Player One knows:</span>
-          <Button type="button" variant="outline" size="sm" className="h-11 px-3 text-xs sm:h-8" onClick={fillMeme}>
+          <Button type="button" variant="outline" size="sm" className={SIGNED_ACTION_BUTTON_CLASS} onClick={fillMeme}>
             Meme
           </Button>
         </div>
@@ -137,6 +153,7 @@ function DestinationForm({
               value={id}
               onChange={(event) => setId(event.target.value)}
               readOnly={Boolean(editing)}
+              autoFocus={!editing}
               placeholder="meme"
               autoComplete="off"
               spellCheck={false}
@@ -147,6 +164,7 @@ function DestinationForm({
               id={`${ids}-label`}
               value={label}
               onChange={(event) => setLabel(event.target.value)}
+              autoFocus={Boolean(editing)}
               placeholder="Meme"
               autoComplete="off"
             />
@@ -226,64 +244,15 @@ function DestinationForm({
           <NoticeText>{error}</NoticeText>
         </Notice>
       ) : null}
-      <DialogFooter className="gap-2 sm:gap-0">
-        <Button type="button" variant="ghost" className={SIGNED_DIALOG_CONTROL_CLASS} onClick={onCancel} disabled={saving}>
+      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        <Button type="button" variant="ghost" size="sm" className={SIGNED_ACTION_BUTTON_CLASS} onClick={onCancel} disabled={saving}>
           Cancel
         </Button>
-        <Button type="submit" className={SIGNED_DIALOG_CONTROL_CLASS} disabled={!ready || saving}>
+        <Button type="submit" size="sm" className={SIGNED_ACTION_BUTTON_CLASS} disabled={!ready || saving}>
           {saving ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
           Save
         </Button>
-      </DialogFooter>
+      </div>
     </form>
-  );
-}
-
-export function SignedDestinationDialog({
-  open,
-  editing,
-  profiles,
-  onOpenChange,
-  onSave,
-}: {
-  open: boolean;
-  /** The destination being edited, or null to add one. */
-  editing: SignedRequestDestination | null;
-  profiles: string[];
-  onOpenChange: (open: boolean) => void;
-  /** Writes the destination; throws with the runtime's words when it is refused. */
-  onSave: (input: SignedRequestDestinationInput) => Promise<void>;
-}) {
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        showCloseButton={false}
-        className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto rounded-lg sm:max-w-lg"
-        data-assist-surface="Admin › MCP › Signed connection"
-      >
-        <DialogHeader className="pr-10 text-left">
-          <DialogTitle>{editing ? `Edit ${editing.label}` : "Add a signed connection"}</DialogTitle>
-          <DialogDescription>
-            This installation signs its requests to the service with its own identity. Give the service this
-            installation&rsquo;s key ID and public key first; both are on this page, under the services.
-          </DialogDescription>
-        </DialogHeader>
-        <DialogClose asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="absolute right-3 top-3 h-11 w-11 text-muted-foreground hover:text-foreground sm:h-8 sm:w-8"
-            aria-label="Close"
-          >
-            <X aria-hidden="true" />
-          </Button>
-        </DialogClose>
-        {/* Mounted afresh on each open, so the form starts from what it edits. */}
-        {open ? (
-          <DestinationForm editing={editing} profiles={profiles} onSave={onSave} onCancel={() => onOpenChange(false)} />
-        ) : null}
-      </DialogContent>
-    </Dialog>
   );
 }

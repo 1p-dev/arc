@@ -291,6 +291,7 @@ export const appRoutes = (
       <Route path="/admin/agent-sharing" element={<Connections />} />
       <Route path="/admin/agent-sharing/:tab" element={<Connections />} />
       <Route path="/admin/mcp" element={<Mcp />} />
+      <Route path="/admin/mcp/:tab" element={<Mcp />} />
       <Route path="/admin/engram" element={<EngramCoordinator />} />
       <Route path="/admin/engram/history" element={<EngramCoordinator />} />
       <Route path="/admin/engram/settings" element={<EngramCoordinator />} />

@@ -144,7 +144,7 @@ async function copied(label: string): Promise<string> {
 
 async function createInDialog() {
   fireEvent.click(screen.getByRole("button", { name: "Create key" }));
-  await screen.findByText(/New key, filled into everything below/);
+  await screen.findByText(/New key, filled into every setup prompt/);
 }
 
 beforeEach(() => {

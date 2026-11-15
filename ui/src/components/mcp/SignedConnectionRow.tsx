@@ -131,6 +131,7 @@ export function SignedConnectionRow({
           disabled={busy}
           onClick={onEdit}
           aria-label={`Edit ${label}`}
+          data-signed-edit
         >
           <Pencil aria-hidden="true" />
           Edit

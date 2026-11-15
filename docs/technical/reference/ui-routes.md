@@ -91,7 +91,7 @@ Generated from commit `28ac56937` by `scripts/docs/generate-ui-routes.py`, which
 | `/admin/agent-sharing` | Admin > Communications > Sharing | none | Everything this installation shares: shared files, public links to a sandboxed agent and chat invites with their links; join requests to answer; the shares it joined; agents paired with other installations (publish, ask from a link, approve with a code, the agents that arrived); and everybody who has talked to your agents from outside. |
 | `/admin/alerts` | Admin > Communications > Alerts | none | What the platform contacts you about, and where it arrives. |
 | `/admin/channels` | Admin > Communications > Messaging | none | Messaging and email connections: connect, test and inspect status. |
-| `/admin/mcp` | Admin > Communications > MCP | none | Connect a coding harness to this installation over MCP in three steps: a key (create one, or paste or reissue an existing one, held in the page's memory only), the harness (Claude Code first; one prompt that has it set itself up, or the lines by hand), and the line that has it watch. What a harness can do, the Player One skill and stdio-only clients sit in closed panels. |
+| `/admin/mcp` | Admin > Communications > MCP | none | The Access tab: the server address and a key (create one, or paste or reissue an existing one, held in the page's memory only) a coding harness connects to this installation with. The other tabs are `/admin/mcp/:tab`. |
 | `/admin/phone-lines` | Admin > Communications > Phone lines | none | Telephone lines connected to this installation, and the calls they carried. |
 | `/admin/webhooks` | Admin > Communications > Webhooks | none | Inbound webhook endpoints that trigger flows and agents. |
 
@@ -125,7 +125,7 @@ The Admin menu, the Admin overview page and the Admin search box are all rendere
 
 ## Routes with no menu row
 
-55 routes. A tab below a page is a route of its own, with its own history entry, so every one of these can be linked, bookmarked and shared. Sorted by route.
+56 routes. A tab below a page is a route of its own, with its own history entry, so every one of these can be linked, bookmarked and shared. Sorted by route.
 
 | Route | How it is reached | Page |
 |---|---|---|
@@ -139,6 +139,7 @@ The Admin menu, the Admin overview page and the Admin search box are all rendere
 | `/admin/engram/history` | A tab on Admin > Memory > Engram. | Past sleep runs and how each ended. |
 | `/admin/engram/settings` | A tab on Admin > Memory > Engram. | Sleep scheduling, health checks, each paused Memory Space with Resume now, and the operator-only recovery controls. |
 | `/admin/images/vision` | A tab on Admin > AI Providers > Image Models. | Vision: the model that describes images agents are sent. |
+| `/admin/mcp/:tab` | A tab on Admin > Communications > MCP. | One MCP tab: `harnesses` (one prompt or the lines by hand to set up a harness, the Player One skill, clients that run only local servers), `watch`, `permissions` or `signed-connections` (the outside services its agents sign in to). Access is the bare route, and an old link's hash (`#signed-connections`, `#mcp-step-key`, `#mcp-step-harness`, `#mcp-step-watch`) lands on its tab. |
 | `/admin/models/effort` | A tab on Admin > AI Providers > Agent Models. | Thinking effort defaults, global and per model. |
 | `/admin/models/routing` | A tab on Admin > AI Providers > Agent Models. | First-match rules sending particular work to particular models. |
 | `/admin/models/simulate` | A tab on Admin > AI Providers > Agent Models. | Try a request without sending it and see which rule and model would take it. |

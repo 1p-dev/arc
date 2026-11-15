@@ -1,10 +1,11 @@
 /**
- * Shoots the MCP page's Signed connections section (gallery-mcp-signed-connections.tsx): the whole page and the
+ * Shoots the MCP page's Signed connections tab (gallery-mcp-signed-connections.tsx): the whole page and the
  * section at a desktop width and at 390 px on a touch device, light and dark, in every state (full, empty, identity
- * unavailable, error, loading, offline); then the add dialog filled for Meme, the edit dialog, the remove question,
+ * unavailable, error, loading, offline); then the add form, opened in the tab and filled for Meme, a row opened in
+ * place to edit, the remove question,
  * a switch turned on, and Try again after a failed read, with what each wrote. It also checks what a screenshot
- * cannot: every control has a name, nothing scrolls sideways, and on a phone every button in the section and its
- * dialogs takes at least a 44 px press. Run vite from `ui/` on a free port, then:
+ * cannot: every control has a name, nothing scrolls sideways, and on a phone every button in the section, its form
+ * and its remove question takes at least a 44 px press. Run vite from `ui/` on a free port, then:
  *
  *   node dev-cards/gallery-mcp-signed-connections.shoot.mjs http://127.0.0.1:3434 /path/to/out
  *
@@ -129,18 +130,20 @@ for (const [size, width, height, touch] of SIZES) {
   const tag = (move) => `${move}-${size}-${theme}`;
 
   {
-    // Add, filled for Meme from its button: the dialog, then Save, which writes exactly Meme.
+    // Add, filled for Meme from its button: the form opens in the tab, then Save, which writes exactly Meme.
     const { tab } = await open(context, `state=empty&theme=${theme}`);
     await tab.locator(SECTION).getByRole("button", { name: /^Add/ }).first().click();
-    const dialog = tab.getByRole("dialog");
-    await dialog.waitFor();
+    const form = tab.getByRole("form", { name: "Add a signed connection" });
+    await form.waitFor();
     await tab.waitForTimeout(300);
+    if ((await tab.getByRole("dialog").count()) > 0) failures.push(`${tag("add")}: the form opened as a dialog`);
+    await growToPage(tab, width);
     await shoot(tab, `${tag("add-blank")}.png`);
-    await dialog.getByRole("button", { name: "Meme" }).click();
+    await form.getByRole("button", { name: "Meme" }).click();
     await tab.waitForTimeout(200);
-    await checks(tab, tag("add-dialog"), touch, '[role="dialog"]');
+    await checks(tab, tag("add-form"), touch, "[data-signed-form]");
     await shoot(tab, `${tag("add-meme")}.png`);
-    await dialog.getByRole("button", { name: "Save" }).click();
+    await form.getByRole("button", { name: "Save" }).click();
     await tab.waitForTimeout(600);
     const wrote = await writes(tab);
     console.log(JSON.stringify({ move: tag("add"), wrote }));
@@ -151,14 +154,17 @@ for (const [size, width, height, touch] of SIZES) {
   }
 
   {
-    // Edit Meme: the ID is fixed and the server's path filled in.
+    // Edit Meme: its row opens in place, the ID fixed and the server's path filled in; Escape closes it.
     const { tab } = await open(context, `state=full&theme=${theme}`);
     await tab.getByRole("button", { name: "Edit Meme" }).click();
-    await tab.getByRole("dialog").waitFor();
+    await tab.getByRole("form", { name: "Edit Meme" }).waitFor();
     await tab.waitForTimeout(300);
+    await checks(tab, tag("edit-form"), touch, "[data-signed-form]");
+    await growToPage(tab, width);
     await shoot(tab, `${tag("edit")}.png`);
     await tab.keyboard.press("Escape");
     await tab.waitForTimeout(300);
+    if ((await tab.getByRole("form").count()) > 0) failures.push(`${tag("edit")}: Escape left the form open`);
 
     // Remove asks first, naming what goes.
     await tab.getByRole("button", { name: "Remove Meme" }).click();

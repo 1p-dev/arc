@@ -152,7 +152,7 @@ function Gallery() {
       <SiteAssistProvider>
         <TooltipProvider>
           <HeaderSearchProvider>
-            <MemoryRouter initialEntries={["/admin/mcp"]}>
+            <MemoryRouter initialEntries={["/admin/mcp/signed-connections"]}>
               <div data-gallery-state={state} className="h-[100dvh] bg-background text-foreground">
                 <Mcp />
               </div>

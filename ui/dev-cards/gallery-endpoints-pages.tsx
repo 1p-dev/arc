@@ -6,9 +6,10 @@
  * endpoints, model keys in every state (spending, idle, history only, expiring, expired, revoked), two seat keys
  * agents made (one live, one ended) and three harness keys.
  *
- * `?page=endpoints|keys|keys-mcp|mcp`, `&state=full|edge|empty|error|old|loading`, `&theme=dark`. `edge` gives
- * Endpoints one endpoint turned off and one with no models. `mcp` is Admin › Communications › MCP (`/admin/mcp`),
- * whose key step lists the same harness keys and whose foot answers `signedRequests.status` with one service. `window.__writes` lists the writes, for the shooter.
+ * `?page=endpoints|keys|keys-mcp|mcp|mcp-harnesses|mcp-watch|mcp-permissions|mcp-signed`,
+ * `&state=full|edge|empty|error|old|loading`, `&theme=dark`. `edge` gives Endpoints one endpoint turned off and one
+ * with no models. `mcp*` is Admin › Communications › MCP and its tabs (`/admin/mcp/<tab>`): Access lists the same
+ * harness keys, and Signed connections answers `signedRequests.status` with one service. `window.__writes` lists the writes, for the shooter.
  * Served by `vite` from `ui/` at `/dev-cards/gallery-endpoints-pages.html`; `gallery-endpoints-pages.shoot.mjs`
  * shoots it on a runner. Every key here is made up. Nothing here ships.
  */
@@ -291,6 +292,10 @@ const ROUTES: Record<string, string> = {
   keys: "/admin/api-keys",
   "keys-mcp": "/admin/api-keys/mcp",
   mcp: "/admin/mcp",
+  "mcp-harnesses": "/admin/mcp/harnesses",
+  "mcp-watch": "/admin/mcp/watch",
+  "mcp-permissions": "/admin/mcp/permissions",
+  "mcp-signed": "/admin/mcp/signed-connections",
 };
 
 function Gallery() {
@@ -307,7 +312,7 @@ function Gallery() {
           <HeaderSearchProvider>
             <MemoryRouter initialEntries={[ROUTES[page] ?? ROUTES.keys]}>
               <div data-gallery-state={state} className="h-[100dvh] bg-background text-foreground">
-                {page === "endpoints" ? <Endpoints /> : page === "mcp" ? <Mcp /> : <ApiKeys />}
+                {page === "endpoints" ? <Endpoints /> : page.startsWith("mcp") ? <Mcp /> : <ApiKeys />}
               </div>
             </MemoryRouter>
           </HeaderSearchProvider>

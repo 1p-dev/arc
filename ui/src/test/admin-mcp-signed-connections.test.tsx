@@ -100,9 +100,10 @@ vi.mock("sonner", () => ({ toast: { error: mocks.toastError, success: vi.fn() } 
 
 import Mcp from "@/pages/Mcp";
 
-function renderPage() {
+/** The MCP page on its Signed connections tab, or at another address into the page. */
+function renderPage(path = `${MCP_PAGE_PATH}/signed-connections`) {
   render(
-    <MemoryRouter initialEntries={[MCP_PAGE_PATH]}>
+    <MemoryRouter initialEntries={[path]}>
       <Mcp />
     </MemoryRouter>,
   );
@@ -117,9 +118,10 @@ function identityValue(label: string): string {
   return document.querySelector(`[data-signed-identity-value="${label}"]`)?.textContent ?? "";
 }
 
-async function openAddDialog() {
+/** Add connection opens the form in the tab, at the top of the list. */
+async function openAddForm() {
   fireEvent.click(await screen.findByRole("button", { name: "Add connection" }));
-  return screen.findByRole("dialog");
+  return screen.findByRole("form", { name: "Add a signed connection" });
 }
 
 /** The state tag a destination's row shows. */
@@ -181,15 +183,15 @@ describe("this installation's identity", () => {
 describe("adding a destination", () => {
   it("fills Meme from its button and saves exactly that, then draws the answer", async () => {
     renderPage();
-    const dialog = await openAddDialog();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Meme" }));
-    expect((within(dialog).getByLabelText("ID") as HTMLInputElement).value).toBe("meme");
-    expect((within(dialog).getByLabelText("Origin") as HTMLInputElement).value).toBe("https://us.meme.1p.dev");
-    expect((within(dialog).getByLabelText("MCP server path") as HTMLInputElement).value).toBe("/owner/mcp");
-    expect(within(dialog).getByRole("switch", { name: "Enabled" }).getAttribute("aria-checked")).toBe("true");
+    const form = await openAddForm();
+    fireEvent.click(within(form).getByRole("button", { name: "Meme" }));
+    expect((within(form).getByLabelText("ID") as HTMLInputElement).value).toBe("meme");
+    expect((within(form).getByLabelText("Origin") as HTMLInputElement).value).toBe("https://us.meme.1p.dev");
+    expect((within(form).getByLabelText("MCP server path") as HTMLInputElement).value).toBe("/owner/mcp");
+    expect(within(form).getByRole("switch", { name: "Enabled" }).getAttribute("aria-checked")).toBe("true");
 
-    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.queryByRole("form")).toBeNull());
     expect(callsTo(SIGNED_REQUESTS_METHODS.set)).toEqual([
       {
         method: "signedRequests.destination.set",
@@ -212,28 +214,55 @@ describe("adding a destination", () => {
 
   it("reads allowed paths separated by commas or lines, and sends no MCP path when none was given", async () => {
     renderPage();
-    const dialog = await openAddDialog();
-    fireEvent.change(within(dialog).getByLabelText("ID"), { target: { value: "partner" } });
-    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Partner" } });
-    fireEvent.change(within(dialog).getByLabelText("Origin"), { target: { value: "https://api.partner.example" } });
-    fireEvent.change(within(dialog).getByLabelText("Allowed paths"), { target: { value: " /a/, /b/\n\n/c/ " } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    const form = await openAddForm();
+    fireEvent.change(within(form).getByLabelText("ID"), { target: { value: "partner" } });
+    fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "Partner" } });
+    fireEvent.change(within(form).getByLabelText("Origin"), { target: { value: "https://api.partner.example" } });
+    fireEvent.change(within(form).getByLabelText("Allowed paths"), { target: { value: " /a/, /b/\n\n/c/ " } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(callsTo(SIGNED_REQUESTS_METHODS.set)).toHaveLength(1));
     const params = callsTo(SIGNED_REQUESTS_METHODS.set)[0].params;
     expect(params.pathPrefixes).toEqual(["/a/", "/b/", "/c/"]);
     expect("mcpPath" in params).toBe(false);
   });
 
-  it("shows the runtime's refusal in the dialog and keeps the form", async () => {
+  it("shows the runtime's refusal in the form and keeps what was typed", async () => {
     state.refuse[SIGNED_REQUESTS_METHODS.set] = "The origin must be an https origin such as https://us.meme.1p.dev, with no path.";
     renderPage();
-    const dialog = await openAddDialog();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Meme" }));
-    fireEvent.change(within(dialog).getByLabelText("Origin"), { target: { value: "http://us.meme.1p.dev/x" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
-    expect((await within(dialog).findByRole("alert")).textContent).toBe(state.refuse[SIGNED_REQUESTS_METHODS.set]);
-    expect((within(dialog).getByLabelText("ID") as HTMLInputElement).value).toBe("meme");
+    const form = await openAddForm();
+    fireEvent.click(within(form).getByRole("button", { name: "Meme" }));
+    fireEvent.change(within(form).getByLabelText("Origin"), { target: { value: "http://us.meme.1p.dev/x" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    expect((await within(form).findByRole("alert")).textContent).toBe(state.refuse[SIGNED_REQUESTS_METHODS.set]);
+    expect((within(form).getByLabelText("ID") as HTMLInputElement).value).toBe("meme");
     expect(document.querySelector("[data-signed-destination]")).toBeNull();
+  });
+});
+
+describe("the add and edit form, in the tab", () => {
+  it("opens over nothing: Add puts the form at the top of the tab, and Cancel closes it with nothing written", async () => {
+    state.destinations = [meme()];
+    renderPage();
+    const form = await openAddForm();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // The header's Add would only repeat the open form.
+    expect(screen.queryByRole("button", { name: "Add connection" })).toBeNull();
+    expect(document.activeElement).toBe(within(form).getByLabelText("ID"));
+    fireEvent.click(within(form).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("form")).toBeNull();
+    expect(callsTo(SIGNED_REQUESTS_METHODS.set)).toEqual([]);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add connection" })));
+  });
+
+  it("closes on Escape, and puts the focus back on the row's Edit", async () => {
+    state.destinations = [meme()];
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit Meme" }));
+    const form = await screen.findByRole("form", { name: "Edit Meme" });
+    expect(document.activeElement).toBe(within(form).getByLabelText("Name"));
+    fireEvent.keyDown(within(form).getByLabelText("Name"), { key: "Escape" });
+    expect(screen.queryByRole("form")).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Edit Meme" })));
   });
 });
 
@@ -278,15 +307,18 @@ describe("a destination's row", () => {
     state.destinations = [meme()];
     renderPage();
     fireEvent.click(await screen.findByRole("button", { name: "Edit Meme" }));
-    const dialog = await screen.findByRole("dialog");
-    expect((within(dialog).getByLabelText("ID") as HTMLInputElement).readOnly).toBe(true);
-    expect((within(dialog).getByLabelText("Allowed paths") as HTMLTextAreaElement).value).toBe("/owner/\n/v1/");
-    const path = within(dialog).getByLabelText("MCP server path") as HTMLInputElement;
+    const form = await screen.findByRole("form", { name: "Edit Meme" });
+    // In place: the form is in the row's own place in the list, not over the page.
+    expect(form.closest('[data-signed-destination="meme"]')).not.toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect((within(form).getByLabelText("ID") as HTMLInputElement).readOnly).toBe(true);
+    expect((within(form).getByLabelText("Allowed paths") as HTMLTextAreaElement).value).toBe("/owner/\n/v1/");
+    const path = within(form).getByLabelText("MCP server path") as HTMLInputElement;
     expect(path.value).toBe("/owner/mcp");
 
     fireEvent.change(path, { target: { value: "" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.queryByRole("form")).toBeNull());
     expect(callsTo(SIGNED_REQUESTS_METHODS.set)[0].params).toMatchObject({ id: "meme", mcpPath: null });
     expect(document.querySelector('[data-signed-destination="meme"] [data-signed-mcp-server]')).toBeNull();
   });
