@@ -296,8 +296,15 @@ function assertAuthoritativeTrashTree(
   if (!group) {
     throw new Error(`trash_chat_tree_runtime_missing:${stage}:${rootKey}`);
   }
-  const submitted = new Map(items.map((item) => [item.key, item]));
   const authoritative = authoritativeTrashSubtree(rootKey, group);
+  // A chat already in the Trash left the live tree when it went there, and the
+  // group leaves it out, so it is neither missing when left out nor extra when
+  // named: its Trash record stays as it is.
+  const submitted = new Map(
+    items
+      .filter((item) => authoritative.has(item.key) || !getTrashItem(CHAT_TRASH_TYPE, item.key))
+      .map((item) => [item.key, item]),
+  );
   // A member nothing knows (see hasNoRowAnywhere) is neither missing from a
   // caller that left it out nor held to a session id it never had. One the
   // caller named a session id for is still checked like any other.

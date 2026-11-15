@@ -186,7 +186,8 @@ function proveGhostChatRow(sessionKey: string): GhostChatRowProof {
   }
   let members: Array<{ key: string; sessionId?: string }>;
   try {
-    members = loadSessionGroup(sessionKey)?.members ?? [];
+    // A linked chat in the Trash still exists, so it still refuses the proof.
+    members = loadSessionGroup(sessionKey, { includeTrashed: true })?.members ?? [];
   } catch {
     return { ok: false, reason: "session_group_probe_failed" };
   }

@@ -20,6 +20,7 @@ import { type SessionRoom, sessionRoomOf } from "../sessions/session-room.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { CHAT_TRASH_TYPE, reconcileChatMissingFromRuntime, trashChatRestore } from "../trash/chat-trash.js";
 import { agentScopeCondition } from "./agent-scope.js";
+import { ACTIVE_SESSION_INDEX_WHERE } from "./live-row.js";
 import { getChatCatalogDb as getDb } from "./store.js";
 
 // ---------------------------------------------------------------------------
@@ -90,14 +91,6 @@ export type SessionIndexRow = {
 export const SESSION_USAGE_SCHEMA_VERSION = 1 as const;
 
 export type ContextProjectionSource = "transcript-path" | "compaction";
-
-const ACTIVE_SESSION_INDEX_WHERE = `session_index.deletedAt IS NULL AND NOT EXISTS (
-  SELECT 1 FROM trash_index
-   WHERE trash_index.entityType = '${CHAT_TRASH_TYPE}'
-     AND trash_index.entityKey = session_index.sessionKey
-     AND trash_index.snapshotVersion = 1
-     AND json_extract(trash_index.snapshotJson, '$.currentSessionId') = session_index.sessionId
-)`;
 
 /** Narrow point-read used by context/tool usage surfaces. These fields stay
  * out of SessionIndexRow so session list payloads do not grow. */
@@ -951,10 +944,14 @@ export function sessionIndexTeamKeys(sessionKeyValues: string[]): string[] {
   }
   const db = getDb();
   const rootOf = db.prepare("SELECT rootKey FROM session_index WHERE sessionKey = ?");
-  const liveRow = db.prepare("SELECT 1 AS present FROM session_index WHERE sessionKey = ? AND deletedAt IS NULL");
+  // Live rows only, as the comment above says: a chat in the Trash keeps its
+  // lineage columns, and a team move used to re-file it with the team.
+  const liveRow = db.prepare(
+    `SELECT 1 AS present FROM session_index WHERE sessionKey = ? AND ${ACTIVE_SESSION_INDEX_WHERE}`,
+  );
   const members = db.prepare(
     `SELECT sessionKey FROM session_index
-      WHERE rootKey = ? AND deletedAt IS NULL
+      WHERE rootKey = ? AND ${ACTIVE_SESSION_INDEX_WHERE}
       ORDER BY depth, sessionKey`,
   );
   const roots = new Set<string>();

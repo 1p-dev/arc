@@ -7,6 +7,7 @@ import {
 } from "../gateway/session-utils.js";
 import { sqlParams } from "../player-one-db/orchestration-store.js";
 import { MAX_LINEAGE_DEPTH } from "../sessions/session-lineage.js";
+import { ACTIVE_SESSION_INDEX_WHERE } from "./live-row.js";
 import { getChatCatalogDb as getDb } from "./store.js";
 
 /**
@@ -66,6 +67,14 @@ export type SessionTeam = {
 };
 
 const TEAM_COLUMNS = `sessionKey, agentId, depth, leadKey, rootKey, title, lastTextAt, messageCount`;
+
+/**
+ * The rows a team lists below a chat: live ones. A chat in the Trash has left
+ * its lead's team, though its lineage columns still name the lead (roll 53: a
+ * harness trashed on its own was still listed under its arc). Restored, it is
+ * back. The chat asked about and the chain above it are read as they are.
+ */
+const LIVE_HELPER = ACTIVE_SESSION_INDEX_WHERE;
 
 type CatalogueRow = {
   key: string;
@@ -216,7 +225,7 @@ export function readSessionTeam(params: {
     db
       .prepare(
         `SELECT ${TEAM_COLUMNS} FROM session_index
-          WHERE rootKey = ? AND leadKey = ? AND deletedAt IS NULL
+          WHERE rootKey = ? AND leadKey = ? AND ${LIVE_HELPER}
             AND ${activity} >= ?
           ORDER BY ${activity} DESC, sessionKey
           LIMIT ?`,
@@ -233,7 +242,7 @@ export function readSessionTeam(params: {
       db
         .prepare(
           `SELECT ${TEAM_COLUMNS} FROM session_index
-            WHERE rootKey = ? AND leadKey = ? AND deletedAt IS NULL
+            WHERE rootKey = ? AND leadKey = ? AND ${LIVE_HELPER}
               AND ${activity} < ?
             ORDER BY ${activity} DESC, sessionKey
             LIMIT ?`,
@@ -246,13 +255,13 @@ export function readSessionTeam(params: {
   const totals = db
     .prepare(
       `SELECT COUNT(*) AS total FROM session_index
-        WHERE rootKey = ? AND leadKey = ? AND deletedAt IS NULL`,
+        WHERE rootKey = ? AND leadKey = ? AND ${LIVE_HELPER}`,
     )
     .get(...sqlParams(rootKey, current.key)) as { total?: number } | undefined;
   const totalHelpers = Math.max(0, Number(totals?.total ?? 0));
 
   const teamDepth = db
-    .prepare(`SELECT MAX(depth) AS depthMax FROM session_index WHERE rootKey = ? AND deletedAt IS NULL`)
+    .prepare(`SELECT MAX(depth) AS depthMax FROM session_index WHERE rootKey = ? AND ${LIVE_HELPER}`)
     .get(...sqlParams(rootKey)) as { depthMax?: number } | undefined;
 
   // One bounded entry read for exactly the rows this answer returns, then the
@@ -286,7 +295,7 @@ export const MAX_TEAM_TREE_LIMIT = 1000;
 
 export type SessionTeamTree = {
   rootKey: string;
-  /** Every non-deleted row under the root, depth first then key. */
+  /** Every live row under the root (none in the Trash), depth first then key. */
   rows: SessionTeamRow[];
   /** True when the limit stopped the read before the team ran out. */
   truncated: boolean;
@@ -368,7 +377,7 @@ function readTeamRange(rootKey: string, limit: number): { rows: CatalogueRow[]; 
     getDb()
       .prepare(
         `SELECT ${TEAM_COLUMNS} FROM session_index
-          WHERE rootKey = ? AND deletedAt IS NULL
+          WHERE rootKey = ? AND ${LIVE_HELPER}
           ORDER BY depth, sessionKey
           LIMIT ?`,
       )

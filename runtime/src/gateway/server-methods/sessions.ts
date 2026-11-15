@@ -909,7 +909,9 @@ function loadPermanentDeleteLinkedChildren(
   sessionKey: string,
   options: { omitAbsentChildren?: boolean } = {},
 ): string[] {
-  const group = loadSessionGroup(sessionKey);
+  // Every child that still exists, the ones in the Trash included: a parent
+  // deleted for good under a trashed child would leave it nothing to restore to.
+  const group = loadSessionGroup(sessionKey, { includeTrashed: true });
   const activeMember = group?.members.find((member) => member.key === group.activeKey);
   const childKeys = activeMember?.childKeys ?? [];
   if (!options.omitAbsentChildren) {
