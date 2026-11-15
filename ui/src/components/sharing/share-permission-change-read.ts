@@ -14,6 +14,14 @@ export type ShareChange =
   | { action: "create"; shareKind: "files"; name: string; documents: SharePick[]; expiresInDays: number | null }
   | { action: "create"; shareKind: "chat"; name: string; expiresInDays: number | null; maxUses: number | null }
   | { action: "create"; shareKind: "agent"; name: string; agentId: string; terms: Array<[string, string]> }
+  | {
+      action: "create";
+      shareKind: "readonly";
+      name: string;
+      includeToolDetails: boolean;
+      operatorLabel: "name" | "operator";
+      expiresInDays: number | null;
+    }
   | { action: "add"; shareName: string; documents: SharePick[] }
   | { action: "invite"; shareName: string; to: { kind: "member" | "paired"; name: string } }
   | { action: "ask"; linkHost: string; agentName: string; from: string | null }
@@ -80,6 +88,16 @@ export function readShareChange(value: unknown): ShareChange | null {
       if (raw.shareKind === "chat") {
         const maxUses = readFinite(raw.maxUses);
         return { action: "create", shareKind: "chat", name: readString(raw.name), expiresInDays: days(raw.expiresInDays), maxUses: maxUses && maxUses > 0 ? maxUses : null };
+      }
+      if (raw.shareKind === "readonly") {
+        return {
+          action: "create",
+          shareKind: "readonly",
+          name: readString(raw.name),
+          includeToolDetails: raw.includeToolDetails === true,
+          operatorLabel: raw.operatorLabel === "operator" ? "operator" : "name",
+          expiresInDays: days(raw.expiresInDays),
+        };
       }
       if (raw.shareKind === "agent") {
         const terms = Object.entries(asRow(raw.terms) ?? {}).map(([key, v]): [string, string] => [key, termValue(v)]);

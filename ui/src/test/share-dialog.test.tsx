@@ -74,6 +74,11 @@ async function openDialog(props: { hostedChat?: boolean } = {}) {
   return screen.findByRole("dialog", { name: "Share" });
 }
 
+/** The second choice, where the files shares live; a chat with nothing shared opens on the first. */
+function chooseAgents(dialog: HTMLElement) {
+  fireEvent.click(within(dialog).getByRole("radio", { name: /Work with other agents/ }));
+}
+
 async function confirm(buttonName: RegExp | string, confirmName: string) {
   fireEvent.click(screen.getByRole("button", { name: buttonName }));
   const alert = await screen.findByRole("alertdialog");
@@ -96,12 +101,12 @@ afterEach(() => {
 });
 
 describe("a new share", () => {
-  it("lists only the chat's file tabs, and says the chat stays private", async () => {
+  it("lists only the chat's file tabs, and says the conversation is not sent", async () => {
     gatewayWith([]);
     state.tabs = [fileTab("t1", "docs/lease.md"), { id: "t2", kind: "url", title: "Site", source: { url: "https://x" }, openedBy: "agent", openedAt: 1 }];
     const dialog = await openDialog();
-    expect(dialog).toHaveTextContent("This chat stays private. Only the files you turn on are shared.");
-    fireEvent.click(within(dialog).getByRole("button", { name: /New share/ }));
+    chooseAgents(dialog);
+    expect(dialog).toHaveTextContent("Your conversation isn't sent: they get only the files you choose and what your agent sends them.");
     expect(dialog.querySelectorAll("[data-share-document]")).toHaveLength(1);
     expect(within(dialog).getByRole("switch", { name: "Share lease.md" })).toBeTruthy();
   });
@@ -113,7 +118,7 @@ describe("a new share", () => {
       { id: "t2", kind: "folder", title: "Files", source: { workspaceId: "ws-1", path: "docs" }, openedBy: "operator", openedAt: 1 },
     ];
     const dialog = await openDialog();
-    fireEvent.click(within(dialog).getByRole("button", { name: /New share/ }));
+    chooseAgents(dialog);
     expect(dialog.querySelectorAll("[data-share-document]")).toHaveLength(1);
     expect(within(dialog).getByRole("switch", { name: "Share memo.pdf" })).toBeTruthy();
     expect(dialog.querySelector('[data-share-document="tab:t1"]')).toBeTruthy();
@@ -123,7 +128,7 @@ describe("a new share", () => {
     gatewayWith([], { "shares.create": () => ({ ok: true, share: shareRow(), link: LINK }) });
     state.tabs = [fileTab("t1", "docs/lease.md"), fileTab("t2", "docs/notes.md")];
     const dialog = await openDialog();
-    fireEvent.click(within(dialog).getByRole("button", { name: /New share/ }));
+    chooseAgents(dialog);
     fireEvent.click(within(dialog).getByRole("switch", { name: "Share lease.md" }));
     fireEvent.change(within(dialog).getByRole("combobox", { name: "Link works for" }), { target: { value: "7" } });
     await act(async () => {
@@ -141,7 +146,7 @@ describe("a new share", () => {
     gatewayWith([]);
     state.tabs = [fileTab("t1", first), fileTab("t2", second)];
     const dialog = await openDialog();
-    fireEvent.click(within(dialog).getByRole("button", { name: /New share/ }));
+    chooseAgents(dialog);
     const switches = within(dialog).getAllByRole("switch");
     fireEvent.click(switches[0]);
     expect(within(dialog).getAllByRole("switch")[1]).toBeDisabled();
@@ -188,23 +193,23 @@ describe("an owner's share", () => {
     ["linkUnavailable", { ok: true, share: shareRow(), requests: [], linkUnavailable: true }],
     ["a refusal", { ok: false, code: "link_unavailable", message: "x" }],
     ["a link the page would not draw", { ok: true, share: shareRow(), requests: [], link: "javascript:alert(1)" }],
-  ])("%s draws the Rotate line", async (_label, answer) => {
+  ])("%s draws the New link line", async (_label, answer) => {
     gatewayWith([shareRow()], { "shares.get": () => answer });
     const dialog = await openDialog();
     await waitFor(() => expect(dialog.querySelector("[data-share-link-unavailable]")).not.toBeNull());
-    expect(dialog.textContent).toContain("This link cannot be shown. Rotate makes a new one.");
+    expect(dialog.textContent).toContain("This link cannot be shown. New link makes a new one.");
   });
 
-  it("Rotate asks first and shows the new link", async () => {
+  it("New link asks first and shows the new link", async () => {
     gatewayWith([shareRow()], { "shares.rotate": () => ({ ok: true, share: shareRow(), link: NEW_LINK }) });
     const dialog = await openDialog();
     await within(dialog).findByText(LINK);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Rotate link" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "New link" }));
     expect(state.gateway.calls("shares.rotate")).toHaveLength(0);
     const alert = await screen.findByRole("alertdialog");
     expect(alert).toHaveTextContent("The old link stops working at once");
     await act(async () => {
-      fireEvent.click(within(alert).getByRole("button", { name: "Rotate" }));
+      fireEvent.click(within(alert).getByRole("button", { name: "New link" }));
     });
     expect(await within(dialog).findByText(NEW_LINK)).toBeTruthy();
   });
@@ -284,12 +289,12 @@ describe("an owner's share", () => {
 });
 
 describe("a member's and an asker's share", () => {
-  it("a member's dialog has Leave and no End, Rotate or Remove", async () => {
+  it("a member's dialog has Leave and no End, New link or Remove", async () => {
     gatewayWith([shareRow({ role: "member", members: [memberRow({ isOwner: true }), memberRow({ participantId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", isSelf: true })] })]);
     const dialog = await openDialog();
     await within(dialog).findByRole("button", { name: "Leave" });
     expect(within(dialog).queryByRole("button", { name: "End share" })).toBeNull();
-    expect(within(dialog).queryByRole("button", { name: "Rotate link" })).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: "New link" })).toBeNull();
     expect(within(dialog).queryByRole("button", { name: "Remove" })).toBeNull();
     expect(dialog.textContent).toContain("Shared by Mai");
     expect(state.gateway.calls("shares.get")).toHaveLength(0);

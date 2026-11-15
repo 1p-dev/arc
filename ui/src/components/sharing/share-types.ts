@@ -94,7 +94,32 @@ export type ShareView = {
   agent?: A2aOpenPublicationRow;
   /** A chat invite's uses and expiry, when the share is one (fold, A16). */
   chat?: A2aChatInviteRow;
+  /** A read-only copy's settings and counters, when the share is one (`kind: "readonly"`). */
+  readonlyCopy?: ReadonlyCopySlot;
 };
+
+/** A read-only copy of a chat: when it was taken, what it holds and how often it was read. Never its link. */
+export type ReadonlyCopySlot = {
+  takenAt: number | null;
+  messages: number;
+  views: number;
+  lastViewedAt: number | null;
+  includeToolDetails: boolean;
+  operatorLabel: "name" | "operator";
+};
+
+export function readReadonlyCopySlot(value: unknown): ReadonlyCopySlot | null {
+  const row = asRow(value);
+  if (!row) return null;
+  return {
+    takenAt: readFinite(row.takenAt),
+    messages: readCount(row.messages),
+    views: readCount(row.views),
+    lastViewedAt: readFinite(row.lastViewedAt),
+    includeToolDetails: readBoolean(row.includeToolDetails),
+    operatorLabel: row.operatorLabel === "operator" ? "operator" : "name",
+  };
+}
 
 export type ShareRequestView = {
   requestId: string;
@@ -179,8 +204,10 @@ export function readShareView(row: Row): ShareView | null {
   };
 }
 
-/** The fold's `agent` and `chat` slots, read by their owner's readers; absent when the share is not one of those kinds. */
-function foldedSlots(row: Row, shareId: string): Pick<ShareView, "agent" | "chat"> {
+/** The kinds' own slots, read by their owner's readers; absent when the share is not one of those kinds. */
+function foldedSlots(row: Row, shareId: string): Pick<ShareView, "agent" | "chat" | "readonlyCopy"> {
+  const readonlyCopy = row.kind === "readonly" ? readReadonlyCopySlot(row.readonlyCopy) : null;
+  if (readonlyCopy) return { readonlyCopy };
   const agent = readAgentShareSlot(row.agent, shareId);
   if (agent) return { agent };
   const chat = readChatShareSlot(row.chat);

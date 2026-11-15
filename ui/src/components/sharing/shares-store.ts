@@ -31,7 +31,13 @@ export type SharesStoreGateway = {
   status?: string;
 };
 
-export type ChatSharesSnapshot = { loaded: boolean; shares: ShareView[]; wake: ShareChatWakeState };
+export type ChatSharesSnapshot = {
+  loaded: boolean;
+  shares: ShareView[];
+  wake: ShareChatWakeState;
+  /** The chat's read-only copies, beside its shares and never among them. */
+  readonlyCopies: ShareView[];
+};
 export type ShareRequestsSnapshot = { loaded: boolean; requests: ShareRequestView[] };
 
 type Entry<S> = {
@@ -43,7 +49,7 @@ type Entry<S> = {
   listeners: Set<() => void>;
 };
 
-const EMPTY_CHAT: ChatSharesSnapshot = { loaded: false, shares: [], wake: EMPTY_WAKE_STATE };
+const EMPTY_CHAT: ChatSharesSnapshot = { loaded: false, shares: [], wake: EMPTY_WAKE_STATE, readonlyCopies: [] };
 const EMPTY_REQUESTS: ShareRequestsSnapshot = { loaded: false, requests: [] };
 
 const chats = new Map<string, Entry<ChatSharesSnapshot>>();
@@ -123,9 +129,9 @@ export async function loadChatShares(gateway: SharesStoreGateway, sessionKey: st
     async () => {
       try {
         const answer = await listShares(gateway, { sessionKey });
-        if (isStale(answer.shares)) return;
-        holdRevs(answer.shares);
-        publish(entry, { loaded: true, shares: answer.shares, wake: answer.wake });
+        if (isStale([...answer.shares, ...answer.readonlyCopies])) return;
+        holdRevs([...answer.shares, ...answer.readonlyCopies]);
+        publish(entry, { loaded: true, shares: answer.shares, wake: answer.wake, readonlyCopies: answer.readonlyCopies });
       } catch {
         // A failed read keeps the copy; the next event or reconnect reads again.
         if (!entry.snapshot.loaded) publish(entry, { ...entry.snapshot, loaded: true });

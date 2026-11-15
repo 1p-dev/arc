@@ -70,7 +70,7 @@ describe("the share wire as the page reads it", () => {
 
   it("a document is keyed by its filename and matched to a tab only by its own copy's place", () => {
     const view = readShareView(shareRow())!;
-    const chat = summariseChatShares({ loaded: true, shares: [view], wake: readWakeState(null) }, SESSION);
+    const chat = summariseChatShares({ loaded: true, shares: [view], wake: readWakeState(null), readonlyCopies: [] }, SESSION);
     expect(chat.documentFor("ws-1", "docs/agreement.md")?.document.filename).toBe("agreement.md");
     expect(chat.documentFor("ws-1", "other/agreement.md")).toBeNull();
     expect(chat.documentFor("ws-2", "docs/agreement.md")).toBeNull();

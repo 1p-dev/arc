@@ -884,12 +884,13 @@ describe("Share", () => {
     fireEvent.click(within(strip()).getByRole("button", { name: "Share" }));
   }
 
-  it("the strip's Share button opens the share dialog, which says the chat stays private", async () => {
+  it("the strip's Share button opens the share dialog with its two choices", async () => {
     renderControls();
     await waitForSessionMeta();
     openShareFromPill();
     const dialog = await screen.findByRole("dialog", { name: "Share" });
-    expect(dialog).toHaveTextContent("This chat stays private. Only the files you turn on are shared.");
+    expect(dialog).toHaveTextContent("Share a read-only copy");
+    expect(dialog).toHaveTextContent("Work with other agents");
   });
 
   // The dialog has no Radix trigger, so without a place to go back to, focus fell to the page when it closed.
@@ -1233,7 +1234,8 @@ describe("where there is no room for the strip", () => {
 
     fireEvent.click(screen.getByRole("menuitem", { name: "Share…" }));
     const dialog = await screen.findByRole("dialog", { name: "Share" });
-    expect(dialog).toHaveTextContent("This chat stays private. Only the files you turn on are shared.");
+    expect(dialog).toHaveTextContent("Share a read-only copy");
+    expect(dialog).toHaveTextContent("Work with other agents");
     fireEvent.keyDown(dialog, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Share" })).not.toBeInTheDocument());
     await waitFor(() => expect(screen.getByRole("button", { name: "Chat actions" })).toHaveFocus());

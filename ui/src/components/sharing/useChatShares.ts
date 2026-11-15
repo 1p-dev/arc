@@ -37,6 +37,8 @@ export type ChatShares = {
   pendingRequests: number;
   /** A share bound to this chat or asked from it is asked or active. */
   active: boolean;
+  /** The chat's read-only copy anyone with its link can read, while it is live; null when there is none. */
+  readonlyCopy: ShareView | null;
 };
 
 const EMPTY_CHAT: ChatSharesSnapshot = readChatShares("");
@@ -105,6 +107,8 @@ export function summariseChatShares(snapshot: ChatSharesSnapshot, sessionKey: st
     },
     pendingRequests,
     active: shares.some(isShareLive),
+    readonlyCopy:
+      snapshot.readonlyCopies.find((copy) => copy.state === "active" && copy.sessionKey === sessionKey) ?? null,
   };
 }
 

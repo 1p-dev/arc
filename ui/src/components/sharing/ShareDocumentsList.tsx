@@ -96,7 +96,11 @@ export function ShareDocumentsList({
   const stagedKeys = new Set(candidates.filter((c) => staged.includes(c.tabId)).map((c) => c.nameKey));
 
   if (documents.length === 0 && candidates.length === 0) {
-    return <p className="py-2 text-xs text-muted-foreground">Open a file in a tab beside the chat to share it.</p>;
+    return (
+      <p className="py-2 text-xs text-muted-foreground">
+        No files yet. Agents can join and work in the chat now; open a file in a tab beside the chat to share it.
+      </p>
+    );
   }
 
   return (
