@@ -1,5 +1,6 @@
 import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
+import type { MemoryConnection } from "../../memory-providers/accounts/connection.js";
 import type { VaultRef } from "../../vault/types.js";
 import type { FoldProject } from "../fold-client.js";
 import type { FoldSpacesSpace } from "../fold-spaces/wire.js";
@@ -41,6 +42,8 @@ export type ManualFoldSourceRecord = {
   backend?: FoldSourceBackend;
   /** A Fold Space's control address. */
   controlUrl?: string;
+  /** Set when the source is a memory connected from a memory account. */
+  memory?: MemoryConnection;
   custom: boolean;
   updatedAt: string;
 };
@@ -383,6 +386,19 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     }
   }
 
+  /** A memory connected from a memory account is changed where it was
+   *  connected (the Accounts and Memories pages), not by an agent's Fold
+   *  Sources call: its key is the account's, and an every-project memory has
+   *  no project link for the agent check below to hold it to. */
+  function requireNotAccountMemory(source: ManualFoldSourceRecord, context: FoldSourcesCallContext): void {
+    if (source.memory && context.requireProjectAccess) {
+      throw new FoldSourcesError(
+        "source_is_account_memory",
+        "This Fold Source is a memory connected from a memory account. The operator changes it on the Memories page.",
+      );
+    }
+  }
+
   async function requireCustomStandaloneSource(source: ManualFoldSourceRecord): Promise<void> {
     await requireStandaloneSource(source);
     if (!source.custom) {
@@ -475,6 +491,7 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     if (existing) {
       // An explicit create is the operation which turns a discovered catalogue
       // identity into a custom source. Resource-owned identities stay locked.
+      requireNotAccountMemory(existing, context);
       await requireStandaloneSource(existing);
       await requireSourceAccess(existing.id, context);
     }
@@ -546,6 +563,7 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     if (!current) {
       throw new FoldSourcesError("source_not_found", "The Fold Source was not found.");
     }
+    requireNotAccountMemory(current, context);
     await requireCustomStandaloneSource(current);
     await requireSourceAccess(id, context);
     const backend = current.backend ?? "fold";
@@ -637,6 +655,7 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     if (!source) {
       throw new FoldSourcesError("source_not_found", "The Fold Source was not found.");
     }
+    requireNotAccountMemory(source, context);
     await requireCustomStandaloneSource(source);
     const projectIds = await requireSourceAccess(id, context);
     if (input.confirm !== id) {

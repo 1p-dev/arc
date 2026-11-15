@@ -150,7 +150,7 @@ describe("method scope resolution", () => {
 
   it.each([
     ["memory_accounts.list", ["operator.read"]],
-    ["memory_accounts.spaces", ["operator.read"]],
+    ["memory_accounts.spaces", ["operator.write"]],
     ["memory_accounts.add", ["operator.write"]],
     ["memory_accounts.set_place", ["operator.write"]],
     ["memory_accounts.remove", ["operator.write"]],

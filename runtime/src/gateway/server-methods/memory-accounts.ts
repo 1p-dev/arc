@@ -5,7 +5,8 @@ import type { GatewayRequestHandlers } from "./types.js";
  * The `memory_accounts.*` runtime methods: the Accounts page's Memory group
  * and the Memories page's connected memories (private-repo/1p/plans/
  * memory-space-providers/sections/03-accounts-billing-and-access.md). `list`
- * and `spaces` read; the rest write. The work is
+ * reads; the rest write, `spaces` among them because it asks the provider with
+ * the account's key. The work is
  * `memory-providers/accounts/`'s; these only carry it.
  */
 

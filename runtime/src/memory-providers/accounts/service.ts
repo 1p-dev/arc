@@ -239,6 +239,18 @@ export async function addMemoryAccount(
     place: canCost ? "when-picked" : "automatic",
     confirmed: !canCost,
   });
+  if (credentialRef && saved.id !== id) {
+    // Another add of the same address got there first: the grant goes with the row that was kept.
+    await linkFoldSourceCredential(accountCredentialPrincipal(saved.id), credentialRef);
+    await revokeFoldSourceCredentialGrant(accountCredentialPrincipal(id), credentialRef).catch(() => {});
+  }
+  const previous = existing?.credentialRef;
+  if (credentialRef && previous && previous.id !== credentialRef.id) {
+    // A new key replaces the old one for the account and for every memory connected from it.
+    await revokeFoldSourceCredentialGrant(accountCredentialPrincipal(saved.id), previous).catch(() => {});
+    const { rekeyAccountMemories } = await import("./memories.js");
+    await rekeyAccountMemories(saved.id, credentialRef);
+  }
   return { account: viewOf(saved, connectedCounts().get(saved.id) ?? 0), spaces };
 }
 

@@ -9,10 +9,16 @@
  */
 
 import { listSources, type ContextSource } from "../../context-sources/service.js";
-import { listFoldSourceProjectLinks, setFoldSourceMemoryConnection } from "../../context-sources/store.js";
+import {
+  findFoldSourceByIdentity,
+  listFoldSourceProjectLinks,
+  setFoldSourceMemoryConnection,
+} from "../../context-sources/store.js";
 import { FoldSourcesError } from "../../knowledge/fold-sources/types.js";
 import type { RouteMemory } from "../../memory-save/types.js";
+import { getProject } from "../../projects/store.js";
 import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
+import type { VaultRef } from "../../vault/types.js";
 import { memoryProvider, providerFor } from "../registry.js";
 import type { MemoryAccountFacts, MemoryProviderId } from "../types.js";
 import { isMemoryConnectionAccess, memoryConnectionOf, type MemoryConnection } from "./connection.js";
@@ -103,34 +109,62 @@ async function linkProjects(sourceId: string, projects: readonly string[]): Prom
 }
 
 /** Connects one of an account's spaces as a memory. Connecting the same space
- *  again updates its connection. */
+ *  again from the same account updates its connection; a space connected here
+ *  some other way is left as it is. */
 export async function connectMemory(input: ConnectMemoryInput): Promise<ConnectedMemoryView> {
   const account = requireStoredMemoryAccount(input.account);
   const projects = cleanProjects(input.projects);
+  requireKnownProjects(projects);
   const connection = cleanConnection(account, input, projects);
   const space = typeof input.space === "string" ? input.space.trim() : "";
   if (!space) {
     throw new FoldSourcesError("memory_space_required", "Name the space to connect.");
   }
+  const existing = findFoldSourceByIdentity(account.url, space);
+  if (existing && memoryConnectionOf(existing.config)?.account !== account.id) {
+    throw new FoldSourcesError(
+      "memory_space_already_connected",
+      "That space is already connected here as a Fold Source of its own. Remove it from its projects' Fold Sources first, or change it there.",
+    );
+  }
   const title = typeof input.title === "string" && input.title.trim() ? input.title.trim() : space;
   const provider = memoryProvider(account.provider);
   const service = await foldSources();
+  // Made with no project link, so nothing searches it until it carries the
+  // connection that says which account it is from and where that is used.
   const created = await service.create(
     {
-      project: projects[0] ?? DEFAULT_PROJECT_ID,
+      project: DEFAULT_PROJECT_ID,
       displayName: title,
       backend: provider.sourceBackend,
       endpointUrl: account.url,
       foldProjectId: space,
       ...(account.controlUrl ? { controlUrl: account.controlUrl } : {}),
       ...(account.credentialRef ? { credentialRef: account.credentialRef } : {}),
-      linkToProject: projects.length > 0,
+      linkToProject: false,
     },
     UI,
   );
-  setFoldSourceMemoryConnection(created.source.id, connection);
-  await linkProjects(created.source.id, projects);
-  return requireConnectedMemory(created.source.id);
+  const sourceId = created.source.id;
+  try {
+    setFoldSourceMemoryConnection(sourceId, connection);
+    await linkProjects(sourceId, projects);
+  } catch (error) {
+    if (!existing) {
+      // A memory half made is taken away whole, so none is left searched without its place.
+      await service.delete({ project: DEFAULT_PROJECT_ID, id: sourceId, confirm: sourceId }, UI).catch(() => {});
+    }
+    throw error;
+  }
+  return requireConnectedMemory(sourceId);
+}
+
+/** Every project named exists, before anything is written. */
+function requireKnownProjects(projects: readonly string[]): void {
+  const missing = projects.filter((projectId) => !getProject(projectId));
+  if (missing.length > 0) {
+    throw new FoldSourcesError("project_not_found", `No project with the id ${missing.join(", ")}.`);
+  }
 }
 
 /** Changes where a connected memory is used and whether agents may update it. */
@@ -143,6 +177,7 @@ export async function updateMemoryConnection(input: {
   const current = requireConnectedMemory(input.source);
   const account = requireStoredMemoryAccount(current.account.id);
   const projects = input.projects === undefined ? current.projectIds : cleanProjects(input.projects);
+  requireKnownProjects(projects);
   const connection = cleanConnection(
     account,
     {
@@ -154,6 +189,18 @@ export async function updateMemoryConnection(input: {
   setFoldSourceMemoryConnection(current.sourceId, connection);
   await linkProjects(current.sourceId, projects);
   return requireConnectedMemory(current.sourceId);
+}
+
+/** Moves every memory connected from an account onto its new key: each source
+ *  links the new vault item and lets go of the old one. */
+export async function rekeyAccountMemories(accountId: string, credentialRef: VaultRef): Promise<void> {
+  const service = await foldSources();
+  for (const memory of listConnectedMemories().filter((entry) => entry.account.id === accountId)) {
+    await service.update(
+      { project: memory.projectIds[0] ?? DEFAULT_PROJECT_ID, id: memory.sourceId, credentialRef },
+      UI,
+    );
+  }
 }
 
 /** Disconnects a memory: its Fold source, its project links and its grant on

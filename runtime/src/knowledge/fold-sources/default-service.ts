@@ -1,3 +1,4 @@
+import { memoryConnectionOf } from "../../memory-providers/accounts/connection.js";
 import {
   createFoldSourcesService,
   type FoldSourcesService,
@@ -26,6 +27,7 @@ function toRecord(source: {
     throw new Error(`manual_fold_source_identity_missing:${source.id}`);
   }
   const credentialRef = optionalFoldSourceCredentialRef(source.config.credentialRef);
+  const memory = memoryConnectionOf(source.config);
   return {
     id: source.id,
     displayName: source.name,
@@ -37,6 +39,7 @@ function toRecord(source: {
     ...(credentialRef ? { credentialRef } : {}),
     ...(source.config.backend === "fold-spaces" ? { backend: "fold-spaces" as const } : {}),
     ...(typeof source.config.controlUrl === "string" ? { controlUrl: source.config.controlUrl } : {}),
+    ...(memory ? { memory } : {}),
     custom: source.isManual === true,
     updatedAt: source.updatedAt,
   };

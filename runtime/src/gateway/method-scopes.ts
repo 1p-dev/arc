@@ -275,7 +275,6 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // Memory accounts and the memories connected from them
     // (private-repo/1p/plans/memory-space-providers/sections/03-accounts-billing-and-access.md).
     "memory_accounts.list",
-    "memory_accounts.spaces",
     "memory_systems.global_access_get",
     // A file under a Memory Space's indexed root, through the jail boundary.
     // New in core rather than moved, so it is classified for what it does: it
@@ -627,6 +626,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "fold_sources.update",
     "fold_sources.delete",
     "memory_accounts.add",
+    // Asks the provider with the account's key, which a paying provider bills.
+    "memory_accounts.spaces",
     "memory_accounts.set_place",
     "memory_accounts.remove",
     "memory_accounts.connect",

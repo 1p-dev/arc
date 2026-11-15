@@ -38,6 +38,12 @@ describe("a memory on an account set to only when you pick it", () => {
     expect([...result.picked]).toEqual(["paid"]);
   });
 
+  it("treats a memory whose account cannot be read as one to pick, so nothing bills by surprise", () => {
+    const result = withoutUnpicked([source("lost", "fold-cloud:gone")], undefined, places);
+    expect(result.kept).toEqual([]);
+    expect(result.waitingForPick).toEqual(["lost"]);
+  });
+
   it("reads no account when no source comes from one", () => {
     const result = withoutUnpicked([source("a"), source("b")], undefined, () => {
       throw new Error("no account should be read");

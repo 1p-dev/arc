@@ -250,7 +250,8 @@ export function withoutUnpicked(
   const picked = new Set<string>();
   for (const source of sources) {
     const account = memoryConnectionOf(source.config)?.account;
-    if (!account || places.get(account) !== "when-picked") {
+    // Fails closed: a memory whose account cannot be read is used only when picked.
+    if (!account || places.get(account) === "automatic") {
       kept.push(source);
     } else if (pinned.has(source.id)) {
       kept.push(source);
