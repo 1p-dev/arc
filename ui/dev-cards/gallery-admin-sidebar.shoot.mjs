@@ -108,7 +108,8 @@ async function shoot(base, out) {
         });
         page.on("pageerror", (error) => note(`uncaught: ${error.message}`));
         await page.goto(`${base}/dev-cards/gallery-admin-sidebar.html?layout=${layout}&theme=${theme}&${query}`);
-        await page.locator('[data-nav-variant="admin"] [data-sidebar-navigation-row]').first().waitFor();
+        // The menu's first link: the wide menu's Return to app row, or the rail's arrow.
+        await page.locator('[data-nav-variant="admin"] a').first().waitFor();
         await page.evaluate(() => document.fonts.ready);
         await sleep(700);
         const menu = page.locator('[data-nav-variant="admin"]');
