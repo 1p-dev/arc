@@ -73,7 +73,7 @@ vi.mock("@/monitors/hooks", () => ({
 
 vi.mock("@/components/chat/hosted-chat-context", () => ({ useHostedChat: () => null }));
 
-import { OperatorIdentityProvider } from "@/contexts/OperatorIdentityContext";
+import { OperatorIdentityProvider, useOperatorTeamChatDisplay } from "@/contexts/OperatorIdentityContext";
 import { TeamChatFold, TeamChatRunsProvider } from "@/components/chat/TeamChatRuns";
 
 const record = (from: string, to: string, direction: "incoming" | "outgoing") => ({
@@ -122,10 +122,25 @@ const CHAT: Row[] = [
   answer("a2", "Here is what we found."),
 ];
 
+/** Stands in for the Chat settings choice (All chats › Display), which calls the same `setMode`. */
+function ModeChoice() {
+  const { setMode } = useOperatorTeamChatDisplay();
+  return (
+    <>
+      {(["show", "compact", "hide"] as const).map((mode) => (
+        <button key={mode} type="button" data-choose={mode} onClick={() => void setMode(mode)}>
+          choose {mode}
+        </button>
+      ))}
+    </>
+  );
+}
+
 function Thread({ rows, sessionKey = "agent:main:main" }: { rows: Row[]; sessionKey?: string }) {
   const Provider = h.MessageContext.Provider;
   return (
     <OperatorIdentityProvider>
+      <ModeChoice />
       <TeamChatRunsProvider sessionKey={sessionKey} agentId="main">
         {rows.map((row) => (
           <Provider key={row.id} value={row}>
@@ -236,6 +251,66 @@ describe("hide", () => {
   });
 });
 
+// A Claude Code session's report to the chat that started it (`manager_respond`,
+// `remote_peer` provenance with an agent author) was drawn in full in Compact
+// and Hide until 2026-11-15: only first-class records counted.
+describe("a coding harness's reports", () => {
+  const report = (id: string, label: string): Row => ({
+    id,
+    role: "user",
+    content: [{ type: "text", text: label }],
+    metadata: {
+      custom: {
+        remotePeer: {
+          author: {
+            kind: "agent",
+            displayName: "agent:claude:acp:922e5e46-c93d-4921-86b3-7cef62769e45",
+            peerId: "mcp:agent:claude:acp:922e5e46-c93d-4921-86b3-7cef62769e45",
+          },
+        },
+      },
+    },
+    label,
+  });
+  const HARNESS_CHAT: Row[] = [
+    operator("u1", "fix the flaky test"),
+    answer("a1", "Starting Claude Code on it."),
+    step("s1"),
+    report("h1", "Step 1 done"),
+    report("h2", "All done, tests green"),
+    answer("a2", "Claude Code fixed it."),
+  ];
+
+  it("fold into one line in compact, named for the chat's agent and the harness", async () => {
+    h.mode = "compact";
+    await act(async () => {
+      renderChat(HARNESS_CHAT);
+    });
+    const line = await screen.findByRole("button", { name: /Show team messages: Mai ↔ Claude Code · e45, 2 messages/ });
+    expect(shown()).toEqual(["u1", "a1", "a2"]);
+    fireEvent.click(line);
+    expect(shown()).toEqual(["u1", "a1", "s1", "h1", "h2", "a2"]);
+  });
+
+  it("leave only the marker in hide, and the operator's words and the agent's answers untouched", async () => {
+    h.mode = "hide";
+    await act(async () => {
+      renderChat(HARNESS_CHAT);
+    });
+    await screen.findByRole("button", { name: /Show 2 messages between agents/ });
+    expect(shown()).toEqual(["u1", "a1", "a2"]);
+  });
+
+  it("draw in full in show", async () => {
+    await act(async () => {
+      renderChat(HARNESS_CHAT);
+    });
+    await settled(undefined);
+    expect(shown()).toEqual(["u1", "a1", "s1", "h1", "h2", "a2"]);
+    expect(document.querySelector("[data-team-chat-run]")).toBeNull();
+  });
+});
+
 describe("where it applies", () => {
   it("never folds a helper's own chat, which is the team conversation itself", async () => {
     h.mode = "hide";
@@ -249,6 +324,30 @@ describe("where it applies", () => {
 });
 
 describe("a change of mode", () => {
+  it("redraws an open chat at once when the operator picks a mode in Chat settings, before the instance answers", async () => {
+    await act(async () => {
+      renderChat();
+    });
+    await settled(undefined);
+    let answer!: (value: unknown) => void;
+    h.request.mockImplementation((method: string) =>
+      method === "contacts.update" ? new Promise((resolve) => (answer = resolve)) : Promise.resolve({ ok: true, payload: {} }),
+    );
+    for (const [mode, rows] of [
+      ["compact", ["u1", "a1", "a2"]],
+      ["hide", ["u1", "a1", "a2"]],
+      ["show", ["u1", "a1", "t1", "t2", "s1", "t3", "a2"]],
+    ] as const) {
+      await act(async () => {
+        fireEvent.click(document.querySelector(`[data-choose="${mode}"]`)!);
+      });
+      expect(shown()).toEqual(rows);
+      if (mode !== "show") expect(document.querySelector(`[data-team-chat-run="${mode}"]`)).not.toBeNull();
+      expect(h.request).toHaveBeenCalledWith("contacts.update", { id: "c-op", teamChatDisplay: mode });
+      await act(async () => answer({ ok: true, payload: {} }));
+    }
+  });
+
   it("redraws an open chat at once when an agent sets the mode: the card's contacts.changed is enough", async () => {
     await act(async () => {
       renderChat();

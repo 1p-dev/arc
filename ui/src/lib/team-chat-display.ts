@@ -18,6 +18,7 @@
  */
 import { isA2AAnnounceStepText, isA2AControlMessage } from "@/components/assistant-ui/thread/a2a-control";
 import { isA2aHostedSessionKey } from "@/lib/a2a-connections";
+import { remoteAuthorPresentation, type UiTeamChatRemoteAuthor } from "@/lib/remoteAuthorPresentation";
 
 export const TEAM_CHAT_DISPLAY_MODES = ["show", "compact", "hide"] as const;
 
@@ -51,19 +52,23 @@ const TEAM_CHAT_TOOL_NAMES = new Set(["teammate", "teammate_send", "agent_chat",
 /**
  * What a thread row is to a run.
  *
- * - `card`: a team-chat card (a row with a first-class team-chat record). It
- *   joins a run and is counted.
+ * - `card`: a message between agents. It joins a run and is counted. Either a
+ *   row with a first-class team-chat record, or an agent that is not one of
+ *   this instance's own saying something into the chat (`remote_peer`
+ *   provenance with an agent author): a coding harness's report to the chat
+ *   that started it (`manager_respond`), a harness on a key, or an agent on a
+ *   connected instance. A person's words (a remote human, a visitor) never are.
  * - `step`: the chat's own agent messaging a teammate and saying nothing else
  *   (only `teammate` calls, and thinking). It joins a run, uncounted: it is the
  *   agent's half of the same exchange.
  * - `quiet`: a row the thread draws as nothing (a bare `NO_REPLY`, the old
- *   ping-pong nudge). It sits inside a run without ending it, and never starts
- *   one.
+ *   ping-pong nudge, a connected instance's notice). It sits inside a run
+ *   without ending it, and never starts one.
  * - `other`: anything else the operator sees. It ends the run.
  *
- * Only first-class records count as cards. A row carrying only the older
- * `interSession` provenance is left alone: that path also carries task
- * completions, restarts and other marker cards that are not a conversation.
+ * A row carrying only the older `interSession` provenance is left alone: that
+ * path also carries task completions, restarts and other marker cards that are
+ * not a conversation.
  */
 export type TeamChatRowKind = "card" | "step" | "quiet" | "other";
 
@@ -76,6 +81,9 @@ export type TeamChatRowInput = {
 };
 
 type RecordLike = { fromAgentId?: unknown; toAgentId?: unknown };
+
+/** What the thread knows about a row: its kind, the local agents in it, and the names of any other agents. */
+export type TeamChatRowClass = { kind: TeamChatRowKind; agentIds: string[]; names?: string[] };
 
 function textOf(content: unknown): string {
   if (typeof content === "string") return content;
@@ -105,7 +113,7 @@ function isTeammateStep(content: unknown): boolean {
   return calls > 0;
 }
 
-export function classifyTeamChatRow(row: TeamChatRowInput): { kind: TeamChatRowKind; agentIds: string[] } {
+export function classifyTeamChatRow(row: TeamChatRowInput): TeamChatRowClass {
   const custom = row.metadata?.custom;
   const record = custom?.teamChat as RecordLike | undefined;
   if (record && typeof record === "object") {
@@ -114,6 +122,15 @@ export function classifyTeamChatRow(row: TeamChatRowInput): { kind: TeamChatRowK
     );
     return { kind: "card", agentIds };
   }
+  // The same order the thread draws a user row in (`UserMessage.tsx`): a
+  // record first, then a speaker from outside this instance's own agents. The
+  // author block is the runtime's word on who spoke, never the text.
+  const remotePeer = row.role === "user" ? (custom?.remotePeer as { author?: UiTeamChatRemoteAuthor } | undefined) : undefined;
+  const author = remotePeer?.author;
+  if (author?.kind === "agent") {
+    return { kind: "card", agentIds: [], names: [remoteAuthorPresentation(author).displayName] };
+  }
+  if (author?.kind === "notice") return { kind: "quiet", agentIds: [] };
   if (row.role === "assistant") {
     if (isA2AControlMessage(row.content)) return { kind: "quiet", agentIds: [] };
     // A step still running is the agent visibly at work: it stays in view
@@ -137,6 +154,8 @@ export type TeamChatRun = {
   count: number;
   /** The agents taking part, the chat's own agent first. */
   agentIds: string[];
+  /** The names of the agents taking part that are not this instance's own (a coding harness, a connected instance's agent). */
+  names: string[];
 };
 
 /**
@@ -148,7 +167,7 @@ export function buildTeamChatRuns(
   ownAgentId?: string | null,
 ): Map<string, TeamChatRun> {
   const byRow = new Map<string, TeamChatRun>();
-  let open: { members: string[]; count: number; agents: string[] } | null = null;
+  let open: { members: string[]; count: number; agents: string[]; names: string[] } | null = null;
   const close = () => {
     if (open && open.count > 0) {
       const agents = [...new Set(open.agents)];
@@ -161,13 +180,14 @@ export function buildTeamChatRuns(
         memberIds: open.members,
         count: open.count,
         agentIds: ordered,
+        names: [...new Set(open.names)],
       };
       for (const id of open.members) byRow.set(id, run);
     }
     open = null;
   };
   for (const row of rows) {
-    const { kind, agentIds } = classifyTeamChatRow(row);
+    const { kind, agentIds, names } = classifyTeamChatRow(row);
     if (kind === "other") {
       close();
       continue;
@@ -176,11 +196,16 @@ export function buildTeamChatRuns(
       open?.members.push(row.id);
       continue;
     }
-    open ??= { members: [], count: 0, agents: [] };
+    open ??= { members: [], count: 0, agents: [], names: [] };
     open.members.push(row.id);
     if (kind === "card") {
       open.count += 1;
       open.agents.push(...agentIds);
+      if (names?.length) {
+        // An outside agent speaks to the chat's own agent.
+        open.names.push(...names);
+        if (ownAgentId) open.agents.push(ownAgentId);
+      }
     } else if (ownAgentId) {
       open.agents.push(ownAgentId);
     }

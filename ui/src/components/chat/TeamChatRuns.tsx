@@ -111,11 +111,12 @@ function useRunNames(run: TeamChatRun): string[] {
   const agents = useAgentList();
   return useMemo(() => {
     const byId = new Map(agents.map((agent) => [agent.id, agent]));
-    return run.agentIds.map((id) => {
+    const own = run.agentIds.map((id) => {
       const agent = byId.get(id);
       return agent?.name ?? id;
     });
-  }, [agents, run.agentIds]);
+    return [...own, ...run.names];
+  }, [agents, run.agentIds, run.names]);
 }
 
 function messagesLabel(count: number): string {
