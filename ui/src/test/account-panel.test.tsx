@@ -206,10 +206,14 @@ describe("opening it from the card", () => {
 });
 
 describe("closing it", () => {
-  it("closes on Escape and gives focus back to the card", async () => {
+  it("closes on Escape, keeps that Escape from the page's own listeners, and gives focus back to the card", async () => {
     const { card } = renderCard();
     const panel = await openPanel(card);
+    const page = vi.fn();
+    document.addEventListener("keydown", page);
     fireEvent.keyDown(panel, { key: "Escape" });
+    document.removeEventListener("keydown", page);
+    expect(page).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(card));
     expect(card).toHaveAttribute("aria-expanded", "false");

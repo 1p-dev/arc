@@ -27,6 +27,14 @@ const PHONE_LEFT: CSSProperties = { paddingLeft: "env(safe-area-inset-left, 0px)
 const PHONE_TOP: CSSProperties = { paddingTop: "calc(env(safe-area-inset-top, 0px) + 16px)" };
 const PHONE_BOTTOM: CSSProperties = { paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 16px)" };
 
+/**
+ * The panel's Escape is its own. Radix hands it over in the document's capture phase, before anything else sees it,
+ * and the panel closes as usual; stopping it there keeps it from the document's own keydown listeners after it. One
+ * of those is the floating sidebar's (useSidebarPeek), which put the sidebar away under the panel while tabs were
+ * open. With the panel closed, the next Escape reaches them as before.
+ */
+const keepEscapeHere = (event: KeyboardEvent) => event.stopPropagation();
+
 export interface AccountPanelProps {
   /** The phone's drawer: a full-height sheet. Otherwise the desktop's panel beside the sidebar. */
   drawer: boolean;
@@ -73,6 +81,7 @@ export function AccountPanel({
     <SheetContent
       side={drawer ? "left" : null}
       showCloseButton={false}
+      onEscapeKeyDown={keepEscapeHere}
       data-account-panel
       data-presentation={drawer ? "phone" : "desktop"}
       overlayClassName={drawer ? OVERLAY_PHONE : OVERLAY_DESKTOP}

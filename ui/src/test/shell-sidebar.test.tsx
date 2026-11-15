@@ -497,6 +497,32 @@ describe("the one icon and the aside", () => {
       expect(await screen.findByRole("dialog", { name: "Your account" })).toBeInTheDocument();
     });
 
+    it("keeps the floating sidebar open while tabs are open when Escape closes the account panel; the next Escape puts it away", async () => {
+      render(<Harness />);
+      fireEvent.click(screen.getByRole("button", { name: "preview on" }));
+      fireEvent.click(screen.getByRole("button", { name: "wide preview" }));
+      fireEvent.click(screen.getByRole("button", { name: "Show sidebar" }));
+      expect(state()).toContain("|override|peek");
+      // The press holds the float (it never pins while tabs are open), and the click opens the panel.
+      const card = screen.getByRole("button", { name: /Ada Example/ });
+      fireEvent.pointerDown(card, { button: 0, ctrlKey: false, pointerType: "mouse" });
+      fireEvent.click(card);
+      const panel = await screen.findByRole("dialog", { name: "Your account" });
+      expect(panel.contains(document.activeElement)).toBe(true);
+
+      fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(state()).toContain("|override|peek");
+      expect(aside()).toHaveAttribute("data-sidebar-state", "peek");
+      await waitFor(() => expect(document.activeElement).toBe(card));
+
+      // With the panel closed, Escape is the floating sidebar's again: it goes, and the focus is back on its icon.
+      fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+      expect(state()).toContain("|override|rest");
+      expect(aside()).toHaveAttribute("data-sidebar-state", "hidden");
+      expect(document.activeElement).toBe(document.querySelector("[data-sidebar-toggle]"));
+    });
+
     it("pins it on a right-click inside it", () => {
       peek();
       fireEvent.contextMenu(screen.getByRole("link", { name: "Dashboard" }));
