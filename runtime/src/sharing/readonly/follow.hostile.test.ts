@@ -25,6 +25,8 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createA2aTestEnvironment, type A2aTestEnvironment } from "../../a2a/a2a.test-helpers.js";
 import { resetA2aPeerRateLimitsForTests } from "../../a2a/http/peer-rate-limit.js";
+import { db } from "../../a2a/store/rows.js";
+import { runPlayerOneDbWrite } from "../../player-one-db/database.js";
 import { createSharesHandlers, type shareAuthorityForConnection } from "../rpc.js";
 import { SHARES_RPC_METHODS, type ShareAuthority } from "../types.js";
 import { createReadonlyShare, refreshLiveReadonlyCopy, rotateReadonlyShare, updateReadonlyShare } from "./arm.js";
@@ -85,6 +87,7 @@ beforeEach(async () => {
     Buffer.concat([Buffer.from("%PDF-1.4\n%"), Buffer.from([0xe2, 0xe3, 0xcf, 0xd3, 0x00, 0x0a])]),
   );
   fs.writeFileSync(path.join(workspace, "docs", "plain.pdf"), ASCII_PDF);
+  fs.writeFileSync(path.join(workspace, "docs", "keyed.pdf"), `%PDF-1.4\nBT (key ${LATER_SECRET}) Tj ET\n%%EOF\n`);
   fs.writeFileSync(path.join(workspace, "docs", "header.txt"), "%PDF-1.4 is how a PDF starts, this is a note");
   messages = [];
   secrets = [];
@@ -299,6 +302,16 @@ describe("A Copy keeps its snapshot until Update copy", () => {
     expect(body).toContain("Operator with Mai");
     expect(previewOf(body, "plan.md")).toMatch(/\/p\//);
   });
+
+  it("says a change waits on a copy made before what it was taken with was kept", async () => {
+    const copy = await made();
+    await runPlayerOneDbWrite(() =>
+      db().prepare("UPDATE share_readonly_copies SET taken_json = NULL WHERE local_id = ?").run(copy.id),
+    );
+    const changed = await updateReadonlyShare(PERSON, { shareId: copy.id, includeToolDetails: true }, tick(), deps);
+    expect(changed).toMatchObject({ ok: true, view: { readonlyCopy: { pendingUpdate: true } } });
+    expect(getReadonlyCopy(copy.id)?.taken).toMatchObject({ includeToolDetails: false });
+  });
 });
 
 describe("Include files", () => {
@@ -350,6 +363,16 @@ describe("Include files", () => {
     expect(await raw.text()).toBe(ASCII_PDF);
     // The bytes rule stands: a note that starts like a PDF under another name is text.
     expect(await page(previewOf(body, "header.txt"))).toContain("<pre><code>%PDF-1.4 is how a PDF starts");
+  });
+
+  it("still masks an all-ASCII PDF, as it masks all text", async () => {
+    secrets = [LATER_SECRET]; // secret-scan-ok: the made-up value above, stored
+    const copy = await made({ includeFiles: true, files: [{ workspaceId: "ws-1", path: "docs/keyed.pdf" }] });
+    const pdf = previewOf(await page(copy.path), "keyed.pdf");
+    expect(await page(pdf)).toContain("This file cannot be shown here. Download it to open it.");
+    const raw = await (await get(bytesOf(pdf))).text();
+    expect(raw).toContain("BT (key [masked]) Tj ET");
+    expect(raw).not.toContain(LATER_SECRET);
   });
 
   it("only offers what the files share's admission lets through", async () => {

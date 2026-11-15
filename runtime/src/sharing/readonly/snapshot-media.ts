@@ -169,24 +169,26 @@ function inlineBytes(data: string): Bytes {
   return bytes.length > 0 ? { ok: true, bytes } : { ok: false, left: "missing" };
 }
 
+type Settled = { bytes: Buffer; mimeType: string };
+
+/** Text is masked whole or not copied: a mask cut short would publish the rest. */
+function maskedText(bytes: Buffer, mask: (text: string) => string, mimeType: string): Settled | null {
+  return bytes.length > TEXT_MASK_MAX_BYTES ? null : { bytes: Buffer.from(mask(bytes.toString("utf8")), "utf8"), mimeType };
+}
+
 /** What a file is to the page, from its bytes: an image to show, a PDF or other download, or text (masked). */
-function settle(
-  bytes: Buffer,
-  names: readonly string[],
-  mask: (text: string) => string,
-): { bytes: Buffer; mimeType: string } | null {
+function settle(bytes: Buffer, names: readonly string[], mask: (text: string) => string): Settled | null {
   const image = sniffImageType(bytes);
   if (image) {
     return { bytes, mimeType: image };
   }
   if (isPdf(bytes, names)) {
-    return { bytes, mimeType: "application/pdf" };
+    // A download, never shown as its source. One whose bytes read as text is masked as all text
+    // is, so a stored secret in an uncompressed PDF is hidden as it was when it was taken as text.
+    return looksLikeText(bytes) ? maskedText(bytes, mask, "application/pdf") : { bytes, mimeType: "application/pdf" };
   }
   if (looksLikeText(bytes)) {
-    // Text is masked whole or not copied: a mask cut short would publish the rest.
-    return bytes.length > TEXT_MASK_MAX_BYTES
-      ? null
-      : { bytes: Buffer.from(mask(bytes.toString("utf8")), "utf8"), mimeType: "text/plain" };
+    return maskedText(bytes, mask, "text/plain");
   }
   return { bytes, mimeType: "application/octet-stream" };
 }

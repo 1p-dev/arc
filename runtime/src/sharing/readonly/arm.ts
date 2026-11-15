@@ -297,6 +297,10 @@ async function updateLocked(
       snapshotAt: taken.taken.takenAt,
       snapshotMessages: taken.taken.messages,
     };
+  } else if (copy.taken === null) {
+    // A copy from before `taken` was kept was taken with the row's settings as they stand:
+    // recorded now, so the change made here shows as waiting for Update copy.
+    snapshot = { taken: readonlyContentOf(copy) };
   }
   if (settings.access !== copy.access) {
     // A change of who may open it ends every signed-in reader's way in.
