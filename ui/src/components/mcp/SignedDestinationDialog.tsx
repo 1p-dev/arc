@@ -36,7 +36,7 @@ import { SIGNED_DIALOG_CONTROL_CLASS } from "./signed-connection-classes";
 function Part({ title, children }: { title: string; children: ReactNode }) {
   return (
     <fieldset className="space-y-3">
-      <legend className="mb-3 text-sm font-semibold text-foreground">{title}</legend>
+      <legend className="text-sm font-semibold text-foreground">{title}</legend>
       {children}
     </fieldset>
   );
@@ -44,7 +44,7 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
 
 function Field({ id, label, hint, children }: { id: string; label: string; hint?: string; children: ReactNode }) {
   return (
-    <div className="grid gap-1.5">
+    <div className="grid content-start gap-1.5">
       <Label htmlFor={id}>{label}</Label>
       {children}
       {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
@@ -122,7 +122,7 @@ function DestinationForm({
       aria-label={editing ? `Edit ${editing.label}` : "Add a signed connection"}
     >
       {editing ? null : (
-        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <span>Start from a service Player One knows:</span>
           <Button type="button" variant="outline" size="sm" className="h-11 px-3 text-xs sm:h-8" onClick={fillMeme}>
             Meme
@@ -210,7 +210,10 @@ function DestinationForm({
         </Field>
       </Part>
       <div className="flex items-start gap-3">
-        <Switch id={`${ids}-enabled`} checked={enabled} onCheckedChange={setEnabled} className="mt-0.5" />
+        {/* The wrapping label is the switch's press: 44px tall on a phone. */}
+        <label className="-mt-2.5 flex h-11 shrink-0 cursor-pointer items-center sm:mt-0.5 sm:h-auto" data-signed-switch-target>
+          <Switch id={`${ids}-enabled`} checked={enabled} onCheckedChange={setEnabled} />
+        </label>
         <div className="space-y-0.5">
           <Label htmlFor={`${ids}-enabled`} className="cursor-pointer text-sm font-medium">
             Enabled

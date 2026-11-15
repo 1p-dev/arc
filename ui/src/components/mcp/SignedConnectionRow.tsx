@@ -17,6 +17,10 @@ import { SIGNED_ACTION_BUTTON_CLASS } from "./signed-connection-classes";
 
 type ConnectionState = "signing" | "off" | "not-signing";
 
+// An opaque tint of the muted text over the card, so a chip reads in dark too, where --muted is one step from the card.
+const PATH_CHIP_CLASS =
+  "rounded-md bg-[color-mix(in_srgb,hsl(var(--muted-foreground))_14%,hsl(var(--card)))] px-1.5 py-0.5 font-mono text-xs text-foreground";
+
 const STATE_PRESENTATION: Record<ConnectionState, { label: string; title: string; className: string }> = {
   signing: {
     label: "Signing",
@@ -90,7 +94,7 @@ export function SignedConnectionRow({
           <dt className="text-muted-foreground">Signed paths</dt>
           <dd className="flex min-w-0 flex-wrap gap-1">
             {pathPrefixes.map((prefix) => (
-              <code key={prefix} className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground">
+              <code key={prefix} className={PATH_CHIP_CLASS}>
                 {prefix}
               </code>
             ))}
