@@ -117,11 +117,15 @@ describe("the save route", () => {
       { agentId: AGENT },
       {
         spaces: [both],
-        policies: new Map([["both", policy({ projectLinked: true, projectWrite: true, global: true, globalWrite: true })]]),
+        policies: new Map([
+          ["both", policy({ projectLinked: true, projectWrite: true, global: true, globalWrite: true })],
+        ]),
         systemOf: () => INSTANCE,
       },
     );
-    expect(route.locations[0]?.when).toBe("This project's memory: what holds for this project. Every project reads this");
+    expect(route.locations[0]?.when).toBe(
+      "This project's memory: what holds for this project. Every project reads this",
+    );
     expect(writeScopeLabel(route.locations[0]!.via)).toBe("current project, global");
   });
 
