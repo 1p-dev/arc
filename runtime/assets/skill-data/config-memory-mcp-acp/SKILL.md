@@ -1,6 +1,6 @@
 ---
 name: config-memory-mcp-acp
-description: "Writing to `memory.*`, `mcp.*`, `acp.*` -- global memory backend (builtin vs QMD), MCP server definitions consumed by embedded Pi and runtime adapters, and ACP runtime (dispatch, backend, allowedAgents, stream projection). Read before switching memory engines, before adding an MCP server, or before tuning ACP behaviour."
+description: "Writing to `memory.*`, `mcp.*`, `acp.*` -- the memory plugin's citations mode, MCP server definitions consumed by embedded Pi and runtime adapters, and ACP runtime (dispatch, backend, allowedAgents, stream projection). Read before adding an MCP server or tuning ACP behaviour."
 parent: config-safety
 metadata:
   player-one:
@@ -10,39 +10,13 @@ disable-model-invocation: true
 
 # `memory.*`, `mcp.*`, `acp.*`
 
-## `memory.*` -- global memory backend
+## `memory.*` -- the memory plugin's citations
 
 ```
-memory.backend                            -- "builtin" (default) | "qmd"
 memory.citations                          -- "auto" (default) | "on" | "off"
-memory.qmd.command                        -- qmd binary path (default: PATH resolution)
-memory.qmd.mcporter.enabled
-memory.qmd.mcporter.serverName            -- default "qmd"
-memory.qmd.mcporter.startDaemon (default true)
-memory.qmd.searchMode                     -- "query" | "search" | "vsearch"
-memory.qmd.includeDefaultMemory (default true)
-memory.qmd.paths                          -- array of {path, name?, pattern?} for additional indexed roots
-memory.qmd.sessions.enabled               -- experimental, default false
-memory.qmd.sessions.exportDir
-memory.qmd.sessions.retentionDays
-memory.qmd.update.interval                -- duration string, default "5m"
-memory.qmd.update.debounceMs              -- default 15000
-memory.qmd.update.onBoot (default true)
-memory.qmd.update.waitForBootSync (default false)
-memory.qmd.update.embedInterval           -- default "60m"; 0 disables
-memory.qmd.update.commandTimeoutMs (default 30000)
-memory.qmd.update.updateTimeoutMs (default 120000)
-memory.qmd.update.embedTimeoutMs (default 120000)
-memory.qmd.limits.maxResults (default 6)
-memory.qmd.limits.maxSnippetChars (default 700)
-memory.qmd.limits.maxInjectedChars
-memory.qmd.limits.timeoutMs (default 4000)
-memory.qmd.scope                          -- session.sendPolicy-style rules
 ```
 
-Stay on `"builtin"` unless the operator has deployed QMD on this host.
-
-`memory.qmd.paths` entries must have absolute `path` (or `~/`-relative); `pattern` defaults to `**/*.md`; `name` provides a stable collection name decoupled from filesystem location.
+`memory.citations` is all that is left: it tells a memory plugin's prompt section whether to cite file paths. `memory.backend` and `memory.qmd` went with the per-agent memory index on 15 November 2026; a stored config that still holds them loads, and the boot removes them. Never write them. Player One's memory is the Memory Spaces and Engram, not a backend chosen here.
 
 ## `mcp.*` -- MCP server definitions
 
@@ -89,22 +63,6 @@ If `acp.backend` doesn't match a known backend (typically `"acpx"`), all ACP run
 
 ## Common writes
 
-### Switch memory to QMD
-
-```
-site_admin({
-  action: "update_config",
-  section: "memory",
-  updates: {
-    backend: "qmd",
-    qmd: {
-      command: "/usr/local/bin/qmd",
-      update: { interval: "5m" }
-    }
-  }
-})
-```
-
 ### Add an MCP server
 
 ```
@@ -138,11 +96,9 @@ site_admin({
 
 ## Restart impact
 
-Memory backend switch is a hard restart -- in-memory indexes are rebuilt. MCP server additions are typically hot. ACP toggle restarts the ACP supervisor.
+MCP server additions are typically hot. ACP toggle restarts the ACP supervisor.
 
 ## Failure modes
 
-- **`memory.qmd.paths` with relative paths.** Path resolution becomes ambiguous. Use absolute or `~/`-relative.
-- **QMD enabled without the binary on PATH.** Memory operations fail at run time; the runtime still starts. Verify `qmd --version` works first.
 - **`acp.backend` typo.** All ACP turns fail. Default to `acpx` and confirm registration.
 - **MCP server with wrong transport shape.** Adapter rejects; the server doesn't load. Other servers still work.

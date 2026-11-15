@@ -317,7 +317,6 @@ Setting things up is normally done by asking the assistant rather than by callin
 
 | Method | Scope | Role | Registered by | Description |
 |---|---|---|---|---|
-| `doctor.memory.status` | `operator.read` |  | `gateway/server-methods/doctor.ts` |  |
 
 ## `embedding`
 
@@ -621,8 +620,6 @@ Live updates come as the `instance.overview.changed` event, which carries the sa
 
 | Method | Scope | Role | Registered by | Description |
 |---|---|---|---|---|
-| `memory.embedding.indexes` | `operator.read` |  | `gateway/server-methods/memory-embedding.ts` |  |
-| `memory.embedding.rebuild` | `operator.admin` |  | `gateway/server-methods/memory-embedding.ts` |  |
 
 ## `memory_systems`
 

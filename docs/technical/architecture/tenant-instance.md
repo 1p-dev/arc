@@ -76,7 +76,7 @@ The runtime reports ready only when its boot is done. `/health`, which the image
 | Class | What | If it is lost |
 |---|---|---|
 | Tenant data | The config file, every `.db` under the state directory, `agents/`, `credentials/`, the vault and its key ring, `identity/`, `workspaces/`, `custom-skills/` | Gone. Nothing recreates it, and the vault database cannot be opened without its key ring. |
-| Derived, rebuilt in place | The search indexer database, the Fold index and its vector store, the per-agent `qmd` index | Rebuilt by reindexing. The cost is time. |
+| Derived, rebuilt in place | The search indexer database, the Fold index and its vector store | Rebuilt by reindexing. The cost is time. The retired per-agent memory index files under `<state>/memory/` stay on disk, read by nothing. |
 | Written afresh at every boot | `skills/`, `skill-data/` and `skills-<role>/` under the config home | Restored from the shipped assets at the next start. Edits made there do not survive, which is why agent-written skills live in `custom-skills/`. |
 | Cache | The package-manager caches under `tools/`, browser caches inside a managed profile | Refetched on next use. |
 | Retention-managed | `config-backups/`, rotated logs, `.trash/` | Already superseded or already deleted. Keep the newest few backups regardless of age. A database's copies before a migration (`<database>.pre-v<N>-<time>`) are rotated by the store that took them, three each, and are best left to it: the first copy for a schema is the one that holds the database as the older build left it ([Copies before a schema migration](../subsystems/backup-restore.md#copies-before-a-schema-migration)). |

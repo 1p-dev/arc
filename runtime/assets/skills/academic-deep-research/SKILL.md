@@ -30,7 +30,7 @@ Use `/research` or trigger this skill when:
 | `web_search` | Broad context gathering | `count=20` for comprehensive coverage |
 | `web_fetch` | Deep extraction from specific sources | Use for detailed page analysis |
 | `teammate` | Parallel research tracks | Start separate researcher chats and receive explicit results |
-| `memory_search` / `memory_get` | Cross-reference prior knowledge | Check MEMORY.md for related context |
+| `context_search` | Cross-reference prior knowledge | Search the Memory Spaces and past chats for related context |
 
 ## Core Structure (Three Stop Points)
 
@@ -443,8 +443,8 @@ When all researcher chats explicitly return their results, integrate their findi
 Before starting research, check for relevant prior knowledge:
 
 ```
-→ memory_search(query="previous research on [topic]")
-→ memory_get(path="memory/YYYY-MM-DD.md") [if relevant date found]
+→ context_search(query="previous research on [topic]")
+→ read the hit it names, if one is relevant
 ```
 
 Use prior findings to:

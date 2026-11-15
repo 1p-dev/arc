@@ -1,6 +1,6 @@
 ---
 name: config-agents
-description: "Writing to `agents.*` -- `agents.defaults`, `agents.default` (id of fallback agent), `agents.list[]`. Covers identity, workspace, memorySearch, compaction, sandbox (Docker), runtime mode (embedded, ACP or an imported a2a agent), heartbeat, per-agent tool overrides. NOTE: model selection has MOVED to the Model Router -- the `model` keys here are migrated and unread; use the `routing` tool / config-routing. Read before `agent_create` or editing any per-agent override."
+description: "Writing to `agents.*` -- `agents.defaults`, `agents.default` (id of fallback agent), `agents.list[]`. Covers identity, workspace, compaction, sandbox (Docker), runtime mode (embedded, ACP or an imported a2a agent), heartbeat, per-agent tool overrides. NOTE: model selection has MOVED to the Model Router -- the `model` keys here are migrated and unread; use the `routing` tool / config-routing. Read before `agent_create` or editing any per-agent override."
 parent: config-safety
 metadata:
   player-one:
@@ -83,38 +83,9 @@ agents.defaults.envelopeTimestamp  -- "on" | "off"
 agents.defaults.envelopeElapsed    -- "on" | "off"
 ```
 
-### Memory search
+### Memory search (retired)
 
-Deep object. Key fields:
-
-```
-memorySearch.enabled                          (bool)
-memorySearch.sources                          -- "memory" | "sessions" array
-memorySearch.extraPaths                       -- string array
-memorySearch.multimodal.enabled               -- requires Gemini embedding-2
-memorySearch.multimodal.modalities            -- "image" | "audio" | "all"
-memorySearch.provider                         -- an AGENT's own embedding provider ("openai" | "gemini" | "voyage" | "mistral" | "perplexity" | "ollama" | "local" | a custom provider connection's id); the installation's embedding model is the first row of Admin > Embedding Models, and `agents.defaults.memorySearch.provider` and `.model` only seeded it at the upgrade
-memorySearch.model                            -- the model of an agent's own provider
-# memorySearch.fallback is gone: an index never changes model by itself, and a config that still holds it loads with it removed
-memorySearch.outputDimensionality             -- Gemini embedding-2 only: 768 | 1536 | 3072
-memorySearch.remote.batch.enabled / wait / concurrency / pollIntervalMs / timeoutMinutes
-memorySearch.local.modelPath
-memorySearch.store.path                       -- default <stateDir>/memory/{agentId}.sqlite
-memorySearch.store.vector.enabled
-memorySearch.store.vector.extensionPath
-memorySearch.chunking.tokens / overlap
-memorySearch.query.maxResults / minScore
-memorySearch.query.hybrid.enabled / vectorWeight / textWeight / candidateMultiplier
-memorySearch.query.hybrid.mmr.enabled / lambda
-memorySearch.query.hybrid.temporalDecay.enabled / halfLifeDays
-memorySearch.cache.enabled / maxEntries
-memorySearch.sync.onSessionStart / onSearch / watch / watchDebounceMs
-memorySearch.sync.sessions.deltaBytes / deltaMessages / postCompactionForce
-```
-
-Changing `outputDimensionality` requires a full reindex -- stored vectors must match.
-
-Memory search keeps no key, endpoint or header of its own: a remote provider embeds on that provider's connection (Accounts page, or the `providers` tool), the same one chat uses. Never write a key into `memorySearch`; `remote.apiKey`, `remote.baseUrl` and `remote.headers` were retired and are removed on load. A custom endpoint is a custom provider connection named as `memorySearch.provider`, with `memorySearch.model` set. A local Ollama's host, key and headers are its own `models.providers.ollama` block.
+`memorySearch` (under `agents.defaults`, an agent entry or the top level) went with the per-agent memory index on 15 November 2026, with `memory.backend`, `memory.qmd` and `compaction.postIndexSync`. A stored config that still holds them loads, and the boot removes them; never write them. Agents remember through the Memory Spaces (`save_memory`, `context_search`). The embedding models are ordered on Admin > Embedding Models (the `routing` tool's `embedding` kind), and the embedding model `memorySearch` named was carried there first at the upgrade.
 
 ### Compaction
 
@@ -131,7 +102,6 @@ compaction.identifierPolicy              -- "strict" (default) | "off" | "custom
 compaction.identifierInstructions        -- required if policy="custom"
 compaction.recentTurnsPreserve (default 3)
 compaction.qualityGuard.enabled / maxRetries
-compaction.postIndexSync                 -- "off" | "async" | "await"
 compaction.postCompactionSections        -- AGENTS.md H2/H3 names to re-inject
 compaction.timeoutSeconds (default 900)
 compaction.truncateAfterCompaction       -- deprecated compatibility key; ignored

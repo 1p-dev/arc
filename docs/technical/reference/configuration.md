@@ -122,7 +122,6 @@ The agent roster: the fallback agent id, the defaults every agent inherits, and 
 | `agents.defaults.compaction.model` | string |  | Deprecated compatibility key. | next read |
 | `agents.defaults.compaction.openaiServerCompaction` | boolean | `false` | Explicitly enables OpenAI Responses server-side compaction for managed sessions. | next read |
 | `agents.defaults.compaction.postCompactionSections` | string[] |  | AGENTS.md H2/H3 section names re-injected after compaction so the agent reruns critical startup guidance. | next read |
-| `agents.defaults.compaction.postIndexSync` | `off` \| `async` \| `await` | `"async"` | Controls post-compaction session memory reindex mode: "off", "async", or "await". | next read |
 | `agents.defaults.compaction.qualityGuard` | object |  | Optional quality-audit retry settings for safeguard compaction summaries. | next read |
 | `agents.defaults.compaction.qualityGuard.enabled` | boolean |  | Enables summary quality audits and regeneration retries for safeguard compaction. | next read |
 | `agents.defaults.compaction.qualityGuard.maxRetries` | integer |  | Maximum number of regeneration retries after a failed safeguard summary quality audit. | next read |
@@ -157,48 +156,6 @@ The agent roster: the fallback agent id, the defaults every agent inherits, and 
 | `agents.defaults.maxConcurrent` | integer |  |  | next read |
 | `agents.defaults.maxConcurrentTurns` | integer |  |  | next read |
 | `agents.defaults.mediaMaxMb` | number |  |  | next read |
-| `agents.defaults.memorySearch` | object |  | Vector search over MEMORY.md and memory/*.md (per-agent overrides supported). | next read |
-| `agents.defaults.memorySearch.cache.enabled` | boolean | `true` | Caches computed chunk embeddings in SQLite so reindexing and incremental updates run faster. | next read |
-| `agents.defaults.memorySearch.cache.maxEntries` | integer |  | Sets a best-effort upper bound on cached embeddings kept in SQLite for memory search. | next read |
-| `agents.defaults.memorySearch.chunking.overlap` | integer |  | Token overlap between adjacent memory chunks to preserve context continuity near split boundaries. | next read |
-| `agents.defaults.memorySearch.chunking.tokens` | integer |  | Chunk size in tokens used when splitting memory sources before embedding/indexing. | next read |
-| `agents.defaults.memorySearch.enabled` | boolean |  | Master toggle for memory search indexing and retrieval behavior on this agent profile. | next read |
-| `agents.defaults.memorySearch.experimental.sessionMemory` | boolean |  | Indexes session transcripts into memory search so responses can reference prior chat turns. | next read |
-| `agents.defaults.memorySearch.extraPaths` | string[] |  | Adds extra directories or.md files to the memory index beyond default memory files. | next read |
-| `agents.defaults.memorySearch.local.modelPath` | string |  | Specifies the local embedding model source for local memory search, such as a GGUF file path or `hf:` URI. | next read |
-| `agents.defaults.memorySearch.model` | string |  | Embedding model override used by the selected memory provider when a non-default model is required. | next read |
-| `agents.defaults.memorySearch.multimodal` | object |  | Optional multimodal memory settings for indexing image and audio files from configured extra paths. | next read |
-| `agents.defaults.memorySearch.multimodal.enabled` | boolean |  | Enables image/audio memory indexing from extraPaths. | next read |
-| `agents.defaults.memorySearch.multimodal.maxFileBytes` | integer |  | Sets the maximum bytes allowed per multimodal file before it is skipped during memory indexing. | next read |
-| `agents.defaults.memorySearch.multimodal.modalities` | `image` \| `audio` \| `all`[] |  | Selects which multimodal file types are indexed from extraPaths: "image", "audio", or "all". | next read |
-| `agents.defaults.memorySearch.outputDimensionality` | integer |  | Gemini embedding-2 only: chooses the output vector size for memory embeddings. | next read |
-| `agents.defaults.memorySearch.provider` | string |  | Selects the embedding backend: "openai", "gemini", "voyage", "mistral", "perplexity", "ollama", "local", or a custom provider connection's id. A remote provider embeds on its provider's connection (Admin > Accounts), with no key or endpoint of its own. On an agent it is that agent's own choice; in the defaults it only seeded the Embedding Models list at the upgrade and is read again only by a multimodal setup. An index that is built stays on the model it was built with whatever this says. | next read |
-| `agents.defaults.memorySearch.query.hybrid.candidateMultiplier` | integer | `4` | Expands the candidate pool before reranking. | next read |
-| `agents.defaults.memorySearch.query.hybrid.enabled` | boolean |  | Combines BM25 keyword matching with vector similarity for better recall on mixed exact + semantic queries. | next read |
-| `agents.defaults.memorySearch.query.hybrid.mmr.enabled` | boolean |  | Adds MMR reranking to diversify results and reduce near-duplicate snippets in a single answer window. | next read |
-| `agents.defaults.memorySearch.query.hybrid.mmr.lambda` | number |  | Sets MMR relevance-vs-diversity balance (0 = most diverse, 1 = most relevant, default: 0.7). | next read |
-| `agents.defaults.memorySearch.query.hybrid.temporalDecay.enabled` | boolean |  | Applies recency decay so newer memory can outrank older memory when scores are close. | next read |
-| `agents.defaults.memorySearch.query.hybrid.temporalDecay.halfLifeDays` | integer |  | Controls how fast older memory loses rank when temporal decay is enabled (half-life in days, default: 30). | next read |
-| `agents.defaults.memorySearch.query.hybrid.textWeight` | number |  | Controls how strongly BM25 keyword relevance influences hybrid ranking (0-1). | next read |
-| `agents.defaults.memorySearch.query.hybrid.vectorWeight` | number |  | Controls how strongly semantic similarity influences hybrid ranking (0-1). | next read |
-| `agents.defaults.memorySearch.query.maxResults` | integer |  | Maximum number of memory hits returned from search before downstream reranking and prompt injection. | next read |
-| `agents.defaults.memorySearch.query.minScore` | number |  | Minimum relevance score threshold for including memory results in final recall output. | next read |
-| `agents.defaults.memorySearch.remote.batch.concurrency` | integer | `2` | Limits how many embedding batch jobs run at the same time during indexing. | next read |
-| `agents.defaults.memorySearch.remote.batch.enabled` | boolean |  | Enables provider batch APIs for embedding jobs when supported (OpenAI/Gemini), improving throughput on larger index runs. | next read |
-| `agents.defaults.memorySearch.remote.batch.pollIntervalMs` | integer | `2000` | Controls how often the system polls provider APIs for batch job status in milliseconds. | next read |
-| `agents.defaults.memorySearch.remote.batch.timeoutMinutes` | integer | `60` | Sets the maximum wait time for a full embedding batch operation in minutes. | next read |
-| `agents.defaults.memorySearch.remote.batch.wait` | boolean |  | Waits for batch embedding jobs to fully finish before the indexing operation completes. | next read |
-| `agents.defaults.memorySearch.sources` | `memory` \| `sessions`[] |  | Chooses which sources are indexed: "memory" reads MEMORY.md + memory files, and "sessions" includes transcript history. | next read |
-| `agents.defaults.memorySearch.store.path` | string |  | Sets where the SQLite memory index is stored on disk for each agent. | next read |
-| `agents.defaults.memorySearch.store.vector.enabled` | boolean | `true` | Enables the sqlite-vec extension used for vector similarity queries in memory search. | next read |
-| `agents.defaults.memorySearch.store.vector.extensionPath` | string |  | Overrides the auto-discovered sqlite-vec extension library path (`.dylib`, `.so`, or `.dll`). | next read |
-| `agents.defaults.memorySearch.sync.onSearch` | boolean |  | Uses lazy sync by scheduling reindex on search after content changes are detected. | next read |
-| `agents.defaults.memorySearch.sync.onSessionStart` | boolean |  | Triggers a memory index sync when a session starts so early turns see fresh memory content. | next read |
-| `agents.defaults.memorySearch.sync.sessions.deltaBytes` | integer | `100000` | Requires at least this many newly appended bytes before session transcript changes trigger reindex. | next read |
-| `agents.defaults.memorySearch.sync.sessions.deltaMessages` | integer | `50` | Requires at least this many appended transcript messages before reindex is triggered. | next read |
-| `agents.defaults.memorySearch.sync.sessions.postCompactionForce` | boolean | `true` | Forces a session memory-search reindex after compaction-triggered transcript updates. | next read |
-| `agents.defaults.memorySearch.sync.watch` | boolean |  | Watches memory files and schedules index updates from file-change events (chokidar). | next read |
-| `agents.defaults.memorySearch.sync.watchDebounceMs` | integer |  | Debounce window in milliseconds for coalescing rapid file-watch events before reindex runs. | next read |
 | `agents.defaults.model` | string \| object |  |  | hot |
 | `agents.defaults.model.fallbacks` | string[] |  | Ordered fallback models (provider/model). | hot |
 | `agents.defaults.model.primary` | string |  | Primary model (provider/model). | hot |
@@ -238,7 +195,6 @@ The agent roster: the fallback agent id, the defaults every agent inherits, and 
 | `agents.list[].id` | string |  |  | next read |
 | `agents.list[].identity` | object |  |  | next read |
 | `agents.list[].identity.avatar` | string |  | Avatar image path (relative to the agent workspace only) or a remote URL/data URL. | next read |
-| `agents.list[].memorySearch` | object |  |  | next read |
 | `agents.list[].model` | string \| object |  |  | next read |
 | `agents.list[].name` | string |  |  | next read |
 | `agents.list[].params` | object |  |  | next read |
@@ -716,40 +672,11 @@ Naming and retention of inbound media files.
 
 ## memory
 
-Which memory engine serves the memory tools.
+The memory plugin's citations mode. `memory.backend` and `memory.qmd` were retired with the per-agent memory index on 15 November 2026: a stored config that still holds them loads, and the boot removes them, as it does `agents.defaults.memorySearch`, `agents.list[].memorySearch` and `agents.defaults.compaction.postIndexSync`.
 
 | Key | Type | Default | Meaning | Applies |
 |---|---|---|---|---|
-| `memory.backend` | `builtin` \| `qmd` |  | Selects the global memory engine: "builtin" uses Player One memory internals, while "qmd" uses the QMD sidecar pipeline. | restart |
 | `memory.citations` | `auto` \| `on` \| `off` |  | Controls citation visibility in replies: "auto" shows citations when useful, "on" always shows them, and "off" hides them. | restart |
-| `memory.qmd` | object |  |  | restart |
-| `memory.qmd.command` | string | `resolved from PATH` | Sets the executable path for the `qmd` binary used by the QMD backend. | restart |
-| `memory.qmd.includeDefaultMemory` | boolean |  | Automatically indexes default memory files (MEMORY.md and memory/**/*.md) into QMD collections. | restart |
-| `memory.qmd.limits` | object |  |  | restart |
-| `memory.qmd.limits.maxInjectedChars` | integer |  | Caps how much QMD text can be injected into one turn across all hits. | restart |
-| `memory.qmd.limits.maxResults` | integer | `6` | Limits how many QMD hits are returned into the agent loop for each recall request. | restart |
-| `memory.qmd.limits.maxSnippetChars` | integer | `700` | Caps per-result snippet length extracted from QMD hits in characters. | restart |
-| `memory.qmd.limits.timeoutMs` | integer | `4000` | Sets per-query QMD search timeout in milliseconds. | restart |
-| `memory.qmd.mcporter` | object |  | Routes QMD work through mcporter (MCP runtime) instead of spawning `qmd` for each call. | restart |
-| `memory.qmd.mcporter.enabled` | boolean |  | Routes QMD through an mcporter daemon instead of spawning qmd per request, reducing cold-start overhead for larger models. | restart |
-| `memory.qmd.mcporter.serverName` | string | `qmd` | Names the mcporter server target used for QMD calls. | restart |
-| `memory.qmd.mcporter.startDaemon` | boolean | `true` | Automatically starts the mcporter daemon when mcporter-backed QMD mode is enabled. | restart |
-| `memory.qmd.paths` | object[] |  | Adds custom directories or files to include in QMD indexing, each with an optional name and glob pattern. | restart |
-| `memory.qmd.scope` | object |  | Defines which sessions/channels are eligible for QMD recall using session.sendPolicy-style rules. | restart |
-| `memory.qmd.searchMode` | `query` \| `search` \| `vsearch` |  | Selects the QMD retrieval path: "query" uses standard query flow, "search" uses search-oriented retrieval, and "vsearch" emphasizes vector retrieval. | restart |
-| `memory.qmd.sessions` | object |  |  | restart |
-| `memory.qmd.sessions.enabled` | boolean |  | Indexes session transcripts into QMD so recall can include prior conversation content (experimental, default: false). | restart |
-| `memory.qmd.sessions.exportDir` | string |  | Overrides where sanitized session exports are written before QMD indexing. | restart |
-| `memory.qmd.sessions.retentionDays` | integer | `unlimited` | Defines how long exported session files are kept before automatic pruning, in days. | restart |
-| `memory.qmd.update` | object |  |  | restart |
-| `memory.qmd.update.commandTimeoutMs` | integer | `30000` | Sets timeout for QMD maintenance commands such as collection list/add in milliseconds. | restart |
-| `memory.qmd.update.debounceMs` | integer | `15000` | Sets the minimum delay between consecutive QMD refresh attempts in milliseconds. | restart |
-| `memory.qmd.update.embedInterval` | string |  | Sets how often QMD recomputes embeddings (duration string, default: 60m; set 0 to disable periodic embeds). | restart |
-| `memory.qmd.update.embedTimeoutMs` | integer | `120000` | Sets maximum runtime for each `qmd embed` cycle in milliseconds. | restart |
-| `memory.qmd.update.interval` | string |  | Sets how often QMD refreshes indexes from source content (duration string, default: 5m). | restart |
-| `memory.qmd.update.onBoot` | boolean | `true` | Runs an initial QMD update once during runtime startup. | restart |
-| `memory.qmd.update.updateTimeoutMs` | integer | `120000` | Sets maximum runtime for each `qmd update` cycle in milliseconds. | restart |
-| `memory.qmd.update.waitForBootSync` | boolean | `false` | Blocks startup completion until the initial boot-time QMD sync finishes. | restart |
 
 ## messages
 

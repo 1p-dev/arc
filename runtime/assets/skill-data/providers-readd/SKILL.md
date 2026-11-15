@@ -31,7 +31,6 @@ An update note may send you here with no list. Then find it yourself, as below.
 ## Finding what each feature uses now
 
 - `models list` with `kind=embedding`, `judgement`, `web-search`, `transcription`, `image-generation` or `speech`: each provider for that job, usable or why not, the default and what this instance uses now, as the admin pages show it.
-- Memory search's own answer is `embeddingUnavailable` in a `memory_search` result: `no-provider` when "automatic" found no connected provider that embeds, `does-not-embed` when the setting names a provider with no embedding models, or a reason below.
 - `providers list`: which providers are connected, with which accounts.
 
 What a reason means:
@@ -53,8 +52,7 @@ What still works meanwhile, so you can say so:
 
 Each retired key setting's key is usually still in the Vault: link it (Re-adding).
 
-- `memorySearch.remote.apiKey`: memory search's own key; the provider's connection gives it now.
-- `memorySearch.remote.baseUrl` and `.headers`: an endpoint memory search called. Ask what it was for, since you never see the value. An Ollama host goes in `models.providers.ollama.baseUrl` (and `.headers`), set with the `gateway` tool's `config.patch` (`config-models`); a proxy or self-hosted OpenAI-compatible server is a custom provider connection, then chosen as memory search's provider; the provider's public endpoint needs nothing more. A local Ollama needs no key.
+- `memorySearch.remote.apiKey`, `.baseUrl` and `.headers`: the old per-agent memory index's own key and endpoint. The index itself was removed on 15 November 2026, so nothing needs them back: embeddings use the provider's connection. Re-add the provider only if the operator wants it for something else.
 - Web search's: `tools.web.search.<provider>.apiKey`, `tools.web.search.apiKey` (Brave's old slot), `plugins.entries.<plugin>.config.webSearch.apiKey`, `tools.web.fetch.firecrawl.apiKey`. Brave, Exa, Tavily and Firecrawl connect like any provider, Gemini on Google's connection, Kimi on Moonshot's, Perplexity on its own; OpenRouter has a search provider of its own. `BRAVE_API_KEY` is not read. A `...baseUrl` beside them: ask what a different endpoint was for. With no search provider connected, `web_search` still answers on DuckDuckGo and says so.
 - Media's: `tools.media.<audio|video|image>.baseUrl` and `.headers`, and on an entry of `tools.media.models` or `tools.media.<kind>.models` (`models[0]`): an endpoint for transcription or description. Transcription and video description call the provider on its connection: Deepgram and Groq have cards, OpenAI, Mistral and xAI use their chat connection, Gemini Google's. Ask what a different endpoint was for: Deepgram's regional address (`api.eu.deepgram.com`, `api.au.deepgram.com` or `api.in.deepgram.com`) is that region on Deepgram's card (the `providers` tool's `region`, such as `EU`), a local Whisper server is better served by a local transcriber, a proxy is a custom provider connection. `models.providers.<id>.imageBaseUrl`: a custom connection now generates images at its own endpoint, so a service with its image API elsewhere is a custom connection with that base URL. No environment key (`FAL_KEY`, `DEEPGRAM_API_KEY`) is read; such an instance has its provider to connect.
 - Voice's: the voice key store (`voice_setup`'s ElevenLabs and OpenAI keys) shows as `speech: saved choice <provider>, reason not-connected`. `messages.tts.<elevenlabs|openai>.apiKey` and `.baseUrl`, the same on `channels.discord.voice.tts`, each Discord account's and `plugins.entries.voice-call.config.tts`, and Talk's `talk.apiKey`, `talk.providers.<id>.apiKey` and `.baseUrl`: all speak on the provider's connection now. A local OpenAI-compatible speech server (Kokoro, LocalAI) behind `messages.tts.openai.baseUrl` or `OPENAI_TTS_BASE_URL` has no way back yet: say so, and that spoken replies use a connected provider or the free Microsoft voice meanwhile. `plugins.entries.voice-call.config.streaming.openaiApiKey` (`realtime-transcription`) runs on the OpenAI connection. No voice path reads `ELEVENLABS_API_KEY`, `XI_API_KEY` or `OPENAI_API_KEY`.
@@ -90,7 +88,7 @@ An existing Vault key goes only to its provider's own endpoints. A custom endpoi
 - ElevenLabs: `voice_setup action=get_account provider=elevenlabs` reads the account on the connection, free; spoken replies or narration: one short `audio_say`;
 - image generation: one small `image_generate` on that provider's model (a few cents; say so);
 - decisions: one trivial `decide`;
-- embeddings: memory search chooses its provider once per process, so a provider connected now serves it after the next restart, or after its embedding setting changes (picking a model on Embedding Models counts). Ask before restarting with the `gateway` tool's `restart`: it interrupts every chat in progress. Then `memory_search` shows no `embeddingUnavailable`;
+- embeddings: the Test button on Admin > Embedding Models sends the model one tiny request on the provider's connection (`embedding.probe`); the operator presses it;
 - transcription: no call of yours can test it. `models list kind=transcription` says usable, and their next voice note proves it.
 
 Decision models, web search, image generation, transcription and voice read the connection on every call, so they work at once.

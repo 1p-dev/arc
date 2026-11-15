@@ -98,10 +98,9 @@ single tool loads in the same turn.
     model is resolved through the catalogue first (a replaced id becomes its
     successor) and refused where this installation cannot use it, or where it
     is used only when picked for that kind: moving a row up is the operator's.
-    As the main agent it applies at once, except two writes that ask the
-    operator on a card even for main: a model that bills per use put first
-    ahead of the kind's rows in the operator's plan, and an embedding model
-    (it rebuilds the memory index). Any other agent's set needs a `reason`,
+    As the main agent it applies at once, except a model that bills per use
+    put first ahead of the kind's rows in the operator's plan, which asks the
+    operator on a card even for main. Any other agent's set needs a `reason`,
     raises an approval card for the operator in its chat, and changes nothing
     until they approve; you are told the answer.
     Your own voice stays with `voice_setup`, and your own model with `switch`.
@@ -149,7 +148,7 @@ The natural order when the operator asks "what can we run?": `providers_info`
 
 Each account serves some kinds (Chat, Decisions, Web search, Making images,
 Describing images, Describing video, Reading PDFs, Transcription, Spoken
-replies, Live calls, Memory search) and has a place for each: used
+replies, Live calls, Embeddings) and has a place for each: used
 automatically (Player One picks it by itself for that kind and fails over to
 it) or only when picked (it serves only a choice made on purpose, such as a
 pin or a call that names the model). The Accounts page shows this as the

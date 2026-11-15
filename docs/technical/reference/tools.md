@@ -105,8 +105,6 @@ Descriptions are the tool's own first sentence, trimmed. A parenthesised list of
 | `lock` | Locks on things only one session may use at a time (a test runner, a deploy target, a file one writer at a time), or a few at once (a machine's seats: kind shared). | deferred | `arc`, `machines` | coordinator, main, worker | - |
 | `logs_query` | Query current or historical ranges from the same bounded Player One runtime and plugin log source shown on the System Logs page. | deferred | `job-debug` | coordinator, main, worker | - |
 | `machines` | The machines work can run on: this installation's own machine (always there) and servers reached over SSH. list shows each machine with who holds a seat on it, narrowed by team, agent, task or harness; get shows one machine and the exact... | deferred | `machines` | coordinator, main, worker | - |
-| `memory_get` | Read memory files | core | - | main, worker | - |
-| `memory_search` | Semantic search | core | - | main, worker | - |
 | `memory_system_attach_fold` | Make a registered memory system searchable, and REPAIR a broken binding. | deferred | - | main | - |
 | `memory_system_create` | Commit an agreed Memory Space without guessing its eventual filing structure. | deferred | - | main | - |
 | `memory_system_delete` | Remove a memory system. | deferred | - | main | - |
@@ -336,9 +334,9 @@ A profile grants core tools only, so a policy that names a profile and nothing e
 | Profile | Core tools granted |
 |---|---|
 | `minimal` | `oc_session_status`, `summarise_file`, `timer` |
-| `coding` | `agent_chat`, `apply_patch`, `oc_cron`, `decide`, `edit`, `exec`, `oc_image`, `image_generate`, `memory_get`, `memory_search`, `process`, `read`, `session_reports`, `oc_session_status`, `oc_sessions_history`, `oc_sessions_list`, `sessions_send`, `oc_sessions_spawn`, `sessions_yield`, `oc_subagents`, `summarise_file`, `timer`, `web_fetch`, `web_search`, `webhook`, `write` |
+| `coding` | `agent_chat`, `apply_patch`, `oc_cron`, `decide`, `edit`, `exec`, `oc_image`, `image_generate`, `process`, `read`, `session_reports`, `oc_session_status`, `oc_sessions_history`, `oc_sessions_list`, `sessions_send`, `oc_sessions_spawn`, `sessions_yield`, `oc_subagents`, `summarise_file`, `timer`, `web_fetch`, `web_search`, `webhook`, `write` |
 | `messaging` | `agent_chat`, `decide`, `oc_message`, `session_reports`, `oc_session_status`, `oc_sessions_history`, `oc_sessions_list`, `sessions_send`, `summarise_file`, `timer` |
-| `full` | all 34: `agent_chat`, `oc_agents_list`, `apply_patch`, `oc_browser`, `chat_folders`, `oc_cron`, `decide`, `edit`, `exec`, `gateway`, `oc_image`, `image_generate`, `memory_get`, `memory_search`, `oc_message`, `oc_nodes`, `phone_line`, `process`, `read`, `session_reports`, `oc_session_status`, `oc_sessions_history`, `oc_sessions_list`, `sessions_send`, `oc_sessions_spawn`, `sessions_yield`, `oc_subagents`, `summarise_file`, `timer`, `oc_tts`, `web_fetch`, `web_search`, `webhook`, `write` |
+| `full` | all 32: `agent_chat`, `oc_agents_list`, `apply_patch`, `oc_browser`, `chat_folders`, `oc_cron`, `decide`, `edit`, `exec`, `gateway`, `oc_image`, `image_generate`, `oc_message`, `oc_nodes`, `phone_line`, `process`, `read`, `session_reports`, `oc_session_status`, `oc_sessions_history`, `oc_sessions_list`, `sessions_send`, `oc_sessions_spawn`, `sessions_yield`, `oc_subagents`, `summarise_file`, `timer`, `oc_tts`, `web_fetch`, `web_search`, `webhook`, `write` |
 
 ## What each group gets on every turn
 
@@ -363,7 +361,6 @@ The `agent.tools.catalogue` RPC groups core tools into sections, which is the or
 | Files (`fs`) | `read`, `summarise_file`, `write`, `edit`, `apply_patch` |
 | Runtime (`runtime`) | `exec`, `process` |
 | Web (`web`) | `web_search`, `web_fetch` |
-| Memory (`memory`) | `memory_search`, `memory_get` |
 | Sessions (`sessions`) | `oc_sessions_list`, `oc_sessions_history`, `session_reports`, `sessions_send`, `agent_chat`, `oc_sessions_spawn`, `sessions_yield`, `oc_subagents`, `oc_session_status` |
 | UI (`ui`) | `oc_browser`, `chat_folders` |
 | Messaging (`messaging`) | `phone_line`, `oc_message` |
@@ -379,7 +376,7 @@ The registry's built-in mirror and the core catalogue are separate hand-kept tab
 | Disagreement | Names |
 |---|---|
 | Only in the registry mirror | `channel_inbound`, `channel_pairing`, `connections`, `oc_pdf`, `oc_resource_status`, `permission_request`, `teammate`, `teammate_send` |
-| Only in the core catalogue | `agent_chat`, `apply_patch`, `memory_get`, `memory_search`, `sessions_send`, `sessions_yield` |
+| Only in the core catalogue | `agent_chat`, `apply_patch`, `sessions_send`, `sessions_yield` |
 | Registered under an `oc_` prefix | `oc_agents_list -> agents_list`, `oc_browser -> browser`, `oc_cron -> cron`, `oc_image -> image`, `oc_message -> message`, `oc_nodes -> nodes`, `oc_session_status -> session_status`, `oc_sessions_history -> sessions_history`, `oc_sessions_list -> sessions_list`, `oc_sessions_spawn -> sessions_spawn`, `oc_subagents -> subagents`, `oc_tts -> tts` |
 
 ## Related
