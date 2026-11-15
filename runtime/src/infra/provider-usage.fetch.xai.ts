@@ -142,7 +142,7 @@ const SHAPE_NAME_LIMIT = 40;
 /** Field names the provider chose, so bounded in count and length before they reach a log. */
 function fieldNames(record: Record<string, unknown>): string {
   return Object.keys(record)
-    .sort()
+    .toSorted()
     .slice(0, SHAPE_FIELD_LIMIT)
     .map((name) => name.slice(0, SHAPE_NAME_LIMIT))
     .join(",");
