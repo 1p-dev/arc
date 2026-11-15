@@ -69,7 +69,7 @@ describe("the installed app's shell", () => {
   it("moves html's padding onto a fixed, full-screen #root, so the document is never taller than the screen", () => {
     const html = rule("html.installed-app");
     expect(html).toContain("padding: 0;");
-    expect(html).toContain("--app-shell-top: env(safe-area-inset-top, 0px);");
+    expect(html).toContain("--app-shell-top: var(--safe-top);");
 
     const root = rule("html.installed-app #root");
     expect(root).toContain("position: fixed;");
@@ -78,9 +78,9 @@ describe("the installed app's shell", () => {
     // Across it is auto, so a sideways swipe goes on to html's none and is not taken for the back swipe; down it
     // stays none (page-overscroll.test.ts).
     expect(root).toContain("overscroll-behavior: auto none;");
-    expect(root).toContain("padding-top: env(safe-area-inset-top, 0px);");
-    expect(root).toContain("padding-left: env(safe-area-inset-left, 0px);");
-    expect(root).toContain("padding-right: env(safe-area-inset-right, 0px);");
+    expect(root).toContain("padding-top: var(--safe-top);");
+    expect(root).toContain("padding-left: var(--safe-left);");
+    expect(root).toContain("padding-right: var(--safe-right);");
   });
 
   it("paints #root behind the status bar with the shell's colour, the page background when no page gives one", () => {

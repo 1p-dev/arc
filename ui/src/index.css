@@ -382,6 +382,20 @@
        whole site moves together when this number changes.
        Phones keep a narrow gutter; there is no width to spend there. */
     --page-gutter: 1rem;
+    /* The room a phone keeps for itself: the clock and battery at the top, the
+       home indicator at the foot, and the sides of a phone held sideways
+       (private-repo/1p/plans/mobile-shell/, section 02). The app's own four
+       tokens, with no logic, so one place can override them: the phone's frame
+       sets the bottom one to zero while the keyboard is open, and a test sets
+       all four to a phone's. Tailwind reads them as the spacing keys safe-top,
+       safe-right, safe-bottom and safe-left (tailwind.config.ts). Only the
+       phone's frame, the overlay primitives and the full-screen surfaces name
+       them; everything else sits inside one of those and is already clear
+       (ui/src/test/safe-area-owners.test.ts). */
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-right: env(safe-area-inset-right, 0px);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+    --safe-left: env(safe-area-inset-left, 0px);
   }
 
   @media (min-width: 640px) {
@@ -671,9 +685,9 @@
   }
 
   html {
-    padding-top: env(safe-area-inset-top, 0px);
-    padding-left: env(safe-area-inset-left, 0px);
-    padding-right: env(safe-area-inset-right, 0px);
+    padding-top: var(--safe-top);
+    padding-left: var(--safe-left);
+    padding-right: var(--safe-right);
     /* The strip the top padding leaves is the one under an installed iPhone
      * app's status bar. With `black-translucent` (index.html) iOS writes white
      * text straight onto it, so it is painted on every page, the sign-in
@@ -683,7 +697,7 @@
      * insets. In the app shell StatusBarFill paints the same strip, in the
      * same page background (Branding has no Topbar colour since B66). */
     background:
-      linear-gradient(hsl(var(--background)), hsl(var(--background))) top left / 100% env(safe-area-inset-top, 0px) no-repeat,
+      linear-gradient(hsl(var(--background)), hsl(var(--background))) top left / 100% var(--safe-top) no-repeat,
       hsl(var(--card));
   }
 
@@ -698,7 +712,7 @@
    * sized to the viewport are shortened by the inset so they fit exactly.
    * main.tsx sets the class (lib/installed-app.ts); a browser tab is as before. */
   html.installed-app {
-    --app-shell-top: env(safe-area-inset-top, 0px);
+    --app-shell-top: var(--safe-top);
     padding: 0;
   }
   html.installed-app #root {
@@ -712,9 +726,9 @@
      * strip-overscroll and shell-swipe). Down, none: no bounce or pull to
      * refresh at the page's end. */
     overscroll-behavior: auto none;
-    padding-top: env(safe-area-inset-top, 0px);
-    padding-left: env(safe-area-inset-left, 0px);
-    padding-right: env(safe-area-inset-right, 0px);
+    padding-top: var(--safe-top);
+    padding-left: var(--safe-left);
+    padding-right: var(--safe-right);
     background-color: var(--status-bar-colour, hsl(var(--background)));
   }
   html.installed-app #root .min-h-screen {
