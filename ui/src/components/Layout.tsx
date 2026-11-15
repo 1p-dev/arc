@@ -24,6 +24,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { usePresentation } from "@/contexts/PresentationContext";
 import { useMobilePreviewActive } from "@/lib/mobile-preview-store";
 import { usePanelsOpen } from "@/lib/panels-open-store";
+import { chatShowsTabsAtFirstPaint } from "@/lib/chat-panels-memory";
 import { useKeyboardOpen } from "@/hooks/use-keyboard-open";
 import { useHaptic } from "@/hooks/use-haptic";
 import BottomTabBar, { BOTTOM_TAB_BAR_HEIGHT_PX } from "./mobile/BottomTabBar";
@@ -156,6 +157,12 @@ function AppShellLayout() {
   const previewFullscreen = useMobilePreviewActive();
   // Tabs beside the chat: the corner is the bell alone (private-repo/1p/plans/panels/ ruling 9).
   const panelsOpen = usePanelsOpen();
+  // A chat this browser last saw with its tabs open floats the sidebar from the first paint, not once the chat is
+  // drawn after the agent list (SidebarCollapseProvider's previewExpected). A phone's sidebar is a drawer, never held.
+  const previewExpected = useMemo(
+    () => !isMobile && chatShowsTabsAtFirstPaint(location.pathname),
+    [isMobile, location.pathname],
+  );
   const mobilePreviewActive = isMobile && previewFullscreen;
   // Hide the bottom tab bar while the OS keyboard is open on mobile (the host
   // moves the composer up itself; the bar would otherwise float over the
@@ -306,7 +313,7 @@ function AppShellLayout() {
   const assistTransitionCls = "";
 
   return (
-    <SidebarCollapseProvider>
+    <SidebarCollapseProvider previewExpected={previewExpected}>
     <SiteAssistSidebarFloat />
     <PhoneLaneSlotContext.Provider value={phoneShellRow ? phoneLaneSlot : null}>
     <div

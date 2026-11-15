@@ -120,6 +120,7 @@ interface HiddenLayers {
 export function SidebarCollapseProvider({
   children,
   persistHidden = true,
+  previewExpected = false,
 }: {
   children: ReactNode;
   /**
@@ -128,9 +129,29 @@ export function SidebarCollapseProvider({
    * `aa:sidebarHidden`, which it shares an origin with.
    */
   persistHidden?: boolean;
+  /**
+   * The page on screen is a chat this browser last saw with its tabs open on a
+   * desktop (Layout reads it from the path, lib/chat-panels-memory.ts). The
+   * chat itself takes the sidebar's room for its tabs only once it is drawn,
+   * which waits for the agent list, so until then the sidebar painted pinned
+   * and slid away a moment later (Frank, 2026-11-15: "when preview is open the
+   * side panel should be in collapsed mode"). This starts the preview's hold
+   * on the first render, and takes it in the render that moves to such a chat;
+   * the chat confirms or gives it back when it is drawn. Never persisted: the
+   * operator's own `aa:sidebarHidden` stays theirs for chats without tabs.
+   */
+  previewExpected?: boolean;
 }) {
-  const [overrideHidden, setOverrideHidden] = useState(false);
-  const [previewActive, setPreviewActive] = useState(false);
+  const [overrideHidden, setOverrideHidden] = useState(previewExpected);
+  const [previewActive, setPreviewActive] = useState(previewExpected);
+  const [previewExpectedSeen, setPreviewExpectedSeen] = useState(previewExpected);
+  if (previewExpectedSeen !== previewExpected) {
+    setPreviewExpectedSeen(previewExpected);
+    if (previewExpected) {
+      setOverrideHidden(true);
+      setPreviewActive(true);
+    }
+  }
   const [layers, setLayers] = useState<HiddenLayers>(() => ({
     user: persistHidden ? readSidebarHidden() : false,
     route: null,

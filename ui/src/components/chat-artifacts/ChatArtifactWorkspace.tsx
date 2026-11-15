@@ -35,6 +35,7 @@ import { resolveToolInvocationPayload } from "./tool-result-payload";
 import { RightPanelProvider, useRightPanel } from "@/components/right-panel";
 import { setMobilePreviewActive } from "@/lib/mobile-preview-store";
 import { setPanelsOpen } from "@/lib/panels-open-store";
+import { readPanelsCollapsed, readTabsSeen, writePanelsCollapsed, writeTabsSeen } from "@/lib/chat-panels-memory";
 import { setPanelsToggle } from "@/lib/panels-toggle-store";
 import { onPanelsReveal } from "@/lib/panels-reveal";
 import PanelHost from "@/components/panels/PanelHost";
@@ -153,50 +154,6 @@ interface ChatArtifactWorkspaceProps {
 
 interface InitialHydration {
   messages: SessionMessage[] | undefined;
-}
-
-/** Whether a chat had tabs when this browser last read them, so it paints at its final width before the runtime answers. */
-const PANELS_SEEN_PREFIX = "player-one:panels-seen:";
-
-function readTabsSeen(sessionKey: string | undefined): boolean {
-  if (!sessionKey) return false;
-  try {
-    return window.localStorage.getItem(PANELS_SEEN_PREFIX + sessionKey) === "1";
-  } catch {
-    return false;
-  }
-}
-
-function writeTabsSeen(sessionKey: string | undefined, seen: boolean): void {
-  if (!sessionKey) return;
-  try {
-    if (seen) window.localStorage.setItem(PANELS_SEEN_PREFIX + sessionKey, "1");
-    else window.localStorage.removeItem(PANELS_SEEN_PREFIX + sessionKey);
-  } catch {
-    // Storage unavailable: the chat may narrow once its tabs arrive.
-  }
-}
-
-/** Whether a chat's tab stack is collapsed by the flap, per chat in this browser. */
-const PANELS_COLLAPSED_PREFIX = "player-one:panels-collapsed:";
-
-function readPanelsCollapsed(sessionKey: string | undefined): boolean {
-  if (!sessionKey) return false;
-  try {
-    return window.localStorage.getItem(PANELS_COLLAPSED_PREFIX + sessionKey) === "1";
-  } catch {
-    return false;
-  }
-}
-
-function writePanelsCollapsed(sessionKey: string | undefined, collapsed: boolean): void {
-  if (!sessionKey) return;
-  try {
-    if (collapsed) window.localStorage.setItem(PANELS_COLLAPSED_PREFIX + sessionKey, "1");
-    else window.localStorage.removeItem(PANELS_COLLAPSED_PREFIX + sessionKey);
-  } catch {
-    // Storage unavailable: the collapse lasts the page.
-  }
 }
 
 /** A tab's title from a path or a host: its last part, at most 24 characters (the runtime's limit). */
@@ -1350,7 +1307,10 @@ function ChatArtifactWorkspaceView({
   // hidden-sidebar state set for wide preview survives navigation. Reset
   // it on unmount so leaving the page (e.g. via the topbar logo) doesn't
   // strand the next route with the sidebar still hidden.
-  useEffect(() => {
+  // A layout effect, so the reset comes before the next chat's own say in the same commit: a chat-to-chat move
+  // remounts this (Index keys it on the session), and a passive reset ran after the next chat had hidden the sidebar
+  // for its tabs, at a lower priority, so the sidebar closed for one frame and then opened again beside the tabs.
+  useLayoutEffect(() => {
     return () => {
       requestShow();
       setPreviewActive(false);
