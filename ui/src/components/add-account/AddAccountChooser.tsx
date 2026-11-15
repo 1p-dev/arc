@@ -116,7 +116,9 @@ export function AddAccountChooser({
           onPick(only);
         }
       }}
-      className="h-10 w-full text-sm [@media(pointer:coarse)]:h-11"
+      // Above the cards, so its shadow falls over the top of the list, whose own opaque tone (FRAME_SCROLLER) would
+      // cover it from below. A floating pill, opaque and backed, so its words stay sharp on a layer of their own.
+      className="z-10 h-10 w-full text-sm [@media(pointer:coarse)]:h-11"
     />
   );
 
