@@ -47,6 +47,12 @@ export type SessionCatalogPage = {
    */
   invalidRows?: InvalidCatalogRow[];
   nextCursor?: string;
+  /**
+   * The gateway marks the rows search leaves out (`__playerOne.searchable`).
+   * An older gateway sends no such field, and the index-version 6 rebuild
+   * waits for one that does (`streamGatewaySessions`).
+   */
+  searchableMarks?: true;
 };
 
 export type InvalidCatalogRow = {
@@ -215,6 +221,7 @@ function parseCatalogPage(value: unknown): SessionCatalogPage {
     sessions,
     ...(invalidRows.length > 0 ? { invalidRows } : {}),
     ...(nextCursor ? { nextCursor } : {}),
+    ...(payload.searchableMarks === true ? { searchableMarks: true as const } : {}),
   };
 }
 

@@ -7,6 +7,7 @@ import { loadConfig } from "../config/config.js";
 import { resolveStorePath, SessionStore } from "../config/sessions.js";
 import { toAgentStoreSessionKey } from "../routing/session-key.js";
 import { messageSpeakerKind } from "../sessions/message-speaker.js";
+import { isSystemEntryKeptInMemory } from "../sessions/system-entry-reader.js";
 import { isRecordedPublicChat } from "../sessions/public-chat.js";
 import { onSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { isChatGenerationTrashed } from "../trash/store.js";
@@ -220,6 +221,12 @@ function paginateSessionMessages(
  * (`messageSpeakerKind`): read off the message's provenance here, where the
  * whole message is, because the search index keeps only the text and the
  * role (review of audit item A3, S4). A row that is no message is left as it is.
+ *
+ * A system row no memory keeps (`SYSTEM_ENTRY_MEMORY_POLICY`) is also marked
+ * `searchable: false`, and the indexer leaves it out: the per-turn context
+ * block and the save-your-learning reminder filled the Search page with
+ * copies, and a hit on one opened a chat that cannot show it. The policy's
+ * `keep` rows (a worker's task, a voice request, a job's result) stay findable.
  */
 function withSpeakerKind(message: unknown): unknown {
   if (!message || typeof message !== "object" || Array.isArray(message)) {
@@ -231,7 +238,11 @@ function withSpeakerKind(message: unknown): unknown {
   if (!speaker || !meta || typeof meta !== "object" || Array.isArray(meta)) {
     return message;
   }
-  return { ...record, __playerOne: { ...(meta as Record<string, unknown>), speaker } };
+  const searchable = speaker !== "system" || isSystemEntryKeptInMemory(record);
+  return {
+    ...record,
+    __playerOne: { ...(meta as Record<string, unknown>), speaker, ...(searchable ? {} : { searchable: false }) },
+  };
 }
 
 function canonicalizePath(value: string | undefined): string | undefined {
@@ -526,7 +537,10 @@ export async function handleSessionHistoryHttpRequest(
     if (!catalog.ok) {
       sendInvalidRequest(res, catalog.message);
     } else {
-      sendJson(res, 200, catalog.payload);
+      // Tells the indexer this gateway marks the rows search leaves out
+      // (`searchable: false`, `withSpeakerKind`), so its index-version 6
+      // rebuild runs only against a gateway that does, whichever rolls first.
+      sendJson(res, 200, { ...catalog.payload, searchableMarks: true });
     }
     return true;
   }

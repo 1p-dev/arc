@@ -18,6 +18,13 @@ type LocatorMetadata = {
   kind?: string;
   /** Who wrote the row, as the runtime read its provenance (`__playerOne.speaker`). */
   speaker?: string;
+  /**
+   * False when the gateway says the row is not for search (`__playerOne.searchable`):
+   * a system entry no memory keeps, such as the per-turn context block. The
+   * gateway decides from its own policy; this service only obeys the mark. A
+   * gateway older than the mark sends none, and its rows are indexed as before.
+   */
+  searchable?: false;
 };
 
 /** The flag every row of a public chat carries (review of audit item A3, S5). */
@@ -58,7 +65,7 @@ export function buildSessionMessageDocuments(params: {
   item: SessionHistoryItem;
 }): SearchDocument[] {
   const metadata = readLocatorMetadata(params.item);
-  if (!metadata || metadata.kind) return [];
+  if (!metadata || metadata.kind || metadata.searchable === false) return [];
 
   const role = optionalText(params.item.role) ?? "unknown";
   if (SKIP_MESSAGE_ROLES.has(role.toLowerCase())) return [];
@@ -201,6 +208,7 @@ function readLocatorMetadata(item: SessionHistoryItem): LocatorMetadata | null {
       : { turnNo: positiveInteger(metadata.turnNo) }),
     ...(optionalText(metadata.kind) ? { kind: optionalText(metadata.kind) } : {}),
     ...(speakerKind(metadata.speaker) ? { speaker: speakerKind(metadata.speaker) } : {}),
+    ...(metadata.searchable === false ? { searchable: false as const } : {}),
   };
 }
 

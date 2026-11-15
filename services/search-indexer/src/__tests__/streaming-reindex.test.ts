@@ -36,6 +36,41 @@ afterEach(() => {
 });
 
 describe("gateway-backed streaming reindex", () => {
+  it("rebuilds at index version 6 only against a gateway that marks unsearchable rows, whichever rolled first", async () => {
+    // On a tenant the gateway and the indexer roll in no fixed order. A v6
+    // rebuild that read an older gateway would record 6 and keep the per-turn
+    // context rows it exists to drop, with nothing left to rebuild them.
+    const fixture = createFixture();
+    fixture.reader.addSession("agent:main:alpha", [
+      historyItem(1, "entry-1", "user", "find the lighthouse", 1_700_000_000_001, 1),
+    ]);
+    fixture.reader.searchableMarks = false;
+    fixture.db.pragma("user_version = 5");
+    try {
+      await expect(fixture.server.runFullReindex()).rejects.toThrow("gateway_lacks_searchable_marks");
+      expect(readIndexVersion(fixture.db)).toBe(5);
+      expect(fixture.reader.historyCalls).toEqual([]);
+      // The hourly tick promotes itself to the owed rebuild, and waits too.
+      await expect(fixture.server.runDeltaReindex()).rejects.toThrow("gateway_lacks_searchable_marks");
+      expect(readIndexVersion(fixture.db)).toBe(5);
+
+      // The gateway rolls: the next attempt rebuilds and records the version.
+      fixture.reader.searchableMarks = true;
+      await fixture.server.runDeltaReindex();
+      expect(readIndexVersion(fixture.db)).toBe(CURRENT_INDEX_VERSION);
+      expect(messageCount(fixture.db, "agent:main:alpha")).toBe(1);
+
+      // Once on the current version, an operator's forced rebuild is not held
+      // back by a gateway that says nothing about marks.
+      fixture.reader.searchableMarks = false;
+      await fixture.server.runFullReindex();
+      expect(readIndexVersion(fixture.db)).toBe(CURRENT_INDEX_VERSION);
+    } finally {
+      await closeServer(fixture.server);
+      fixture.close();
+    }
+  });
+
   it("indexes v4 message locators and reports while skipping markers and tool output", async () => {
     const fixture = createFixture();
     fixture.reader.addSession("agent:main:alpha", [
@@ -2422,6 +2457,8 @@ class FakeGatewayReader implements GatewayHistoryReader {
   downAfterCatalog = false;
   /** The whole gateway is down: every route refuses the connection until it restarts. */
   gatewayDown = false;
+  /** A gateway older than the `searchable` marks says nothing about them. */
+  searchableMarks = true;
   /** Sessions whose history read takes the whole gateway down, as a crash or a long block would. */
   readonly crashesGatewayFor = new Set<string>();
   /** A catalogue cursor answered once with a 400, as for an agent deleted mid-walk. */
@@ -2585,6 +2622,7 @@ class FakeGatewayReader implements GatewayHistoryReader {
       .map((row) => ({ sessionKey: row.sessionKey, reason: "catalog_rev_invalid" }));
     return {
       sessions,
+      ...(this.searchableMarks ? { searchableMarks: true as const } : {}),
       ...(invalidRows.length > 0 ? { invalidRows } : {}),
       ...(this.stuckCatalogCursor !== undefined && this.stuckCatalogCursor === cursor
         ? { nextCursor: cursor }
@@ -2678,7 +2716,7 @@ class GeneratedReader implements GatewayHistoryReader {
   ) {}
 
   async listCatalogPage() {
-    return { sessions: [this.catalog()] };
+    return { sessions: [this.catalog()], searchableMarks: true as const };
   }
 
   async getCatalogSession(sessionKey: string) {

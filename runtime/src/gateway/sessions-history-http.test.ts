@@ -359,6 +359,54 @@ describe("session history HTTP endpoints", () => {
     }
   });
 
+  test("marks a system entry no memory keeps unsearchable, and leaves a kept one and the agent's words unmarked", async () => {
+    // The per-turn context block filled the Search page with copies, and a hit
+    // on it opened a chat that cannot show it ("Message not indexed").
+    const { sessionFile } = await seedSession({ text: "agent reply" });
+    expect(sessionFile).toBeTruthy();
+    const systemRow = (id: string, type: string, text: string) =>
+      JSON.stringify({
+        type: "message",
+        id,
+        timestamp: "2026-11-15T12:00:00.000Z",
+        message: {
+          role: "user",
+          content: text,
+          timestamp: 1_794_744_000_000,
+          provenance: { kind: "internal_system" },
+          playerOneSystem: { type, severity: "info", forwardToModel: true },
+        },
+      });
+    await fs.appendFile(
+      sessionFile!,
+      `${systemRow("ctx00001", "agent-turn-context", "## Component versions")}\n${systemRow(
+        "task0001",
+        "prepared-agent-task",
+        "Compare Player One with Hermes Agent",
+      )}\n`,
+      "utf8",
+    );
+
+    const harness = await createGatewaySuiteHarness();
+    try {
+      const history = (await (
+        await fetch(
+          `http://127.0.0.1:${harness.port}/sessions/${encodeURIComponent("agent:main:main")}/history?after=0`,
+          { headers: apiKeyHeader("history.read") },
+        )
+      ).json()) as { items: Array<{ __playerOne?: { id?: string; speaker?: string; searchable?: boolean } }> };
+      const byId = new Map(history.items.map((item) => [item.__playerOne?.id, item.__playerOne]));
+      expect(byId.get("ctx00001")).toMatchObject({ speaker: "system", searchable: false });
+      expect(byId.get("task0001")).toMatchObject({ speaker: "system" });
+      expect(byId.get("task0001")).not.toHaveProperty("searchable");
+      const agentRow = history.items.find((item) => item.__playerOne?.speaker === "agent")?.__playerOne;
+      expect(agentRow).toBeDefined();
+      expect(agentRow).not.toHaveProperty("searchable");
+    } finally {
+      await harness.close();
+    }
+  });
+
   test("forward reads say how far they inspected, past rows that render nothing", async () => {
     // The search indexer pages forward with `after`. A window of rows the
     // gateway reads but does not render (here effort markers with no level; in
@@ -549,7 +597,7 @@ describe("session history HTTP endpoints", () => {
         { headers: apiKeyHeader("history.read") },
       );
       expect(response.status).toBe(200);
-      await expect(response.json()).resolves.toEqual({ sessions: [] });
+      await expect(response.json()).resolves.toEqual({ sessions: [], searchableMarks: true });
     } finally {
       await harness.close();
     }

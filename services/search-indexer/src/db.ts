@@ -54,8 +54,10 @@ export function openDatabase(dbPath: string): Database {
  *   4 - gateway-reader identity: session_key + lineage + seq, with locator enrichment
  *   5 - who wrote each message (message_speaker) and the sticky public_chat flag
  *       on every row of a public sandboxed agent's chat (review of audit item A3)
+ *   6 - no row the gateway marks unsearchable: a system entry no memory keeps,
+ *       such as the per-turn context block or the save-your-learning reminder
  */
-export const CURRENT_INDEX_VERSION = 5;
+export const CURRENT_INDEX_VERSION = 6;
 
 /** Read the stored index schema version (0 on a fresh DB). */
 export function readIndexVersion(db: Database): number {
