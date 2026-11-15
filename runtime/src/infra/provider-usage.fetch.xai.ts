@@ -47,6 +47,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/**
+ * A number as xAI sends it: plain (`5`, `"5"`) or wrapped protobuf-JSON style
+ * (`{ val: 5 }`, `{ val: "5" }`, the string form being how an int64 travels).
+ * A live read found `onDemandCap`, `onDemandUsed` and `prepaidBalance` wrapped.
+ * Anything else, and a wrapper with no `val`, is no number.
+ */
+function readNumber(value: unknown): number | undefined {
+  return parseFiniteNumber(isRecord(value) ? value.val : value);
+}
+
 /** Epoch seconds, epoch milliseconds or an ISO 8601 string, to epoch milliseconds. */
 function parseTimestampMs(value: unknown): number | undefined {
   if (typeof value === "string" && value.trim() && !/^\d+(?:\.\d+)?$/.test(value.trim())) {
@@ -86,7 +96,7 @@ function buildAllowanceWindow(config: XaiBillingConfig): UsageWindow | undefined
   const hasPeriod = isRecord(config.currentPeriod);
   // The reply looks like protobuf JSON, which leaves out a field at its zero
   // value: a period with no percent is an allowance nothing has used yet.
-  const percent = parseFiniteNumber(config.creditUsagePercent) ?? (hasPeriod ? 0 : undefined);
+  const percent = readNumber(config.creditUsagePercent) ?? (hasPeriod ? 0 : undefined);
   if (percent === undefined) {
     return undefined;
   }
@@ -101,16 +111,24 @@ function buildAllowanceWindow(config: XaiBillingConfig): UsageWindow | undefined
 }
 
 /**
+ * UNVERIFIED UNIT: the money fields (`onDemandCap`, `onDemandUsed`,
+ * `prepaidBalance`) are read as US dollars in major units. xAI may send cents
+ * (or credits), which would show 100 times too much. The live account that
+ * showed the `{ val }` wrapping had every figure at 0, so the unit is still
+ * unchecked: confirm it on an account with a non-zero figure, then change the
+ * scale here (and in `buildPrepaidBalance`) if needed. The percentage is
+ * unit-free and unaffected.
+ *
  * On-demand usage is xAI's pay-past-the-allowance, the same idea as Anthropic's
  * extra usage: while the cap has room, a full allowance does not stop the
  * account, so `canServe` keeps the usage cooldown from benching it.
  */
 function buildOnDemandUsage(config: XaiBillingConfig): ProviderUsageExtraUsage | undefined {
-  const cap = parseFiniteNumber(config.onDemandCap);
+  const cap = readNumber(config.onDemandCap);
   if (cap === undefined) {
     return undefined;
   }
-  const used = Math.max(0, parseFiniteNumber(config.onDemandUsed) ?? 0);
+  const used = Math.max(0, readNumber(config.onDemandUsed) ?? 0);
   const enabled = cap > 0;
   const spendLimitReached = enabled && used >= cap;
   return {
@@ -126,7 +144,8 @@ function buildOnDemandUsage(config: XaiBillingConfig): ProviderUsageExtraUsage |
 }
 
 function buildPrepaidBalance(config: XaiBillingConfig): ProviderUsageBalance | undefined {
-  const amount = parseFiniteNumber(config.prepaidBalance);
+  // Unit unverified: see the note above `buildOnDemandUsage`.
+  const amount = readNumber(config.prepaidBalance);
   // A zero balance says nothing a subscription needs to see.
   if (amount === undefined || amount === 0) {
     return undefined;

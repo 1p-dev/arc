@@ -121,6 +121,48 @@ describe("fetchXaiUsage", () => {
     expect(result.extraUsage).toBeUndefined();
   });
 
+  it("reads money and percent fields wrapped as { val } (a number or a numeric string) the same as plain ones", async () => {
+    const wrapped = {
+      config: {
+        creditUsagePercent: { val: 100 },
+        currentPeriod: { start: WEEK_START, end: WEEK_END },
+        onDemandUsed: { val: 5 },
+        onDemandCap: { val: "20" },
+        prepaidBalance: { val: "12.5" },
+      },
+    };
+    const plain = await fetchXaiUsage("t", 5000, replying(200, weeklyFullOnDemandRoom));
+    const result = await fetchXaiUsage("t", 5000, replying(200, wrapped));
+
+    expect(result).toEqual(plain);
+    expect(result.extraUsage).toMatchObject({ monthlyLimit: 20, usedCredits: 5, usedPercent: 25, canServe: true });
+    expect(result.balance).toEqual({ label: "Prepaid balance", amount: "12.50", currency: "USD" });
+
+    const percentOnly = { config: { creditUsagePercent: { val: "37.5" }, currentPeriod: { end: WEEK_END } } };
+    expect((await fetchXaiUsage("t", 5000, replying(200, percentOnly))).windows[0]?.usedPercent).toBe(37.5);
+  });
+
+  it("drops a wrapped or plain field that is missing, empty or not a number", async () => {
+    const dropped = {
+      config: {
+        currentPeriod: { start: WEEK_START, end: WEEK_END },
+        onDemandUsed: { val: 3 },
+        onDemandCap: {},
+        prepaidBalance: { val: 0 },
+      },
+    };
+    const result = await fetchXaiUsage("t", 5000, replying(200, dropped));
+    expect(result.windows).toEqual([{ label: "Week", usedPercent: 0, resetAt: Date.parse(WEEK_END) }]);
+    expect(result.extraUsage).toBeUndefined();
+    expect(result.balance).toBeUndefined();
+
+    const junk = { config: { creditUsagePercent: { val: "n/a" }, onDemandCap: { val: null }, prepaidBalance: [] } };
+    const junked = await fetchXaiUsage("t", 5000, replying(200, junk));
+    expect(junked.windows).toEqual([]);
+    expect(junked.extraUsage).toBeUndefined();
+    expect(junked.balance).toBeUndefined();
+  });
+
   it("never sends an xAI API key to the billing proxy", async () => {
     const mockFetch = vi.fn<typeof fetch>();
     for (const key of ["xai-inference-key", " XAI-inference-key"]) {
