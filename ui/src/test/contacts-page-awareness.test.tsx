@@ -161,8 +161,9 @@ afterEach(cleanup);
 describe("Contacts page: remote parties", () => {
   it("offers the Connections list in the list picker by its name", async () => {
     render(<Tree request={gateway()} />);
-    const pill = await screen.findByRole("button", { name: "Connections" });
-    expect(pill.className).toContain("bg-primary");
+    // The pill can be drawn a render before the linked list is chosen (the lists arrive, then the page picks the one
+    // the link names), so wait for the choice rather than reading the first paint.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Connections" }).className).toContain("bg-primary"));
     expect(await screen.findByRole("heading", { name: "Connections" })).toBeInTheDocument();
   });
 
