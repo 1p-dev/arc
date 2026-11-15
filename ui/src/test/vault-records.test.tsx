@@ -287,6 +287,8 @@ describe("Vault Activity names items beyond the Items tab's page", () => {
     itemId,
     action: "get_use",
     principalType: "operator",
+    principalId: undefined,
+    consumer: undefined,
     outcome: "allowed",
   });
 
