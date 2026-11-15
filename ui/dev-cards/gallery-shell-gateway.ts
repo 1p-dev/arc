@@ -58,6 +58,8 @@ function extraProjects(count: number): typeof PROJECTS {
 const AGENTS = [
   { id: "main", name: "Mai", identity: { name: "Mai" } },
   { id: "scout", name: "Scout", identity: { name: "Scout" } },
+  // A long name, for the agent switcher's ellipsis in the sidebar's scope row.
+  { id: "books", name: "Bookkeeping and receipts assistant", identity: { name: "Bookkeeping and receipts assistant" } },
 ];
 
 /** A chat row as `sidebar.chats.list` returns it, `hoursAgo` back from load. */

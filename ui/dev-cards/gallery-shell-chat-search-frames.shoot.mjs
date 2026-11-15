@@ -1,24 +1,27 @@
 /**
- * Films the sidebar's chat search frame by frame as typing opens it and as its ×, Backspace and Escape empty it, on
- * the desktop column of the shell gallery (gallery-shell.html: the real Sidebar, chat list and search over the fake
- * gateway, whose `search.query` answers from the fixture chats). Frank (2026-11-15): "it should do what agents does
- * and take the sidebar when anything is typed in it, blank it immediately and show results", and "the user sticky
- * bar at the bottom also goes during search".
+ * Films the sidebar's chat search frame by frame, on the desktop column of the shell gallery (gallery-shell.html: the
+ * real Sidebar, chat list and search over the fake gateway, whose `search.query` answers from the fixture chats).
+ * Frank (2026-11-15 and 16): the search "should do what agents does and take the sidebar when anything is typed in
+ * it, blank it immediately and show results"; "the user sticky bar at the bottom also goes during search"; one row
+ * of field, agent switcher and filter; and "the search should expand over the agents when its active ... the search
+ * doesnt expand over the read icon though".
  *
- * While the field holds text its results take the place of everything under it (Folders, Pinned, the day groups)
- * and the person's card is hidden; empty, the results are gone and both are back. A state with the results and the
- * list both drawn (the old rows pushed down under the results), with neither, or with the card out of step, is the
- * bug. The agent switcher's list covers the field and the results too while it is open (Frank, 2026-11-16: "when i
- * select all agents it should cover the search as well"), so a state with the switcher's list and the field both
- * drawn is the bug as well. As gallery-shell-project-picker-frames.shoot.mjs does, this records those three at the end of every task that
- * changed the page and at every animation frame, and films the window with the DevTools screencast under a throttled
- * CPU (FRAMES_CPU_THROTTLE, default 4). Then it shoots the sidebar at rest, focused by a click and by Tab, with
- * results, with the switcher's list over them and with none, in light and dark, and the phone drawer with results. Run vite from `ui/` on a free port, then:
+ * At every task end that changed the page and at every animation frame it records, and fails on:
+ * - the swap: text in the field with the results drawn and the list and the person's card hidden, or none of it;
+ *   the agent switcher's list open with no results drawn;
+ * - the row: the field's glyph and typed text never moving (they stay on the sidebar's columns while the field
+ *   widens and narrows), the field never reaching the filter's sliders, and the field, not the switcher, on top
+ *   where they overlap.
+ * It films the window with the DevTools screencast under a throttled CPU (FRAMES_CPU_THROTTLE, default 4). Then it
+ * measures the row's columns against the sidebar's (the glyph on the headings' column, the border 4px outside it,
+ * the sliders' right edge on the pins'), and shoots the row at rest with All agents and with a long agent name,
+ * widened on focus, part way through widening, with results and with none, in light and dark (guide lines on the
+ * columns in `0-columns-*`), and the phone drawer with results. Run vite from `ui/` on a free port, then:
  *
  *   node dev-cards/gallery-shell-chat-search-frames.shoot.mjs http://127.0.0.1:3437 /path/to/out
  *
- * It writes <out>/<press>/<nnn>-<ms>.jpg, <out>/<press>.json and <out>/shots/*.png, and exits 1 when any recorded
- * state is out of step. Meant for a runner (RUN_ON_IMAGE=browser): never start vite on the dev machine.
+ * It writes <out>/<press>/<nnn>-<ms>.jpg, <out>/<press>.json and <out>/shots/*.png, and exits 1 on any failure.
+ * Meant for a runner (RUN_ON_IMAGE=browser): never start vite on the dev machine.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -33,10 +36,12 @@ const THROTTLE = Number(process.env.FRAMES_CPU_THROTTLE ?? 4);
 /** How long after a press to keep filming: the search's 250 ms pause and its answer, slowed by the throttle. */
 const FILM_MS = 1800;
 const FIELD = 'input[aria-label="Search chats"]';
+const SWITCHER = "[data-sidebar-agent-switcher]";
 mkdirSync(path.join(out, "shots"), { recursive: true });
 
 const browser = await chromium.launch({ args: ["--no-first-run", "--disable-gpu"] });
 const errors = [];
+const failures = [];
 
 async function openGallery(page, query) {
   page.on("pageerror", (error) => errors.push(String(error)));
@@ -46,6 +51,18 @@ async function openGallery(page, query) {
   await page.waitForTimeout(800);
 }
 
+/** Picks an agent from the switcher's list by its row's text (All agents, or an agent's name). */
+async function pickAgent(page, name) {
+  await page.locator(SWITCHER).click();
+  await page.locator("[data-sidebar-agent-picker] button", { hasText: name }).first().click();
+  await page.waitForTimeout(400);
+}
+
+/** Lets go of the field by pressing on the page column, away from the sidebar. */
+async function pressPage(page) {
+  await page.mouse.click(900, 600);
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // The frames
 // ---------------------------------------------------------------------------------------------------------------
@@ -53,6 +70,7 @@ async function openGallery(page, query) {
 const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, colorScheme: "light" });
 const tab = await context.newPage();
 await openGallery(tab, "gallery-shell.html?controls=0");
+await pickAgent(tab, "All agents");
 const cdp = await context.newCDPSession(tab);
 await cdp.send("Emulation.setCPUThrottlingRate", { rate: THROTTLE });
 let film = null;
@@ -69,20 +87,32 @@ async function startRecording() {
       return element ? getComputedStyle(element).display !== "none" : false;
     };
     const read = (when) => {
+      const aside = document.querySelector("aside[data-sidebar-navigation-scope]").getBoundingClientRect();
       const body = document.querySelector("[data-sidebar-chat-body]");
       const bodyBox = body ? body.getBoundingClientRect() : null;
       const results = document.querySelector("[data-sidebar-chat-search-results]");
+      const box = document.querySelector("label[data-sidebar-chat-search]").getBoundingClientRect();
+      const glyph = document.querySelector("label[data-sidebar-chat-search] svg").getBoundingClientRect();
+      const input = document.querySelector('input[aria-label="Search chats"]');
+      const filterBox = document.querySelector("[aria-label^='Filter chats']").getBoundingClientRect();
+      const slot = document.querySelector("[data-sidebar-agent-switcher-slot]");
+      // What is on top 3px inside the field's right edge, half way down: the field, never the switcher.
+      const probe = document.elementFromPoint(box.right - 3, box.top + box.height / 2);
       log.push({
         when,
         at: performance.timeOrigin + performance.now(),
-        value: document.querySelector('input[aria-label="Search chats"]')?.value ?? null,
+        value: input?.value ?? null,
         results: Boolean(results) && drawn("[data-sidebar-chat-search-panel]"),
         rows: document.querySelectorAll("[data-sidebar-chat-search-row]").length,
         list: drawn("[data-sidebar-chat-search-below]") && Boolean(bodyBox && bodyBox.height > 0),
-        field: drawn("[data-sidebar-chat-search-field-slot]") && Boolean(document.querySelector('input[aria-label="Search chats"]')?.getBoundingClientRect().height),
-        picker: Boolean(document.querySelector("[data-sidebar-agent-picker]")),
-        listTop: bodyBox && bodyBox.height > 0 ? Math.round(bodyBox.top) : null,
         card: drawn("[data-sidebar-user-card-slot]"),
+        picker: Boolean(document.querySelector("[data-sidebar-agent-picker]")),
+        glyphLeft: Math.round((glyph.left - aside.left) * 100) / 100,
+        textLeft: Math.round((input.getBoundingClientRect().left - aside.left) * 100) / 100,
+        fieldRight: Math.round((box.right - aside.left) * 100) / 100,
+        filterLeft: Math.round((filterBox.left - aside.left) * 100) / 100,
+        fieldOnTop: Boolean(probe && probe.closest("label[data-sidebar-chat-search]")),
+        switcherOpacity: Number(getComputedStyle(slot).opacity),
       });
     };
     const observer = new MutationObserver(() => queueMicrotask(() => read("task")));
@@ -104,7 +134,23 @@ async function startRecording() {
   });
 }
 
-/** Presses, films and records; returns the out-of-step states. */
+/** What a recorded state gets wrong, or null. */
+function wrong(entry, first) {
+  const problems = [];
+  if (entry.picker) {
+    if (entry.results) problems.push("results drawn under the switcher's list");
+  } else {
+    const open = Boolean(entry.value && entry.value.trim());
+    if (entry.results !== open || entry.list === open || entry.card === open) problems.push(`swap out of step (results=${entry.results} list=${entry.list} card=${entry.card})`);
+  }
+  if (Math.abs(entry.glyphLeft - first.glyphLeft) > 0.5) problems.push(`glyph moved ${first.glyphLeft} -> ${entry.glyphLeft}`);
+  if (Math.abs(entry.textLeft - first.textLeft) > 0.5) problems.push(`text moved ${first.textLeft} -> ${entry.textLeft}`);
+  if (entry.fieldRight > entry.filterLeft - 3) problems.push(`field reaches the filter (${entry.fieldRight} vs ${entry.filterLeft})`);
+  if (!entry.fieldOnTop) problems.push("the switcher drawn over the field");
+  return problems.length ? problems.join("; ") : null;
+}
+
+/** Presses, films and records; returns the states that went wrong. */
 async function filmPress(name, press) {
   await startRecording();
   film = [];
@@ -129,95 +175,75 @@ async function filmPress(name, press) {
   }
   const states = log.map((entry) => ({ ...entry, ms: Math.round(entry.at - pressedAt) })).filter((entry) => entry.ms >= -50);
   writeFileSync(path.join(out, `${name}.json`), JSON.stringify(states, null, 2));
-  // In step: the switcher's list covering the field and the results; or text in the field, the results drawn, the
-  // list and the card hidden; or the field over the list and the card, and no results.
-  const inStep = (entry) => {
-    if (entry.picker) return !entry.field && !entry.results;
-    const open = Boolean(entry.value);
-    return entry.field && entry.results === open && entry.list === !open && entry.card === !open;
-  };
-  const outOfStep = states.filter((entry) => !inStep(entry));
+  const bad = states.map((entry) => ({ entry, problem: wrong(entry, states[0]) })).filter((item) => item.problem);
+  const widths = states.map((entry) => entry.fieldRight);
   console.log(JSON.stringify({
     press: name,
     throttle: THROTTLE,
     films: kept,
     states: states.length,
     frames: states.filter((entry) => entry.when === "frame").length,
-    outOfStep: outOfStep.length,
-    outOfStepFrames: outOfStep.filter((entry) => entry.when === "frame").length,
-    first: outOfStep[0] ?? null,
-    last: states.at(-1) ?? null,
+    fieldRight: { from: widths[0], to: widths.at(-1), distinct: new Set(widths).size },
+    wrong: bad.length,
+    first: bad[0] ? { ms: bad[0].entry.ms, when: bad[0].entry.when, problem: bad[0].problem } : null,
   }));
-  return outOfStep.map((entry) => `${name}: at ${entry.ms} ms (${entry.when}) value=${JSON.stringify(entry.value)} field=${entry.field} picker=${entry.picker} results=${entry.results} list=${entry.list} card=${entry.card}`);
+  return bad.map(({ entry, problem }) => `${name}: at ${entry.ms} ms (${entry.when}) ${problem}`);
 }
 
-const failures = [];
-await tab.locator(FIELD).click();
+failures.push(...(await filmPress("0-widen-on-focus", () => tab.locator(FIELD).click())));
 failures.push(...(await filmPress("1-type", () => tab.keyboard.type("stu", { delay: 40 }))));
 if ((await tab.locator("[data-sidebar-chat-search-row]").count()) === 0) failures.push("typing showed no results");
-failures.push(...(await filmPress("2-clear", () => tab.getByRole("button", { name: "Clear search" }).click())));
+failures.push(...(await filmPress("2-clear-narrows", () => tab.getByRole("button", { name: "Clear search" }).click())));
+await tab.locator(FIELD).click();
+await tab.waitForTimeout(600);
 failures.push(...(await filmPress("3-type-one-key", () => tab.keyboard.press("s"))));
 failures.push(...(await filmPress("4-backspace", () => tab.keyboard.press("Backspace"))));
 await tab.keyboard.type("garden", { delay: 30 });
 await tab.waitForTimeout(1200);
-failures.push(...(await filmPress("5-escape", () => tab.keyboard.press("Escape"))));
-// The agent switcher over a search that holds text and results, and back.
-const SWITCHER = "[data-sidebar-scope-row] button";
-await tab.locator(FIELD).click();
-await tab.keyboard.type("studio", { delay: 30 });
-await tab.waitForTimeout(1200);
-failures.push(...(await filmPress("6-agents-open", () => tab.locator(SWITCHER).first().click())));
+failures.push(...(await filmPress("5-escape-clears", () => tab.keyboard.press("Escape"))));
+failures.push(...(await filmPress("6-escape-narrows", () => tab.keyboard.press("Escape"))));
+failures.push(...(await filmPress("7-agents-open", () => tab.locator(SWITCHER).click())));
 if ((await tab.locator("[data-sidebar-agent-picker]").count()) === 0) failures.push("the agent switcher's list did not open");
-failures.push(...(await filmPress("7-agents-close", () => tab.locator(SWITCHER).first().click())));
-if ((await tab.locator(FIELD).inputValue()) !== "studio") failures.push("the field lost its text under the agent switcher");
-if ((await tab.locator("[data-sidebar-chat-search-row]").count()) === 0) failures.push("the results did not come back after the agent switcher");
+failures.push(...(await filmPress("8-agents-close", () => tab.locator(SWITCHER).click())));
 await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
 await context.close();
 
 // ---------------------------------------------------------------------------------------------------------------
-// The shots: the field at rest, with results (one row per chat), with none; light and dark; and the phone drawer.
+// The columns, and the shots
 // ---------------------------------------------------------------------------------------------------------------
 
 /**
- * The field on the agent row's columns (Frank, 2026-11-16: "the icon being out of line with the agents icon"),
- * measured from the DOM: the glyph's centre and size on the row's agent icon, the typed text on "All agents", the
- * clear button's centre on the filter's sliders, and the border as far outside the agent icon as outside the
- * sliders, so the gaps to the sidebar's edges match. Returns the misses, and draws the columns as guide lines.
+ * The row on the sidebar's columns, measured from the DOM: the glyph on the column the headings' words start on,
+ * the field's border 4px outside it, the typed text 10px after the glyph, and the filter's sliders ending where the
+ * pins end. Returns the misses, and draws the columns as guide lines for the shot.
  */
-async function checkColumns(page, theme, withText) {
-  const m = await page.evaluate(() => {
+async function checkColumns(page, theme, reference = "[data-push-header] > *") {
+  const m = await page.evaluate((referenceSelector) => {
     const aside = document.querySelector("aside[data-sidebar-navigation-scope]").getBoundingClientRect();
-    const buttons = document.querySelectorAll("[data-sidebar-scope-row] button");
-    const field = document.querySelector("[data-sidebar-chat-search] label");
+    const field = document.querySelector("label[data-sidebar-chat-search]");
     const box = (el) => {
       if (!el) return null;
       const b = el.getBoundingClientRect();
       return { left: b.left - aside.left, right: b.right - aside.left, centre: (b.left + b.right) / 2 - aside.left, width: b.width };
     };
     return {
-      aside: aside.width,
-      agentIcon: box(buttons[0].querySelector("svg, img")),
-      agentLabel: box(buttons[0].querySelector("span")),
-      sliders: box(buttons[buttons.length - 1].querySelector("svg")),
+      heading: box(document.querySelector(referenceSelector)),
+      pin: box(document.querySelector("[data-sidebar-chat-pin]")),
+      sliders: box(document.querySelector("[aria-label^='Filter chats'] svg")),
       field: box(field),
       glyph: box(field.querySelector("svg")),
       text: box(field.querySelector("input")),
-      clear: box(field.querySelector("[data-sidebar-chat-search-clear] svg")),
+      switcher: box(document.querySelector("[data-sidebar-agent-switcher]")),
     };
-  });
+  }, reference);
   const misses = [];
   const near = (what, a, b) => { if (Math.abs(a - b) > 0.5) misses.push(`${theme}: ${what} ${a.toFixed(2)} vs ${b.toFixed(2)}`); };
-  near("glyph centre / agent icon centre", m.glyph.centre, m.agentIcon.centre);
-  near("glyph width / agent icon width", m.glyph.width, m.agentIcon.width);
-  near("text start / All agents start", m.text.left, m.agentLabel.left);
-  near("gap outside the agent icon / gap outside the sliders", m.agentIcon.left - m.field.left, m.field.right - m.sliders.right);
-  near("left margin / right margin", m.field.left, m.aside - m.field.right);
-  if (withText) {
-    if (!m.clear) misses.push(`${theme}: no clear button with text in the field`);
-    else near("clear centre / sliders centre", m.clear.centre, m.sliders.centre);
-  }
-  console.log(JSON.stringify({ theme, withText, columns: m }));
-  // The columns as guide lines over the sidebar, for the shot.
+  near("glyph left / headings' column", m.glyph.left, m.heading.left);
+  near("field border / 4px outside the headings' column", m.field.left, m.heading.left - 4);
+  near("text start / 10px after the glyph", m.text.left, m.glyph.right + 10);
+  if (m.pin && m.pin.width > 0) near("sliders' right / pins' right", m.sliders.right, m.pin.right);
+  else if (reference.includes("push-header")) misses.push(`${theme}: no pinned chat to measure the sliders against`);
+  console.log(JSON.stringify({ theme, columns: m }));
   await page.evaluate((cols) => {
     const aside = document.querySelector("aside[data-sidebar-navigation-scope]");
     for (const [x, colour] of cols) {
@@ -227,11 +253,9 @@ async function checkColumns(page, theme, withText) {
       aside.appendChild(line);
     }
   }, [
-    [m.agentIcon.centre, "#e11d48"],
-    [m.agentLabel.left, "#2563eb"],
-    [m.sliders.centre, "#e11d48"],
+    [m.heading.left, "#2563eb"],
     [m.field.left, "#16a34a"],
-    [m.field.right, "#16a34a"],
+    [m.sliders.right, "#e11d48"],
   ]);
   return misses;
 }
@@ -245,36 +269,47 @@ async function shootDesktop(theme) {
   const page = await ctx.newPage();
   await openGallery(page, `gallery-shell.html?controls=0${theme === "dark" ? "&theme=dark" : ""}`);
   const aside = page.locator("aside[data-sidebar-navigation-scope]");
-  const shot = async (name) => {
-    await page.waitForTimeout(400);
+  const shot = async (name, settle = 400) => {
+    if (settle) await page.waitForTimeout(settle);
     await aside.screenshot({ path: path.join(out, "shots", `${theme}-${name}.png`) });
   };
-  await shot("1-rest");
-  failures.push(...(await checkColumns(page, theme, false)));
-  await shot("0-columns-rest");
+  await pickAgent(page, "All agents");
+  await pressPage(page);
+  await shot("1-rest-all-agents");
+  failures.push(...(await checkColumns(page, theme)));
+  await shot("0-columns-rest", 0);
   await clearGuides(page);
-  // Focus by a click and by Tab draw the same quiet hairline.
+
+  await pickAgent(page, "Bookkeeping");
+  await pressPage(page);
+  const switcher = await page.locator(SWITCHER).evaluate((button) => ({ clipped: button.querySelector("span").scrollWidth > button.querySelector("span").clientWidth, title: button.getAttribute("title") }));
+  if (!switcher.clipped) failures.push(`${theme}: the long agent name was not ellipsised`);
+  if (!switcher.title?.includes("Bookkeeping and receipts assistant")) failures.push(`${theme}: the switcher's title lacks the full name`);
+  await shot("2-rest-long-name");
+  await pickAgent(page, "All agents");
+  await pressPage(page);
+
+  // Part way through widening: the field's width transition paused at 80 ms of its 200.
   await page.locator(FIELD).click();
-  await shot("2-focus-click");
-  await page.locator("[data-sidebar-scope-row] button").last().focus();
-  await page.keyboard.press("Tab");
-  if (!(await page.locator(FIELD).evaluate((input) => input === document.activeElement))) failures.push(`${theme}: Tab from the filter did not reach the field`);
-  await shot("3-focus-tab");
+  // Only the CSS transitions: the page may hold an endless animation elsewhere (a pulse), which cannot be finished.
+  await page.evaluate(() => document.getAnimations().filter((a) => a instanceof CSSTransition).forEach((animation) => { animation.pause(); animation.currentTime = 80; }));
+  await shot("3-widening-mid", 0);
+  await page.evaluate(() => document.getAnimations().filter((a) => a instanceof CSSTransition).forEach((animation) => animation.finish()));
+  await shot("4-focus-wide");
+
   await page.keyboard.type("studio", { delay: 30 });
   await page.waitForSelector("[data-sidebar-chat-search-row]", { timeout: 10_000 });
-  // The fixtures give the timetable chat three hits; it must be one row.
   const titles = await page.locator("[data-sidebar-chat-search-row] button").evaluateAll((rows) => rows.map((row) => row.getAttribute("title")));
   if (new Set(titles).size !== titles.length) failures.push(`${theme}: a chat drawn twice: ${titles.join(", ")}`);
   console.log(JSON.stringify({ theme, rows: titles }));
-  await shot("4-results");
-  failures.push(...(await checkColumns(page, theme, true)));
-  await shot("0-columns-text");
+  await shot("5-typing-results");
+  // The list is hidden while the results show, so the results' own words stand for the column.
+  failures.push(...(await checkColumns(page, theme, "[data-sidebar-chat-search-row] button span")));
+  await shot("0-columns-typing", 0);
   await clearGuides(page);
-  await page.getByRole("button", { name: "Clear search" }).hover();
-  await shot("5-results-clear-hover");
-  await page.locator("[data-sidebar-scope-row] button").first().click();
-  await shot("6-agents-over-search");
-  await page.locator("[data-sidebar-scope-row] button").first().click();
+  // Blurred with text, it stays wide.
+  await pressPage(page);
+  await shot("6-blurred-with-text");
   await page.locator(FIELD).fill("zzzz");
   await page.waitForSelector("text=No results", { timeout: 10_000 });
   await shot("7-no-results");
@@ -297,6 +332,7 @@ await shootDesktop("dark");
   await page.waitForTimeout(500);
   const field = page.locator(FIELD);
   if (await field.count()) {
+    await page.screenshot({ path: path.join(out, "shots", "phone-drawer-rest.png") });
     await field.first().tap();
     await page.keyboard.type("studio", { delay: 30 });
     await page.waitForSelector("[data-sidebar-chat-search-row]", { timeout: 10_000 }).catch(() => failures.push("phone: no results"));
@@ -314,4 +350,4 @@ if (failures.length > 0) {
   console.log(`FAILED (${failures.length})\n${failures.slice(0, 30).join("\n")}`);
   process.exit(1);
 }
-console.log("all checks passed: no frame or task end has the results, the list and the card out of step");
+console.log("all checks passed: the swap, the row's columns, the glyph and text holding still, and the field short of the filter");

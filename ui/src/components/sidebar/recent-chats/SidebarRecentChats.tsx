@@ -3,7 +3,7 @@ import { Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo,
 import { useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
-import { Archive, ArrowDown, ArrowUp, Bot, ChevronDown, ChevronUp, Folder, FolderInput, Loader2, Search, Trash2, X } from "lucide-react";
+import { Archive, ArrowDown, ArrowUp, ChevronDown, ChevronUp, Folder, FolderInput, Loader2, Search, Trash2, X } from "lucide-react";
 import { useActiveSessionKeys } from "@/hooks/useActiveSessionKeys";
 import { useSession } from "@/contexts/SessionContext";
 import { useOperatorIdentity } from "@/contexts/OperatorIdentityContext";
@@ -44,7 +44,6 @@ import { isNewChatPath, sessionKeyFromChatPath } from "../nav-items";
 import { UnreadCountBadge } from "./row-parts";
 import { SIDEBAR_GROUP_HEADER, SIDEBAR_GROUP_HEADING, SIDEBAR_GROUP_TOGGLE } from "./list-classes";
 import { SidebarFilterMenu } from "./SidebarFilterMenu";
-import { SidebarScopeRow } from "./SidebarScopeRow";
 import { SidebarAgentPicker } from "./SidebarAgentPicker";
 import { useAgentPickerOpen } from "./useAgentPickerOpen";
 import { nestedHarnessKeys, withoutNestedHarnessRows } from "./nested-harness";
@@ -1293,11 +1292,13 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     );
   }
 
-  // The agent scope row's switcher, the demo's `.scope-row .row` (B37): 30px,
-  // its icon on the nav rows' left edge, a 16px muted bot (or the scoped
-  // agent's 16px avatar), the 13px label and a chevron down right after it.
-  // While it is disabled (agents loading, selection mode) the text greys
-  // rather than the row fading: nothing under text is dimmed by opacity.
+  // The agent scope row's switcher, after the chat search's field (Frank,
+  // 2026-11-16: one row), which widens over it while it is focused or holds
+  // text: a compact 30px button, the scoped agent's 16px
+  // avatar (none for All agents), the 13px label, ellipsised, and a chevron
+  // down right after it; the full name is in its title. While it is disabled
+  // (agents loading, selection mode) the text greys rather than the button
+  // fading: nothing under text is dimmed by opacity.
   const agentSwitcher = (
     <button
       ref={agentSwitcherRef}
@@ -1310,17 +1311,16 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
         if (!pickingAgent) onPickerActivity?.();
         setPickingAgent(!pickingAgent);
       }}
-      className={`flex h-[30px] min-w-0 flex-1 items-center gap-2.5 rounded-[9px] px-[9px] text-sm font-normal text-sidebar-foreground transition-colors disabled:cursor-wait disabled:text-muted-foreground ${pickingAgent ? "bg-sidebar-accent" : "hover:bg-sidebar-accent"}`}
+      data-sidebar-agent-switcher
+      className={`flex h-[30px] min-w-0 max-w-full items-center gap-1.5 rounded-[9px] px-2 text-sm font-normal text-sidebar-foreground transition-colors disabled:cursor-wait disabled:text-muted-foreground ${pickingAgent ? "bg-sidebar-accent" : "hover:bg-sidebar-accent"}`}
       title={selectionMode ? "Cancel selection before switching agents" : `Agent: ${scopeLabel} — tap to switch`}
       aria-label={`Switch agent (current: ${scopeLabel})`}
     >
       {filterAgent ? (
         <img src={getAgentAvatarUrl(filterAgent)} onError={handleAvatarError(filterAgent)} alt="" className="h-4 w-4 shrink-0 rounded-full object-cover" draggable={false} />
-      ) : (
-        <Bot className="h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
-      )}
+      ) : null}
       <span className="min-w-0 truncate text-left">{scopeLabel}</span>
-      <ChevronDown className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${pickingAgent ? "rotate-180" : ""}`} strokeWidth={1.75} aria-hidden="true" />
+      <ChevronDown className={`h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform ${pickingAgent ? "rotate-180" : ""}`} strokeWidth={1.75} aria-hidden="true" />
     </button>
   );
 
@@ -1569,18 +1569,16 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
         }}
       >
       {topContent}
-      {/* The panel's header is its agent switcher (SidekickHeader), so the
-          panel keeps the filter in its first heading instead. */}
-      {!sidekick && (
-        <SidebarScopeRow afterMenu={Boolean(topContent)}>
-          {agentSwitcher}
-          {filterMenu}
-        </SidebarScopeRow>
-      )}
-      {/* The chat search, under the agent row: while it holds text its results take the place of everything below
-          it, the selection bar, the switcher's list aside, and the person's card (Sidebar.tsx). */}
+      {/* The agent scope row is the chat search's (SidebarChatSearch draws it): the field, then the agent
+          switcher and the filter's sliders. The panel's header is its agent switcher (SidekickHeader), so the panel
+          has no row and keeps the filter in its first heading instead. While the field holds text its results take
+          the place of everything below the row, the selection bar, the switcher's list aside, and the person's card
+          (Sidebar.tsx). */}
       <SidebarChatSearch
         enabled={!sidekick}
+        afterMenu={Boolean(topContent)}
+        rowPicker={agentSwitcher}
+        rowEnd={filterMenu}
         disabled={!agentsReady || selectionMode}
         pickingAgent={pickingAgent}
         onOpenChange={handleSearchOpenChange}

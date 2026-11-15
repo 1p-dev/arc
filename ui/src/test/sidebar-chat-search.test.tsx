@@ -91,6 +91,9 @@ function Column({
         activeKey="agent:main:chat-2"
         onOpen={onOpen}
         scrollRef={scrollRef}
+        afterMenu={false}
+        rowPicker={<button type="button" aria-label="Switch agent (current: All agents)">All agents</button>}
+        rowEnd={<button type="button" aria-label="Filter chats (Lead)">≡</button>}
       >
         <div data-testid="list">{pickingAgent ? "agent list" : "Folders, Pinned, Recent"}</div>
       </SidebarChatSearch>
@@ -304,13 +307,13 @@ describe("the sidebar's chat search", () => {
     expect(scroller.scrollTop).toBe(120);
   });
 
-  it("hides under the agent switcher's list, field and results, in the render that opens it, and comes back with its text", async () => {
+  it("hides its results under the agent switcher's list in the render that opens it, and they come back with the text", async () => {
     // Frank, 2026-11-16: "when i select all agents it should cover the search as well (the agents results)".
     vi.useFakeTimers();
     gateway.hits = [message("g1", "agent:main:chat-7", "Garden plan", "raised <mark>garden</mark> beds")];
     const commits: string[] = [];
     const onCommit = () => {
-      const fieldShown = !document.querySelector("[data-sidebar-chat-search-field-slot]")!.classList.contains("hidden");
+      const fieldShown = Boolean(document.querySelector("label[data-sidebar-chat-search]"));
       const panel = document.querySelector("[data-sidebar-chat-search-panel]");
       const results = Boolean(panel) && !panel!.classList.contains("hidden");
       const picker = screen.getByTestId("list").textContent === "agent list" && !listHidden();
@@ -328,13 +331,76 @@ describe("the sidebar's chat search", () => {
 
     const opened = commits.length;
     rerender(tree(true));
-    expect(commits.slice(opened)).toEqual(["no field, no results, picker"]);
+    // The field is in the row above the list, so it stays; the results wait under the switcher's list.
+    expect(commits.slice(opened)).toEqual(["field, no results, picker"]);
 
     const closed = commits.length;
     rerender(tree(false));
     expect(commits.slice(closed)).toEqual(["field, results, no picker"]);
     expect(field()).toHaveValue("garden");
     expect(document.querySelectorAll("[data-sidebar-chat-search-row]")).toHaveLength(1);
+  });
+});
+
+const slot = () => document.querySelector<HTMLElement>("[data-sidebar-agent-switcher-slot]")!;
+const fieldBox = () => document.querySelector<HTMLElement>("label[data-sidebar-chat-search]")!;
+const isWide = () => fieldBox().classList.contains("w-[calc(100%-5px)]");
+
+describe("the agent scope row", () => {
+  it("runs field, agent switcher, filter, in that order for focus too", () => {
+    render(<Column />);
+    const row = document.querySelector<HTMLElement>("[data-sidebar-scope-row]")!;
+    const focusable = [...row.querySelectorAll<HTMLElement>("input, button")].map((el) => el.getAttribute("aria-label"));
+    expect(focusable).toEqual([SIDEBAR_CHAT_SEARCH_LABEL, "Switch agent (current: All agents)", "Filter chats (Lead)"]);
+  });
+
+  it("widens the field over the switcher while it is focused or holds text, never over the filter (Frank, 2026-11-16)", () => {
+    render(<Column />);
+    // At rest: about a third of the row, the switcher beside it and reachable.
+    expect(fieldBox()).toHaveClass("w-[40%]");
+    expect(slot()).not.toHaveAttribute("aria-hidden");
+    expect(slot()).not.toHaveAttribute("inert");
+
+    act(() => { field().focus(); });
+    expect(isWide()).toBe(true);
+    expect(slot()).toHaveAttribute("aria-hidden", "true");
+    expect(slot()).toHaveAttribute("inert");
+    // The filter is outside the area the field widens across, so it stays in reach.
+    const main = document.querySelector("[data-sidebar-scope-row-main]")!;
+    expect(main.contains(screen.getByRole("button", { name: "Filter chats (Lead)" }))).toBe(false);
+
+    // Text keeps it wide when it lets go; emptied and let go, it narrows and the switcher comes back.
+    fireEvent.change(field(), { target: { value: "lisbon" } });
+    act(() => { field().blur(); });
+    expect(isWide()).toBe(true);
+    fireEvent.change(field(), { target: { value: "" } });
+    expect(isWide()).toBe(false);
+    expect(slot()).not.toHaveAttribute("inert");
+  });
+
+  it("narrows when the × is pressed by pointer, and keeps the caret when it is pressed from the keyboard", () => {
+    render(<Column />);
+    act(() => { field().focus(); });
+    fireEvent.change(field(), { target: { value: "garden" } });
+    // Keyboard: Enter on the × is a click with no detail.
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }), { detail: 0 });
+    expect(document.activeElement).toBe(field());
+    expect(isWide()).toBe(true);
+
+    fireEvent.change(field(), { target: { value: "garden" } });
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }), { detail: 1 });
+    expect(field()).toHaveValue("");
+    expect(document.activeElement).not.toBe(field());
+    expect(isWide()).toBe(false);
+  });
+
+  it("lets go on Escape when there is nothing to clear, so the switcher comes back", () => {
+    render(<Column />);
+    act(() => { field().focus(); });
+    expect(isWide()).toBe(true);
+    fireEvent.keyDown(field(), { key: "Escape" });
+    expect(document.activeElement).not.toBe(field());
+    expect(isWide()).toBe(false);
   });
 });
 
@@ -346,7 +412,7 @@ describe("where the list has no field", () => {
   it("draws the list as it is (the Sidekick panel)", () => {
     render(
       <Plain>
-        <SidebarChatSearch enabled={false} pickingAgent={false} scope={{ agentId: null, projectId: undefined }} scopeReady activeKey={null} onOpen={vi.fn()}>
+        <SidebarChatSearch enabled={false} pickingAgent={false} scope={{ agentId: null, projectId: undefined }} scopeReady activeKey={null} onOpen={vi.fn()} afterMenu={false} rowPicker={null} rowEnd={null}>
           <div data-testid="list">rows</div>
         </SidebarChatSearch>
       </Plain>,

@@ -1,5 +1,5 @@
 import { Search } from "lucide-react";
-import { useRef, type KeyboardEvent } from "react";
+import { useRef, type KeyboardEvent, type MouseEvent } from "react";
 import { cn } from "@/lib/utils";
 
 /** The field's accessible name: it has no placeholder (Frank, 2026-11-15: "no watermark"). */
@@ -30,43 +30,56 @@ export interface SidebarChatSearchFieldProps {
   /** The ×, and Escape while there is text. */
   onClear: () => void;
   disabled?: boolean;
+  /** Told as the field gains and loses focus: the row widens the field while it is focused or holds text. */
+  onFocusChange?: (focused: boolean) => void;
+  /** Where the row places the field (its share of the row and its offset from the column). */
+  className?: string;
 }
 
 /**
  * The sidebar's chat search field, under the agent scope row (Frank, 2026-11-15): an input, not a row. Filled
  * edge to edge it read as a selected chat (Frank, 2026-11-16: "by making it full width it looks like a selected
- * item"), so it is a 30px field with the inputs' hairline (--input) on no fill and the inputs' 8px corners, laid
- * on the agent row's columns (Frank, 2026-11-16: "the icon being out of line with the agents icon"): the 16px
- * glyph where the row's agent icon is (17px in), the typed text where "All agents" starts (43px), the clear
- * button's centre under the filter's sliders, and the border 4px outside both, so it stands 13px off each side of
- * the sidebar. No placeholder, and the clear button only while there is text.
- * `gallery-shell-chat-search-frames.shoot.mjs` measures the columns in a browser. Focused, by pointer or keyboard, the hairline
+ * item"), so it is a 30px field with the inputs' hairline (--input) on no fill and the inputs' 8px corners. It
+ * leads the agent scope row, before the agent switcher and the filter (Frank, 2026-11-16), its border 4px outside
+ * the sidebar's left column so its 16px glyph stands on the column the headings and the rows' words start on
+ * (17px in) and the typed text 10px after it. The glyph and the clear button's glyph sit 4px inside the border.
+ * No placeholder, and the clear button only while there is text. `gallery-shell-chat-search-frames.shoot.mjs`
+ * measures the columns in a browser. Focused, by pointer or keyboard, the hairline
  * steps to the muted text tone at 45% on the sidebar and nothing else: the 2px ring standing 1px off read as a
  * heavy double outline (Frank, 2026-11-16: "ugly select thing is showing"), and the focus ring's own grey as near
  * black ("the dark border is very dark, softer"). The step is about 1.9:1 on the sidebar, under the 3:1 the global
  * ring keeps; the caret marks the focused field as well.
  */
-export function SidebarChatSearchField({ value, onChange, onClear, disabled = false }: SidebarChatSearchFieldProps) {
+export function SidebarChatSearchField({ value, onChange, onClear, disabled = false, onFocusChange, className }: SidebarChatSearchFieldProps) {
   const inputRef = useRef<HTMLInputElement>(null);
-  const clear = () => {
+  const clear = (event: MouseEvent<HTMLButtonElement>) => {
     onClear();
-    // The × leaves with the text, so focus goes back to the field rather than to the page.
-    inputRef.current?.focus();
+    // A press of the × by pointer is done with the search: the field lets go, narrows and gives the agent switcher
+    // back (Frank, 2026-11-16: clear the search to change the agent). From the keyboard (a click with no detail)
+    // the × leaves with the text, so focus goes back to the field rather than to the page.
+    if (event.detail === 0) inputRef.current?.focus();
+    else inputRef.current?.blur();
   };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key !== "Escape" || !value) return;
-    // Escape empties the field; a second one, with nothing to clear, is left to whatever holds the sidebar.
+    if (event.key !== "Escape") return;
+    if (!value) {
+      // Nothing to clear: the field lets go, and the key is left to whatever holds the sidebar.
+      event.currentTarget.blur();
+      return;
+    }
+    // Escape empties the field and keeps the caret.
     event.preventDefault();
     event.stopPropagation();
     onClear();
   };
   return (
-    <div data-sidebar-chat-search className="px-2 pb-1 pt-1">
       <label
+        data-sidebar-chat-search
         className={cn(
-          "relative mx-[5px] flex h-[30px] cursor-text items-center gap-2.5 rounded-xl border border-input bg-transparent pl-[3px] pr-0 transition-colors",
+          "relative flex h-[30px] cursor-text items-center gap-2.5 rounded-xl border border-input bg-transparent pl-[3px] pr-0 transition-colors",
           "focus-within:border-[color-mix(in_srgb,hsl(var(--muted-foreground))_45%,hsl(var(--sidebar-background)))]",
           disabled && "cursor-default",
+          className,
         )}
       >
         <Search className="h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
@@ -81,6 +94,8 @@ export function SidebarChatSearchField({ value, onChange, onClear, disabled = fa
           disabled={disabled}
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={onKeyDown}
+          onFocus={() => onFocusChange?.(true)}
+          onBlur={() => onFocusChange?.(false)}
           className="h-full min-w-0 flex-1 appearance-none bg-transparent text-sm text-sidebar-foreground outline-none disabled:text-muted-foreground [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden"
         />
         {value ? (
@@ -94,7 +109,8 @@ export function SidebarChatSearchField({ value, onChange, onClear, disabled = fa
             // A 24px target round the 16px glyph, grown to 44px under a finger. A quiet light grey, the muted text
             // tone at 35% on the sidebar, with the × cut through to the sidebar's own tone (Frank, 2026-11-16: "and
             // the close button, softer"); hover takes it to 55%, a step towards the text in either theme.
-            // Its right edge reaches over the field's 1px border, so its centre falls on the sliders' column.
+            // Its right edge reaches over the field's 1px border, so its glyph sits 4px inside it, as the search
+            // glyph does at the left.
             className="relative -mr-px flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-[color-mix(in_srgb,hsl(var(--muted-foreground))_35%,hsl(var(--sidebar-background)))] transition-colors hover:text-[color-mix(in_srgb,hsl(var(--muted-foreground))_55%,hsl(var(--sidebar-background)))] focus-visible:outline-offset-0"
           >
             <span aria-hidden="true" className="absolute -inset-2.5 hidden [@media(pointer:coarse)]:block" />
@@ -102,6 +118,5 @@ export function SidebarChatSearchField({ value, onChange, onClear, disabled = fa
           </button>
         ) : null}
       </label>
-    </div>
   );
 }
