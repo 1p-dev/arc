@@ -135,6 +135,7 @@ export function ShareDialog({
             onChange={setPicked}
             copyStatus={readonlyCopyStatus(chat.readonlyCopy)}
             agentsStatus={agentsStatus(chat.shares)}
+            copyAccess={chat.readonlyCopy ? (chat.readonlyCopy.readonlyCopy?.access ?? "anyone") : copyDraft.settings.access}
             selectedRef={selectedChoiceRef}
           />
           <div className="mt-4 border-t border-border pt-4">

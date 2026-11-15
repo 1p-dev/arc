@@ -11,7 +11,7 @@ import { useId, type ReactNode, type Ref } from "react";
 import * as RadioGroupPrimitive from "@radix-ui/react-radio-group";
 import { BookOpen, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { SHARE_CHOICE_WORDS, type ShareChoice, type ShareChoiceStatus } from "./share-choice-status";
+import { readonlyCopyLine, SHARE_CHOICE_WORDS, type ShareChoice, type ShareChoiceStatus } from "./share-choice-status";
 
 const STATUS_DOT: Record<ShareChoiceStatus["tone"], string> = {
   off: "bg-muted-foreground/40",
@@ -23,12 +23,15 @@ function ChoiceTile({
   value,
   icon,
   status,
+  line,
   selected,
   tileRef,
 }: {
   value: ShareChoice;
   icon: ReactNode;
   status: ShareChoiceStatus;
+  /** Replaces the choice's usual line (the copy's follows who can open it). */
+  line?: string;
   selected: boolean;
   tileRef?: Ref<HTMLButtonElement>;
 }) {
@@ -62,7 +65,7 @@ function ChoiceTile({
         </span>
       </span>
       <span id={`${id}-line`} className="text-xs leading-4 text-muted-foreground">
-        {words.line}
+        {line ?? words.line}
       </span>
       <span id={`${id}-status`} data-share-choice-status className="mt-auto flex items-center gap-1.5 pt-1 text-xs font-medium text-foreground">
         <span aria-hidden className={cn("h-1.5 w-1.5 shrink-0 rounded-full [corner-shape:round]", STATUS_DOT[status.tone])} />
@@ -77,12 +80,15 @@ export function ShareChoicePicker({
   onChange,
   copyStatus,
   agentsStatus,
+  copyAccess,
   selectedRef,
 }: {
   value: ShareChoice;
   onChange: (choice: ShareChoice) => void;
   copyStatus: ShareChoiceStatus;
   agentsStatus: ShareChoiceStatus;
+  /** Who can open the read-only copy, as chosen in the form or set on the copy. */
+  copyAccess?: "anyone" | "signed_in";
   /** The chosen tile, for the dialog to put focus on when it opens. */
   selectedRef?: Ref<HTMLButtonElement>;
 }) {
@@ -94,7 +100,7 @@ export function ShareChoicePicker({
       data-share-choices
       className="grid min-w-0 gap-1 rounded-2xl bg-sidebar p-1 sm:grid-cols-2"
     >
-      <ChoiceTile value="copy" icon={<BookOpen />} status={copyStatus} selected={value === "copy"} tileRef={selectedRef} />
+      <ChoiceTile value="copy" icon={<BookOpen />} status={copyStatus} line={readonlyCopyLine(copyAccess)} selected={value === "copy"} tileRef={selectedRef} />
       <ChoiceTile value="agents" icon={<Users />} status={agentsStatus} selected={value === "agents"} tileRef={selectedRef} />
     </RadioGroupPrimitive.Root>
   );

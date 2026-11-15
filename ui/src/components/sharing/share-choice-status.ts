@@ -24,6 +24,14 @@ export const SHARE_CHOICE_WORDS: Readonly<Record<ShareChoice, { title: string; l
   },
 };
 
+/** The read-only copy's line follows who can open it: the choice's own line for anyone, this one for people signed in here. */
+export const READONLY_COPY_SIGNED_IN_LINE =
+  "People signed in to this instance can read this chat. They can't reply, and they see nothing else of yours.";
+
+export function readonlyCopyLine(access: "anyone" | "signed_in" | undefined): string {
+  return access === "signed_in" ? READONLY_COPY_SIGNED_IN_LINE : SHARE_CHOICE_WORDS.copy.line;
+}
+
 /** `on` draws the status in the live colour; `waiting` in the warning one. */
 export type ShareChoiceStatus = { tone: "off" | "on" | "waiting"; text: string };
 

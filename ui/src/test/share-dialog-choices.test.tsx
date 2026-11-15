@@ -33,7 +33,7 @@ vi.mock("@/components/panels/usePanels", () => ({
 }));
 
 import { ShareDialog } from "@/components/sharing/ShareDialog";
-import { agentsStatus, readonlyCopyStatus, SHARE_CHOICE_WORDS } from "@/components/sharing/share-choice-status";
+import { agentsStatus, READONLY_COPY_SIGNED_IN_LINE, readonlyCopyStatus, SHARE_CHOICE_WORDS } from "@/components/sharing/share-choice-status";
 import { readShareView } from "@/components/sharing/share-types";
 import { resetSharesStoreForTest } from "@/components/sharing/shares-store";
 
@@ -183,6 +183,13 @@ describe("a read-only copy", () => {
     ]);
   });
 
+  it("an existing copy open only to people signed in here says so on its choice", async () => {
+    gatewayWith([], [copyRow({ readonlyCopy: { ...(copyRow().readonlyCopy as object), access: "signed_in" } })]);
+    const dialog = await openDialog();
+    await waitFor(() => expect(dialog.querySelector('[data-share-choice="copy"]')).toHaveTextContent(READONLY_COPY_SIGNED_IN_LINE));
+    expect(dialog.querySelector('[data-share-choice="copy"]')).not.toHaveTextContent("Anyone with the link");
+  });
+
   it("a live copy shows its link with Copy, when it was taken and its views, Update copy and End", async () => {
     gatewayWith([], [copyRow()]);
     const dialog = await openDialog();
@@ -263,7 +270,11 @@ describe("Copy or Live, who can open it, and the files", () => {
     expect(dialog).toHaveTextContent("A snapshot of the chat as it is now.");
     fireEvent.click(within(dialog).getByRole("radio", { name: "Live" }));
     expect(dialog).toHaveTextContent("Live: new messages appear here as the chat goes on.");
+    expect(dialog.querySelector('[data-share-choice="copy"]')).toHaveTextContent(SHARE_CHOICE_WORDS.copy.line);
     fireEvent.click(within(dialog).getByRole("radio", { name: "Only people signed in to this instance" }));
+    const copyTile = dialog.querySelector('[data-share-choice="copy"]');
+    expect(copyTile).toHaveTextContent(READONLY_COPY_SIGNED_IN_LINE);
+    expect(copyTile).not.toHaveTextContent("Anyone with the link");
     await act(async () => {
       fireEvent.click(within(dialog).getByRole("button", { name: "Make link" }));
     });
