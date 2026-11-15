@@ -745,21 +745,25 @@ describe("agentCommand ACP runtime routing", () => {
         store["agent:main:main"] = { sessionId: "manager-session", updatedAt: Date.now(), label: "Roll 50 test arc" };
         fs.writeFileSync(storePath, JSON.stringify(store, null, 2));
         const sent: string[] = [];
+        const answer = createRunTurnFromTextDeltas(["OK"]);
         mockAcpManager({
           runTurn: async (input: unknown) => {
             sent.push((input as { text: string }).text);
+            await answer(input);
           },
         });
-        const from = (fromSessionKey: string, fromAgentId: string, runId: string) =>
-          agentCommand(
+        const from = (fromSessionKey: string, fromAgentId: string, runId: string) => {
+          const delivery = teamChat(fromSessionKey);
+          return agentCommand(
             {
               message: "Run sleep 150",
               sessionKey: "agent:codex:acp:test",
               runId,
-              teamChat: { ...teamChat(fromSessionKey), record: { ...teamChat(fromSessionKey).record, fromAgentId }, runId },
+              teamChat: { ...delivery, record: { ...delivery.record, fromAgentId }, runId },
             },
             runtime,
           );
+        };
         await from("agent:main:main", "main", "acp-team-manager");
         await from("agent:general:subagent:sibling", "general", "acp-team-sibling");
         await from("agent:other:main", "other", "acp-team-stranger");
