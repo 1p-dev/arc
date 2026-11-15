@@ -18,7 +18,8 @@ const hoisted = vi.hoisted(() => ({
 
 const KEY = "agent:claude:acp:restart-1";
 
-vi.mock("../runtime/session-meta.js", () => ({
+vi.mock("../runtime/session-meta.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../runtime/session-meta.js")>()),
   listAcpSessionEntries: async () => [],
   readAcpSessionEntry: (params: { sessionKey: string }) => ({
     sessionKey: params.sessionKey,
