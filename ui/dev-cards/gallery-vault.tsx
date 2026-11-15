@@ -303,6 +303,7 @@ async function vaultAdmin(body: Record<string, unknown>): Promise<Response> {
     if (state === "locked") return json(200, { ok: true, status: { state: "locked", itemCount: ITEMS.length, reason: "key_provider_unavailable" } });
     return json(200, { ok: true, status: { state: "unlocked", itemCount: empty ? 0 : ITEMS.length, protection: "local_keyring", activeKeyId: "k-2026-07-17" } });
   }
+  if (state === "loading" && action === "item") return never;
   if (state === "error" && (action === "items" || action === "item")) return json(500, { message: "The vault could not read its items." });
   switch (action) {
     case "items":

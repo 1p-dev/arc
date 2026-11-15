@@ -135,7 +135,7 @@ The Dashboard row in the sidebar opens `/dashboard`, and its chevron holds these
 | `/admin/vault/<itemId>` | Vault item: Overview | The canonical Overview route for one secure item's safe metadata, sharing and assigned access; stored values remain hidden. |
 | `/admin/vault/<itemId>/overview` | Vault item: Overview alias | Accepted explicit form of the same Overview surface. Prefer the shorter canonical route when creating a link. |
 | `/admin/vault/<itemId>/requests` | Vault item: Requests | Pending decisions for one item. Add `?request=<id>` to highlight one request. |
-| `/admin/vault/<itemId>/activity` | Vault item: Activity | Sharing history and redacted audit records for one item. |
+| `/admin/vault/<itemId>/activity` | Vault item: Activity | Sharing history for one item. |
 | `/admin/resources` | Resources | Read-only live resource monitor — memory used vs the machine's limit, CPU, a storage breakdown per mount, pressure state and history, managed browser sessions/processes with their combined private memory and recent automatic releases, and the top individual processes. Where to send the user when they ask "is my machine overloaded?" or an agent reports memory pressure. |
 | `/admin/resources#memory` | Resources: Memory | Live working-set memory against the machine limit and its history graph. |
 | `/admin/resources#cpu` | Resources: CPU | Live CPU use, its effective core allowance, usage history and throttling history. |

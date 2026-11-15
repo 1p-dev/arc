@@ -1,9 +1,10 @@
-import { useState, type ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import { Link, Navigate, useLocation, useSearchParams } from "react-router-dom";
 import { FileKey2 } from "lucide-react";
 import PageShell from "@/components/PageShell";
 import PageHeader from "@/components/PageHeader";
+import { PageBackButton } from "@/components/shell/PageBackButton";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
 import { PendingBadge } from "@/components/settings/VaultAccessPanels";
 import { VaultItemDetails } from "@/components/settings/VaultItemDetails";
@@ -14,17 +15,19 @@ function VaultTabs({
   tabs,
   active,
   pendingCount,
+  leading,
 }: {
   tabs: ReadonlyArray<{ key: string; label: string; to: string }>;
   active: string;
   pendingCount: number;
+  leading?: ReactNode;
 }): ReactNode {
   return (
-    <ResponsiveTabHeader>
+    <ResponsiveTabHeader leading={leading}>
       {tabs.map((tab) => (
         <ResponsiveTab key={tab.key} asChild active={active === tab.key}>
           <Link to={tab.to} aria-current={active === tab.key ? "page" : undefined}>
-            {tab.label}
+            <span className={tab.key === "overview" ? "max-w-[14rem] truncate" : undefined}>{tab.label}</span>
             {tab.key === "requests" ? <PendingBadge count={pendingCount} /> : null}
           </Link>
         </ResponsiveTab>
@@ -48,9 +51,9 @@ const VAULT_TAB_TITLES: Record<(typeof LIST_TABS)[number], string> = {
 };
 
 const VAULT_TAB_DESCRIPTIONS: Record<(typeof LIST_TABS)[number], string> = {
-  items: "Encrypted API keys, private keys, passwords, bundles and secure notes. Stored values are never displayed.",
-  requests: "Agents asking to use something in the vault. Approve or refuse each one; a secret is never revealed to them either way.",
-  activity: "Who and what has reached into the vault, and when. Reads are recorded as well as changes.",
+  items: "Your encrypted API keys, passwords, private keys and secure notes. Agents use them without ever seeing the values, and neither does this page.",
+  requests: "Agents asking for access to an item, or for a capability. Approve or deny each one; a value is never revealed either way.",
+  activity: "Who shared, blocked or used what, and when. Reads are recorded as well as changes; values never are.",
 };
 const ITEM_TABS = ["requests", "activity"] as const;
 
@@ -68,6 +71,11 @@ export default function Vault() {
   // Reported up by whichever vault view is mounted, so the page's Requests tab
   // can carry the pending badge that used to live inside the section.
   const [pendingCount, setPendingCount] = useState(0);
+  // Reported by the item's view once it has read the item: its name labels the first tab.
+  const [itemTitle, setItemTitle] = useState<{ id: string; title: string } | null>(null);
+  const reportItemTitle = useCallback((id: string, title: string) => {
+    setItemTitle((previous) => (previous?.id === id && previous.title === title ? previous : { id, title }));
+  }, []);
 
   if (rest.length === 0) {
     return (
@@ -101,14 +109,15 @@ export default function Vault() {
     const base = `/admin/vault/${encodeURIComponent(itemId)}`;
     return (
       <PageShell
-        padding="px-[var(--page-gutter)] py-4 sm:py-6"
+        padding="px-[var(--page-gutter)] py-6 sm:py-8"
         fullBleedHeader
         stickyHeader={(
           <VaultTabs
             active={itemTab}
             pendingCount={pendingCount}
+            leading={<PageBackButton to="/admin/vault/items" label="Back to Vault" className="mr-2" />}
             tabs={[
-              { key: "overview", label: "Overview", to: base },
+              { key: "overview", label: itemTitle?.id === itemId ? itemTitle.title : "Overview", to: base },
               { key: "requests", label: "Requests", to: `${base}/requests` },
               { key: "activity", label: "Activity", to: `${base}/activity` },
             ]}
@@ -116,9 +125,11 @@ export default function Vault() {
         )}
       >
         <VaultItemDetails
+          key={itemId}
           itemId={itemId}
           tab={itemTab as "overview" | "requests" | "activity"}
           onPendingCount={setPendingCount}
+          onTitle={reportItemTitle}
         />
       </PageShell>
     );
@@ -126,7 +137,7 @@ export default function Vault() {
 
   return (
     <PageShell
-      padding="px-[var(--page-gutter)] py-4 sm:py-6"
+      padding="px-[var(--page-gutter)] py-6 sm:py-8"
       fullBleedHeader
       stickyHeader={(
         <VaultTabs
@@ -139,21 +150,25 @@ export default function Vault() {
           ]}
         />
       )}
-      pageHeader={(
-        <PageHeader
-          icon={FileKey2}
-          title={VAULT_TAB_TITLES[listTab]}
-          titleAction={(
-            <AssistExplainButton
-              prompt={VAULT_TAB_PROMPTS[listTab]}
-              title="Help with the vault"
-            />
-          )}
-          description={VAULT_TAB_DESCRIPTIONS[listTab]}
-        />
-      )}
     >
-      <VaultSection tab={listTab} onPendingCount={setPendingCount} />
+      <VaultSection
+        tab={listTab}
+        onPendingCount={setPendingCount}
+        renderHeader={(actions) => (
+          <PageHeader
+            icon={FileKey2}
+            title={VAULT_TAB_TITLES[listTab]}
+            titleAction={(
+              <AssistExplainButton
+                prompt={VAULT_TAB_PROMPTS[listTab]}
+                title="Help with the vault"
+              />
+            )}
+            description={VAULT_TAB_DESCRIPTIONS[listTab]}
+            actions={actions}
+          />
+        )}
+      />
     </PageShell>
   );
 }

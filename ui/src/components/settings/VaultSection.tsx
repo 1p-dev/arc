@@ -1,83 +1,45 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import {
-  AlertTriangle,
-  CheckCircle2,
-  Eye,
-  EyeOff,
-  FileKey2,
-  KeyRound,
-  Loader2,
-  LockKeyhole,
-  Pencil,
-  Plus,
-  Power,
-  RefreshCw,
-  RotateCw,
-  Search,
-  Trash2,
-  Users,
-  X,
-} from "lucide-react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { AlertCircle, AlertTriangle, LockKeyhole, Plus, RefreshCw, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { Badge } from "@/components/ui/badge";
+import EmptyState from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { RowActionsContextMenu, RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Tabs, TabsContent } from "@/components/ui/tabs";
-import { Textarea } from "@/components/ui/textarea";
+import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
 import {
   GrantHistoryPanel,
-  PendingBadge,
   useAccessRequests,
   useTabNavigate,
   VaultRequestsPanels,
 } from "@/components/settings/VaultAccessPanels";
+import { VaultAuditSection } from "@/components/settings/vault/VaultAuditSection";
+import { VaultDeleteDialog } from "@/components/settings/vault/VaultDeleteDialog";
+import { VaultItemEditorDialog, type ItemEditorMode } from "@/components/settings/vault/VaultItemEditorDialog";
+import { VaultItemRow } from "@/components/settings/vault/VaultItemRow";
+import { VaultItemsSection, type VaultKindFilter } from "@/components/settings/vault/VaultItemsSection";
+import { VaultOlderCredentials } from "@/components/settings/vault/VaultOlderCredentials";
+import {
+  VAULT_BUTTON_CLASS,
+  VaultBadge,
+  VaultSectionSkeleton,
+  vaultCount,
+  vaultErrorMessage,
+} from "@/components/settings/vault/vault-ui";
+import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useProject } from "@/contexts/ProjectContext";
+import { LOADER_DELAY_MS, useDelayedTrue } from "@/hooks/useDelayedTrue";
 import { useInfiniteSentinel } from "@/hooks/useInfiniteSentinel";
+import { cn } from "@/lib/utils";
 import {
-  VAULT_ITEM_KINDS,
   createVaultApi,
-  type VaultApi,
   type VaultAuditRecord,
   type VaultItem,
-  type VaultItemKind,
-  type VaultItemMetadata,
-  type VaultItemReference,
   type VaultMigrationStatus,
   type VaultRuntimeStatus,
 } from "@/gateway/vaultApi";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinitions, type AssistSurface } from "@/site-assist/SiteAssistContext";
-import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
 
 const VAULT_ASSIST_DEFS = [
   defineAssist({
@@ -155,17 +117,6 @@ const VAULT_ASSIST_DEFS = [
   }),
 ] as const;
 
-const KIND_LABELS: Record<VaultItemKind, string> = {
-  "api-key": "API key",
-  password: "Password",
-  "private-key": "Private key",
-  certificate: "Certificate",
-  "oauth-bundle": "OAuth bundle",
-  "credential-bundle": "Credential bundle",
-  "secure-note": "Secure note",
-  "secret-text": "Secret text",
-};
-
 const VAULT_PAGE_SIZE = 50;
 
 function useDebouncedValue(value: string, delayMs = 250): string {
@@ -177,488 +128,75 @@ function useDebouncedValue(value: string, delayMs = 250): string {
   return debounced;
 }
 
-function splitList(value: string): string[] {
-  return [...new Set(value.split(",").map((entry) => entry.trim()).filter(Boolean))];
+/** The vault is open: how many items it holds, what protects them and which key is in use. */
+function VaultStatusLine({ status }: { status: Extract<VaultRuntimeStatus, { state: "unlocked" }> }) {
+  return (
+    <div
+      data-vault-status
+      className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl bg-card px-4 py-3 text-xs text-muted-foreground shadow-surface sm:px-5"
+    >
+      <VaultBadge tone="success"><ShieldCheck aria-hidden="true" /> Unlocked</VaultBadge>
+      <span>{vaultCount(status.itemCount, "item")} stored</span>
+      <span aria-hidden="true">·</span>
+      <span>Protected by {status.protection.replaceAll("_", " ")}</span>
+      <span aria-hidden="true">·</span>
+      <span>
+        Key <code className="font-mono text-foreground" translate="no">{status.activeKeyId}</code>
+      </span>
+    </div>
+  );
 }
 
-function formatDate(value?: number): string {
-  if (!value) return "Never";
-  return new Date(value).toLocaleString();
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
-function migrationSummary(migration: VaultMigrationStatus | null) {
-  const totals = { ready: 0, review: 0, conflicts: 0, imported: 0, failed: 0 };
-  if (!migration) return totals;
-  for (const section of Object.values(migration)) {
-    if (!section || typeof section !== "object") continue;
-    const summary = (section as { summary?: unknown }).summary;
-    if (!summary || typeof summary !== "object") continue;
-    for (const [key, raw] of Object.entries(summary)) {
-      if (typeof raw !== "number") continue;
-      const normalized = key.toLowerCase();
-      if (normalized === "ready") totals.ready += raw;
-      else if (normalized.includes("review")) totals.review += raw;
-      else if (normalized.includes("conflict")) totals.conflicts += raw;
-      else if (normalized.includes("import") || normalized === "removed") totals.imported += raw;
-      else if (normalized.includes("fail")) totals.failed += raw;
-    }
-  }
-  return totals;
-}
-
-function metadataForForm(input: {
-  kind: VaultItemKind;
-  title: string;
-  description: string;
-  tags: string;
-  aliases: string;
-  existing?: VaultItemMetadata;
-}): VaultItemMetadata {
-  return {
-    kind: input.kind,
-    title: input.title.trim(),
-    description: input.description.trim() || undefined,
-    tags: splitList(input.tags),
-    aliases: splitList(input.aliases),
-    exposure: input.existing?.exposure,
-    provenance: input.existing?.provenance,
-  };
-}
-
-type ItemEditorMode = "create" | "edit" | "rotate";
-
-function ItemEditorDialog({
-  api,
-  mode,
-  item,
-  open,
-  onOpenChange,
-  onSaved,
+/** The vault cannot open: its key is missing. Restoring the key, never re-entering every value, is the fix. */
+function VaultLockedState({
+  status,
+  working,
+  onRetry,
 }: {
-  api: VaultApi;
-  mode: ItemEditorMode;
-  item?: VaultItem;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onSaved: () => Promise<void>;
+  status: Extract<VaultRuntimeStatus, { state: "locked" }>;
+  working: boolean;
+  onRetry: () => void;
 }) {
-  const [kind, setKind] = useState<VaultItemKind>(item?.metadata.kind ?? "api-key");
-  const [title, setTitle] = useState(item?.metadata.title ?? "");
-  const [description, setDescription] = useState(item?.metadata.description ?? "");
-  const [tags, setTags] = useState(item?.metadata.tags.join(", ") ?? "");
-  const [aliases, setAliases] = useState(item?.metadata.aliases.join(", ") ?? "");
-  const [material, setMaterial] = useState("");
-  const [showMaterial, setShowMaterial] = useState(false);
-  const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    if (!open) return;
-    setKind(item?.metadata.kind ?? "api-key");
-    setTitle(item?.metadata.title ?? "");
-    setDescription(item?.metadata.description ?? "");
-    setTags(item?.metadata.tags.join(", ") ?? "");
-    setAliases(item?.metadata.aliases.join(", ") ?? "");
-    setMaterial("");
-    setShowMaterial(false);
-  }, [item, open]);
-
-  const requiresMaterial = mode !== "edit";
-  const actionLabel = mode === "create" ? "Add item" : mode === "rotate" ? "Save new value" : "Save changes";
-
-  async function submit() {
-    const metadata = metadataForForm({
-      kind,
-      title,
-      description,
-      tags,
-      aliases,
-      existing: item?.metadata,
-    });
-    if (!metadata.title || (requiresMaterial && !material)) return;
-    setSaving(true);
-    try {
-      if (mode === "create") await api.create(metadata, material);
-      else if (mode === "rotate" && item) await api.replace(item.ref, metadata, material);
-      else if (item) await api.update(item.ref, metadata);
-      setMaterial("");
-      onOpenChange(false);
-      await onSaved();
-      toast.success(mode === "create" ? "Secure item added" : mode === "rotate" ? "Stored value replaced" : "Details updated");
-    } catch (error) {
-      toast.error(`Couldn't save the item: ${errorMessage(error)}`);
-    } finally {
-      setSaving(false);
-    }
-  }
-
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
-        <DialogHeader>
-          <DialogTitle>
-            {mode === "create" ? "Add secure item" : mode === "rotate" ? "Replace the stored value" : "Edit details"}
-          </DialogTitle>
-          <DialogDescription>
-            {mode === "edit"
-              ? "Change the name, description, tags or aliases. The stored value is never loaded into this page."
-              : "The value is sent over your authenticated connection, encrypted at rest and never shown again."}
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="space-y-4">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="space-y-1.5 text-sm">
-              <span className="font-medium">Type</span>
-              <Select value={kind} onValueChange={(value) => setKind(value as VaultItemKind)}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {VAULT_ITEM_KINDS.map((value) => (
-                    <SelectItem key={value} value={value}>{KIND_LABELS[value]}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </label>
-            <label className="space-y-1.5 text-sm">
-              <span className="font-medium">Name</span>
-              <Input value={title} onChange={(event) => setTitle(event.target.value)} autoComplete="off" placeholder="OpenAI production key" />
-            </label>
-          </div>
-
-          <label className="block space-y-1.5 text-sm">
-            <span className="font-medium">Description</span>
-            <Textarea value={description} onChange={(event) => setDescription(event.target.value)} placeholder="What this unlocks and when agents should use it" />
-          </label>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="space-y-1.5 text-sm">
-              <span className="font-medium">Tags</span>
-              <Input value={tags} onChange={(event) => setTags(event.target.value)} autoComplete="off" placeholder="openai, production, billing" />
-              <span className="block text-xs text-muted-foreground">Comma-separated.</span>
-            </label>
-            <label className="space-y-1.5 text-sm">
-              <span className="font-medium">Aliases</span>
-              <Input value={aliases} onChange={(event) => setAliases(event.target.value)} autoComplete="off" placeholder="OPENAI_API_KEY, primary GPT key" />
-              <span className="block text-xs text-muted-foreground">Other names agents might look for.</span>
-            </label>
-          </div>
-
-          {requiresMaterial && (
-            <label className="block space-y-1.5 text-sm">
-              <span className="flex items-center justify-between gap-2 font-medium">
-                <span>Value</span>
-                <button type="button" className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground" onClick={() => setShowMaterial((value) => !value)}>
-                  {showMaterial ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-                  {showMaterial ? "Hide" : "Show"}
-                </button>
-              </span>
-              <Textarea
-                value={material}
-                onChange={(event) => setMaterial(event.target.value)}
-                autoComplete="new-password"
-                spellCheck={false}
-                className="min-h-28 font-mono"
-                style={{ WebkitTextSecurity: showMaterial ? "none" : "disc" } as CSSProperties}
-                placeholder="Paste the key, private key, bundle or secure note"
-              />
-              <span className="block text-xs text-muted-foreground">This page does not keep or show the value after saving.</span>
-            </label>
-          )}
-        </div>
-
-        <DialogFooter>
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button type="button" onClick={() => void submit()} disabled={saving || !title.trim() || (requiresMaterial && !material)}>
-            {saving && <Loader2 className="animate-spin" />}
-            {actionLabel}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function ItemRow({
-  item,
-  projectName,
-  api,
-  onChanged,
-  onEdit,
-  onRotate,
-  onDetails,
-  onDelete,
-  onSearch,
-}: {
-  item: VaultItem;
-  projectName: string;
-  api: VaultApi;
-  onChanged: () => Promise<void>;
-  onEdit: () => void;
-  onRotate: () => void;
-  onDetails: () => void;
-  onDelete: () => void;
-  onSearch: (value: string) => void;
-}) {
-  const [busy, setBusy] = useState(false);
-
-  async function setEnabled(enabled: boolean) {
-    setBusy(true);
-    try {
-      await api.setEnabled(item.ref, enabled);
-      await onChanged();
-      toast.success(enabled ? "Item enabled" : "Item disabled");
-    } catch (error) {
-      toast.error(`Couldn't update the item: ${errorMessage(error)}`);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const conflict = item.metadata.provenance?.conflictGroupId;
-  const meta = `${KIND_LABELS[item.metadata.kind]} · ${projectName} · v${item.currentVersion} · updated ${formatDate(item.updatedAt)}`;
-  const provenance = item.metadata.provenance;
-  const provenanceText = provenance
-    ? ` · from ${provenance.sourceName ?? provenance.sourceType}${provenance.provider ? ` ${provenance.provider}` : ""}${provenance.accountHint ? ` ${provenance.accountHint}` : ""}`
-    : "";
-  const chips = [
-    ...item.metadata.tags.map((value) => ({ key: `tag:${value}`, value, alias: false })),
-    ...item.metadata.aliases.map((value) => ({ key: `alias:${value}`, value, alias: true })),
-  ];
-  const actions: RowAction[] = [
-    { key: "edit", label: "Edit details", icon: Pencil, onSelect: onEdit, disabled: busy },
-    { key: "rotate", label: "Replace value", icon: RotateCw, onSelect: onRotate, disabled: busy },
-    { key: "details", label: "Details & access", icon: Users, onSelect: onDetails, disabled: busy },
-    {
-      key: "toggle",
-      label: item.status === "active" ? "Disable" : "Enable",
-      icon: Power,
-      onSelect: () => void setEnabled(item.status !== "active"),
-      disabled: busy,
-      separatorBefore: true,
-    },
-    { key: "delete", label: "Delete", icon: Trash2, onSelect: onDelete, disabled: busy, destructive: true },
-  ];
-
-  return (
-    <RowActionsContextMenu items={actions}>
-      <div
-        role="listitem"
-        className="flex min-h-14 cursor-pointer items-center gap-3 rounded-md py-2.5 transition-colors hover:bg-accent/40 [content-visibility:auto] [contain-intrinsic-size:0_72px]"
-        onClick={(event) => {
-          const target = event.target as HTMLElement;
-          if (target.closest("button, a")) return;
-          onDetails();
-        }}
-      >
-        {item.metadata.exposure === "legacy-exposed" ? (
-          <FileKey2
-            className="h-4 w-4 shrink-0 self-start mt-0.5 text-muted-foreground"
-            aria-hidden="true"
-          />
-        ) : (
-          <KeyRound
-            className="h-4 w-4 shrink-0 self-start mt-0.5 text-yellow-500 dark:text-yellow-400"
-            aria-label="Stored natively in the vault"
-            role="img"
-          />
-        )}
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="truncate text-sm font-medium text-foreground">{item.metadata.title}</span>
-            {item.status !== "active" && <Badge variant="idle">{item.status}</Badge>}
-            {item.metadata.exposure === "legacy-exposed" && (
-              <Badge variant="warn"><AlertTriangle /> Legacy (agent-readable)</Badge>
-            )}
-            {conflict && <Badge variant="warn"><AlertTriangle /> Possible duplicate</Badge>}
-          </div>
-          <div className="mt-0.5 truncate text-xs text-muted-foreground" title={meta + provenanceText}>
-            {meta}{provenanceText}
-          </div>
-          {item.metadata.description && (
-            <p className="mt-0.5 truncate text-xs text-muted-foreground" title={item.metadata.description}>
-              {item.metadata.description}
-            </p>
-          )}
-          {chips.length > 0 && (
-            <div className="mt-1 flex flex-wrap gap-1">
-              {chips.slice(0, 4).map((chip) => (
-                <button
-                  key={chip.key}
-                  type="button"
-                  title={`Search for ${chip.value}`}
-                  onClick={() => onSearch(chip.value)}
-                  className="rounded-full transition-shadow hover:ring-1 hover:ring-brand-icon/50"
-                >
-                  <Badge variant={chip.alias ? "outline" : "secondary"}>{chip.value}</Badge>
-                </button>
-              ))}
-              {chips.length > 4 && <Badge variant="outline">+{chips.length - 4}</Badge>}
-            </div>
-          )}
-        </div>
-        <div className="flex w-8 shrink-0 items-center justify-center">
-          {busy ? (
-            <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Updating item" />
-          ) : (
-            <RowActionsDropdown
-              items={actions}
-              arrow
-              ariaLabel={`Actions for ${item.metadata.title}`}
-              triggerClassName="p-2.5 sm:p-1"
-            />
-          )}
-        </div>
-      </div>
-    </RowActionsContextMenu>
-  );
-}
-
-function MigrationPanel({
-  migration,
-  busy,
-  onRefresh,
-  onImport,
-}: {
-  migration: VaultMigrationStatus | null;
-  busy: boolean;
-  onRefresh: () => Promise<void>;
-  onImport: () => Promise<void>;
-}) {
-  const summary = migrationSummary(migration);
-  const profile = migration?.installation?.profile;
-  const needsAttention = summary.ready + summary.review + summary.conflicts + summary.failed;
-
-  if (profile === "vault-native") {
-    return null;
-  }
-
-  return (
-    <section className="border-t border-border/50 pt-4" aria-label="Older credentials">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <h2 className="text-sm font-semibold">Older credentials</h2>
-        <span className="text-xs text-muted-foreground">
-          {needsAttention > 0 ? `${needsAttention} to review` : "Nothing waiting to import"}
-        </span>
-        <div className="ml-auto flex items-center gap-1">
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            className="h-9 px-2.5 text-xs sm:h-8"
-            onClick={() => void onRefresh()}
-            disabled={busy}
-          >
-            <RefreshCw className={busy ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"} /> Check again
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            className="h-9 px-2.5 text-xs sm:h-8"
-            onClick={() => void onImport()}
-            disabled={busy || summary.ready === 0}
-          >
-            Import
-          </Button>
-        </div>
-      </div>
-      {needsAttention > 0 && (
-        <div className="mt-2 flex flex-wrap items-baseline gap-x-5 gap-y-1">
-          {[
-            ["Ready", summary.ready],
-            ["Review", summary.review],
-            ["Duplicates", summary.conflicts],
-            ["Imported", summary.imported],
-            ["Failed", summary.failed],
-          ].map(([label, value]) => (
-            <span key={label} className="text-xs text-muted-foreground">
-              <span className="text-sm font-semibold tabular-nums text-foreground">{value}</span> {label}
-            </span>
-          ))}
-        </div>
+    <EmptyState
+      size="lg"
+      icon={LockKeyhole}
+      title="Vault locked"
+      description={(
+        <>
+          {vaultCount(status.itemCount, "item")} are stored here, but the vault can't open because its encryption key
+          isn't available ({status.reason.replaceAll("_", " ")}). The key is kept apart from the vault, as a mounted file or
+          an external KMS: restore it, then try again. Don't re-enter the credentials, and never store the key next to the
+          vault itself.
+        </>
       )}
-      {(summary.review > 0 || summary.conflicts > 0) && (
-        <p className="mt-2 flex gap-2 text-xs text-amber-700 dark:text-amber-300">
-          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span>Similar credentials are kept separate. Check where each one comes from and test it before importing — don't overwrite one or put it back into an environment variable.</span>
-        </p>
+      action={(
+        <Button type="button" size="sm" variant="outline" className={VAULT_BUTTON_CLASS} onClick={onRetry} disabled={working}>
+          <RefreshCw className={cn("h-3.5 w-3.5", working && "animate-spin")} aria-hidden="true" /> Try again
+        </Button>
       )}
-    </section>
+    />
   );
 }
 
-function AuditPanel({ records }: { records: VaultAuditRecord[] }) {
-  const [expanded, setExpanded] = useState(false);
-  const visible = expanded ? records : records.slice(0, 8);
-  return (
-    <section className="border-t border-border/50 pt-4" aria-label="Recent activity">
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex min-w-0 items-baseline gap-2">
-          <h2 className="text-sm font-semibold">Recent activity</h2>
-          <span className="truncate text-xs text-muted-foreground">Who used or changed items. Secret values are never recorded.</span>
-        </div>
-        {records.length > 8 && (
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            className="h-9 shrink-0 px-2.5 text-xs sm:h-8"
-            onClick={() => setExpanded((value) => !value)}
-          >
-            {expanded ? "Show less" : `Show all ${records.length}`}
-          </Button>
-        )}
-      </div>
-      {visible.length === 0 ? (
-        <p className="mt-2 text-sm text-muted-foreground">No activity yet.</p>
-      ) : (
-        <div className="mt-1 divide-y divide-border/40">
-          {visible.map((record) => (
-            <div key={record.id} className="grid gap-x-3 gap-y-1 py-2.5 text-xs sm:grid-cols-[150px_minmax(0,1fr)_auto] sm:items-start">
-              <span className="text-muted-foreground">{formatDate(record.timestamp)}</span>
-              <div className="min-w-0 break-words text-muted-foreground">
-                <span className="font-medium text-foreground">{record.action}</span>
-                <span> · </span>
-                <code className="break-all font-mono" translate="no">
-                  {record.principalType}:{record.principalId}
-                </code>
-                <span> · via {record.consumer}</span>
-                {record.detailCode ? <span> · {record.detailCode}</span> : null}
-                {record.itemId ? (
-                  <span>
-                    {" · "}
-                    <Link
-                      to={`/admin/vault/${encodeURIComponent(record.itemId)}`}
-                      className="text-brand-icon underline-offset-2 hover:underline"
-                    >
-                      Open item
-                    </Link>
-                    {" · "}
-                    <code className="break-all font-mono" translate="no">vault:{record.itemId}</code>
-                  </span>
-                ) : null}
-              </div>
-              <Badge variant={record.outcome === "allowed" ? "done" : record.outcome === "denied" ? "warn" : "destructive"}>{record.outcome}</Badge>
-            </div>
-          ))}
-        </div>
-      )}
-    </section>
-  );
-}
-
+/**
+ * The Vault list page's body for one tab: Items (the status, the secure items
+ * and older credentials), Requests (item access and capabilities) or Activity
+ * (sharing changes and the audit log). The page's header is drawn through
+ * `renderHeader`, so its Refresh and Add secure item act on this body.
+ */
 export function VaultSection({
   assistSurface = "tab",
   tab,
   onPendingCount,
+  renderHeader,
 }: {
   assistSurface?: AssistSurface;
   tab: "items" | "requests" | "activity";
   /** Reports the pending-request count so the page can badge its Requests tab. */
   onPendingCount?: (count: number) => void;
+  /** The page's header, given the actions this tab puts in it. */
+  renderHeader?: (actions: ReactNode) => ReactNode;
 }) {
   useAssistDefinitions(VAULT_ASSIST_DEFS, `manage-vault-${tab}`, assistSurface);
   const gateway = useGateway();
@@ -678,8 +216,19 @@ export function VaultSection({
   const [migration, setMigration] = useState<VaultMigrationStatus | null>(null);
   const [audit, setAudit] = useState<VaultAuditRecord[]>([]);
   const [searchParams] = useSearchParams();
-  const [query, setQuery] = useState(() => searchParams.get("query") ?? "");
-  const [kindFilter, setKindFilter] = useState<"all" | VaultItemKind>("all");
+  // The search is the header's shared filter. A `?query=` link (a tag on an
+  // item's page) seeds it once; until then the link's words stand in for it,
+  // so the first read already asks for them.
+  const { query: headerQuery, setQuery } = useHeaderSearch();
+  const seededQuery = searchParams.get("query") ?? "";
+  const [seedApplied, setSeedApplied] = useState(seededQuery === "");
+  useLayoutEffect(() => {
+    if (seedApplied) return;
+    setQuery(seededQuery);
+    setSeedApplied(true);
+  }, [seedApplied, seededQuery, setQuery]);
+  const query = seedApplied ? headerQuery : seededQuery;
+  const [kindFilter, setKindFilter] = useState<VaultKindFilter>("all");
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -761,7 +310,7 @@ export function VaultSection({
       setMigration(nextMigration);
       setAudit(nextAudit);
     } catch (error) {
-      setLoadError(errorMessage(error));
+      setLoadError(vaultErrorMessage(error));
     } finally {
       setLoading(false);
     }
@@ -787,7 +336,7 @@ export function VaultSection({
       await refreshItemsAndOverview();
       toast.success(force ? "Item force deleted" : "Item deleted");
     } catch (error) {
-      toast.error(`Couldn't delete the item: ${errorMessage(error)}`);
+      toast.error(`Couldn't delete the item: ${vaultErrorMessage(error)}`);
       if (!force) void deleteReferencesQuery.refetch();
     } finally {
       setDeleting(false);
@@ -804,7 +353,7 @@ export function VaultSection({
       await refreshItemsAndOverview();
       toast.success(action === "refresh" ? "Check complete" : "Credentials imported");
     } catch (error) {
-      toast.error(`${action === "refresh" ? "Couldn't check for older credentials" : "Couldn't import credentials"}: ${errorMessage(error)}`);
+      toast.error(`${action === "refresh" ? "Couldn't check for older credentials" : "Couldn't import credentials"}: ${vaultErrorMessage(error)}`);
     } finally {
       setWorking(false);
     }
@@ -817,223 +366,154 @@ export function VaultSection({
       await refreshItemsAndOverview();
       toast.success("Key reloaded");
     } catch (error) {
-      toast.error(`Couldn't unlock the vault: ${errorMessage(error)}`);
+      toast.error(`Couldn't unlock the vault: ${vaultErrorMessage(error)}`);
     } finally {
       setWorking(false);
     }
   }
 
-  if (loading && !runtimeStatus) {
-    return (
-      <div className="flex min-h-48 items-center justify-center text-muted-foreground">
-        <Loader2 className="h-5 w-5 animate-spin" aria-label="Loading vault" />
-      </div>
-    );
-  }
+  const connected = connectionStatus === "connected";
+  const firstLoad = loading && !runtimeStatus;
+  const showSkeleton = useDelayedTrue(firstLoad && connected, LOADER_DELAY_MS);
+  const showItemsSkeleton = useDelayedTrue(itemsQuery.isPending && runtimeStatus?.state === "unlocked", LOADER_DELAY_MS);
+  const unlocked = runtimeStatus?.state === "unlocked" ? runtimeStatus : null;
+  // The empty state offers Add secure item itself, so the header leaves it out
+  // while it shows (ui-design).
+  const vaultEmpty = unlocked?.itemCount === 0 && !itemsQuery.isPending && items.length === 0 && query === "" && kindFilter === "all";
+  const refreshing = loading || itemsQuery.isFetching;
 
-  if (runtimeStatus?.state === "locked") {
-    return (
-      <div className="rounded-lg border border-destructive/40 px-4 py-3">
-        <div className="flex items-start gap-3">
-          <LockKeyhole className="mt-0.5 h-5 w-5 shrink-0 text-destructive" />
-          <div className="min-w-0">
-            <p className="text-sm font-semibold">Vault locked</p>
-            <p className="mt-1 text-xs text-muted-foreground">{runtimeStatus.itemCount} items are stored here, but the vault can't be unlocked because its encryption key isn't available ({runtimeStatus.reason.replaceAll("_", " ")}).</p>
-            <p className="mt-1 text-xs text-muted-foreground">The key is kept separately from the vault (a mounted file or external KMS). Restore it, then try again — don't re-enter credentials, and never store the key next to the vault itself.</p>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="mt-3 h-9 px-3 text-xs sm:h-8"
-              onClick={() => void reloadKeys()}
-              disabled={working}
-            >
-              <RefreshCw className={working ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"} /> Try again
-            </Button>
-          </div>
-        </div>
-      </div>
+  const headerActions = tab === "items" && unlocked ? (
+    <>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        className={VAULT_BUTTON_CLASS}
+        onClick={() => void refreshItemsAndOverview()}
+        disabled={refreshing}
+      >
+        <RefreshCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin")} aria-hidden="true" /> Refresh
+      </Button>
+      {vaultEmpty ? null : (
+        <Button type="button" size="sm" className={VAULT_BUTTON_CLASS} onClick={() => setEditor({ mode: "create" })}>
+          <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add secure item
+        </Button>
+      )}
+    </>
+  ) : null;
+
+  let body: ReactNode;
+  if (firstLoad && !loadError) {
+    body = showSkeleton ? <VaultSectionSkeleton label="Loading the vault" /> : null;
+  } else if (!runtimeStatus && loadError) {
+    body = (
+      <EmptyState
+        size="lg"
+        icon={AlertCircle}
+        title="Couldn't open the vault"
+        description={loadError}
+        action={(
+          <Button type="button" size="sm" variant="outline" className={VAULT_BUTTON_CLASS} disabled={loading} onClick={() => void load()}>
+            <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} aria-hidden="true" /> Try again
+          </Button>
+        )}
+      />
+    );
+  } else if (runtimeStatus?.state === "locked") {
+    body = <VaultLockedState status={runtimeStatus} working={working} onRetry={() => void reloadKeys()} />;
+  } else if (tab === "items") {
+    body = (
+      <>
+        {access.requests.length > 0 && (
+          <Notice tone="warning" accent>
+            <AlertTriangle aria-hidden="true" />
+            <NoticeText>{vaultCount(access.requests.length, "sharing request")} waiting for a decision.</NoticeText>
+            <NoticeEnd>
+              <Button type="button" size="sm" variant="outline" className={VAULT_BUTTON_CLASS} onClick={() => setTab("requests")}>
+                Review
+              </Button>
+            </NoticeEnd>
+          </Notice>
+        )}
+        {unlocked ? <VaultStatusLine status={unlocked} /> : null}
+        <VaultItemsSection
+          rows={items.map((item) => (
+            <VaultItemRow
+              key={item.ref.id}
+              item={item}
+              projectName={item.projectId ? projectNames.get(item.projectId) ?? item.projectId : "Unassigned"}
+              api={api}
+              onChanged={refreshItemsAndOverview}
+              onEdit={() => setEditor({ mode: "edit", item })}
+              onRotate={() => setEditor({ mode: "rotate", item })}
+              onDetails={() => navigate(`/admin/vault/${encodeURIComponent(item.ref.id)}`)}
+              onDelete={() => setDeleteTarget(item)}
+              onSearch={setQuery}
+            />
+          ))}
+          shown={items.length}
+          matching={totalItems}
+          stored={unlocked?.itemCount ?? totalItems}
+          query={debouncedQuery}
+          kindFilter={kindFilter}
+          onKindFilterChange={setKindFilter}
+          onClearFilters={() => {
+            setQuery("");
+            setKindFilter("all");
+          }}
+          onAdd={() => setEditor({ mode: "create" })}
+          showSkeleton={showItemsSkeleton}
+          pending={itemsQuery.isPending}
+          error={itemsQuery.error}
+          retrying={itemsQuery.isFetching}
+          onRetry={() => void itemsQuery.refetch()}
+          loadingMore={itemsQuery.isFetchingNextPage}
+          sentinelRef={sentinelRef}
+        />
+        <VaultOlderCredentials migration={migration} busy={working} onRefresh={() => runMigration("refresh")} onImport={() => runMigration("import")} />
+      </>
+    );
+  } else if (tab === "requests") {
+    body = (
+      <VaultRequestsPanels
+        access={access}
+        highlightId={highlightRequestId}
+        allProjects={allProjects}
+        onAllProjectsChange={setAllProjects}
+      />
+    );
+  } else {
+    body = (
+      <>
+        <GrantHistoryPanel limit={200} />
+        <VaultAuditSection records={audit} />
+      </>
     );
   }
 
   return (
-    <div
-      className="space-y-5"
-      data-assist-surface={`Vault > ${{ items: "Items", requests: "Requests", activity: "Activity" }[tab]}`}
-    >
-      {runtimeStatus?.state === "unlocked" && (
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-          <Badge variant="done"><CheckCircle2 /> Unlocked</Badge>
-          <span>{runtimeStatus.itemCount} item{runtimeStatus.itemCount === 1 ? "" : "s"}</span>
-          <span aria-hidden="true">·</span>
-          <span>protected by {runtimeStatus.protection.replaceAll("_", " ")}</span>
-          <span aria-hidden="true">·</span>
-          <span>key <span className="font-mono">{runtimeStatus.activeKeyId}</span></span>
-        </div>
-      )}
-      {loadError && <p className="text-xs text-destructive">{loadError}</p>}
+    <div className="space-y-8">
+      {renderHeader?.(headerActions)}
+      <div
+        className="space-y-10"
+        data-vault-page
+        data-assist-surface={`Vault > ${{ items: "Items", requests: "Requests", activity: "Activity" }[tab]}`}
+      >
+        {!connected ? (
+          <Notice tone="danger" accent role="alert">
+            <AlertCircle aria-hidden="true" />
+            <NoticeText>Player One is not connected right now, so the vault cannot be read.</NoticeText>
+          </Notice>
+        ) : runtimeStatus && loadError ? (
+          <Notice tone="warning" accent role="alert">
+            <AlertCircle aria-hidden="true" />
+            <NoticeText>Couldn't refresh ({loadError}). Showing what the vault said last.</NoticeText>
+          </Notice>
+        ) : null}
+        {body}
+      </div>
 
-      <Tabs value={tab}>
-
-        <TabsContent value="items" className="space-y-5">
-          {access.requests.length > 0 && (
-            <Notice tone="warning" accent>
-              <AlertTriangle aria-hidden="true" />
-              <NoticeText>{access.requests.length} sharing request{access.requests.length === 1 ? "" : "s"} waiting for a decision.</NoticeText>
-              <NoticeEnd>
-                <button
-                  type="button"
-                  className="font-medium underline underline-offset-2"
-                  onClick={() => setTab("requests")}
-                >
-                  Review
-                </button>
-              </NoticeEnd>
-            </Notice>
-          )}
-
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <div className="relative min-w-0 sm:w-72">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-              <Input
-                type="search"
-                className="h-11 pl-8 pr-9 text-xs sm:h-8"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                aria-label="Search vault items"
-                autoComplete="off"
-                placeholder="Search names, tags, aliases"
-              />
-              {query ? (
-                <button
-                  type="button"
-                  className="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center text-muted-foreground hover:text-foreground sm:h-6 sm:w-6"
-                  aria-label="Clear vault search"
-                  onClick={() => setQuery("")}
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              ) : null}
-            </div>
-            <Select value={kindFilter} onValueChange={(value) => setKindFilter(value as "all" | VaultItemKind)}>
-              <SelectTrigger className="h-11 text-xs sm:h-8 sm:w-44" aria-label="Filter by type"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All types</SelectItem>
-                {VAULT_ITEM_KINDS.map((kind) => <SelectItem key={kind} value={kind}>{KIND_LABELS[kind]}</SelectItem>)}
-              </SelectContent>
-            </Select>
-            <div className="flex items-center gap-1 sm:ml-auto">
-              <span className="mr-1 text-xs text-muted-foreground" aria-live="polite">
-                {totalItems} matching item{totalItems === 1 ? "" : "s"}
-                {items.length > 0 && totalItems > items.length ? ` · ${items.length} loaded` : ""}
-              </span>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                className="h-11 px-2.5 text-xs sm:h-8"
-                onClick={() => void refreshItemsAndOverview()}
-                disabled={loading || itemsQuery.isFetching}
-              >
-                <RefreshCw className={loading || itemsQuery.isFetching ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"} /> Refresh
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                className="h-11 px-3 text-xs sm:h-8"
-                onClick={() => setEditor({ mode: "create" })}
-              >
-                <Plus /> Add secure item
-              </Button>
-            </div>
-          </div>
-
-          <section aria-label="Secure items">
-            {itemsQuery.error ? (
-              <div className="flex min-h-48 flex-col items-center justify-center gap-3 text-center">
-                <p className="text-sm text-destructive">{errorMessage(itemsQuery.error)}</p>
-                <Button size="sm" variant="outline" className="h-11 px-3 text-xs sm:h-8" onClick={() => void itemsQuery.refetch()}>
-                  Try again
-                </Button>
-              </div>
-            ) : itemsQuery.isPending ? (
-              <div className="flex min-h-48 items-center justify-center text-muted-foreground" role="status">
-                <Loader2 className="h-5 w-5 animate-spin" aria-label="Loading secure items" />
-              </div>
-            ) : items.length === 0 ? (
-              <div className="flex min-h-48 flex-col items-center justify-center px-4 text-center">
-                <LockKeyhole className="mb-3 h-6 w-6 text-muted-foreground/70" />
-                <p className="text-sm font-medium text-foreground">
-                  {runtimeStatus?.itemCount === 0 ? "No secure items yet" : "No matching items"}
-                </p>
-                <p className="mt-1 max-w-md text-xs text-muted-foreground">
-                  {runtimeStatus?.itemCount === 0 ? "Add an item or import an existing credential." : "Try another name, alias, tag or type."}
-                </p>
-                {runtimeStatus?.itemCount !== 0 && (query || kindFilter !== "all") ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="mt-4 h-11 px-3 text-xs sm:h-8"
-                    onClick={() => { setQuery(""); setKindFilter("all"); }}
-                  >
-                    Clear filters
-                  </Button>
-                ) : null}
-              </div>
-            ) : (
-              <div className="divide-y divide-border/40" role="list" aria-label="Vault secure items">
-                {items.map((item) => (
-                  <ItemRow
-                    key={item.ref.id}
-                    item={item}
-                    projectName={item.projectId ? projectNames.get(item.projectId) ?? item.projectId : "Unassigned"}
-                    api={api}
-                    onChanged={refreshItemsAndOverview}
-                    onEdit={() => setEditor({ mode: "edit", item })}
-                    onRotate={() => setEditor({ mode: "rotate", item })}
-                    onDetails={() => navigate(`/admin/vault/${encodeURIComponent(item.ref.id)}`)}
-                    onDelete={() => setDeleteTarget(item)}
-                    onSearch={setQuery}
-                  />
-                ))}
-                <div ref={sentinelRef} className="h-px" aria-hidden="true" />
-                {itemsQuery.isFetchingNextPage ? (
-                  <div className="flex min-h-11 items-center justify-center gap-2 text-xs text-muted-foreground" role="status">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading more…
-                  </div>
-                ) : null}
-              </div>
-            )}
-          </section>
-
-          <MigrationPanel migration={migration} busy={working} onRefresh={() => runMigration("refresh")} onImport={() => runMigration("import")} />
-        </TabsContent>
-
-        <TabsContent value="requests" className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs text-muted-foreground">Sharing changes waiting for an operator's decision.</p>
-            <label
-              htmlFor="vault-requests-all-projects"
-              className="flex min-h-8 cursor-pointer items-center gap-2 text-xs text-muted-foreground"
-            >
-              <Checkbox
-                id="vault-requests-all-projects"
-                checked={allProjects}
-                onCheckedChange={(checked) => setAllProjects(checked === true)}
-              />
-              All projects
-            </label>
-          </div>
-          <VaultRequestsPanels access={access} highlightId={highlightRequestId} allProjects={allProjects} />
-        </TabsContent>
-
-        <TabsContent value="activity" className="space-y-5">
-          <GrantHistoryPanel limit={200} />
-          <AuditPanel records={audit} />
-        </TabsContent>
-      </Tabs>
-
-      <ItemEditorDialog
+      <VaultItemEditorDialog
         api={api}
         mode={editor?.mode ?? "create"}
         item={editor?.item}
@@ -1041,91 +521,15 @@ export function VaultSection({
         onOpenChange={(open) => { if (!open) setEditor(null); }}
         onSaved={refreshItemsAndOverview}
       />
-      <AlertDialog open={deleteTarget !== null} onOpenChange={(open) => { if (!open && !deleting) setDeleteTarget(null); }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete {deleteTarget?.metadata.title}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This permanently deletes every saved version of this item and removes all access to it. This cannot be undone.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <VaultDeleteReferences
-            references={deleteReferencesQuery.data}
-            loading={deleteReferencesQuery.isPending}
-            failed={deleteReferencesQuery.isError}
-          />
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              disabled={deleting || deleteReferencesQuery.isPending}
-              onClick={(event) => {
-                event.preventDefault();
-                void deleteItem(
-                  deleteReferencesQuery.isError ||
-                    (deleteReferencesQuery.data?.length ?? 0) > 0,
-                );
-              }}
-            >
-              {deleting ? <Loader2 className="animate-spin" /> : <Trash2 />}
-              {deleteReferencesQuery.isError || (deleteReferencesQuery.data?.length ?? 0) > 0
-                ? "Force delete item"
-                : "Delete item"}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <VaultDeleteDialog
+        target={deleteTarget}
+        references={deleteReferencesQuery.data}
+        checking={deleteReferencesQuery.isPending}
+        checkFailed={deleteReferencesQuery.isError}
+        deleting={deleting}
+        onCancel={() => setDeleteTarget(null)}
+        onDelete={(force) => void deleteItem(force)}
+      />
     </div>
-  );
-}
-
-function VaultDeleteReferences({
-  references,
-  loading,
-  failed,
-}: {
-  references?: VaultItemReference[];
-  loading: boolean;
-  failed: boolean;
-}) {
-  if (loading) {
-    return (
-      <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/20 px-3 py-3 text-sm text-muted-foreground" role="status">
-        <Loader2 className="h-4 w-4 animate-spin" /> Checking what still uses this item…
-      </div>
-    );
-  }
-  if (failed) {
-    return (
-      <Notice tone="danger" accent>
-        <AlertTriangle aria-hidden="true" />
-        <NoticeText>We couldn't check everything that uses this item, so normal deletion is blocked. Force deleting may break integrations or leave stale settings behind.</NoticeText>
-      </Notice>
-    );
-  }
-  if (!references?.length) {
-    return (
-      <Notice>
-        <NoticeText>Nothing is using this item.</NoticeText>
-      </Notice>
-    );
-  }
-  return (
-    <Notice tone="danger" accent>
-      <AlertTriangle aria-hidden="true" />
-      <NoticeText>
-        {references.length === 1 ? "1 thing still uses" : `${references.length} things still use`} this item and will break.
-        Remove them first, or force delete if that breakage is intentional.
-      </NoticeText>
-      <div className="mt-3 max-h-48 space-y-2 overflow-y-auto pr-1">
-        {references.map((reference) => (
-          <div key={`${reference.source}:${reference.referenceId}`} className="rounded-md border border-border bg-background/70 px-3 py-2 text-xs">
-            <div className="font-medium text-foreground">{reference.source.replaceAll("-", " ")}</div>
-            <div className="mt-0.5 break-words text-muted-foreground">{reference.location}</div>
-            {reference.purpose ? <div className="mt-0.5 break-words text-muted-foreground">{reference.purpose}</div> : null}
-          </div>
-        ))}
-      </div>
-    </Notice>
   );
 }

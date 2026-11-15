@@ -118,7 +118,9 @@ for (const [size, width, height, touch] of SIZES) {
         const { tab, errors } = await open(context, `page=${page}&theme=${theme}`);
         await checks(tab, tag, touch);
         await shootWhole(tab, width, `${tag}.png`);
-        if (errors.length > 0) failures.push(`${tag}: ${errors.join(" | ")}`);
+        // The fake agents' avatars are not served here; a failed image is not a page error.
+        const real = errors.filter((text) => !/Failed to load resource/.test(text));
+        if (real.length > 0) failures.push(`${tag}: ${real.join(" | ")}`);
         await tab.close();
       });
     }
