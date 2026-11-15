@@ -467,7 +467,7 @@ describe("finalizeSetupWizard", () => {
     const [note] = await finalizeWith(searchConfig("firecrawl"));
 
     expect(note).toContain("web_search will not work until it can serve");
-    expect(note).toContain("Firecrawl is not connected. Connect Firecrawl on the Accounts page (Settings, Accounts).");
+    expect(note).toContain("Firecrawl is not connected. Connect Firecrawl on the Accounts page (Admin → Accounts).");
     expect(note).not.toMatch(/API key: |env var|Get your key/);
   });
 
@@ -506,7 +506,7 @@ describe("finalizeSetupWizard", () => {
     expect(note).toContain(
       "Web search will use DuckDuckGo Search, which needs no key, until a search provider is connected.",
     );
-    expect(note).toContain("Connect one on the Accounts page (Settings, Accounts)");
+    expect(note).toContain("Connect one on the Accounts page (Admin → Accounts)");
   });
 
   it("says search was skipped when auto finds nothing that can search", async () => {

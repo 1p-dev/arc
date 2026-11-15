@@ -112,7 +112,7 @@ beforeEach(() => {
           provider,
           connected: false,
           reason: "not-connected",
-          message: `${provider} is not connected. Connect ${provider} on the Accounts page (Settings, Accounts).`,
+          message: `${provider} is not connected. Connect ${provider} on the Accounts page (Admin → Accounts).`,
         },
   );
   config.getAgentVoiceConfig.mockReturnValue(null);

@@ -645,7 +645,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
   },
   // fal -- IMAGE GENERATION only (FLUX). fal has no chat models, so it connects
   // via the centralised store path purely to (a) store a `fal:default`
-  // auth-profile -- which is what lights fal up in the Settings -> Images
+  // auth-profile -- which is what lights fal up in the Admin → Image Models
   // selector (hasAuthForProvider("fal")) -- and (b) appear in the Providers
   // list. curated:true forces discovery:FALSE so connect never runs a /models
   // scan (fal is not OpenAI-compatible). baseUrl MUST equal the image adapter's

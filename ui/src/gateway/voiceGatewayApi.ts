@@ -34,7 +34,7 @@ function classifyGatewayVoiceError(message: string): string {
     return message;
   }
   if (/credential|api.?key|unauthorized|auth/i.test(lower)) {
-    return "The voice provider refused its key. Check its connection on the Accounts page (Settings, Accounts).";
+    return "The voice provider refused its key. Check its connection on the Accounts page (Admin → Accounts).";
   }
   if (/voice_id.*does not exist|voice.*not found/i.test(lower)) {
     return message + " Update the agent's voice settings with a valid voice ID from your TTS provider.";

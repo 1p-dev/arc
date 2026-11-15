@@ -85,7 +85,7 @@ import {
 } from "./routing-scenarios";
 import { Notice, NoticeText } from "@/components/ui/notice";
 
-// Settings -> Models: the Model Router. "Default" holds the catch-all chain
+// Admin → Agent Models: the Model Router. "Default" holds the catch-all chain
 // (the familiar primary + fallbacks editor); "Advanced Routing" holds the
 // ordered first-match rules (predicates AND together), named lists, and the
 // simulator. Data lives in the runtime's routing store -- applying changes
@@ -936,7 +936,7 @@ const MODELS_ASSIST_DEFS = [
       notes: "Provider sign-in and auth ordering live on the Accounts page.",
     },
     summary:
-      "Settings → Agent Models, Default tab: the catch-all model chain editor. The first entry is the " +
+      "Admin → Agent Models, Default tab: the catch-all model chain editor. The first entry is the " +
       "primary model, the rest are ordered fallbacks tried when a provider fails. Rows carry " +
       "capability badges plus state pills: \"Ignored\" when the operator ignored the model and " +
       "\"Off\"/\"Provider off\" when they turned its accounts or provider off — both in the " +
@@ -964,7 +964,7 @@ const MODELS_ASSIST_DEFS = [
       notes: "Per-chat effort is controlled from the chat composer and outranks these defaults.",
     },
     summary:
-      "Settings → Agent Models, Effort tab: installation-wide global and per-model thinking defaults. " +
+      "Admin → Agent Models, Effort tab: installation-wide global and per-model thinking defaults. " +
       "Per-chat effort wins, followed by a per-model override, the global default, an agent-specific " +
       "default, and the model catalogue default. Changes apply immediately through hashed atomic config patches.",
     skills: ["ui-models"],
@@ -994,7 +994,7 @@ const MODELS_ASSIST_DEFS = [
       notes: "Provider sign-in and auth ordering live on the Accounts page.",
     },
     summary:
-      "Settings → Agent Models, Advanced Routing tab: the ordered first-match rule list. Each rule ANDs " +
+      "Admin → Agent Models, Advanced Routing tab: the ordered first-match rule list. Each rule ANDs " +
       "its conditions (agent, surface, task, job, flow, channel) and routes to its own model chain; " +
       "rules are edited in a modal and scenario names compile to raw predicates. Changes auto-save.",
     skills: ["ui-models"],
@@ -1018,7 +1018,7 @@ const MODELS_ASSIST_DEFS = [
       notes: "Provider sign-in and auth ordering live on the Accounts page.",
     },
     summary:
-      "Settings → Agent Models, Simulate tab: resolves which model chain a given context (agent, surface, " +
+      "Admin → Agent Models, Simulate tab: resolves which model chain a given context (agent, surface, " +
       "task, job, flow, channel) would get, mirroring the routing tool's simulate action. Use it to " +
       "verify rules after changes.",
     skills: ["ui-models"],

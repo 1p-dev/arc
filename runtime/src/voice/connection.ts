@@ -194,7 +194,7 @@ export function liveCallEndpointRefusal(provider: string, baseUrl: string | unde
     return undefined;
   }
   const name = connectionProviderName(provider);
-  return `${name}'s connection names an endpoint of its own, and live calls reach ${name} only at its public address, so its key is not sent there. Live calls need ${name} connected without an endpoint of its own on the Accounts page (Settings, Accounts).`;
+  return `${name}'s connection names an endpoint of its own, and live calls reach ${name} only at its public address, so its key is not sent there. Live calls need ${name} connected without an endpoint of its own on the Accounts page (Admin → Accounts).`;
 }
 
 /** The connection, or a `VoiceConnectionError` (`unavailable`) when it serves no live call. */

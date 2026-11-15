@@ -861,7 +861,7 @@ export type ProviderPlugin = {
 export type WebSearchProviderId = string;
 
 /**
- * The key and endpoint a search runs with: the connection (Settings, Accounts)
+ * The key and endpoint a search runs with: the connection (Admin → Accounts)
  * of the provider the plugin names in `connection`, handed over by the provider
  * access seam just before the call. Never a key from the environment or the
  * config (plan one-provider-connection, phase 4).

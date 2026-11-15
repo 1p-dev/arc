@@ -973,7 +973,7 @@ export function useJobsApi() {
 
       /**
        * Live versions of the four platform components surfaced in the
-       * Settings → Site panel and the system prompt's `## Component
+       * Admin → Runtime page and the system prompt's `## Component
        * versions` block. Backed by the server-side cache in
        * `plugin/src/component-versions.ts` -- one source of truth for both
        * surfaces. `runtime` is the single platform version (runtime and the

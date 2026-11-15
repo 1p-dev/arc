@@ -32,7 +32,7 @@ import {
 } from "@/components/model-row-surface";
 
 /**
- * Default effort editor for Settings → Agent Models → Effort. Two config
+ * Default effort editor for Admin → Agent Models → Effort. Two config
  * knobs, written via the same
  * config.get / config.patch flow the other settings sections use:
  *

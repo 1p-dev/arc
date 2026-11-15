@@ -647,10 +647,10 @@ describe("createImageGenerateTool", () => {
     expect(text).toContain("gemini-3.1-flash-lite-image");
     expect(text).toContain("gemini-3-pro-image");
     expect(text).toContain(
-      "to connect: google on the Accounts page (Settings, Accounts), or with the `providers` tool",
+      "to connect: google on the Accounts page (Admin → Accounts), or with the `providers` tool",
     );
     expect(text).toContain(
-      "to connect: openai on the Accounts page (Settings, Accounts), or with the `providers` tool",
+      "to connect: openai on the Accounts page (Admin → Accounts), or with the `providers` tool",
     );
     // A key in the environment is never the way to a provider.
     expect(text).not.toMatch(/_API_KEY/);

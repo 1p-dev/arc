@@ -441,7 +441,7 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
       if (availableProviders.length === 0) {
         return fail(
           "provider_not_connected",
-          "No voice provider is connected. Ask the operator to connect ElevenLabs or OpenAI on the Accounts page (Settings, Accounts), or connect one with the providers tool, then retry.",
+          "No voice provider is connected. Ask the operator to connect ElevenLabs or OpenAI on the Accounts page (Admin → Accounts), or connect one with the providers tool, then retry.",
           { supportedProviders: SUPPORTED, recommended: "elevenlabs" },
         );
       }

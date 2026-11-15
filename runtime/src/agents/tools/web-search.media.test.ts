@@ -36,7 +36,7 @@ import {
 import { __testing as webSearchTesting } from "./web-search.js";
 import { createWebSearchTool } from "./web-tools.js";
 
-// Brave is connected (Settings, Accounts): the search runs on that connection's
+// Brave is connected (Admin → Accounts): the search runs on that connection's
 // key, handed over by the provider access seam.
 vi.mock("../providers/provider-access.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../providers/provider-access.js")>();

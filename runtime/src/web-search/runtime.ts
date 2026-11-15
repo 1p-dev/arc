@@ -150,7 +150,7 @@ function noConnectedSearchProviderNotice(providers: PluginWebSearchProviderEntry
   ];
   const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${names.at(-1)}` : (names[0] ?? "");
   return list
-    ? `No search provider is connected, so this search ran on ${used}, which needs no key. Connecting ${list} on the Accounts page (Settings, Accounts) gives web search a provider of its own.`
+    ? `No search provider is connected, so this search ran on ${used}, which needs no key. Connecting ${list} on the Accounts page (Admin → Accounts) gives web search a provider of its own.`
     : `No search provider is connected, so this search ran on ${used}, which needs no key.`;
 }
 

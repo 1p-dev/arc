@@ -52,7 +52,7 @@ export async function resolveMediaConnection(params: {
     // A pinned account that cannot serve is the entry's failure, never a sibling account billed in its place.
     throw new MediaUnderstandingSkipError(
       "no-connection",
-      `The account ${pinned} this entry names cannot serve now. Check it on the Accounts page (Settings, Accounts).`,
+      `The account ${pinned} this entry names cannot serve now. Check it on the Accounts page (Admin → Accounts).`,
       "unavailable",
     );
   }

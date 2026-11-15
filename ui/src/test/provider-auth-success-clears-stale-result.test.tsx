@@ -168,7 +168,7 @@ describe("ProvidersSection credential changes", () => {
                 reason: "auth",
                 severity: "error",
                 title: "ChatGPT sign-in expired",
-                message: "Reconnect this ChatGPT account under Settings → Accounts.",
+                message: "Reconnect this ChatGPT account under Admin → Accounts.",
                 action: "reconnect",
                 actionLabel: "Reconnect ChatGPT",
                 attention: true,

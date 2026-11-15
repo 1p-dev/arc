@@ -120,7 +120,7 @@ describe("setupSearch", () => {
     const note = notes.at(-1)?.message ?? "";
     expect(note).toContain("Brave Search runs on your Brave Search connection.");
     expect(note).toContain(
-      "Brave Search is not connected. Connect Brave Search on the Accounts page (Settings, Accounts).",
+      "Brave Search is not connected. Connect Brave Search on the Accounts page (Admin → Accounts).",
     );
   });
 

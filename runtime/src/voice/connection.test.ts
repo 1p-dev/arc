@@ -87,7 +87,7 @@ describe("voice on the provider's connection", () => {
     expect(notConnected).toBeInstanceOf(VoiceConnectionError);
     expect(notConnected).toMatchObject({ provider: "elevenlabs", reason: "not-connected" });
     expect((notConnected as Error).message).toBe(
-      "ElevenLabs is not connected. Connect ElevenLabs on the Accounts page (Settings, Accounts).",
+      "ElevenLabs is not connected. Connect ElevenLabs on the Accounts page (Admin → Accounts).",
     );
     expect(JSON.stringify(notConnected)).not.toContain(ENVIRONMENT_KEY);
 

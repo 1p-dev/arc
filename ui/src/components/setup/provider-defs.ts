@@ -251,7 +251,7 @@ export const API_KEY_PROVIDERS: ProviderDef[] = [
   {
     // Built-in fal provider -- IMAGE GENERATION only (FLUX). Connects through the
     // centralised providers store (providers.connect) so the key lands in
-    // auth-profiles; that is what lights fal up in the Settings -> Images
+    // auth-profiles; that is what lights fal up in the Admin → Image Models
     // selector (hasAuthForProvider("fal")). fal has no chat models, so it never
     // appears in the chat model picker. Base URL / api / discovery come from
     // KNOWN_PROVIDERS.fal (curated => discovery:false, no /models scan).

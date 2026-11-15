@@ -131,7 +131,7 @@ site_admin({
 
 ### Hand a plugin an API key
 
-A plugin that calls a provider (the web search plugins, Brave, Exa, Tavily, Firecrawl) runs on that provider's connection: connect the provider on the Accounts page (Settings, Accounts) and the plugin needs no key of its own. `apiKey` is for a plugin with no provider behind it:
+A plugin that calls a provider (the web search plugins, Brave, Exa, Tavily, Firecrawl) runs on that provider's connection: connect the provider on the Accounts page (Admin → Accounts) and the plugin needs no key of its own. `apiKey` is for a plugin with no provider behind it:
 
 ```
 site_admin({

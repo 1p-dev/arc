@@ -20,14 +20,14 @@ export function describeConnectionUnavailable(provider: string, reason: Provider
   const name = connectionProviderName(provider);
   switch (reason) {
     case "not-connected":
-      return `${name} is not connected. Connect ${name} on the Accounts page (Settings, Accounts).`;
+      return `${name} is not connected. Connect ${name} on the Accounts page (Admin → Accounts).`;
     case "switched-off":
-      return `${name} is switched off on the Accounts page. Switch it on there (Settings, Accounts).`;
+      return `${name} is switched off on the Accounts page. Switch it on there (Admin → Accounts).`;
     case "unavailable":
-      return `${name} has no account that can serve right now. Check its accounts on the Accounts page (Settings, Accounts).`;
+      return `${name} has no account that can serve right now. Check its accounts on the Accounts page (Admin → Accounts).`;
     case "needs-api-key":
-      return `${name} is connected by a sign-in, and this needs an API key. Add an API key to ${name} on the Accounts page (Settings, Accounts).`;
+      return `${name} is connected by a sign-in, and this needs an API key. Add an API key to ${name} on the Accounts page (Admin → Accounts).`;
     case "kept-out":
-      return `${name} is used for this only when it is picked: its accounts are not used automatically for it. Switch the use on in the account's Used for panel on the Accounts page (Settings, Accounts), or pick ${name} on purpose.`;
+      return `${name} is used for this only when it is picked: its accounts are not used automatically for it. Switch the use on in the account's Used for panel on the Accounts page (Admin → Accounts), or pick ${name} on purpose.`;
   }
 }

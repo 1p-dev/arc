@@ -359,7 +359,7 @@ function buildNoImageGenerationModelConfiguredMessage(cfg: PlayerOneConfig): str
     : (curatedImageGenerationChain()[0] ?? "<provider>/<model>");
   return [
     `No image-generation model can serve. Put a model like "${sampleRef}" in the routable list on Image Models, Generation.`,
-    "Its provider must be connected on the Accounts page (Settings, Accounts), or with the `providers` tool.",
+    "Its provider must be connected on the Accounts page (Admin → Accounts), or with the `providers` tool.",
   ].join(" ");
 }
 
@@ -382,14 +382,14 @@ function buildEmptySelectionPlanMessage(params: { cfg: PlayerOneConfig; plan: Im
     return plan.connectedProviders.length === 0
       ? [
           "No image-generation provider is connected for this request.",
-          "Connect one on the Accounts page (Settings, Accounts), or with the `providers` tool.",
+          "Connect one on the Accounts page (Admin → Accounts), or with the `providers` tool.",
           ...why,
         ].join(" ")
       : [buildNoImageGenerationModelConfiguredMessage(params.cfg), ...why].join(" ");
   }
   // Say which model was chosen and what to do about it. Without this the caller
   // reads a bare capability complaint and cannot tell that the model it names is
-  // the one selected for them (Settings -> Images, or their own pin).
+  // the one selected for them (Admin → Image Models, or their own pin).
   // Only when that provider is actually CONNECTED. An unkeyed selection is a
   // credential problem first: nobody should have to fix a parameter to discover
   // a missing key, so fall through to the credential wording below.
@@ -419,7 +419,7 @@ function buildEmptySelectionPlanMessage(params: { cfg: PlayerOneConfig; plan: Im
   return [
     "No image-generation provider is connected for this request.",
     ...(unknown.length > 0 ? [`Unregistered providers in the configured chain: ${unknown.join(", ")}.`] : []),
-    "Connect one on the Accounts page (Settings, Accounts), or with the `providers` tool.",
+    "Connect one on the Accounts page (Admin → Accounts), or with the `providers` tool.",
   ].join(" ");
 }
 

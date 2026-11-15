@@ -755,7 +755,7 @@ export function noConnectedProviderFailure(): ModelFallbackFailureError {
 /** What the card says when every connected account is kept out of automatic use, in the pages' words. */
 export const NO_ROUTABLE_MODEL_TITLE = "No model is selected";
 const NO_ROUTABLE_MODEL_FIX =
-  "a model for this chat, or switch Chat on for an account in its Used for panel under Admin → Accounts, or for one model under Also used automatically on Settings → Agent Models.";
+  "a model for this chat, or switch Chat on for an account in its Used for panel under Admin → Accounts, or for one model under Also used automatically on Admin → Agent Models.";
 export const NO_ROUTABLE_MODEL_MESSAGE = `Nothing connected is used automatically for chat: every account, or every model it serves, is used only when you pick it. Select ${NO_ROUTABLE_MODEL_FIX}`;
 
 /**

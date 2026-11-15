@@ -202,7 +202,7 @@ export default function VoicePage() {
   const { status: gatewayStatus } = useGatewayStatus();
   const { settings: form, update } = useVoiceSettings();
   const voiceModels = useVoiceModels();
-  // The voice providers' connections (Settings, Accounts): voice keeps no key of its own.
+  // The voice providers' connections (Admin → Accounts): voice keeps no key of its own.
   const {
     connections,
     connected,

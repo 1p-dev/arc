@@ -47,7 +47,7 @@ const SETTINGS_ASSIST = defineAssist({
 // chip in the bar by default.
 //
 // Search exposes power-user diagnostics and is revealed by the Advanced flag
-// (Settings → Site → Advanced). That flag is always available, including on
+// (Admin → Runtime). That flag is always available, including on
 // deployed instances, so it stays reachable there. Development Testing exposes
 // internal controls and stays behind both the runtime Development toggle and
 // the VITE_ENABLE_DEVELOPMENT build gate.

@@ -64,7 +64,7 @@ describe("parseTerminalModelFailure", () => {
         reason: "auth",
         provider: "anthropic",
         title: "Anthropic connection expired",
-        message: "Reconnect Anthropic under Settings → Accounts.",
+        message: "Reconnect Anthropic under Admin → Accounts.",
         action: { label: "Reconnect provider", path: "/admin/accounts" },
         attempts: [
           {

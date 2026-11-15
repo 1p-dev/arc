@@ -1302,7 +1302,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
           JSON.stringify(visibleMessage) + ". " +
           "Explain the problem briefly and give the user the exact next step in chat. " +
           "Use voice_setup(action: \"get_config\", agentId: " + JSON.stringify(targetAgentId) + ") to inspect the saved provider and voice, and whether each provider's connection can serve. " +
-          "If the provider's key needs replacing, it is the provider's connection on the Accounts page (Settings, Accounts): load the voice-setup skill for how to get it connected. " +
+          "If the provider's key needs replacing, it is the provider's connection on the Accounts page (Admin → Accounts): load the voice-setup skill for how to get it connected. " +
           "Do not ask the user to paste an API key into ordinary chat.",
         "Voice call ended: " + visibleMessage,
       );

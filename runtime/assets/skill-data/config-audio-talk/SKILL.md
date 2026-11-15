@@ -1,6 +1,6 @@
 ---
 name: config-audio-talk
-description: "Writing to `audio.*`, `talk.*`, `broadcast.*` (and the embedded `messages.tts.*` TTS config). Covers transcription command, Talk-mode voice/model/output, ElevenLabs/OpenAI/Edge/Microsoft TTS providers, and broadcast fan-out routing. Read before enabling voice, before configuring broadcast distribution. Voice keeps no key here: it speaks on the provider's connection (Settings, Accounts)."
+description: "Writing to `audio.*`, `talk.*`, `broadcast.*` (and the embedded `messages.tts.*` TTS config). Covers transcription command, Talk-mode voice/model/output, ElevenLabs/OpenAI/Edge/Microsoft TTS providers, and broadcast fan-out routing. Read before enabling voice, before configuring broadcast distribution. Voice keeps no key here: it speaks on the provider's connection (Admin → Accounts)."
 parent: config-safety
 metadata:
   player-one:
@@ -50,7 +50,7 @@ talk.outputFormat  -- use talk.providers.elevenlabs.outputFormat
 
 Don't add new writes under the legacy keys. Use `talk.providers.<id>.*`.
 
-Talk takes no key or endpoint of its own: it speaks on the provider's connection, made once on the Accounts page (Settings, Accounts) or with the `providers` tool. `talk.apiKey`, `talk.providers.<id>.apiKey` and `talk.providers.<id>.baseUrl` were retired and are removed on load; neither `ELEVENLABS_API_KEY` nor the shell's profile files are read.
+Talk takes no key or endpoint of its own: it speaks on the provider's connection, made once on the Accounts page (Admin → Accounts) or with the `providers` tool. `talk.apiKey`, `talk.providers.<id>.apiKey` and `talk.providers.<id>.baseUrl` were retired and are removed on load; neither `ELEVENLABS_API_KEY` nor the shell's profile files are read.
 
 ## `messages.tts.*` -- TTS for non-Talk text replies
 
@@ -85,7 +85,7 @@ Out-of-range values fail load.
 
 ### Keys and endpoints: the provider's connection
 
-ElevenLabs and OpenAI speak on their provider's connection (Settings, Accounts): its API key and endpoint, through the provider access seam, and nothing in this block. `tts.elevenlabs.apiKey` and `.baseUrl`, and `tts.openai.apiKey` and `.baseUrl`, were retired with the voice key store (on `messages.tts`, on Discord's `voice.tts`, and on the telephony plugin's `tts`); a stored copy is removed on load, and no environment key (`OPENAI_API_KEY`, `ELEVENLABS_API_KEY`, `XI_API_KEY`) or `OPENAI_TTS_BASE_URL` is read. A provider chosen in `tts.provider` whose connection cannot serve says so, with the Accounts page, and is never swapped for another voice. The telephony plugin's `streaming.openaiApiKey` went the same way: its Realtime transcription runs on the OpenAI connection.
+ElevenLabs and OpenAI speak on their provider's connection (Admin → Accounts): its API key and endpoint, through the provider access seam, and nothing in this block. `tts.elevenlabs.apiKey` and `.baseUrl`, and `tts.openai.apiKey` and `.baseUrl`, were retired with the voice key store (on `messages.tts`, on Discord's `voice.tts`, and on the telephony plugin's `tts`); a stored copy is removed on load, and no environment key (`OPENAI_API_KEY`, `ELEVENLABS_API_KEY`, `XI_API_KEY`) or `OPENAI_TTS_BASE_URL` is read. A provider chosen in `tts.provider` whose connection cannot serve says so, with the Accounts page, and is never swapped for another voice. The telephony plugin's `streaming.openaiApiKey` went the same way: its Realtime transcription runs on the OpenAI connection.
 
 ## `broadcast.*`
 

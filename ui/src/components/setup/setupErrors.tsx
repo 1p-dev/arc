@@ -193,7 +193,7 @@ function getMessageInfo(message: string): ErrorInfo {
     return {
       title: "Wrong runtime token",
       description:
-        "The token doesn't match what the runtime expects. Open Settings → Runtime and paste the correct token (the operator who set up this dashboard can share it). Or click 'Login again' to start over.",
+        "The token doesn't match what the runtime expects. Open Admin → Runtime and paste the correct token (the operator who set up this dashboard can share it). Or click 'Login again' to start over.",
     };
   }
 

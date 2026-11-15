@@ -513,7 +513,7 @@ routing({ action: "set_rule", ruleId: "worker-jobs", when: [...], models: [...],
 routing({ action: "remove_rule", ruleId: "worker-jobs" })
 ```
 
-The Settings -> Routing UI edits the same store; `routing.set` (runtime RPC)
+The Admin → Agent Models UI edits the same store; `routing.set` (runtime RPC)
 exists for whole-table replacement but is NOT the LLM path -- the tool's
 narrow actions preserve everything you didn't touch.
 

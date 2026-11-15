@@ -2,7 +2,7 @@
  * routing -- inspect and control the Model Router (which models serve which
  * work) on this instance.
  *
- * Deliberately thin over the same runtime RPCs the Settings -> Routing UI
+ * Deliberately thin over the same runtime RPCs the Admin → Agent Models UI
  * uses; no local routing logic:
  *   - `routing.get`: the full routing table (rules, lists, default chain).
  *   - `routing.set`: replace the table (every write helper here does a

@@ -155,7 +155,7 @@ export function VoiceHealthSection() {
       });
     }
 
-    // 3: The voice providers' connections (Settings, Accounts): voice keeps no key of its own.
+    // 3: The voice providers' connections (Admin → Accounts): voice keeps no key of its own.
     updateCheck(3, { status: "running" });
     try {
       const t0 = performance.now();
