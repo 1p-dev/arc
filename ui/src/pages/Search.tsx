@@ -695,6 +695,9 @@ function ResolvedSearchPage() {
     sort: searchSort,
     limit: chatSerpMode ? 80 : 40,
     projectId: scopedProjectId,
+    // The query arrives already settled (useSearchQuery waits for typing to
+    // pause), so a second wait here would only add to it.
+    debounceMs: 0,
   });
 
   // SERP grouping for chat scope

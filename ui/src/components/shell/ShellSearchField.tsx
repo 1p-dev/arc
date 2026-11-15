@@ -61,18 +61,22 @@ export const ShellSearchField = forwardRef<HTMLInputElement, ShellSearchFieldPro
 
 /**
  * /search's own input (B6): in the page, at every width, bound to `?q=` by
- * useSearchQuery (typing writes it with replace), with the scope's
+ * useSearchQuery (typing writes it with replace once it pauses), with the scope's
  * placeholder, the glow, the caret on arrival and the phone keyboard's Search
  * key. Ctrl K focuses and selects it (useShellSearch).
  */
 export function SearchQueryInput({ className }: { className?: string }) {
-  const { value, onChange, placeholder } = useSearchQuery();
+  const { value, onChange, commit, placeholder } = useSearchQuery();
   return (
     <ShellSearchField
       type="search"
       enterKeyHint="search"
       value={value}
       onChange={onChange}
+      // Enter searches now rather than after the pause (the field then blurs).
+      onKeyDown={(event) => {
+        if (event.key === "Enter") commit();
+      }}
       placeholder={placeholder}
       aria-label={placeholder}
       aria-keyshortcuts="Control+K Meta+K"
