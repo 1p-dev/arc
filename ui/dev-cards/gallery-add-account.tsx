@@ -111,7 +111,7 @@ const AVAILABLE = [
   { id: "tavily", label: "Tavily", card: card("Web search and page extraction for agents", "Create a Tavily API key", { logo: "tavily.svg" }), newAccount: { key: serve(["web-search"]) } },
   { id: "perplexity", label: "Perplexity", card: card("Answers with sources from the live web", "Create a Perplexity API key"), newAccount: { key: serve(["chat", "web-search"]) } },
   { id: "mistral", label: "Mistral AI", card: card("Mistral's chat, OCR and embedding models", "Create a Mistral API key"), newAccount: { key: serve(["chat", "image-description", "pdf-reading", "embedding"]) } },
-  { id: "voyage", label: "Voyage AI", card: card("Embedding models for memory search", "Create a Voyage API key"), newAccount: { key: serve(["embedding"]) } },
+  { id: "voyage", label: "Voyage AI", card: card("Embedding models that turn text into vectors for searching by meaning", "Create a Voyage API key"), newAccount: { key: serve(["embedding"]) } },
   { id: "custom", label: "Custom", newAccount: { key: serve(["chat", "image-generation"]) } },
 ];
 

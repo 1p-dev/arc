@@ -549,7 +549,7 @@ first line that answers wins:
 
 An account has a place for each kind it serves (chat, decisions, web search,
 making images, describing images, describing video, reading PDFs,
-transcription, spoken replies, live calls, memory search), decided ONCE when
+transcription, spoken replies, live calls, embeddings), decided ONCE when
 it is added and never re-evaluated. A use that can bill, such as an API key's,
 starts only when picked where a subscription or included account already
 covers the kind, and a new account's uses that can bill stay off until the

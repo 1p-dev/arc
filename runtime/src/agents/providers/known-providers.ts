@@ -699,7 +699,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     agentConnectableAuth: "api_key",
     card: {
       auth: "api_key",
-      description: "Embedding models for memory search, billed per token",
+      description: "Embedding models that turn text into vectors for searching by meaning, billed per token",
       keyPlaceholder: "pa-...",
       keyHelp: {
         url: "https://dashboard.voyageai.com/organization/api-keys",
