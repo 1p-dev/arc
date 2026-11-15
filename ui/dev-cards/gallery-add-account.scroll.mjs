@@ -35,6 +35,19 @@ const CASES = [
   { name: "desktop-dsf2-wheel", width: 1280, height: 860, dsf: 2, input: "wheel", args: [] },
   { name: "phone-touch", width: 390, height: 844, dsf: 3, input: "touch", touch: true, args: [PHONE_FLAGS] },
 ].filter((entry) => only.size === 0 || only.has(entry.name));
+/**
+ * Experiments, as `SCROLL_VARIANTS=as-is,opaque,...`: each one a stylesheet laid over the dialog once it is open, so
+ * one run shows which property costs the frames. `as-is` is the dialog as it ships.
+ */
+const LIST = "[data-add-account-results]";
+const VARIANT_CSS = {
+  "as-is": "",
+  opaque: `:has(> ${LIST}) { background-color: hsl(var(--background)) !important; }`,
+  "no-mask": `:has(> ${LIST}) { mask-image: none !important; -webkit-mask-image: none !important; }`,
+  "opaque-no-mask": `:has(> ${LIST}) { background-color: hsl(var(--background)) !important; mask-image: none !important; -webkit-mask-image: none !important; }`,
+  "no-shadow": `[data-provider-card] { box-shadow: none !important; transition: none !important; }`,
+};
+const VARIANTS = (process.env.SCROLL_VARIANTS ?? "as-is").split(",").filter((name) => name in VARIANT_CSS);
 
 const CATEGORIES = [
   "-*",
@@ -227,7 +240,7 @@ function summarise(trace, samples) {
 }
 
 let failures = 0;
-for (const entry of CASES) {
+for (const entry of CASES.flatMap((one) => VARIANTS.map((variant) => ({ ...one, variant })))) {
   const browser = await chromium.launch({ args: ["--no-first-run", ...entry.args] });
   try {
     const context = await browser.newContext({
@@ -244,6 +257,7 @@ for (const entry of CASES) {
     await page.getByRole("button", { name: "Add an account" }).first().click();
     await page.locator("[data-provider-card]").first().waitFor();
     await page.evaluate(() => document.fonts.ready);
+    if (VARIANT_CSS[entry.variant]) await page.addStyleTag({ content: VARIANT_CSS[entry.variant] });
     await page.waitForTimeout(900);
     const cdp = await context.newCDPSession(page);
     const before = await inspect(page, cdp);
@@ -271,11 +285,11 @@ for (const entry of CASES) {
       return window.__scrollSamples;
     });
     const reached = Math.max(...samples.map((sample) => sample.top));
-    console.log(JSON.stringify({ case: entry.name, list: before, reached, ...summarise(trace, samples), errors }));
+    console.log(JSON.stringify({ case: entry.name, variant: entry.variant, list: before, reached, ...summarise(trace, samples), errors }));
     await context.close();
   } catch (error) {
     failures += 1;
-    console.log(JSON.stringify({ case: entry.name, error: String(error?.stack ?? error) }));
+    console.log(JSON.stringify({ case: entry.name, variant: entry.variant, error: String(error?.stack ?? error) }));
   }
   await browser.close();
 }
