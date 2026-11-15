@@ -20,6 +20,8 @@ import {
   type PlayerOneSkillDocuments,
 } from "./sources/player-one.js";
 import type { SearchIndexerConfig } from "./config.js";
+import { handleVectorRoute, readVectorRequest } from "./vector-routes.js";
+import { searchVectors } from "./vectors.js";
 import { classifyFailure, failureCode } from "./failure-policy.js";
 import {
   createGatewayHistoryReader,
@@ -302,6 +304,15 @@ function parseSortClauses(sort: string[]): string {
   }).join(", ");
 }
 
+/** The columns a search hit is built from, for the keyword search and the meaning search alike. */
+const SEARCH_HIT_COLUMNS = `d.doc_id, d.type, d.source_id, d.title, substr(d.body, 1, 300) AS body,
+          d.scope_key, d.created_at, d.updated_at, d.created_at_ts, d.updated_at_ts,
+          d.job_id, d.run_id, d.task_id, d.agent_id,
+          d.workspace_id, d.workspace_path, d.skill_key,
+          d.session_key, d.session_title, d.lineage, d.seq,
+          d.entry_id, d.entry_ts, d.turn_no, d.chunk_no, d.chunk_count,
+          d.message_role, d.message_speaker, d.public_chat, d.message_created_at, d.tags`;
+
 /** Build a search hit from a DB row, matching Meilisearch response shape. */
 function formatHit(row: Record<string, unknown>): Record<string, unknown> {
   return {
@@ -336,6 +347,10 @@ function formatHit(row: Record<string, unknown>): Record<string, unknown> {
     public_chat: row.public_chat ?? undefined,
     message_created_at: row.message_created_at ?? undefined,
     tags: row.tags ? JSON.parse(String(row.tags)) : undefined,
+    // The keyword rank (weighted bm25, lower is better) and a meaning hit's cosine,
+    // so the gateway can merge the two lists by score.
+    score: typeof row.score === "number" ? row.score : undefined,
+    vector_score: typeof row.vector_score === "number" ? row.vector_score : undefined,
     _formatted: {
       title: row.hl_title ?? row.title,
       body: row.hl_body ?? row.body,
@@ -1338,13 +1353,7 @@ export function createServer(params: {
         : userFilter;
       profile.buildMs = performance.now() - start;
 
-      const SELECT_COLS = `d.doc_id, d.type, d.source_id, d.title, substr(d.body, 1, 300) AS body,
-          d.scope_key, d.created_at, d.updated_at, d.created_at_ts, d.updated_at_ts,
-          d.job_id, d.run_id, d.task_id, d.agent_id,
-          d.workspace_id, d.workspace_path, d.skill_key,
-          d.session_key, d.session_title, d.lineage, d.seq,
-          d.entry_id, d.entry_ts, d.turn_no, d.chunk_no, d.chunk_count,
-          d.message_role, d.message_speaker, d.public_chat, d.message_created_at, d.tags`;
+      const SELECT_COLS = SEARCH_HIT_COLUMNS;
 
       const hasFts = combinedFts.length > 0;
       // Over-fetch to absorb chunk dedup; the JS recency tiebreak runs over this set.
@@ -1415,9 +1424,28 @@ export function createServer(params: {
       profile.dedupMs = performance.now() - dedupStart;
       const processingTimeMs = Math.round(performance.now() - start);
 
+      // Meaning search: the units nearest the query's vector, inside the same filter.
+      // The gateway sends the vector only when the operator switched it on.
+      let vectorHits: Array<Record<string, unknown>> | undefined;
+      const vectorRequest = readVectorRequest(req.method === "POST" ? body.vector : undefined);
+      if (vectorRequest) {
+        try {
+          vectorHits = searchVectors(params.db, {
+            ...vectorRequest,
+            columns: SELECT_COLS,
+            filter: parsed,
+            typeValues,
+          }).map(formatHit);
+        } catch (error) {
+          console.error(`[search] meaning search failed: ${error instanceof Error ? error.message : String(error)}`);
+          vectorHits = [];
+        }
+      }
+
       const jsonStart = performance.now();
       const result = {
         hits: deduped,
+        ...(vectorHits ? { vectorHits } : {}),
         query,
         processingTimeMs,
         estimatedTotalHits: deduped.length,
@@ -1439,6 +1467,16 @@ export function createServer(params: {
 
       res.writeHead(200, { "content-type": "application/json" });
       res.end(responseBody);
+      return;
+    }
+
+    if (req.method === "POST" && url.pathname.startsWith("/vectors/")) {
+      if (!isAuthorized(req, params.config)) {
+        res.writeHead(401, { "content-type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: "unauthorized" }));
+        return;
+      }
+      await handleVectorRoute(url.pathname, await readJsonBody(req), params.db, res);
       return;
     }
 

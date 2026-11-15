@@ -1,6 +1,7 @@
 import path from "node:path";
 import fs from "node:fs";
 import { createRequire } from "node:module";
+import { ensureVectorSchema } from "./vectors.js";
 
 const require = createRequire(import.meta.url);
 
@@ -8,6 +9,7 @@ export type Statement = {
   run: (...args: unknown[]) => { changes: number };
   get: (...args: unknown[]) => Record<string, unknown> | undefined;
   all: (...args: unknown[]) => Array<Record<string, unknown>>;
+  iterate: (...args: unknown[]) => IterableIterator<Record<string, unknown>>;
 };
 
 export type Database = {
@@ -209,6 +211,9 @@ export function ensureSchema(db: Database): void {
   if (!ftsAlreadyExisted) {
     db.exec("INSERT INTO search_fts(search_fts) VALUES('rebuild')");
   }
+
+  // Meaning search's vectors, empty until the operator switches it on (vectors.ts).
+  ensureVectorSchema(db);
 }
 
 function createDocumentsTable(db: Database): void {

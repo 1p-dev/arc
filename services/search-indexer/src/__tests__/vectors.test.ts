@@ -1,0 +1,208 @@
+/**
+ * Meaning search over the chats' distilled units (vectors.ts): the indexer
+ * stores the gateway's vectors and finds the nearest units inside the same
+ * filter the keyword search runs in, so a project's membership holds for a
+ * meaning hit exactly as for a keyword hit.
+ */
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+
+import type { SearchIndexerConfig } from "../config.js";
+import { ensureSchema, openDatabase, type Database } from "../db.js";
+import { createServer } from "../server.js";
+import { countUnits, listPendingUnits, upsertVectors } from "../vectors.js";
+
+const tempDirs = new Set<string>();
+
+afterEach(() => {
+  for (const dir of tempDirs) fs.rmSync(dir, { recursive: true, force: true });
+  tempDirs.clear();
+});
+
+const MODEL = "openai/text-embedding-3-small";
+
+describe("units for meaning search", () => {
+  it("lists chat titles and compaction reports, never messages or passthrough chats", () => {
+    const { db } = createFixture();
+    insertDoc(db, { docId: "session:a", type: "session", sessionKey: "agent:main:a", title: "Holiday planning" });
+    insertDoc(db, { docId: "report:a", type: "compaction_report", sessionKey: "agent:main:a", title: "Holiday planning", body: "We booked flights to Lisbon." });
+    insertDoc(db, { docId: "msg:a", type: "session_message", sessionKey: "agent:main:a", title: "Holiday planning", body: "hello" });
+    insertDoc(db, { docId: "session:p", type: "session", sessionKey: "agent:passthrough:x", title: "Summarise file" });
+
+    const units = listPendingUnits(db, { model: MODEL, limit: 10 });
+    expect(units.map((unit) => [unit.docId, unit.text]).sort()).toEqual([
+      ["report:a", "We booked flights to Lisbon."],
+      ["session:a", "Holiday planning"],
+    ]);
+  });
+
+  it("is pending again when a chat's title changes, and on another model", () => {
+    const { db } = createFixture();
+    insertDoc(db, { docId: "session:a", type: "session", sessionKey: "agent:main:a", title: "Holiday planning" });
+    upsertVectors(db, { model: MODEL, items: [{ docId: "session:a", vector: [1, 0, 0] }] });
+    expect(listPendingUnits(db, { model: MODEL, limit: 10 })).toEqual([]);
+    expect(countUnits(db, MODEL)).toEqual({ units: 1, embedded: 1 });
+
+    expect(listPendingUnits(db, { model: "google/gemini-embedding-001", limit: 10 })).toHaveLength(1);
+
+    db.prepare("UPDATE search_documents SET title = 'Lisbon trip' WHERE doc_id = 'session:a'").run();
+    expect(listPendingUnits(db, { model: MODEL, limit: 10 }).map((unit) => unit.text)).toEqual(["Lisbon trip"]);
+    expect(countUnits(db, MODEL)).toEqual({ units: 1, embedded: 0 });
+  });
+});
+
+describe("meaning search through /search", () => {
+  it("finds a unit by its vector and keeps the project's membership", async () => {
+    const fixture = createFixture();
+    const { db } = fixture;
+    insertDoc(db, { docId: "report:mine", type: "compaction_report", sessionKey: "mine", title: "Trip", body: "Flights to Lisbon booked." });
+    insertDoc(db, { docId: "report:theirs", type: "compaction_report", sessionKey: "theirs", title: "Trip", body: "Flights to Porto booked." });
+    insertDoc(db, { docId: "report:far", type: "compaction_report", sessionKey: "mine", title: "Taxes", body: "Filed the tax return." });
+    upsertVectors(db, {
+      model: MODEL,
+      items: [
+        { docId: "report:mine", vector: [0.9, 0.1, 0] },
+        { docId: "report:theirs", vector: [1, 0, 0] },
+        { docId: "report:far", vector: [0, 0, 1] },
+      ],
+    });
+
+    try {
+      const base = await fixture.listen();
+      // No keyword matches the query: only meaning finds these.
+      const open = await search(base, { q: "vacation", vector: { model: MODEL, values: [1, 0, 0], limit: 2 } });
+      expect(open.hits).toEqual([]);
+      expect(open.vectorHits?.map((hit) => hit.id)).toEqual(["report:theirs", "report:mine"]);
+      expect(Number(open.vectorHits?.[0]?.vector_score)).toBeCloseTo(1, 5);
+
+      // Inside a project, the other project's chat is never a meaning hit either.
+      const scoped = await search(base, {
+        q: "vacation",
+        membership: { sessions: ["mine"] },
+        vector: { model: MODEL, values: [1, 0, 0], limit: 5 },
+      });
+      expect(scoped.vectorHits?.map((hit) => hit.id)).toEqual(["report:mine", "report:far"]);
+
+      // Another model's query reads none of these vectors.
+      const otherModel = await search(base, { q: "vacation", vector: { model: "other/model", values: [1, 0, 0] } });
+      expect(otherModel.vectorHits).toEqual([]);
+
+      // Without a vector the answer is the keyword search alone.
+      const plain = await search(base, { q: "Lisbon" });
+      expect(plain.vectorHits).toBeUndefined();
+      expect(plain.hits.map((hit) => hit.id)).toEqual(["report:mine"]);
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it("serves the gateway's pending and upsert calls behind the API key", async () => {
+    const fixture = createFixture({ apiKey: "indexer-key" });
+    insertDoc(fixture.db, { docId: "session:a", type: "session", sessionKey: "agent:main:a", title: "Holiday planning" });
+    try {
+      const base = await fixture.listen();
+      const refused = await fetch(`${base}/vectors/pending`, { method: "POST", body: JSON.stringify({ model: MODEL }) });
+      expect(refused.status).toBe(401);
+
+      const pending = await post(base, "/vectors/pending", { model: MODEL, limit: 8 });
+      expect(pending.units).toEqual([{ docId: "session:a", type: "session", text: "Holiday planning" }]);
+      expect(await post(base, "/vectors/upsert", { model: MODEL, items: [{ docId: "session:a", vector: [0, 1] }] })).toMatchObject({ stored: 1 });
+      expect(await post(base, "/vectors/status", { model: MODEL })).toMatchObject({ units: 1, embedded: 1 });
+
+      // The chat goes; the next empty pending call sweeps its vector out.
+      fixture.db.prepare("DELETE FROM search_documents WHERE doc_id = 'session:a'").run();
+      expect(await post(base, "/vectors/pending", { model: MODEL })).toMatchObject({ units: [], swept: 1 });
+    } finally {
+      await fixture.close();
+    }
+  });
+});
+
+type Hit = Record<string, unknown>;
+
+async function search(base: string, body: Record<string, unknown>): Promise<{ hits: Hit[]; vectorHits?: Hit[] }> {
+  const res = await fetch(`${base}/search`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  expect(res.status).toBe(200);
+  return (await res.json()) as { hits: Hit[]; vectorHits?: Hit[] };
+}
+
+async function post(base: string, route: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const res = await fetch(`${base}${route}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer indexer-key" },
+    body: JSON.stringify(body),
+  });
+  expect(res.status).toBe(200);
+  return (await res.json()) as Record<string, unknown>;
+}
+
+function insertDoc(db: Database, params: { docId: string; type: string; sessionKey: string; title: string; body?: string }): void {
+  db.prepare(`
+    INSERT INTO search_documents
+      (doc_id, type, source_id, title, body, scope_key, content_hash, session_key, session_title,
+       tags, updated_at_ts, indexed_at, status)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, '2026-11-15', 'indexed')
+  `).run(
+    params.docId,
+    params.type,
+    params.docId,
+    params.title,
+    params.body ?? params.title,
+    `session:${params.sessionKey}`,
+    `hash:${params.docId}`,
+    params.sessionKey,
+    params.title,
+    JSON.stringify([params.type]),
+  );
+}
+
+function createFixture(options: { apiKey?: string } = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "search-indexer-vectors-"));
+  tempDirs.add(root);
+  const stateDir = path.join(root, "state");
+  fs.mkdirSync(stateDir, { recursive: true });
+  const configHome = path.join(root, "config-home");
+  fs.mkdirSync(path.join(configHome, "skills"), { recursive: true });
+  const configPath = path.join(root, "1p.json");
+  fs.writeFileSync(configPath, "{}");
+  const db = openDatabase(path.join(root, "search.db"));
+  ensureSchema(db);
+  const config: SearchIndexerConfig = {
+    port: 0,
+    apiKey: options.apiKey ?? "", // secret-scan-ok: a test fixture, not a credential
+    dbPath: path.join(root, "search.db"),
+    gatewayUrl: "http://gateway:18789",
+    gatewayApiKeyFile: path.join(root, "history-read.token"),
+    gatewayRequestTimeoutMs: 1_000,
+    sessionPaceMs: 0,
+    playerOneConfigPath: configPath,
+    playerOneStateDir: stateDir,
+    playerOneConfigHome: configHome,
+    pluginDbPath: path.join(root, "missing-plugin.db"),
+    workspaceBasePath: path.join(root, "workspaces"),
+    homeDir: path.join(root, "home"),
+    logLevel: "error",
+    reindexIntervalMs: 0,
+    fullSweepRetryDelayMs: 0,
+  };
+  const server = createServer({ config, db, gatewayReader: {} as never });
+  return {
+    db,
+    async listen(): Promise<string> {
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const address = server.address();
+      if (!address || typeof address === "string") throw new Error("no address");
+      return `http://127.0.0.1:${address.port}`;
+    },
+    async close(): Promise<void> {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      db.close();
+    },
+  };
+}
