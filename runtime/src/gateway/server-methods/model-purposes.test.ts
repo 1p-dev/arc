@@ -64,7 +64,7 @@ function searchPlugin(id: string, pluginId: string, connection?: string): Plugin
   } as unknown as PluginWebSearchProviderEntry;
 }
 
-type StoredLists = { routable: string[]; notRoutable: string[] };
+type StoredLists = { routable: string[]; notRoutable: string[]; off?: string[] };
 
 function deps(
   overrides: Partial<ModelPurposesDeps> & {
@@ -723,6 +723,15 @@ describe("models.purposes", () => {
         ).purposes["image-generation"].lists;
       expect(generation([keys[1]])?.off.map((row) => row.name)).toEqual([second.name]);
       expect(generation(keys)?.off.map((row) => row.name)).toEqual([first.name, second.name]);
+    });
+
+    it("keep an embedding model written by hand that is held only by its off switch, named as it is above the line", () => {
+      const key = "ollama/nomic-embed-text";
+      const lists = (embedding: StoredLists) =>
+        modelPurposesPayload(deps({ placed: { embedding } })).purposes.embedding.lists;
+      const above = lists({ routable: [key], notRoutable: [] })?.routable.find((row) => row.key === key)?.name;
+      expect(above).toBeDefined();
+      expect(lists({ routable: [], notRoutable: [], off: [key] })?.off.map((row) => row.name)).toEqual([above]);
     });
   });
 

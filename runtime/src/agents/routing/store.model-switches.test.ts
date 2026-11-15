@@ -242,4 +242,21 @@ describe("a routing store from before the switch was kept beside an off", () => 
     setModelSwitch("judgement", "b/2", "off");
     expect(readKindLists("judgement").offFrom).toEqual({ "b/2": "always" });
   });
+
+  it("never lets a switch kept from one off stand for a later off the previous image wrote", () => {
+    setModelSwitch("judgement", "b/2", "always");
+    setModelSwitch("judgement", "b/2", "off");
+    closeRoutingStore();
+    // The previous image, after a rollback: its upsert sets the switch and knows no off_from.
+    const db = new (requireNodeSqlite().DatabaseSync)(path.join(dir, "routing.db"));
+    const write = db.prepare(
+      `INSERT INTO routing_model_switches (kind, row_key, model_switch, created_at) VALUES ('judgement', 'b/2', ?, 2)
+       ON CONFLICT(kind, row_key) DO UPDATE SET model_switch = excluded.model_switch, created_at = excluded.created_at`,
+    );
+    write.run("never");
+    write.run("off");
+    db.close();
+    // Turned off from a block: the allow kept from the first off is gone, so Turn back on cannot make it automatic.
+    expect(readKindLists("judgement").offFrom).toBeUndefined();
+  });
 });

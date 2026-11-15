@@ -189,8 +189,16 @@ function collapseDoubledModelKeys(db: DatabaseSync): void {
  */
 function addColumnIfMissing(db: DatabaseSync, table: string, column: string, decl: string): void {
   const columns = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
-  if (!columns.some((entry) => entry.name === column)) {
+  if (columns.some((entry) => entry.name === column)) {
+    return;
+  }
+  try {
     db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${decl}`);
+  } catch (err) {
+    // Another process opening the same old store added it between the check and here: it is there, as wanted.
+    if (!String(err).includes("duplicate column name")) {
+      throw err;
+    }
   }
 }
 
@@ -270,6 +278,16 @@ function migrate(db: DatabaseSync): void {
     );
   `);
   addColumnIfMissing(db, "routing_model_switches", "off_from", "TEXT");
+  // Any switch but "off" clears off_from, whichever build writes it: the previous image after a rollback updates the
+  // switch without knowing the column, and a value kept from an earlier off must never stand for a later one.
+  db.exec(`
+    CREATE TRIGGER IF NOT EXISTS routing_model_switches_off_from_clear
+    AFTER UPDATE OF model_switch ON routing_model_switches
+    WHEN NEW.model_switch <> 'off' AND NEW.off_from IS NOT NULL
+    BEGIN
+      UPDATE routing_model_switches SET off_from = NULL WHERE kind = NEW.kind AND row_key = NEW.row_key;
+    END;
+  `);
   const row = db.prepare(`SELECT value_json FROM routing_settings WHERE key = 'schema_version'`).get() as
     | { value_json: string }
     | undefined;
