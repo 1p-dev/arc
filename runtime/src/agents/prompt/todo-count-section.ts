@@ -18,6 +18,12 @@ import { type ConversationTodoItem, type ConversationTodoState, todoService } fr
  * A count, not the list (operator, 2026-11-16: the list on every turn would
  * cost a lot in tokens): the `todo` tool's view action gives the items and
  * their detail. Nothing at all once no item is pending or in progress.
+ *
+ * A known gap, shared with the open operator questions and the disk
+ * safeguard: a run whose tail is empty writes no copy (`run/attempt.ts`), so
+ * when the last item closes on a tail with nothing else on it, the copy before
+ * still says items are open until a compaction. The standard path's tail
+ * always carries the component versions, so only a custom base prompt meets it.
  */
 export function renderOpenTodosLine(items: readonly ConversationTodoItem[]): string {
   const open = items.filter((item) => item.status === "pending" || item.status === "in_progress");
