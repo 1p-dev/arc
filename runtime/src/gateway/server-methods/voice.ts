@@ -60,6 +60,7 @@ import {
   voiceConnectionStatuses,
 } from "../../voice/connection.js";
 import { getSpeakBackMode, setSpeakBackMode, SPEAK_BACK_MODE } from "../../voice/conversation-modes.js";
+import { voiceLanguageTag } from "../../voice/language-tag.js";
 import {
   chooseLiveVoiceProvider,
   liveVoiceKindOrder,
@@ -675,8 +676,8 @@ export const voiceHandlers: GatewayRequestHandlers = {
         sttProvider: resolvedSttProvider,
         sttModel,
         sttLanguage: withDefault(
-          readVoiceParam(params, "sttLanguage", "stt_language") as string | undefined,
-          agentVoice?.sttLanguage,
+          voiceLanguageTag(readVoiceParam(params, "sttLanguage", "stt_language")),
+          voiceLanguageTag(agentVoice?.sttLanguage),
         ),
         sttCredentialId: stt?.profileId,
         ttsProvider: resolvedTtsProvider,

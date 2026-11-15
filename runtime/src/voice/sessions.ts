@@ -18,6 +18,7 @@ import { ensureAppendableSession } from "../sessions/chat-append-session.js";
 import { attachSurface, detachSurface } from "../sessions/surface-presence.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import type { FastVoiceTool } from "./fast-voice-tool-specs.js";
+import { voiceLanguageTag } from "./language-tag.js";
 import {
   pinRemoteLiveVoiceSkill,
   REMOTE_LIVE_VOICE_SKILL,
@@ -381,7 +382,7 @@ function buildRecord(
     updatedAt: now,
     sttProvider: cleanString(input.sttProvider) ?? existing?.sttProvider,
     sttModel: cleanString(input.sttModel) ?? existing?.sttModel,
-    sttLanguage: cleanString(input.sttLanguage) ?? existing?.sttLanguage,
+    sttLanguage: voiceLanguageTag(input.sttLanguage) ?? voiceLanguageTag(existing?.sttLanguage),
     sttCredentialId: cleanString(input.sttCredentialId) ?? existing?.sttCredentialId,
     ttsProvider: cleanString(input.ttsProvider) ?? existing?.ttsProvider,
     ttsModel: cleanString(input.ttsModel) ?? existing?.ttsModel,
