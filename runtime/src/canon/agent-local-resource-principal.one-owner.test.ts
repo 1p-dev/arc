@@ -35,7 +35,8 @@ const RESOURCE_DIRECTORIES = [
   "workspaces",
   "knowledge",
   "media",
-  "memory",
+  // `memory` (the per-agent memory index) was removed on 2026-11-15; its embedding layer, `embeddings`, resolves no
+  // resource for an agent id.
   "context-sources",
   "context-connections",
   "search",
