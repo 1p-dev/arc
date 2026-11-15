@@ -8,7 +8,15 @@ from collections import deque
 from typing import Any, AsyncGenerator
 
 from pipecat.adapters.llm.schemas.tools_schema import ToolsSchema
-from pipecat.frames.frames import ErrorFrame, Frame, FunctionCallResultFrame, TTSAudioRawFrame, TTSStoppedFrame
+from pipecat.frames.frames import (
+    ErrorFrame,
+    Frame,
+    FunctionCallResultFrame,
+    InterimTranscriptionFrame,
+    TTSAudioRawFrame,
+    TTSStoppedFrame,
+)
+from pipecat.processors.frame_processor import FrameDirection
 from pipecat.processors.aggregators.async_tool_messages import ASYNC_TOOL_INSTRUCTIONS
 from pipecat.services.elevenlabs.stt import (
     CommitStrategy,
@@ -29,6 +37,7 @@ from pipecat.services.openai.realtime.llm import (
 )
 from pipecat.services.openai.realtime import events as realtime_events
 from pipecat.transcriptions.language import Language
+from pipecat.utils.time import time_now_iso8601
 from pipecat.utils.types import assert_given
 
 from voice_bot.config import AppConfig
@@ -605,12 +614,23 @@ class FastVoiceRealtimeLLMService(OpenAIRealtimeLLMService):
     keepalive pong is never read, and some 20 to 50 s later the socket closes
     with every audio send queued behind it failing. `connection_ended` says
     the connection is done, and the bot ends the call at once on it.
+
+    **The caller's line as it grows.** OpenAI sends the caller's transcript
+    in pieces (`input_audio_transcription.delta`), and Pipecat passes each
+    piece on as an interim transcript, which the browser's orb shows in
+    place of the last: so it showed fragments. Each interim transcript here
+    carries the line so far for its item, until the item's completed one.
     """
+
+    # Lines whose completed transcript never came (a failed transcription)
+    # are dropped oldest first beyond this many.
+    _CALLER_LINES_KEPT = 8
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self._session_sent = False
         self.connection_ended = False
+        self._caller_lines: dict[str, str] = {}
         # Tool outputs sent and not yet in the conversation, then in it and not
         # yet taken in by a response.
         self._results_sent: set[str] = set()
@@ -620,9 +640,25 @@ class FastVoiceRealtimeLLMService(OpenAIRealtimeLLMService):
         # A new connection: a new session and a new conversation.
         self._session_sent = False
         self.connection_ended = False
+        self._caller_lines.clear()
         self._results_sent.clear()
         self._results_landed.clear()
         await super()._handle_evt_session_created(evt)
+
+    async def _handle_evt_input_audio_transcription_delta(self, evt):
+        item_id = getattr(evt, "item_id", None) or ""
+        line = self._caller_lines.pop(item_id, "") + (evt.delta or "")
+        self._caller_lines[item_id] = line
+        while len(self._caller_lines) > self._CALLER_LINES_KEPT:
+            self._caller_lines.pop(next(iter(self._caller_lines)))
+        await self.push_frame(
+            InterimTranscriptionFrame(line, "", time_now_iso8601(), result=evt),
+            direction=FrameDirection.UPSTREAM,
+        )
+
+    async def handle_evt_input_audio_transcription_completed(self, evt):
+        self._caller_lines.pop(getattr(evt, "item_id", None) or "", None)
+        await super().handle_evt_input_audio_transcription_completed(evt)
 
     async def _handle_evt_error(self, evt):
         # Pipecat's receive loop returns after this: nothing more is read on

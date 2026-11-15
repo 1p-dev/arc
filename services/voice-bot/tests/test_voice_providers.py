@@ -348,6 +348,85 @@ class GuardedElevenLabsTTSServiceTests(unittest.IsolatedAsyncioTestCase):
         await tts.on_turn_context_completed()
         self.assertEqual(new_socket.sent[-1], {"context_id": "reply", "close_context": True})
 
+class FastVoiceCallerLineTests(unittest.IsolatedAsyncioTestCase):
+    """The orb shows each interim transcript in place of the last, so each carries the caller's line so far."""
+
+    async def test_each_interim_transcript_carries_the_line_so_far_for_its_item(self):
+        from pipecat.frames.frames import InterimTranscriptionFrame
+        from pipecat.services.openai.realtime.llm import OpenAIRealtimeLLMService
+        from types import SimpleNamespace
+
+        service = build_realtime_service(openai_session(), app_config())
+        service.push_frame = AsyncMock()
+
+        def delta(item_id, text):
+            return SimpleNamespace(item_id=item_id, delta=text)
+
+        for evt in (delta("a", "What did"), delta("a", " we talk"), delta("b", "Hi"), delta("a", " about?")):
+            await service._handle_evt_input_audio_transcription_delta(evt)
+        lines = [call.args[0].text for call in service.push_frame.await_args_list]
+        self.assertEqual(lines, ["What did", "What did we talk", "Hi", "What did we talk about?"])
+        for call in service.push_frame.await_args_list:
+            self.assertIsInstance(call.args[0], InterimTranscriptionFrame)
+            self.assertEqual(call.kwargs["direction"], FrameDirection.UPSTREAM)
+
+        # The completed transcript ends the item's line; a new turn starts afresh.
+        with patch.object(OpenAIRealtimeLLMService, "handle_evt_input_audio_transcription_completed", AsyncMock()) as base:
+            await service.handle_evt_input_audio_transcription_completed(SimpleNamespace(item_id="a", transcript="x"))
+        base.assert_awaited_once()
+        service.push_frame.reset_mock()
+        await service._handle_evt_input_audio_transcription_delta(delta("a", "Next"))
+        self.assertEqual(service.push_frame.await_args.args[0].text, "Next")
+
+    async def test_lines_whose_transcript_never_completed_are_not_kept_for_ever(self):
+        from types import SimpleNamespace
+
+        service = build_realtime_service(openai_session(), app_config())
+        service.push_frame = AsyncMock()
+        for n in range(20):
+            await service._handle_evt_input_audio_transcription_delta(SimpleNamespace(item_id=f"i{n}", delta="x"))
+        self.assertLessEqual(len(service._caller_lines), service._CALLER_LINES_KEPT)
+        self.assertIn("i19", service._caller_lines)
+
+    async def test_the_receive_loop_sends_the_line_so_far(self):
+        # Through Pipecat's own dispatch, so a renamed handler would fail here.
+        import json as _json
+        from pipecat.frames.frames import InterimTranscriptionFrame
+
+        def delta(text):
+            return _json.dumps(
+                {
+                    "type": "conversation.item.input_audio_transcription.delta",
+                    "event_id": "e",
+                    "item_id": "a",
+                    "content_index": 0,
+                    "delta": text,
+                }
+            )
+
+        class Socket:
+            def __init__(self, messages):
+                self._messages = list(messages)
+
+            def __aiter__(self):
+                return self
+
+            async def __anext__(self):
+                if not self._messages:
+                    raise StopAsyncIteration
+                return self._messages.pop(0)
+
+        service = build_realtime_service(openai_session(), app_config())
+        service.push_frame = AsyncMock()
+        service._websocket = Socket([delta("What is"), delta(" my name?")])
+        await service._receive_task_handler()
+        interims = [
+            call.args[0].text
+            for call in service.push_frame.await_args_list
+            if isinstance(call.args[0], InterimTranscriptionFrame)
+        ]
+        self.assertEqual(interims, ["What is", "What is my name?"])
+
 
 if __name__ == "__main__":
     unittest.main()
