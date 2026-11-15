@@ -53,8 +53,9 @@ describe("the back-fill's pace", () => {
     noteChatMeaningRound(MODEL, { at: T0 + MIN, embedded: 7, worked: true, more: false });
     noteChatMeaningRound(MODEL, { at: T0 + 2 * MIN, embedded: 0, worked: true, more: false });
     expect(chatMeaningPace(MODEL, T0 + 2 * MIN).lastEmbeddedAt).toBe(T0 + MIN);
-    noteChatMeaningRound("openai/text-embedding-3-small", { at: T0 + 3 * MIN, embedded: 0, worked: false, more: false });
+    const other = "openai/text-embedding-3-small";
+    noteChatMeaningRound(other, { at: T0 + 3 * MIN, embedded: 0, worked: false, more: false });
     expect(chatMeaningPace(MODEL, T0 + 3 * MIN)).toEqual({});
-    expect(chatMeaningPace("openai/text-embedding-3-small", T0 + 3 * MIN)).toEqual({});
+    expect(chatMeaningPace(other, T0 + 3 * MIN)).toEqual({});
   });
 });
