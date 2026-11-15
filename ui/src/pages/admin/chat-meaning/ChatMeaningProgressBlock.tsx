@@ -139,10 +139,13 @@ export function ChatMeaningProgressBlock({
       <StatusLine progress={progress} now={now} />
       {counted ? (
         <div className="space-y-1.5">
+          {/* The shared Progress draws the value but keeps it from Radix's root, so the bar's own aria value is
+              given here: the share as the number, and the count as the words a screen reader says. */}
           <Progress
             value={embeddedPercent(units, embedded)}
-            getValueLabel={() => `${embedded.toLocaleString()} of ${units.toLocaleString()} embedded`}
             aria-label="Chat titles and summaries embedded"
+            aria-valuenow={Math.floor(embeddedPercent(units, embedded))}
+            aria-valuetext={`${embedded.toLocaleString()} of ${units.toLocaleString()} embedded`}
             className={cn(
               "h-2 bg-muted",
               progress.kind === "paused" && "[&>div]:bg-[hsl(var(--tone-warning))]",
