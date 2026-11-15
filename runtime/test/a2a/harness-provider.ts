@@ -121,7 +121,7 @@ async function reserveHarnessPort(): Promise<number> {
  * Reserve a port for ONE instance's harness and build the environment for it.
  *
  * Call it once per instance, never once per pair. The port is outside the range
- * the fixture's `getFreePort` draws gateway ports from, so the two never collide.
+ * the fixture's `getFreePort` draws gateway ports from (10000-19999), so the two never collide.
  */
 export async function reserveHarnessProvider(): Promise<HarnessProvider> {
   const port = await reserveHarnessPort();
