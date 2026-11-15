@@ -37,6 +37,9 @@ import { listTools } from "./catalog.js";
  * Re-measured 2026-11-11 for `teammate_send`, the send-only form of `teammate`
  * a coding agent holds in its place, added to the mirror only, beside
  * `teammate`: 36 in the mirror, one more only-mirror name, the rest unchanged.
+ *
+ * Re-measured 2026-11-15 for `embeddings` (private-repo/1p/plans/semantic-chat-search), added to both
+ * tables at once like `decide`: 37, 33 and 29 shared, every list unchanged.
  */
 
 function measure() {
@@ -63,8 +66,8 @@ function measure() {
 describe("the built-in mirror and CORE_TOOL_DEFINITIONS are two tables today", () => {
   it("differs exactly as measured", () => {
     expect(measure()).toEqual({
-      mirrorCount: 36,
-      coreCount: 32,
+      mirrorCount: 37,
+      coreCount: 33,
       onlyMirror: [
         "channel_inbound",
         "channel_pairing",
@@ -76,7 +79,7 @@ describe("the built-in mirror and CORE_TOOL_DEFINITIONS are two tables today", (
         "teammate_send",
       ],
       onlyCore: ["apply_patch", "sessions_send", "agent_chat", "sessions_yield"],
-      sharedCount: 28,
+      sharedCount: 29,
       sameDescription: ["read", "write", "web_search"],
       registeredUnderOcPrefix: [
         "oc_sessions_list->sessions_list",

@@ -425,6 +425,11 @@ export const TOOLS_ANY_ACTIVE = [
   // ("cannot reach anything outside the jail no matter what arguments it is
   // given"). Granting it to a jailed agent is a deliberate, per-agent decision.
   "decide",
+  // Texts compared by meaning on the operator's embedding model
+  // (private-repo/1p/plans/semantic-chat-search/sections/01-the-embeddings-tool.md). Loadable by every
+  // active role, never force-loaded. NOT in SANDBOX_BUILTINS or SUPPORT_TOOLS, for decide's reason: it
+  // sends caller-chosen text to an outside provider on the owner's account.
+  "embeddings",
   "web_search",
   "web_fetch",
   "serve_file",

@@ -282,6 +282,14 @@ const CORE_TOOL_DEFINITIONS: CoreToolDefinition[] = [
     includeInPlayerOneGroup: true,
   },
   {
+    id: "embeddings",
+    label: "embeddings",
+    description: "Compare texts by meaning with the embedding model",
+    sectionId: "automation",
+    profiles: ["coding", "messaging"],
+    includeInPlayerOneGroup: true,
+  },
+  {
     id: "tts",
     label: "tts",
     description: "Text-to-speech conversion",

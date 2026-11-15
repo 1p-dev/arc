@@ -25,6 +25,7 @@ import type { AnyAgentTool } from "./tools/common.js";
 import { createConnectionsTool } from "./tools/connections-tool.js";
 import { createCronTool } from "./tools/cron-tool.js";
 import { createDecideTool } from "./tools/decide-tool.js";
+import { createEmbeddingsTool } from "./tools/embeddings-tool.js";
 import { createGatewayTool } from "./tools/gateway-tool.js";
 import { createImageGenerateTool } from "./tools/image-generate-tool.js";
 import { createImageTool } from "./tools/image-tool.js";
@@ -434,6 +435,8 @@ export function createPlayerOneTools(
     // reason (#91): with no judgment provider connected it answers "not
     // connected" rather than vanishing from under a catalogue that lists it.
     createDecideTool({ config: options?.config, agentDir: options?.agentDir }),
+    // Attached unconditionally for the same reason: with no embedding model it says so and sends nothing.
+    createEmbeddingsTool({ config: options?.config, agentDir: options?.agentDir, workspaceDir }),
     createGatewayTool({
       agentSessionKey: options?.agentSessionKey,
       config: options?.config,
@@ -575,6 +578,7 @@ export function createPlayerOneTools(
     "web_fetch",
     "image_generate",
     "decide",
+    "embeddings",
     "webhook",
     "connections",
     "channel_pairing",

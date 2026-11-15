@@ -86,6 +86,11 @@ const PLAYER_ONE_BUILTIN: ReadonlyArray<Omit<ToolEntry, "source">> = [
       "Ask a connected judgment model (TypeSafe Jev) typed questions about a piece of text and get probabilities back. Needs a judgment provider connected under Admin > Accounts",
   },
   {
+    name: "embeddings",
+    description:
+      "Compare texts by meaning with the instance's embedding model: rank items against a query, find near-duplicates, or get the vectors",
+  },
+  {
     name: "connections",
     description:
       "Set up and manage tenant-owned external connections through Player One, including Google Workspace OAuth",
