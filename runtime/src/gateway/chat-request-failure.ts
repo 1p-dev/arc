@@ -108,13 +108,22 @@ type PersistChatRequestFailureParams = {
   provenance?: Record<string, unknown>;
   /**
    * The typed entry the failed turn carried, when it was a system turn (a
-   * lock grant, a timer, a restart's resume). Its text is the runtime's, not
-   * the operator's, so no user row is written for it, and a restart's resume
+   * lock grant, a timer, a restart's resume). When the turn's message is the
+   * entry's own text, that text is the runtime's, not the operator's, so no
+   * user row is written for it; an operator's message that travels with an
+   * entry (a long audio transcript's) is still written. A restart's resume
    * that failed is recorded as the restart's own entry
    * (`gateway-restart-resume-failed.ts`).
    */
-  systemEntry?: Pick<InputSystemEntry, "type" | "data">;
+  systemEntry?: Pick<InputSystemEntry, "type" | "text" | "data">;
+  /** The run was stopped (Stop, or an operator turn that superseded it), not failed. */
+  stopped?: boolean;
 };
+
+/** The failed turn's message is its system entry's own text: the runtime's words, never a user row. */
+function isRuntimeTextTurn(params: PersistChatRequestFailureParams): boolean {
+  return params.systemEntry !== undefined && params.message.trim() === params.systemEntry.text.trim();
+}
 
 /**
  * Decided when the failure is recorded, never inside the lane task: after an
@@ -142,7 +151,7 @@ function persistChatRequestFailureToTranscript(
   heldByQueue: boolean,
 ): PersistChatRequestFailureResult {
   const existing = scanChatRequestFailureTranscript(transcriptPath, params.idempotencyKey);
-  if (!existing.userTurn && !heldByQueue && !params.systemEntry && params.message.length > 0) {
+  if (!existing.userTurn && !heldByQueue && !isRuntimeTextTurn(params) && params.message.length > 0) {
     const userResult = appendInjectedUserMessageToTranscript({
       transcriptPath,
       message: params.message,
@@ -172,6 +181,7 @@ function persistChatRequestFailureToTranscript(
   );
   const entry =
     params.systemEntry &&
+    !params.stopped &&
     isFailedRestartResume({ sessionKey: broadcastSessionKey ?? params.sessionKey, systemEntry: params.systemEntry, classified })
       ? buildRestartResumeFailedEntry({
           systemEntry: params.systemEntry,

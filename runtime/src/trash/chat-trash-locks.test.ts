@@ -72,6 +72,18 @@ describe("a chat moved to the Trash", () => {
     expect(delivered.map((params) => params.sessionKey)).toEqual(["agent:main:aa:other"]);
   });
 
+  it("wakes no chat moved to the Trash with it: a manager and the harness waiting behind it", async () => {
+    const manager = "agent:main:aa:arc";
+    const harness = "agent:claude:acp:h-2";
+    await claimLock(holder(manager), claim("lc-r55"), { queue: false });
+    await claimLock(holder(harness), claim("lc-r55"), { queue: true });
+
+    expect(await releaseTrashedChatLocks([manager, harness])).toBe(2);
+
+    expect(await lockStatus()).toEqual([]);
+    expect(delivered).toEqual([]);
+  });
+
   it("with no locks, changes nothing", async () => {
     await claimLock(holder("agent:main:aa:other"), claim("lc-r55"), { queue: false });
     expect(await releaseTrashedChatLocks(["agent:claude:acp:none"])).toBe(0);

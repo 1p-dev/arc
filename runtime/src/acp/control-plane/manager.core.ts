@@ -466,7 +466,7 @@ export class AcpSessionManager {
     const agent = normalizeAgentId(input.agent);
     await this.evictIdleRuntimeHandles({ cfg: input.cfg });
     return await this.withSessionActor(sessionKey, async () => {
-      const backend = await this.requireBackend(input.backendId || input.cfg.acp?.backend, sessionKey);
+      const backend = await this.requireBackend(input.backendId || input.cfg.acp?.backend, sessionKey, {});
       const runtime = backend.runtime;
       const initialRuntimeOptions = validateRuntimeOptionPatch({
         cwd: input.cwd,
@@ -924,6 +924,7 @@ export class AcpSessionManager {
           cfg: input.cfg,
           sessionKey,
           meta: resolvedMeta,
+          backendWait: { signal: input.signal },
         });
         runtime = ensured.runtime;
         handle = ensured.handle;
@@ -1557,13 +1558,23 @@ export class AcpSessionManager {
   }
 
   /**
-   * The session's backend. During a boot it is waited for while plugin
-   * services start and acpx probes its binary (`runtime/backend-startup.ts`),
-   * so a harness turn the restart cut short is resumed rather than failed.
+   * The session's backend. For a turn or a start (`wait`), during a boot it
+   * is waited for while plugin services start and acpx probes its binary
+   * (`runtime/backend-startup.ts`), so a harness turn the restart cut short is
+   * resumed rather than failed; a stop of the turn ends the wait. A status,
+   * cancel or close never waits.
    */
-  private async requireBackend(id: string | undefined, sessionKey: string): Promise<AcpRuntimeBackend> {
+  private async requireBackend(
+    id: string | undefined,
+    sessionKey: string,
+    wait?: { signal?: AbortSignal },
+  ): Promise<AcpRuntimeBackend> {
+    if (!wait) {
+      return this.deps.requireRuntimeBackend(id);
+    }
     return await requireAcpBackendWhenReady({
       require: () => this.deps.requireRuntimeBackend(id),
+      signal: wait.signal,
       onSettled: (outcome, waitedMs) => {
         const line = `evt=acp-backend-startup-wait outcome=${outcome} waitedMs=${waitedMs} session=${sessionKey}`;
         if (outcome === "ready") {
@@ -1579,6 +1590,8 @@ export class AcpSessionManager {
     cfg: PlayerOneConfig;
     sessionKey: string;
     meta: SessionAcpMeta;
+    /** A turn's: at boot, wait for the backend (`requireBackend`). */
+    backendWait?: { signal?: AbortSignal };
   }): Promise<{ runtime: AcpRuntime; handle: AcpRuntimeHandle; meta: SessionAcpMeta }> {
     const agent = params.meta.agent?.trim() || resolveAcpAgentFromSessionKey(params.sessionKey, "main");
     const mode = params.meta.mode;
@@ -1616,7 +1629,7 @@ export class AcpSessionManager {
       sessionKey: params.sessionKey,
     });
 
-    const backend = await this.requireBackend(configuredBackend || undefined, params.sessionKey);
+    const backend = await this.requireBackend(configuredBackend || undefined, params.sessionKey, params.backendWait);
     const runtime = backend.runtime;
     this.connectPlayerOneMcp({ cfg: params.cfg, sessionKey: params.sessionKey, agent, runtime });
     const previousMeta = params.meta;

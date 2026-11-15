@@ -98,6 +98,25 @@ describe("ACP backend startup window", () => {
     expect(onSettled).toHaveBeenCalledWith("gave-up", 1_000);
   });
 
+  it("stops waiting when the turn is stopped", async () => {
+    const clock = fakeClock();
+    holdAcpBackendsForStartup({ now: clock.now() });
+    const controller = new AbortController();
+    clock.wait.mockImplementation(async (ms: number) => {
+      controller.abort();
+      await Promise.resolve(ms);
+    });
+    const error = await requireAcpBackendWhenReady({
+      require: () => {
+        throw missing();
+      },
+      signal: controller.signal,
+      ...clock,
+    }).catch((caught: unknown) => caught);
+    expect((error as AcpRuntimeError).code).toBe("ACP_BACKEND_MISSING");
+    expect(clock.wait).toHaveBeenCalledTimes(1);
+  });
+
   it("throws any other failure at once, even at boot", async () => {
     const clock = fakeClock();
     holdAcpBackendsForStartup({ now: clock.now() });

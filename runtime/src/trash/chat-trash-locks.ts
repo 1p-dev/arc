@@ -11,7 +11,7 @@
  */
 
 import { formatErrorMessage } from "../infra/errors.js";
-import { releaseSessionLocks } from "../locks/service.js";
+import { leaveLockQueues, releaseSessionLocks } from "../locks/service.js";
 import { listActiveLockRows } from "../locks/store.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 
@@ -29,6 +29,11 @@ export async function releaseTrashedChatLocks(sessionKeys: readonly string[]): P
         .map((row) => row.sessionKey)
         .filter((key) => trashed.has(key.toLowerCase())),
     );
+    // Every wait first: a release served one at a time would grant a lock to
+    // the next chat in its queue, and wake it, though it is in the Trash too.
+    for (const holder of holders) {
+      released += (await leaveLockQueues(holder)).length;
+    }
     for (const holder of holders) {
       released += (await releaseSessionLocks(holder)).length;
     }

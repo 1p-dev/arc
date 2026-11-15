@@ -371,6 +371,7 @@ function dispatchAgentRunFromGateway(params: {
             sessionKey: failureSessionKey,
             message: params.ingressOpts.message,
             ...(failedSystemEntry ? { systemEntry: failedSystemEntry } : {}),
+            ...(abortController.signal.aborted ? { stopped: true } : {}),
             idempotencyKey: params.idempotencyKey,
             ...(params.ingressOpts.clientMessageId ? { clientMessageId: params.ingressOpts.clientMessageId } : {}),
             ...(params.ingressOpts.inputProvenance ? { provenance: params.ingressOpts.inputProvenance } : {}),

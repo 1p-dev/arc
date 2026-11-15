@@ -63,23 +63,34 @@ export function acpBackendStartupWaitMs(params: { missing: boolean; now?: number
   return Math.max(0, window.deadline - (params.now ?? Date.now()));
 }
 
-function sleep(ms: number): Promise<void> {
+/** Resolves after `ms`, or as soon as `signal` aborts. */
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
-    setTimeout(resolve, ms).unref?.();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    };
+    timer = setTimeout(done, ms);
+    timer.unref?.();
+    signal?.addEventListener("abort", done, { once: true });
   });
 }
 
 /**
  * The backend `require` names, waited for inside the boot window while it is
- * missing or not ready yet. Any other failure, and one outside the window, is
- * thrown at once, as before. `onSettled` hears how a wait ended; a turn that
- * found its backend at once does not wait and is not reported.
+ * missing or not ready yet. Any other failure, one outside the window, and one
+ * whose turn was stopped (`signal`), is thrown at once, as before. `onSettled`
+ * hears how a wait ended; a turn that found its backend at once does not wait
+ * and is not reported.
  */
 export async function requireAcpBackendWhenReady(params: {
   require: () => AcpRuntimeBackend;
+  signal?: AbortSignal;
   onSettled?: (outcome: "ready" | "gave-up", waitedMs: number) => void;
   now?: () => number;
-  wait?: (ms: number) => Promise<void>;
+  wait?: (ms: number, signal?: AbortSignal) => Promise<void>;
 }): Promise<AcpRuntimeBackend> {
   const now = params.now ?? Date.now;
   const wait = params.wait ?? sleep;
@@ -96,14 +107,14 @@ export async function requireAcpBackendWhenReady(params: {
       const missing = isAcpRuntimeError(error) && error.code === "ACP_BACKEND_MISSING";
       const notReady = isAcpRuntimeError(error) && error.code === "ACP_BACKEND_UNAVAILABLE";
       const remainingMs = missing || notReady ? acpBackendStartupWaitMs({ missing, now: now() }) : 0;
-      if (remainingMs <= 0) {
+      if (remainingMs <= 0 || params.signal?.aborted) {
         if (waited) {
           params.onSettled?.("gave-up", now() - startedAt);
         }
         throw error;
       }
       waited = true;
-      await wait(Math.min(POLL_MS, remainingMs));
+      await wait(Math.min(POLL_MS, remainingMs), params.signal);
     }
   }
 }

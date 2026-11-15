@@ -265,6 +265,7 @@ describe("persistChatRequestFailure", () => {
       rawError,
       systemEntry: {
         type: "gateway-restart",
+        text: "The gateway restarted while this conversation was mid-response. Resume the interrupted task.",
         data: { runId: "root-1", restartId: "instance-1", restartCount: 1, rootRunId: "root-1" },
       },
     });
@@ -289,7 +290,7 @@ describe("persistChatRequestFailure", () => {
       idempotencyKey: "lock-run-1",
       clientMessageId: "lock-grant-1",
       rawError: "send blocked by session policy",
-      systemEntry: { type: "lock", data: { resource: "lc-test" } },
+      systemEntry: { type: "lock", text: "Lock granted: lc-test.", data: { resource: "lc-test" } },
     });
 
     const entries = readEntries(transcriptPath).filter((entry) => entry.type === "message");
@@ -298,6 +299,41 @@ describe("persistChatRequestFailure", () => {
       type: "api-error",
       data: { runId: "lock-run-1" },
     });
+  });
+
+  it("still writes an operator's message that travelled with a system entry, and a stopped resume as an ordinary failure", () => {
+    const sessionKey = "agent:main:aa:audio";
+    const transcriptPath = createTranscript(sessionKey);
+    persistChatRequestFailure({
+      sessionKey,
+      message: "Summarise the recording, please",
+      idempotencyKey: "audio-run-1",
+      clientMessageId: "audio-1",
+      rawError: "send blocked by session policy",
+      systemEntry: { type: "audio-transcript-ready", text: "The operator attached an audio recording.", data: {} },
+    });
+    const restartKey = "agent:main:aa:superseded";
+    const restartTranscript = createTranscript(restartKey);
+    persistChatRequestFailure({
+      sessionKey: restartKey,
+      message: "The gateway restarted while this conversation was mid-response.",
+      idempotencyKey: "resume-run-2",
+      rawError: "aborted",
+      stopped: true,
+      systemEntry: {
+        type: "gateway-restart",
+        text: "The gateway restarted while this conversation was mid-response.",
+        data: { runId: "root-2" },
+      },
+    });
+
+    expect(
+      readEntries(transcriptPath).some(
+        (entry) => entry.message?.idempotencyKey === "audio-run-1" && !entry.message.playerOneSystem,
+      ),
+    ).toBe(true);
+    const restartRows = readEntries(restartTranscript).filter((entry) => entry.message?.playerOneSystem);
+    expect(restartRows.map((entry) => entry.message?.playerOneSystem?.type)).not.toContain("gateway-restart");
   });
 
   // A turn refused before any lifecycle event (nothing routable, so nothing was
