@@ -30,10 +30,13 @@ import {
 } from "@/components/session-helpers";
 import { chatPreviewText } from "@/lib/chat-preview-text";
 import { matchesSessionFilters, type SessionFilterMetadata } from "@/lib/search-session-filters";
+import { groupSearchHits, SEARCH_GROUP_VISIBLE_HITS } from "@/lib/search-hit-groups";
 import { useProject } from "@/contexts/ProjectContext";
 import { useProjectScopedAgents } from "@/hooks/useProjectLinks";
 import { useDelayedTrue } from "@/hooks/useDelayedTrue";
 import { chatRoute, type EntryNavigationLocator } from "@/components/assistant-ui/entry-navigation";
+
+const EMPTY_GROUP_KEYS: ReadonlySet<string> = new Set();
 
 const AGENT_COLOURS = [
   { bg: "bg-sky-100 dark:bg-sky-900/40", text: "text-[hsl(var(--status-running))] dark:text-[hsl(var(--status-running))]", border: "border-t-sky-400" },
@@ -242,6 +245,102 @@ function buildChatSerp(hits: SearchHit[]): ChatSerpResult[] {
     session: sessionHits.get(key) ?? null,
     messages: (messagesByKey.get(key) ?? []).sort((a, b) => entryHitTime(a) - entryHitTime(b)),
   }));
+}
+
+/** One search result's head row: its title, type, who and when, and the matched text. */
+function SearchHitRow({ hit, onOpen }: { hit: SearchHit; onOpen: (hit: SearchHit) => void }) {
+  const meta = HIT_TYPE_META[hit.type] ?? HIT_TYPE_META.job;
+  const Icon = meta.icon;
+  const title = hitTitle(hit);
+  const body = hitBody(hit);
+  const ts = hit.entry_ts ?? hit.updated_at ?? hit.created_at ?? hit.message_created_at;
+  const agentName = (hit.type === "session" || hit.type === "session_message" || hit.type === "compaction_report") ? hitAgentName(hit) : undefined;
+  const isMessage = hit.type === "session_message";
+  const turnNo = displayTurnNo(hit);
+  const canNavigate = hitRoute(hit) !== null;
+  const hasMeta = Boolean(
+    (isMessage && (hit.speaker || hit.message_role)) || hit.public_chat || turnNo !== null || agentName || ts,
+  );
+
+  return (
+    <button
+      onClick={() => onOpen(hit)}
+      disabled={!canNavigate}
+      className="w-full text-left transition-opacity enabled:hover:opacity-80 disabled:cursor-default"
+    >
+      {/* Title first, meta below: same reasoning as the chat
+          results -- readers scan for the title, not who/when. */}
+      <div className="flex items-start gap-1.5">
+        <Icon className="mt-1 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+        <div
+          className="min-w-0 flex-1 text-sm font-medium text-card-foreground line-clamp-1 [&_mark]:bg-yellow-200 dark:[&_mark]:bg-yellow-800/60 [&_mark]:rounded-lg [&_mark]:px-0.5"
+          dangerouslySetInnerHTML={{ __html: title }}
+        />
+        <span className="text-[11px] px-2 py-0.5 rounded-full font-medium shrink-0 bg-muted text-muted-foreground">
+          {meta.label}
+        </span>
+      </div>
+      {hasMeta && (
+        <div className="mt-0.5 flex items-center gap-2 pl-5 text-[11px] text-muted-foreground/60">
+          <PublicChatBadge hit={hit} />
+          {isMessage && <SearchHitSpeakerChip hit={hit} />}
+          {turnNo !== null && <span>Turn {turnNo}</span>}
+          {agentName && <span>{agentName}</span>}
+          {ts && (
+            <span className="flex items-center gap-1">
+              <Clock className="w-2.5 h-2.5" />
+              {timeAgo(ts)}
+            </span>
+          )}
+        </div>
+      )}
+      {body && (
+        <div
+          className="mt-1 pl-5 text-xs text-muted-foreground line-clamp-2 [&_mark]:bg-yellow-200 dark:[&_mark]:bg-yellow-800/60 [&_mark]:rounded-lg [&_mark]:px-0.5"
+          dangerouslySetInnerHTML={{ __html: body }}
+        />
+      )}
+    </button>
+  );
+}
+
+/**
+ * A further hit of the same chat, indented under its head the way a web
+ * search shows a second page of one site. It leads with the matched text, not
+ * the chat's title: that title is the head's, and repeating it on every row is
+ * what made one chat's hits look like copies.
+ */
+function SearchHitMoreRow({ hit, onOpen }: { hit: SearchHit; onOpen: (hit: SearchHit) => void }) {
+  const body = hitBody(hit);
+  const ts = hit.entry_ts ?? hit.updated_at ?? hit.created_at ?? hit.message_created_at;
+  const turnNo = displayTurnNo(hit);
+  const canNavigate = hitRoute(hit) !== null;
+  return (
+    <button
+      onClick={() => onOpen(hit)}
+      disabled={!canNavigate}
+      className="block w-full text-left transition-opacity enabled:hover:opacity-80 disabled:cursor-default"
+    >
+      {body ? (
+        <div
+          className="text-xs text-card-foreground line-clamp-2 [&_mark]:bg-yellow-200 dark:[&_mark]:bg-yellow-800/60 [&_mark]:rounded-lg [&_mark]:px-0.5"
+          dangerouslySetInnerHTML={{ __html: body }}
+        />
+      ) : (
+        <div className="text-xs text-muted-foreground">{HIT_TYPE_META[hit.type]?.label ?? "Result"}</div>
+      )}
+      <div className="mt-0.5 flex items-center gap-2 text-[11px] text-muted-foreground/60">
+        {hit.type === "session_message" && <SearchHitSpeakerChip hit={hit} />}
+        {turnNo !== null && <span>Turn {turnNo}</span>}
+        {ts && (
+          <span className="flex items-center gap-1">
+            <Clock className="w-2.5 h-2.5" />
+            {timeAgo(ts)}
+          </span>
+        )}
+      </div>
+    </button>
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -647,6 +746,17 @@ function ResolvedSearchPage() {
     searchResults?.hits.filter((h) => h.type !== "agent") ?? [],
     [searchResults],
   );
+  const hitGroups = useMemo(() => groupSearchHits(otherHits), [otherHits]);
+  // Which results show all their chat's hits, for this query only: a new
+  // search starts folded again.
+  const [expandedGroups, setExpandedGroups] = useState<{ query: string; keys: ReadonlySet<string> }>(
+    { query: "", keys: new Set() },
+  );
+  const expandedGroupKeys = expandedGroups.query === q ? expandedGroups.keys : EMPTY_GROUP_KEYS;
+  const expandGroup = useCallback(
+    (key: string) => setExpandedGroups({ query: q, keys: new Set([...expandedGroupKeys, key]) }),
+    [q, expandedGroupKeys],
+  );
 
   // Placeholder scope visibility
   const showAgents = scope === "all" || scope === "agents";
@@ -1003,67 +1113,38 @@ function ResolvedSearchPage() {
                 </div>
                 <h2 className="text-sm font-semibold text-foreground">Results</h2>
                 <span className="text-[11px] px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground font-medium">
-                  {otherHits.length}
+                  {hitGroups.length}
                 </span>
                 {searchResults && (
                   <span className="text-[11px] text-muted-foreground/50 ml-auto">{searchResults.processingTimeMs}ms</span>
                 )}
               </div>
               <div className="divide-y divide-border">
-                {otherHits.map((hit) => {
-                  const meta = HIT_TYPE_META[hit.type] ?? HIT_TYPE_META.job;
-                  const Icon = meta.icon;
-                  const title = hitTitle(hit);
-                  const body = hitBody(hit);
-                  const ts = hit.entry_ts ?? hit.updated_at ?? hit.created_at ?? hit.message_created_at;
-                  const agentName = (hit.type === "session" || hit.type === "session_message" || hit.type === "compaction_report") ? hitAgentName(hit) : undefined;
-                  const isMessage = hit.type === "session_message";
-                  const turnNo = displayTurnNo(hit);
-                  const canNavigate = hitRoute(hit) !== null;
-                  const hasMeta = Boolean(
-                    (isMessage && (hit.speaker || hit.message_role)) || hit.public_chat || turnNo !== null || agentName || ts,
-                  );
-
+                {hitGroups.map((group) => {
+                  const shown = expandedGroupKeys.has(group.key)
+                    ? group.hits
+                    : group.hits.slice(0, SEARCH_GROUP_VISIBLE_HITS);
+                  const [head, ...more] = shown;
+                  const hiddenCount = group.hits.length - shown.length;
                   return (
-                    <button
-                      key={hit.id}
-                      onClick={() => handleHitClick(hit)}
-                      disabled={!canNavigate}
-                      className="w-full py-4 text-left transition-opacity enabled:hover:opacity-80 disabled:cursor-default"
-                    >
-                      {/* Title first, meta below: same reasoning as the chat
-                          SERP above -- readers scan for the title, not who/when. */}
-                      <div className="flex items-start gap-1.5">
-                        <Icon className="mt-1 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                        <div
-                          className="min-w-0 flex-1 text-sm font-medium text-card-foreground line-clamp-1 [&_mark]:bg-yellow-200 dark:[&_mark]:bg-yellow-800/60 [&_mark]:rounded-lg [&_mark]:px-0.5"
-                          dangerouslySetInnerHTML={{ __html: title }}
-                        />
-                        <span className="text-[11px] px-2 py-0.5 rounded-full font-medium shrink-0 bg-muted text-muted-foreground">
-                          {meta.label}
-                        </span>
-                      </div>
-                      {hasMeta && (
-                        <div className="mt-0.5 flex items-center gap-2 pl-5 text-[11px] text-muted-foreground/60">
-                          <PublicChatBadge hit={hit} />
-                          {isMessage && <SearchHitSpeakerChip hit={hit} />}
-                          {turnNo !== null && <span>Turn {turnNo}</span>}
-                          {agentName && <span>{agentName}</span>}
-                          {ts && (
-                            <span className="flex items-center gap-1">
-                              <Clock className="w-2.5 h-2.5" />
-                              {timeAgo(ts)}
-                            </span>
-                          )}
+                    <div key={group.key} className="py-4">
+                      <SearchHitRow hit={head} onOpen={handleHitClick} />
+                      {more.length > 0 && (
+                        <div className="mt-2 ml-5 space-y-2 border-l border-border pl-3">
+                          {more.map((hit) => (
+                            <SearchHitMoreRow key={hit.id} hit={hit} onOpen={handleHitClick} />
+                          ))}
                         </div>
                       )}
-                      {body && (
-                        <div
-                          className="mt-1 pl-5 text-xs text-muted-foreground line-clamp-2 [&_mark]:bg-yellow-200 dark:[&_mark]:bg-yellow-800/60 [&_mark]:rounded-lg [&_mark]:px-0.5"
-                          dangerouslySetInnerHTML={{ __html: body }}
-                        />
+                      {hiddenCount > 0 && (
+                        <button
+                          onClick={() => expandGroup(group.key)}
+                          className="mt-2 ml-5 pl-3 text-xs text-foreground hover:underline"
+                        >
+                          {hiddenCount} more from this chat
+                        </button>
                       )}
-                    </button>
+                    </div>
                   );
                 })}
               </div>
