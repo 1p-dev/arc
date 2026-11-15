@@ -766,7 +766,7 @@ export function ModelPickerModal({
                             }
                             aria-label={selected && !tooSmall ? `Clear ${displayModelName(m)}` : `Use ${displayModelName(m)}`}
                             aria-pressed={selected}
-                            className={`w-full h-full text-left rounded-xl border px-3.5 py-3 transition-all ${
+                            className={`w-full h-full flex flex-col justify-start text-left rounded-xl border px-3.5 py-3 transition-all ${
                               showCompactCta
                                 ? "border-destructive/30 hover:bg-destructive/5 cursor-pointer"
                                 : tooSmall
