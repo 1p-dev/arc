@@ -4,7 +4,7 @@
  * chosen one lifted onto the surface tier (dev-skills/ui-surfaces, "a row of
  * large tiles"). Each tile says what it does in one plain line and where it
  * stands now. One tab stop; the arrow keys move between the two (Radix radio
- * group).
+ * group), with the site's own soft focus ring (`:focus-visible` in index.css).
  */
 
 import { useId, type ReactNode, type Ref } from "react";
@@ -44,7 +44,6 @@ function ChoiceTile({
       aria-describedby={`${id}-line ${id}-status`}
       className={cn(
         "flex min-w-0 flex-col items-start gap-1 rounded-xl p-3 text-left transition-[background-color,box-shadow] duration-150",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1",
         selected ? "bg-card shadow-surface" : "hover:bg-sidebar-accent",
       )}
     >

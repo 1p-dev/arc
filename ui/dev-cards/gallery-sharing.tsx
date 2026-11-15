@@ -1,7 +1,7 @@
 /**
  * The Sharing page's gallery (Admin › Communications › Sharing, `/admin/agent-sharing`): the real page over a fake
- * gateway shaped like a busy installation. Shared by you holds a files share with two join requests waiting, a chat
- * invite, an ended files share, a public link with its limits and counters, a suspended one, and a sandboxed agent
+ * gateway shaped like a busy installation. Shared by you holds a files share with two join requests waiting, a
+ * read-only copy of a chat, a chat invite, an ended files share, a public link with its limits and counters, a suspended one, and a sandboxed agent
  * that can still be opened to anyone; Requests holds those join requests and a pairing request; Shared with you a
  * share joined and one still waiting; Pairing two published agents, approvals both ways, an outgoing request and an
  * agent shared with this installation; People & agents six contacts.
@@ -167,6 +167,23 @@ const SHARES = [
     pendingRequests: 0,
     rev: 1,
     chat: { inviteId: "inv_1", sessionKey: "agent:a2a:peer_nordvik:planner:launch", publicationId: "pub_researcher", state: "live", uses: 2, maxUses: 5, expiresAtMs: NOW + 6 * DAY, createdAtMs: NOW - DAY },
+  },
+  {
+    shareId: "33333333-3333-4333-8333-333333333333",
+    kind: "readonly",
+    role: "owner",
+    state: "active",
+    name: "Planning the spring shoot",
+    sessionKey: "agent:main:dashboard:spring",
+    agentId: "main",
+    ownerHost: "",
+    expiresAt: null,
+    hasLink: true,
+    members: [],
+    documents: [],
+    pendingRequests: 0,
+    rev: 2,
+    readonlyCopy: { takenAt: NOW - 2 * HOUR, messages: 24, views: 3, lastViewedAt: NOW - HOUR, includeToolDetails: false, operatorLabel: "name" },
   },
   {
     shareId: "share_greeter",
