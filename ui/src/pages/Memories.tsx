@@ -125,7 +125,7 @@ const MEMORIES_ASSIST_DEF = defineAssist({
     "access, sleep settings and project connections. Under them, the memories connected from a memory account " +
     "(Fold, or a Fold Community server) with where each is kept, and Add a memory provider. The page updates live " +
     "as memories and Spaces change.",
-  skills: ["ui-memories", "memory-providers"],
+  skills: ["ui-memories"],
   panel: {
     title: "Memories",
     placeholder: "Ask about what your assistant remembers…",
