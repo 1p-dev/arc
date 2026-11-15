@@ -22,20 +22,6 @@ RUN apt-get update \
 COPY requirements.txt .
 RUN pip install -r requirements.txt
 
-# Pipecat's sentence aggregation (match_endofsentence, used on every TTS
-# response) tokenizes with NLTK and needs the punkt_tab data at runtime.
-# Without it every ElevenLabs voice reply fails with "Resource 'punkt_tab'
-# not found" (issue #93). Bake it into the image; /usr/local/share/nltk_data
-# is on NLTK's default search path, and NLTK_DATA pins it explicitly.
-# raise_on_error=True instead of `python -m nltk.downloader`: the CLI falls
-# into an interactive "Retry? [n/y/e]" prompt on any install error, which
-# EOFErrors in a non-interactive build; raise_on_error fails fast instead.
-# The second command asserts the data actually resolves, so a bad download
-# fails the build rather than resurfacing as a runtime voice failure.
-ENV NLTK_DATA=/usr/local/share/nltk_data
-RUN python -c "import nltk; nltk.download('punkt_tab', download_dir='/usr/local/share/nltk_data', raise_on_error=True)" \
-    && python -c "import nltk.data; nltk.data.find('tokenizers/punkt_tab/english/')"
-
 ARG BUILD_VERSION=0.0.0
 # Version stamp. CI release builds -- the images rolled to k8s -- pass the git
 # release tag (e.g. 0.3.23). Every other build leaves the bare 0.0.0 sentinel;
@@ -48,12 +34,11 @@ RUN printf '{"version":"%s","builtAt":"%s"}' "${BUILD_VERSION}" "$(date -u +%Y-%
 COPY src ./src
 COPY assets ./assets
 
-# providers patches Pipecat at import so Fast voice can read OpenAI's session
-# reply for gpt-transcribe, and raises if a Pipecat bump has moved what it
-# patches (#12). The app imports providers on startup, so that raise would
-# stop the whole voice-bot, chained calls included. Importing it here fails
-# the image build instead.
-RUN python -c "import voice_bot.providers"
+# Import the modules that use Pipecat, so a Pipecat bump that moved something the
+# voice-bot uses fails the image build rather than every call. Pipecat's
+# sentence splitting needs no data download (sentencex since Pipecat 1.12;
+# the NLTK punkt_tab step for issue #93 went with it).
+RUN python -c "import voice_bot.bot, voice_bot.elevenlabs_dialogue"
 
 EXPOSE 7860
 

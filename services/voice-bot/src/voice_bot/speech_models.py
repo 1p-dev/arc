@@ -25,8 +25,8 @@ OPENAI_STT_SERVER_VAD = frozenset({"gpt-transcribe"})
 # OpenAI's file transcription endpoint (Realtime reference,
 # ``audio.input.transcription``), with the model a chained call listens with:
 # the session's when OPENAI_STT_SERVER_VAD holds it, else OPENAI_STT. OpenAI's
-# session reply for gpt-transcribe carries ``languages``, which the pinned
-# Pipecat reads only through pipecat_transcription_patch (#12).
+# session reply for gpt-transcribe carries ``languages``, which Pipecat reads
+# since 1.16.0 (#12).
 OPENAI_REALTIME = "gpt-realtime-2.1"
 
 

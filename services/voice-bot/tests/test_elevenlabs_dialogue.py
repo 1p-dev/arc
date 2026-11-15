@@ -7,18 +7,16 @@ fake socket frames shaped as ElevenLabs' API reference for
 ``/v1/text-to-dialogue/multi-stream-input`` gives them. No ElevenLabs call.
 """
 
-import asyncio
 import base64
 import json
 import os
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from pipecat.frames.frames import TTSAudioRawFrame, TTSStartedFrame
+from pipecat.frames.frames import TTSAudioRawFrame, TTSStartedFrame, TTSStoppedFrame
 from pipecat.services.elevenlabs.tts import ElevenLabsTTSSettings
 from websockets.protocol import State
 
-from voice_bot import elevenlabs_dialogue
 from voice_bot.config import load_config
 from voice_bot.elevenlabs_dialogue import (
     KEEPALIVE_CONTEXT_ID,
@@ -125,7 +123,8 @@ class OutgoingMessageTests(unittest.IsolatedAsyncioTestCase):
         tts = service()
         socket = FakeSocket()
         connect = AsyncMock(return_value=socket)
-        with patch.object(elevenlabs_dialogue, "websocket_connect", connect):
+        # Pipecat 1.x connects through the service's own helper, with the URL the service builds.
+        with patch.object(tts, "_websocket_connect", connect):
             await tts._connect_websocket()
         url = connect.call_args.args[0]
         self.assertIn("/v1/text-to-dialogue/multi-stream-input?", url)
@@ -212,16 +211,13 @@ class OutgoingMessageTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(tts._live_ctxs, {"ctx-1"})
 
     async def test_keepalive_names_the_keepalive_context(self):
+        # Pipecat 1.x runs the keepalive loop (every 10 s) and asks the service for the message.
         tts = service()
         tts._websocket = socket = FakeSocket()
+        await tts._send_keepalive()
+        self.assertEqual(socket.sent, [])  # no keepalive context yet: nothing it may name
         await tts._open_context(KEEPALIVE_CONTEXT_ID)
-        with patch.object(elevenlabs_dialogue, "_KEEPALIVE_SECS", 0):
-            task = asyncio.create_task(tts._keepalive_task_handler())
-            for _ in range(20):
-                await asyncio.sleep(0)
-                if len(socket.sent) > 1:
-                    break
-            task.cancel()
+        await tts._send_keepalive()
         self.assertEqual(socket.sent[1], {"context_id": KEEPALIVE_CONTEXT_ID, "keep_alive": True})
 
 
@@ -251,26 +247,29 @@ class IncomingMessageTests(unittest.IsolatedAsyncioTestCase):
         tts._websocket = FakeSocket(frames)
         tts._dialogue_contexts["ctx-1"] = False
         tts._live_ctxs.add("ctx-1")
-        appended = AsyncMock()
+        # What reaches the call's audio queue, through Pipecat's own
+        # append_to_audio_context: it drops audio for a context it no longer has.
+        queued = AsyncMock()
         words = AsyncMock()
         with (
             patch.object(tts, "audio_context_available", side_effect=lambda ctx: ctx == "ctx-1"),
-            patch.object(tts, "get_active_audio_context_id", return_value="ctx-1"),
-            patch.object(tts, "append_to_audio_context", appended),
+            patch.object(tts._audio_context_manager, "append", queued),
             patch.object(tts, "add_word_timestamps", words),
             patch.object(tts, "_maybe_try_reconnect", AsyncMock(return_value=False)),
         ):
             await tts._receive_task_handler(AsyncMock())
 
-        self.assertEqual(appended.await_count, 1)
-        context_id, frame = appended.await_args.args
-        self.assertEqual(context_id, "ctx-1")
-        self.assertIsInstance(frame, TTSAudioRawFrame)
-        self.assertEqual(frame.audio, audio)
+        self.assertEqual([call.args[0] for call in queued.await_args_list], ["ctx-1"] * 3)
+        audio_frame, stopped, end = [call.args[1] for call in queued.await_args_list]
+        self.assertIsInstance(audio_frame, TTSAudioRawFrame)
+        self.assertEqual(audio_frame.audio, audio)
         word_times, word_context = words.await_args.args
         self.assertEqual([word for word, _ in word_times], ["Hi", "there"])
         self.assertEqual(word_context, "ctx-1")
-        # is_final: the context is gone on the server, and its slot is free.
+        # is_final ends the reply's audio (Pipecat 1.x: TTSStoppedFrame, then
+        # the context's end), the context is gone on the server, and its slot is free.
+        self.assertIsInstance(stopped, TTSStoppedFrame)
+        self.assertIsNone(end)
         self.assertNotIn("ctx-1", tts._dialogue_contexts)
         self.assertEqual(tts._live_ctxs, set())
 

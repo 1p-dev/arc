@@ -156,7 +156,7 @@ class VoiceConfigurationValidationTests(unittest.TestCase):
 
         with patch.object(
             providers_module,
-            "OpenAIRealtimeLLMService",
+            "FastVoiceRealtimeLLMService",
             return_value=object(),
         ) as service:
             providers_module.build_realtime_service(session, config)

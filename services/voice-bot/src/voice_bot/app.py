@@ -15,7 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from starlette.websockets import WebSocketDisconnect
 
-from voice_bot.auth import log_refusal, parse_voice_expires, verify_start_proof
+from voice_bot.auth import log_refusal, log_safe, parse_voice_expires, verify_start_proof
 from voice_bot.config import AppConfig, build_config_summary, load_config
 from voice_bot.control.player_one import (
     PlayerOneControlError,
@@ -373,24 +373,18 @@ async def lifespan(app: FastAPI):
     logger.info("voice-bot starting with %s", build_config_summary(config))
 
     # Eagerly warm up heavy imports and cached resources in a thread so the
-    # event loop stays responsive while PyTorch/Silero/ffmpeg load.
+    # event loop stays responsive while Pipecat and ffmpeg load. (No call runs
+    # a local VAD any more, so the Silero model is not loaded; see
+    # bot._build_context_aggregator.)
     import time as _time
     t0 = _time.monotonic()
 
     def _warmup():
-        # 1. Import bot module (triggers pipecat + torch + silero imports).
+        # 1. Import bot module (triggers the pipecat imports).
         from voice_bot.bot import _decode_hold_sound, _decode_send_beep  # noqa: F401
         # 2. Pre-decode audio assets (caches the result for all sessions).
         _decode_hold_sound()
         _decode_send_beep()
-        # 3. Pre-load Silero VAD model so first session doesn't pay the cost.
-        try:
-            from pipecat.audio.vad.silero import SileroVADAnalyzer
-            from pipecat.audio.vad.vad_analyzer import VADParams
-            _vad = SileroVADAnalyzer(params=VADParams(start_secs=0.5))
-            del _vad
-        except Exception:
-            logger.warning("failed to pre-load Silero VAD model", exc_info=True)
 
     await asyncio.get_event_loop().run_in_executor(None, _warmup)
     elapsed = (_time.monotonic() - t0) * 1000
@@ -449,6 +443,28 @@ async def tunnel_status() -> dict[str, object]:
     return {"count": len(tunnels), "tunnels": tunnels}
 
 
+def describe_start_body(body: Any) -> str:
+    """A `/start` body for the log: its field names and sizes, never a value.
+
+    The body carries the call's keys, its realtime instructions (the
+    operator's notes among them) and its tools. A key's size is left out too.
+    """
+    if not isinstance(body, dict):
+        return type(body).__name__
+    parts = []
+    for name in sorted(body, key=str):
+        value = body[name]
+        lowered = str(name).lower()
+        if any(word in lowered for word in ("key", "secret", "token")):
+            size = "set" if value else "empty"
+        elif isinstance(value, (str, list, dict)):
+            size = str(len(value))
+        else:
+            size = type(value).__name__
+        parts.append(f"{log_safe(name)}({size})")
+    return " ".join(parts) or "empty"
+
+
 @app.post("/start")
 async def start_session(request: Request) -> dict[str, object]:
     if config.runtime.boot_mode != "live":
@@ -462,9 +478,8 @@ async def start_session(request: Request) -> dict[str, object]:
 
     _authorise_start(session, body if isinstance(body, dict) else {})
 
-    # Redact API keys but log everything else for debugging.
-    safe_body = {k: ("***" if "key" in k.lower() or "secret" in k.lower() or "token" in k.lower() else v) for k, v in body.items()} if body else {}
-    logger.info("start session: prepared=%s body=%s", prepared_session, safe_body)
+    # Field names and sizes only: the body holds the operator's notes and the call's tools.
+    logger.info("start session: prepared=%s fields=%s", prepared_session, describe_start_body(body))
     logger.info(
         "start session: ttsVoiceId=%r tts_voice_id=%r voiceId=%r → session.tts_voice_id=%r (default=%r)",
         body.get("ttsVoiceId"),

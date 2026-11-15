@@ -14,10 +14,12 @@ import unittest
 from unittest.mock import patch
 
 from pipecat.frames.frames import (
+    LLMContextFrame,
     LLMFullResponseEndFrame,
     LLMFullResponseStartFrame,
     OutputAudioRawFrame,
     TextFrame,
+    TTSSpeakFrame,
 )
 from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.processors.frame_processor import FrameDirection
@@ -85,6 +87,33 @@ class HoldSoundAfterLongWaitTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(tracker._consecutive_empty, 0)
         self.assertTrue(any("first LLM token after" in line for line in logs.output))
         self.assertFalse(any("first-token gate timed out" in line for line in logs.output))
+
+
+class EmptyReplyRetryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_an_empty_reply_is_asked_for_again_with_the_same_messages(self):
+        # Pipecat 1.0 removed LLMMessagesFrame; the retry goes to the LLM as
+        # its own context, upstream, as before.
+        sent = [{"role": "system", "content": "be brief"}, {"role": "user", "content": "what time is it"}]
+        context = LLMContext(messages=list(sent))
+        tracker = bot_module.FirstTokenTrackerProcessor(
+            bot_module._FirstTokenGate(), context, bot_module._UserMessageBuffer()
+        )
+        pushed = []
+
+        async def record(frame, direction=FrameDirection.DOWNSTREAM):
+            pushed.append((frame, direction))
+
+        with patch.object(tracker, "push_frame", record):
+            await tracker.process_frame(LLMFullResponseStartFrame(), FrameDirection.DOWNSTREAM)
+            await tracker.process_frame(LLMFullResponseEndFrame(), FrameDirection.DOWNSTREAM)
+
+        retry, direction = pushed[-1]
+        self.assertIsInstance(retry, LLMContextFrame)
+        self.assertEqual(direction, FrameDirection.UPSTREAM)
+        self.assertEqual(retry.context.get_messages(), sent)
+        # The shared context was reset for the next turn; the retry has its own.
+        self.assertIsNot(retry.context, context)
+        self.assertTrue(any(isinstance(frame, TTSSpeakFrame) for frame, _ in pushed))
 
 
 if __name__ == "__main__":

@@ -8,15 +8,18 @@ interrupted text (a release check found them in `docker logs voice-bot` on
 mai, 2026-11-13). So Pipecat's sinks start at INFO, and no setting takes them
 lower: VOICE_BOT_LOG_LEVEL=debug lowers the bot's own lines only.
 
-A few of Pipecat 0.0.105's INFO-and-above lines print a frame or a message as
-well: "{processor} Trying to process {frame} but StartFrame not received yet",
-"Error writing {frame} to transport", "Ignoring not RTVI message: {message}",
-"Received non-JSON message: {message}" and the realtime adapter's "Unhandled
-... message: {message}". A frame prints its words after a `text: ` label and a
-transport message after `message: `, so every record is cut at the first such
-label, keeping the part that says what went wrong. Tracebacks are written
-without variable values (`diagnose=False`), since those hold the frames being
-processed.
+A few of Pipecat 1.16's INFO-and-above lines print a frame, a message or the
+words themselves as well: "Error writing {frame} to transport", "timeout
+waiting for {frame} ...", "Ignoring not RTVI message: {message}", "Received
+non-JSON message: {message}", the realtime adapter's "Unhandled ... message:
+{message}", "Failed to parse function call arguments: {arguments}", the TTS
+service's "... produced no audio, not adding [{text}] to the context" and
+"... no longer usable, not speaking [{text}]", and the text sequencer's
+"Dropping word '{word}' ..." and "Dropping buffered word '{word}' ...". A frame
+prints its words after a `text: ` label and a transport message after
+`message: `, so every record is cut at the first such label or phrase, keeping
+the part that says what went wrong. Tracebacks are written without variable
+values (`diagnose=False`), since those hold the frames being processed.
 """
 
 from __future__ import annotations
@@ -30,8 +33,8 @@ from loguru import logger
 
 _LOG_FORMAT = "{time:YYYY-MM-DD HH:mm:ss,SSS} {level} pipecat.{name} {message}"
 
-# Where a frame's or a transport message's words begin in a log line.
-_CONTENT_LABEL = re.compile(r"\b(?:text|message): ")
+# Where a frame's, a transport message's or a reply's words begin in a log line.
+_CONTENT_LABEL = re.compile(r"\b(?:text|message|arguments): |\bnot (?:adding|speaking) \[|\bword '")
 WITHHELD = "[withheld]"
 
 # Repeated identical warnings (e.g. "No audio frame received") are logged the

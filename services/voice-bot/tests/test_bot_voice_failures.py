@@ -19,6 +19,15 @@ class RecordingErrorProcessor(bot_module.ErrorSpeakProcessor):
         self.pushed.append((frame, direction))
 
 
+class SpeechService(bot_module.TTSService):
+    async def run_tts(self, text, context_id):
+        yield None
+
+
+class LanguageModel(bot_module.LLMService):
+    pass
+
+
 class OrderedTerminalWebSocket:
     def __init__(self, events):
         self.events = events
@@ -95,6 +104,48 @@ class ErrorSpeakProcessorTests(unittest.IsolatedAsyncioTestCase):
             json.loads(messages[0])["data"]["code"],
             "voice_provider_authentication_failed",
         )
+
+    async def test_a_speech_service_pipecat_wrote_off_ends_the_call(self):
+        # Pipecat 1.8 marks the service unusable where 0.0.105 sent a fatal
+        # error, as when a socket gives up reconnecting; an LLM it writes off
+        # still runs, so an LLM's error is judged on its own as before.
+        tts = SpeechService()
+        await tts.set_usable(False)
+        llm = LanguageModel()
+        await llm.set_usable(False)
+        for processor, terminal in ((tts, True), (llm, False)):
+            with self.subTest(processor=type(processor).__name__):
+                reports = []
+                processor_under_test = RecordingErrorProcessor(
+                    lambda phase, **values: reports.append((phase, values)),
+                    session=make_session(),
+                    speak_errors=False,
+                )
+                hangup = Mock()
+                processor_under_test.request_hangup = hangup
+                error = ErrorFrame(error="websocket failed to reconnect after 3 attempts")
+                error.processor = processor
+                await processor_under_test.process_frame(error, FrameDirection.UPSTREAM)
+                self.assertEqual(hangup.called, terminal)
+                self.assertEqual(reports[-1][1]["data"]["terminal"], terminal)
+
+    async def test_a_tts_reply_context_that_ended_silent_is_not_a_call_failure(self):
+        reports = []
+        processor = RecordingErrorProcessor(
+            lambda phase, **values: reports.append((phase, values)),
+            session=make_session(),
+            speak_errors=False,
+        )
+        hangup = Mock()
+        processor.request_hangup = hangup
+        for _ in range(processor._MAX_ERRORS):
+            error = ErrorFrame(error="TTS context ctx-1 completed with no audio")
+            error.processor = SpeechService()
+            await processor.process_frame(error, FrameDirection.UPSTREAM)
+
+        hangup.assert_not_called()
+        self.assertEqual(reports, [])
+        self.assertEqual(processor.pushed, [])
 
     async def test_elevenlabs_audio_pacing_error_remains_recoverable(self):
         reports = []
@@ -338,8 +389,8 @@ class RealtimeExceptionTests(unittest.IsolatedAsyncioTestCase):
                 side_effect=[upstream_error_handler, downstream_error_handler],
             ),
             patch.object(bot_module, "Pipeline", return_value=object()) as pipeline,
-            patch.object(bot_module, "PipelineTask", return_value=task),
-            patch.object(bot_module, "PipelineRunner", return_value=runner),
+            patch.object(bot_module, "PipelineWorker", return_value=task),
+            patch.object(bot_module, "WorkerRunner", return_value=runner),
         ):
             with self.assertRaisesRegex(RuntimeError, "realtime provider failed"):
                 await bot_module._run_realtime_session(
@@ -370,6 +421,17 @@ class RealtimeExceptionTests(unittest.IsolatedAsyncioTestCase):
             [frame.text for frame in greetings],
             ["Just a moment, connecting.", "Listening, go ahead!"],
         )
+        # OpenAI Realtime only proposes the caller's turn boundaries (Pipecat
+        # 1.8); right after it, a turn processor on external strategies
+        # resolves them into the turn frames and the interruption that cut
+        # the reply off when the caller speaks.
+        user_turns = processors[processors.index(realtime_service) + 1]
+        self.assertIsInstance(user_turns, bot_module.UserTurnProcessor)
+        strategies = user_turns._user_turn_controller._user_turn_strategies
+        self.assertEqual([type(s) for s in strategies.start], [bot_module.ExternalUserTurnStartStrategy])
+        self.assertEqual([type(s) for s in strategies.stop], [bot_module.ExternalUserTurnStopStrategy])
+        # No transcription reaches it (the service sends them upstream), so it must not wait for one.
+        self.assertIs(strategies.stop[0].wait_for_transcript, False)
 
 
 if __name__ == "__main__":

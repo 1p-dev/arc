@@ -1,17 +1,23 @@
 import json
 import os
-import subprocess
-import sys
 import unittest
-from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
+from pipecat.frames.frames import TextFrame, TTSUpdateSettingsFrame
+from pipecat.processors.frame_processor import FrameDirection
 from pipecat.services.openai.realtime import events as realtime_events
+from websockets.protocol import State
 
 from voice_bot import speech_models
+from voice_bot.bot import SpeedCommandProcessor
 from voice_bot.config import load_config
 from voice_bot.models import SessionDescriptor
-from voice_bot.providers import GuardedElevenLabsTTSService, build_realtime_service, build_stt_service
+from voice_bot.providers import (
+    GuardedElevenLabsTTSService,
+    build_realtime_service,
+    build_stt_service,
+    build_tts_service,
+)
 
 
 def openai_session(**overrides):
@@ -66,8 +72,6 @@ class OpenAISpeechModelTests(unittest.TestCase):
             self.assertEqual(input_transcription(service), "gpt-transcribe", requested)
 
     def test_fast_voice_sends_only_the_transcription_settings_it_sets(self):
-        # The patch that lets Pipecat read OpenAI's reply adds nothing to the
-        # session the voice-bot sends.
         service = build_realtime_service(openai_session(stt_model="gpt-transcribe"), app_config())
         sent = realtime_events.SessionUpdateEvent(session=service._settings.session_properties).model_dump(
             exclude_none=True
@@ -82,9 +86,13 @@ class OpenAISpeechModelTests(unittest.TestCase):
 
 
 class PipecatRealtimeSessionReplyTests(unittest.TestCase):
-    """Pipecat reads OpenAI's session reply for the model Fast voice transcribes with.
+    """Pipecat reads OpenAI's session reply for the model Fast voice transcribes with (#12).
 
-    voice_bot.providers, imported above, applies pipecat_transcription_patch.
+    OpenAI answers a session that names gpt-transcribe with `languages` under
+    audio.input.transcription. Pipecat 0.0.105 failed to parse it and the
+    realtime receiver stopped: every Fast voice call went silent about 2 s in
+    (mai, v0.3.278). The voice-bot patched Pipecat until 1.16.0 read it
+    (pipecat-ai/pipecat#5547); these pin that the pinned Pipecat still does.
     """
 
     @staticmethod
@@ -98,18 +106,13 @@ class PipecatRealtimeSessionReplyTests(unittest.TestCase):
         )
 
     def test_pipecat_reads_a_session_reply_that_carries_languages(self):
-        # OpenAI answers a session that names gpt-transcribe with `languages`
-        # under audio.input.transcription. Unpatched, Pipecat 0.0.105's
-        # InputAudioTranscription takes only model, language and prompt, so
-        # the reply failed to parse and the realtime receiver stopped: every
-        # Fast voice call went silent about 2 s in (mai, v0.3.278, #12).
         event = realtime_events.parse_server_event(
             self.session_updated({"model": "gpt-transcribe", "languages": ["en"]})
         )
         self.assertIsInstance(event, realtime_events.SessionUpdatedEvent)
         self.assertEqual(event.session.audio.input.transcription.model, "gpt-transcribe")
 
-    def test_pipecat_reads_the_other_keys_the_upstream_fix_adds(self):
+    def test_pipecat_reads_the_other_transcription_keys_openai_documents(self):
         event = realtime_events.parse_server_event(
             self.session_updated(
                 {"model": "gpt-transcribe", "language": "en", "languages": ["en"], "keywords": [], "delay": "low"}
@@ -118,34 +121,79 @@ class PipecatRealtimeSessionReplyTests(unittest.TestCase):
         self.assertEqual(event.session.audio.input.transcription.model, "gpt-transcribe")
         self.assertEqual(event.session.audio.input.transcription.language, "en")
 
-    def test_importing_providers_is_what_lets_pipecat_read_it(self):
-        # In a fresh interpreter, so no other test's call to the patch can
-        # stand in for the one providers makes at import.
-        script = "\n".join(
-            [
-                "import sys",
-                "from pipecat.services.openai.realtime import events",
-                f"reply = {self.session_updated({'model': 'gpt-transcribe', 'languages': ['en']})!r}",
-                "try:",
-                "    events.parse_server_event(reply)",
-                "    sys.exit('read before providers was imported')",
-                "except Exception:",
-                "    pass",
-                "import voice_bot.providers",
-                "print(events.parse_server_event(reply).session.audio.input.transcription.model)",
-            ]
-        )
-        env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")}
-        result = subprocess.run(
-            [sys.executable, "-c", script], capture_output=True, text=True, env=env, timeout=120, check=False
-        )
-        self.assertEqual(result.returncode, 0, result.stderr[-2000:])
-        self.assertEqual(result.stdout.strip().splitlines()[-1], "gpt-transcribe")
 
-    def test_pipecat_still_refuses_a_key_the_patch_does_not_name(self):
-        # The patch is narrow: it sets aside the keys it names, not any key.
-        with self.assertRaisesRegex(Exception, "unexpected"):
-            realtime_events.parse_server_event(self.session_updated({"model": "gpt-transcribe", "surprise": 1}))
+class FakeSocket:
+    """A connected ElevenLabs socket that records what is sent."""
+
+    def __init__(self):
+        self.sent: list[dict] = []
+        self.state = State.OPEN
+
+    async def send(self, raw: str) -> None:
+        self.sent.append(json.loads(raw))
+
+
+def elevenlabs_session(**overrides):
+    values = {
+        "agent_id": "main",
+        "session_key": "agent:main:voice:abc",
+        "llm_provider": "openai-compatible",
+        "stt_provider": "elevenlabs",
+        "stt_model": "stt-test",
+        "stt_language": "en",
+        "tts_provider": "elevenlabs",
+        "tts_model": "tts-test",
+        "tts_voice_id": "voice-1",
+        "tts_api_key": "xi-test",  # pragma: allowlist secret
+    }
+    values.update(overrides)
+    return SessionDescriptor(**values)
+
+
+class ElevenLabsSpeechSpeedTests(unittest.IsolatedAsyncioTestCase):
+    """Speech speed on ElevenLabs' Text to Speech socket.
+
+    The speed goes in each reply context's opening message (voice_settings),
+    not in the socket's URL: the session's tts_speed from the first reply, and
+    a [speed:X] tag from the next context the reply opens.
+    """
+
+    async def test_the_session_s_speed_opens_every_reply_context(self):
+        tts = build_tts_service(elevenlabs_session(tts_speed=1.1), app_config())
+        self.assertIs(type(tts), GuardedElevenLabsTTSService)
+        tts._websocket = socket = FakeSocket()
+        await tts._send_context_init("ctx-1")
+        self.assertEqual(socket.sent, [{"text": " ", "context_id": "ctx-1", "voice_settings": {"speed": 1.1}}])
+
+    async def test_no_session_speed_sends_no_speed(self):
+        tts = build_tts_service(elevenlabs_session(), app_config())
+        tts._websocket = socket = FakeSocket()
+        await tts._send_context_init("ctx-1")
+        self.assertNotIn("voice_settings", socket.sent[0])
+
+    async def test_a_speed_tag_reaches_the_next_reply_context(self):
+        speed = SpeedCommandProcessor(initial_speed=1.0)
+        pushed = []
+
+        async def record(frame, direction=FrameDirection.DOWNSTREAM):
+            pushed.append(frame)
+
+        with patch.object(speed, "push_frame", record):
+            await speed.process_frame(TextFrame(text="[speed:1.5] Faster now."), FrameDirection.DOWNSTREAM)
+        update, text = pushed
+        self.assertIsInstance(update, TTSUpdateSettingsFrame)
+        # ElevenLabs' range ends at 1.2; the tag never reaches TTS.
+        self.assertEqual(update.delta.speed, 1.2)
+        self.assertEqual(text.text, "Faster now.")
+
+        tts = build_tts_service(elevenlabs_session(tts_speed=1.0), app_config())
+        tts._websocket = socket = FakeSocket()
+        with patch.object(tts, "get_audio_contexts", return_value=["ctx-1"]):
+            await tts._handle_update_settings(update, FrameDirection.DOWNSTREAM)
+        # The context open with the old speed is closed, so the next one opens with the new.
+        self.assertEqual(socket.sent, [{"context_id": "ctx-1", "close_context": True}])
+        await tts._send_context_init("ctx-2")
+        self.assertEqual(socket.sent[-1]["voice_settings"], {"speed": 1.2})
 
 
 class GuardedElevenLabsTTSServiceTests(unittest.IsolatedAsyncioTestCase):
@@ -157,9 +205,12 @@ class GuardedElevenLabsTTSServiceTests(unittest.IsolatedAsyncioTestCase):
             _recent_closes = [1.0]
             _pending_close_ctx = "old-context"
             _interrupts_since_tts = 2
+            _turn_context_id = "reply"
 
             async def _disconnect(self):
                 events.append("disconnect")
+                # Pipecat 1.x moves a turn in progress to a new context ID here.
+                self._turn_context_id = "moved"
 
             async def _connect(self):
                 events.append("connect")
@@ -173,6 +224,107 @@ class GuardedElevenLabsTTSServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(service._recent_closes, [])
         self.assertIsNone(service._pending_close_ctx)
         self.assertEqual(service._interrupts_since_tts, 0)
+        # The reply keeps its context, so the end of its turn closes the one it spoke on.
+        self.assertEqual(service._turn_context_id, "reply")
+
+    def guarded(self):
+        tts = build_tts_service(elevenlabs_session(), app_config())
+        tts._websocket = FakeSocket()
+        return tts
+
+    async def test_a_reply_that_spoke_nothing_ends_its_turn_without_a_close(self):
+        # The say-filter silences a reply with no say block whole, but its turn
+        # still starts and ends; the server never opened its context.
+        tts = self.guarded()
+        for reply in ("silent-1", "silent-2", "silent-3"):
+            tts._turn_context_id = reply
+            await tts.on_turn_context_completed()
+            self.assertIsNone(tts._turn_context_id)
+        self.assertEqual(tts._websocket.sent, [])
+        self.assertEqual(list(tts._recent_closes), [])
+
+        # A reply that spoke closes its context, and the close counts.
+        tts._live_ctxs.add("spoken")
+        tts._turn_context_id = "spoken"
+        await tts.on_turn_context_completed()
+        self.assertEqual(tts._websocket.sent, [{"context_id": "spoken", "close_context": True}])
+        self.assertEqual(len(tts._recent_closes), 1)
+
+    async def test_a_reply_s_later_sentences_never_recycle_the_socket(self):
+        tts = self.guarded()
+        # Two older contexts are closed and still await their isFinal.
+        tts._live_ctxs.update({"old-1", "old-2"})
+        available: set[str] = set()
+
+        async def create(context_id):
+            available.add(context_id)
+
+        async def speak(text, context_id):
+            return [frame async for frame in tts.run_tts(text, context_id)]
+
+        recycle = AsyncMock()
+        with (
+            patch.object(tts, "_recycle_websocket", recycle),
+            patch.object(tts, "audio_context_available", side_effect=lambda ctx: ctx in available),
+            patch.object(tts, "create_audio_context", side_effect=create),
+            patch.object(tts, "start_ttfb_metrics", AsyncMock()),
+            patch.object(tts, "start_tts_usage_metrics", AsyncMock()),
+        ):
+            await speak("Hello there. ", "reply")
+            # The reply's own context makes three live; its second sentence opens nothing.
+            await speak("How are you? ", "reply")
+            recycle.assert_not_awaited()
+            # Closes piling up mid-reply do not cut it off either.
+            tts._recent_closes.extend([0.0, 0.0, 0.0])
+            tts._prune_closes = lambda: None
+            await speak("Bye. ", "reply")
+            recycle.assert_not_awaited()
+            # A context still to open is guarded as before.
+            await speak("Next. ", "next-reply")
+            recycle.assert_awaited()
+        self.assertEqual(
+            [msg.get("text") for msg in tts._websocket.sent if msg.get("context_id") == "reply"],
+            [" ", "Hello there. ", "How are you? ", "Bye. "],
+        )
+
+    async def test_a_reconnect_pipecat_makes_itself_forgets_the_old_socket_s_contexts(self):
+        tts = self.guarded()
+        tts._live_ctxs.update({"old-1", "old-2"})
+        tts._pending_close_ctx = "old-2"
+        # Pipecat runs this on every disconnect, its own reconnects included.
+        tts._clear_connection_state()
+        self.assertEqual(tts._live_ctxs, set())
+        self.assertIsNone(tts._pending_close_ctx)
+
+        # A reply that finds the socket gone connects in place; the new
+        # connection's reset must not lose the reply's own context.
+        tts._live_ctxs.add("old-3")
+        tts._websocket = None
+        new_socket = FakeSocket()
+
+        async def connect():
+            tts._clear_connection_state()
+            tts._websocket = new_socket
+
+        available: set[str] = set()
+
+        async def create(context_id):
+            available.add(context_id)
+
+        with (
+            patch.object(tts, "_connect", side_effect=connect),
+            patch.object(tts, "audio_context_available", side_effect=lambda ctx: ctx in available),
+            patch.object(tts, "create_audio_context", side_effect=create),
+            patch.object(tts, "start_ttfb_metrics", AsyncMock()),
+            patch.object(tts, "start_tts_usage_metrics", AsyncMock()),
+        ):
+            _ = [frame async for frame in tts.run_tts("Hello. ", "reply")]
+        self.assertEqual(tts._live_ctxs, {"reply"})
+        self.assertEqual([msg.get("context_id") for msg in new_socket.sent], ["reply", "reply"])
+        # So the end of its turn still closes it.
+        tts._turn_context_id = "reply"
+        await tts.on_turn_context_completed()
+        self.assertEqual(new_socket.sent[-1], {"context_id": "reply", "close_context": True})
 
 
 if __name__ == "__main__":

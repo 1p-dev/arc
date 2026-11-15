@@ -18,7 +18,6 @@ from pipecat.frames.frames import (
     LLMContextFrame,
     LLMFullResponseEndFrame,
     LLMFullResponseStartFrame,
-    LLMMessagesFrame,
     OutputAudioRawFrame,
     OutputTransportMessageUrgentFrame,
     TextFrame,
@@ -29,27 +28,28 @@ from pipecat.frames.frames import (
     TTSUpdateSettingsFrame,
     TranscriptionFrame,
 )
-from pipecat.frames.frames import AggregatedTextFrame
 from pipecat.pipeline.pipeline import Pipeline
-from pipecat.pipeline.runner import PipelineRunner
-from pipecat.pipeline.task import PipelineTask
-from pipecat.processors.frameworks.rtvi.observer import RTVIObserver
-from pipecat.audio.vad.silero import SileroVADAnalyzer
-from pipecat.audio.vad.vad_analyzer import VADParams
+from pipecat.pipeline.worker import PipelineWorker
 from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.processors.aggregators.llm_response_universal import (
     LLMContextAggregatorPair,
     LLMUserAggregatorParams,
 )
+from pipecat.processors.frameworks.rtvi import RTVIFunctionCallReportLevel, RTVIObserverParams
+from pipecat.turns.user_turn_processor import UserTurnProcessor
 from pipecat.turns.user_turn_strategies import UserTurnStrategies
-from pipecat.turns.user_start import TranscriptionUserTurnStartStrategy
+from pipecat.turns.user_start import ExternalUserTurnStartStrategy, TranscriptionUserTurnStartStrategy
 from pipecat.turns.user_stop.base_user_turn_stop_strategy import BaseUserTurnStopStrategy
+from pipecat.turns.user_stop import ExternalUserTurnStopStrategy
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 from pipecat.serializers.protobuf import ProtobufFrameSerializer
+from pipecat.services.llm_service import LLMService
+from pipecat.services.tts_service import TTSService
 from pipecat.transports.websocket.fastapi import (
     FastAPIWebsocketTransport,
     FastAPIWebsocketParams,
 )
+from pipecat.workers.runner import WorkerRunner
 
 from voice_bot.chat.player_one import build_llm_service
 from voice_bot.config import AppConfig
@@ -83,27 +83,14 @@ from voice_bot.realtime_transcript import (
     RealtimeTranscriptRecorder,
     follow_realtime_conversation,
 )
+from voice_bot.fast_voice_tools import IDLE_TIMEOUT_WITH_TOOLS_SECONDS, FastVoiceTools, ToolReplyTrigger
+from voice_bot.rtvi import BrowserRTVIProcessor
 from voice_bot.speech_models import openai_realtime_model
 from voice_bot.wire import TUNNEL_API_KEY, gateway_headers, is_player_one_target
 
 
 logger = logging.getLogger(__name__)
 PhaseReporter = Callable[[str], None]
-
-
-class NoQueueRTVIObserver(RTVIObserver):
-    """RTVIObserver that never queues word-level text frames.
-
-    Pipecat's default RTVIObserver queues AggregatedTextFrame when
-    _bot_is_speaking is False.  BotStoppedSpeakingFrame can arrive before
-    the last few TTSTextFrame word events, causing those words to be
-    queued and only flushed on the *next* BotStartedSpeakingFrame.
-
-    This subclass sends every frame immediately so no words are dropped.
-    """
-
-    async def _handle_aggregated_llm_text(self, frame: AggregatedTextFrame):
-        await self._send_aggregated_llm_text(frame)
 
 import re
 
@@ -212,7 +199,7 @@ STARTUP_CUES = (
 
 
 async def _queue_startup_greeting(
-    task: PipelineTask,
+    task: PipelineWorker,
     session: SessionDescriptor,
 ) -> None:
     # These are local connection-status cues spoken by the configured TTS
@@ -457,8 +444,11 @@ class TranscriptionTimeoutTurnStopStrategy(BaseUserTurnStopStrategy):
         self._text = ""
         self._timeout_task: asyncio.Task | None = None
 
-    async def reset(self):
-        await super().reset()
+    async def handle_user_turn_stopped(self):
+        # Cleared when the turn ends, however it ended, as on Pipecat 0.0.105.
+        # Pipecat 1.x also tells a stop strategy when a turn starts; there is
+        # nothing to arm then.
+        await super().handle_user_turn_stopped()
         self._text = ""
         if self._timeout_task:
             await self.task_manager.cancel_task(self._timeout_task)
@@ -489,7 +479,7 @@ class TranscriptionTimeoutTurnStopStrategy(BaseUserTurnStopStrategy):
         finally:
             self._timeout_task = None
         if self._text:
-            await self.trigger_user_turn_stopped()
+            await self.report_user_turn_stopped()
 
 
 class TranscriptFlushState:
@@ -636,21 +626,32 @@ class TranscriptFlushProcessor(FrameProcessor):
 
 
 def _build_context_aggregator(session: SessionDescriptor):
+    """The user turn: it starts on the caller's words and ends on their timing alone.
+
+    - No local VAD. Pipecat 1.x never ends a turn while the aggregator's VAD
+      hears sound, and clears a stop decision when it hears more, so
+      background noise would hold the turn open again (the delay the
+      transcription timeout replaced). The VAD drove nothing else here: no
+      turn start, no interruption.
+    - A service with its own turn detection proposes a turn's start (Pipecat
+      1.8): the OpenAI STT does on its server VAD, where Pipecat 0.0.105
+      interrupted the reply itself. ExternalUserTurnStartStrategy takes that
+      proposal, so the caller still cuts the reply off as they start to
+      speak. ElevenLabs' STT proposes nothing.
+    - A turn that ends with no transcript is left unanswered, as on 0.0.105
+      (Pipecat 1.x runs the LLM on one that interrupted the bot).
+    """
     context = LLMContext()
     context.set_messages([{"role": "system", "content": _build_voice_system_message(session)}])
     return LLMContextAggregatorPair(
         context,
         user_params=LLMUserAggregatorParams(
-            vad_analyzer=SileroVADAnalyzer(params=VADParams(
-                confidence=0.85,
-                start_secs=0.8,
-                min_volume=0.8,
-            )),
             user_turn_stop_timeout=5.0,
             user_turn_strategies=UserTurnStrategies(
-                start=[TranscriptionUserTurnStartStrategy()],
+                start=[ExternalUserTurnStartStrategy(), TranscriptionUserTurnStartStrategy()],
                 stop=[TranscriptionTimeoutTurnStopStrategy(timeout=0.68)],
             ),
+            empty_user_turn=None,
         ),
     )
 
@@ -935,7 +936,7 @@ class MessageBufferProcessor(FrameProcessor):
             self._gate.mark_interruption()
 
         elif isinstance(frame, LLMContextFrame):
-            # Universal context aggregator pushes LLMContextFrame (not LLMMessagesFrame).
+            # The user context aggregator pushes the turn as an LLMContextFrame.
             # Mutate the context's messages in place.
             messages = list(frame.context.get_messages())
             result = self._enrich_messages(messages)
@@ -953,15 +954,6 @@ class MessageBufferProcessor(FrameProcessor):
                     ),
                     FrameDirection.DOWNSTREAM,
                 )
-
-        elif isinstance(frame, LLMMessagesFrame):
-            # Legacy path (kept for compatibility).
-            messages = list(frame.messages)
-            result = self._enrich_messages(messages)
-            if result is None:
-                logger.warning("dropping LLMMessagesFrame with no user message")
-                return
-            frame = LLMMessagesFrame(messages=result)
 
         await self.push_frame(frame, direction)
 
@@ -1105,7 +1097,7 @@ class FirstTokenTrackerProcessor(FrameProcessor):
                 retry_msgs = self._retry_messages
                 self._retry_messages = None
                 await self.push_frame(
-                    LLMMessagesFrame(messages=retry_msgs),
+                    LLMContextFrame(context=LLMContext(messages=retry_msgs)),
                     FrameDirection.UPSTREAM,
                 )
                 return
@@ -1174,6 +1166,30 @@ class FirstTokenTrackerProcessor(FrameProcessor):
         await self.push_frame(frame, direction)
 
 
+def _written_off(error: ErrorFrame) -> bool:
+    """Whether Pipecat wrote off the service, or the transport, that reported the error.
+
+    Pipecat 1.8 replaced the fatal flag with this: a speech service it writes
+    off (a socket that gave up reconnecting, rejected credentials) no longer
+    hears or speaks, and an output transport whose peer stopped reading no
+    longer delivers audio. Pipecat 0.0.105 sent such errors as fatal, and the
+    call ended; it still does. An LLM it writes off still runs each turn, so an
+    LLM's errors are judged as before.
+    """
+    processor = error.processor
+    return processor is not None and not processor.is_usable and not isinstance(processor, LLMService)
+
+
+def _is_silent_speech_report(error: ErrorFrame) -> bool:
+    """Pipecat 1.x's report of a reply context its TTS finished with no audio.
+
+    Pipecat 0.0.105 reported nothing (the TTS logs it either way), so it is not
+    counted, spoken or sent to the browser. The TTS services are built never
+    to be written off for it (max_consecutive_zero_audio_contexts=0).
+    """
+    return isinstance(error.processor, TTSService) and "completed with no audio" in (error.error or "")
+
+
 class ErrorSpeakProcessor(FrameProcessor):
     """Catches ErrorFrames, speaks a status message, and ends the session on
     fatal or repeated errors.
@@ -1202,7 +1218,7 @@ class ErrorSpeakProcessor(FrameProcessor):
         self._last_error_time: float = 0
         self._cooldown_secs: float = 5.0
         self._error_timestamps: list[float] = []
-        self._pipeline_task: PipelineTask | None = None
+        self._pipeline_task: PipelineWorker | None = None
         # Set by run_voice_session to HangupCommandProcessor.arm: terminal
         # errors end the call cleanly (phrase plays, client notified) instead
         # of a bare pipeline cancel the browser mistakes for a connection
@@ -1210,7 +1226,7 @@ class ErrorSpeakProcessor(FrameProcessor):
         self.request_hangup: Callable[[], None] | None = None
         self.handle_terminal: Callable[[], Awaitable[None]] | None = None
 
-    def set_pipeline_task(self, task: PipelineTask) -> None:
+    def set_pipeline_task(self, task: PipelineWorker) -> None:
         self._pipeline_task = task
 
     def _pick_phrase(self, error: ErrorFrame) -> str:
@@ -1244,7 +1260,7 @@ class ErrorSpeakProcessor(FrameProcessor):
 
     def _is_terminal(self, error: ErrorFrame) -> bool:
         """Decide whether this error should end the session."""
-        if error.fatal:
+        if error.fatal or _written_off(error):
             return True
         error_text = (error.error or "").lower()
         # STT throttling errors auto-recover -- never terminal.
@@ -1292,6 +1308,9 @@ class ErrorSpeakProcessor(FrameProcessor):
                     "suppressing expected local provider WebSocket close: %s",
                     frame.error,
                 )
+                return
+            if not frame.fatal and _is_silent_speech_report(frame):
+                logger.info("a TTS reply context ended with no audio; not a call failure")
                 return
 
             terminal = self._is_terminal(frame)
@@ -1439,7 +1458,7 @@ SAY_MAX_CHUNK_WORDS = 24
 
 from pipecat.frames.frames import AggregatedTextFrame as _AggregatedTextFrame
 from pipecat.utils.string import match_endofsentence as _match_endofsentence
-from pipecat.utils.text.base_text_aggregator import AggregationType as _AggregationType
+from pipecat.utils.text.base_text_aggregator import TextType as _TextType
 
 
 def _held_partial_len(buf: str, markers: tuple[str, ...]) -> int:
@@ -1554,8 +1573,9 @@ class SayFilterProcessor(FrameProcessor):
         long sentence, emit a word-bounded chunk once ~SAY_MAX_CHUNK_WORDS words
         have buffered, so a long block starts speaking almost immediately rather
         than holding for the full stop. Mid-stream a sentence is only taken once
-        non-whitespace text follows its boundary (the lookahead NLTK needs so it
-        does not split on an abbreviation or decimal); `flush_tail` (a block just
+        non-whitespace text follows its boundary (the lookahead the sentence
+        splitter needs so it does not split on an abbreviation or decimal;
+        Pipecat's is sentencex since 1.12, NLTK before); `flush_tail` (a block just
         closed, or the response ended) emits the remainder without that wait.
         """
         async def _push(text: str) -> None:
@@ -1573,7 +1593,7 @@ class SayFilterProcessor(FrameProcessor):
                 return
             self._emitted_spoken = True
             await self.push_frame(
-                _AggregatedTextFrame(t, _AggregationType.SENTENCE), direction
+                _AggregatedTextFrame(t, _TextType.SENTENCE), direction
             )
 
         while self._spoken:
@@ -1829,7 +1849,7 @@ class HangupCommandProcessor(FrameProcessor):
         await self.push_frame(frame, direction)
 
 
-async def _close_terminal_pipeline(websocket, task: PipelineTask) -> None:
+async def _close_terminal_pipeline(websocket, task: PipelineWorker) -> None:
     """Close with the terminal code before Pipecat's default cancellation close."""
 
     try:
@@ -2040,10 +2060,26 @@ async def _run_voice_session_pipeline(
         ]
     )
 
-    task = PipelineTask(
+    task = PipelineWorker(
         pipeline,
         enable_tracing=False,
         idle_timeout_secs=300,
+        # The browser client's RTVI (voice_bot/rtvi.py): the caller's words go
+        # out as the admission processor passes them on, and bot text is never
+        # queued for the bot's next start of speech.
+        rtvi_processor=BrowserRTVIProcessor(
+            transcript_source=transcript_admission,
+            send_text_at_once=True,
+        ),
+        rtvi_observer_params=RTVIObserverParams(
+            # Raw STT frames are observed at their source before the filters
+            # after it run. The first-token tracker's retry re-sends the turn's
+            # context, which is not a new caller turn.
+            ignored_sources=[stt, noise_filter, first_token_tracker],
+            # user-input is new in Pipecat 1.x; the browser reads
+            # user-transcription.
+            user_input_enabled=False,
+        ),
     )
 
     # Give the error handler a reference to the task so it can cancel on
@@ -2091,24 +2127,6 @@ async def _run_voice_session_pipeline(
     upstream_error_handler.handle_terminal = _close_provider_failure
     downstream_error_handler.handle_terminal = _close_provider_failure
 
-    # Patch the auto-created RTVIObserver so it never queues word events.
-    # The default queues AggregatedTextFrame when _bot_is_speaking is False,
-    # which drops late-arriving words after BotStoppedSpeakingFrame.
-    _patched = False
-    for obs in task._observer._observers:
-        if isinstance(obs, RTVIObserver):
-            # Raw STT frames are observed at their source before downstream
-            # filters run. Ignore those copies so only text accepted by the
-            # admission processor can reach the browser transcript.
-            obs.add_ignored_source(stt)
-            obs.add_ignored_source(noise_filter)
-            async def _always_send(frame, _obs=obs):
-                await _obs._send_aggregated_llm_text(frame)
-            obs._handle_aggregated_llm_text = _always_send
-            _patched = True
-            break
-    logger.info("RTVIObserver no-queue patch applied: %s", _patched)
-
     # Event handlers registered after task creation so the local TTS greeting
     # can be queued without asking the agent for a response.
     @transport.event_handler("on_client_connected")
@@ -2146,7 +2164,7 @@ async def _run_voice_session_pipeline(
     async def _on_connection_error(_transport, error):
         logger.error("transport connection error: %s", error)
 
-    runner = PipelineRunner(
+    runner = WorkerRunner(
         name=f"voice-session:{session.agent_id}",
         handle_sigint=False,
         handle_sigterm=False,
@@ -2167,6 +2185,28 @@ async def _run_voice_session_pipeline(
             pass
 
 
+def _realtime_user_turn_strategies() -> UserTurnStrategies:
+    """A Fast voice caller's turn, on OpenAI Realtime's server VAD.
+
+    The server hears the caller start and stop and, since Pipecat 1.8, only
+    proposes those turn boundaries. These resolve them as Pipecat 0.0.105's
+    service did itself: UserStartedSpeakingFrame both ways (the caller tap
+    dates the caller's line from it, the browser stops playing the reply), an
+    interruption that clears the reply's audio still queued for the browser,
+    and UserStoppedSpeakingFrame as soon as the server hears the caller stop.
+
+    The stop must not wait for a transcript, as Pipecat's own stop strategy
+    does by default: the realtime service sends its transcriptions upstream
+    only, so none reaches the turn processor after it, and every turn would
+    end on the processor's 5 s timeout instead. Pipecat's aggregator turns the
+    wait off itself in realtime mode; this call runs no aggregator.
+    """
+    return UserTurnStrategies(
+        start=[ExternalUserTurnStartStrategy()],
+        stop=[ExternalUserTurnStopStrategy(wait_for_transcript=False)],
+    )
+
+
 async def _run_realtime_session(
     *,
     websocket,
@@ -2182,14 +2222,20 @@ async def _run_realtime_session(
     browser overlay (transcript / interruption events).
     """
     logger.info(
-        "starting REALTIME voice session agent=%s session_key=%s model=%s voice=%s",
+        "starting REALTIME voice session agent=%s session_key=%s model=%s voice=%s tools=%s",
         session.agent_id,
         session.session_key,
         openai_realtime_model(session.realtime_model),
         session.realtime_voice or session.tts_voice_id or "alloy",
+        ",".join(tool.name for tool in session.realtime_tools) or "none",
     )
 
-    realtime_llm = build_realtime_service(session, config)
+    # The tools the runtime gave the call, run on it over the tunnel
+    # (fast_voice_tools.py). A call given none is built as before.
+    voice_tools = FastVoiceTools(session) if session.realtime_tools else None
+    realtime_llm = build_realtime_service(session, config, tools=voice_tools.schema if voice_tools else None)
+    if voice_tools:
+        voice_tools.register(realtime_llm)
     # Realtime normally speaks its own model output, but the connection cue
     # must not spend a model turn. Keep one TTS stage before the Realtime
     # service solely for TTSSpeakFrame startup cues. Realtime output originates
@@ -2230,6 +2276,9 @@ async def _run_realtime_session(
         # finished in: a question's transcription can land after its answer.
         follow_realtime_conversation(realtime_llm, transcript)
 
+    # The caller's turn, on the server's VAD (_realtime_user_turn_strategies).
+    user_turns = UserTurnProcessor(user_turn_strategies=_realtime_user_turn_strategies())
+
     pipeline = Pipeline(
         [
             transport.input(),
@@ -2239,16 +2288,26 @@ async def _run_realtime_session(
             startup_tts,
             *transcript_taps[0],
             realtime_llm,
+            user_turns,
             *transcript_taps[1],
+            # After a tool's result, asks the model to speak once nobody is.
+            *([ToolReplyTrigger(voice_tools.schema, replies=realtime_llm)] if voice_tools else []),
             downstream_error_handler,
             transport.output(),
         ]
     )
 
-    task = PipelineTask(
+    task = PipelineWorker(
         pipeline,
         enable_tracing=False,
-        idle_timeout_secs=300,
+        # A tool may keep a call silent for the whole of its wait.
+        idle_timeout_secs=IDLE_TIMEOUT_WITH_TOOLS_SECONDS if voice_tools else 300,
+        rtvi_processor=BrowserRTVIProcessor(),
+        rtvi_observer_params=RTVIObserverParams(
+            user_input_enabled=False,
+            # Tool calls are the runtime's; the browser is told nothing new.
+            function_call_report_level={"*": RTVIFunctionCallReportLevel.DISABLED},
+        ),
     )
     upstream_error_handler.set_pipeline_task(task)
     downstream_error_handler.set_pipeline_task(task)
@@ -2277,7 +2336,7 @@ async def _run_realtime_session(
     async def _on_connection_error(_transport, error):
         logger.error("realtime transport connection error: %s", error)
 
-    runner = PipelineRunner(handle_sigint=False)
+    runner = WorkerRunner(handle_sigint=False)
     try:
         await runner.run(task)
         logger.info(

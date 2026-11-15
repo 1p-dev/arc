@@ -26,6 +26,7 @@ import {
   realtimeVoicesFor,
   speaksOnLiveCalls,
   speechVoiceSettingsToSend,
+  VOICE_TUNNEL_CAPABILITY_FAST_VOICE_TOOLS,
   VOICE_TUNNEL_CAPABILITY_TEXT_TO_DIALOGUE,
 } from "./voice-speech-models.js";
 
@@ -154,6 +155,17 @@ describe("the socket a live call speaks over", () => {
     expect(wire).toContain(`CAPABILITY_TEXT_TO_DIALOGUE = "${VOICE_TUNNEL_CAPABILITY_TEXT_TO_DIALOGUE}"`);
     expect(wire).toMatch(/^TUNNEL_CAPABILITIES = \([^)]*CAPABILITY_TEXT_TO_DIALOGUE[^)]*\)$/m);
     expect(voiceBot("tunnel", "endpoint.py")).toContain('"capabilities": list(TUNNEL_CAPABILITIES),');
+  });
+
+  it("is the capability the voice-bot announces when it runs a Fast voice call's tools", () => {
+    // The runtime offers a Fast voice call its tools only to a voice-bot that
+    // announces this (voice/fast-voice-tools.ts), and the voice-bot runs each
+    // over control.tool (voice_bot/fast_voice_tools.py).
+    const voiceBot = (...file: string[]) => read("services", "voice-bot", "src", "voice_bot", ...file);
+    const wire = voiceBot("wire.py");
+    expect(wire).toContain(`CAPABILITY_FAST_VOICE_TOOLS = "${VOICE_TUNNEL_CAPABILITY_FAST_VOICE_TOOLS}"`);
+    expect(wire).toMatch(/^TUNNEL_CAPABILITIES = \([^)]*CAPABILITY_FAST_VOICE_TOOLS[^)]*\)$/m);
+    expect(voiceBot("control", "player_one.py")).toContain('_tunnel_request(session, "tool", payload');
   });
 });
 

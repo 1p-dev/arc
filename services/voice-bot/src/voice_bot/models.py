@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import Any
 from uuid import uuid4
 
@@ -13,6 +14,58 @@ def _pick(payload: dict[str, Any], *keys: str) -> Any:
         if key in payload and payload[key] not in (None, ""):
             return payload[key]
     return None
+
+
+# A function name every speech-to-speech provider takes.
+_TOOL_NAME = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+class VoiceTool(BaseModel):
+    """One tool a Fast voice call's model may call, as the runtime declares it.
+
+    In no provider's format: a name, what it is for, and its arguments as a
+    JSON Schema object (runtime/src/voice/fast-voice-tool-specs.ts).
+    """
+
+    name: str
+    description: str
+    parameters: dict[str, Any]
+
+
+def _voice_tool(raw: Any) -> VoiceTool | None:
+    """A declared tool, or None when it is not well formed."""
+    if not isinstance(raw, dict):
+        return None
+    name, description, parameters = raw.get("name"), raw.get("description"), raw.get("parameters")
+    if not isinstance(name, str) or not _TOOL_NAME.match(name):
+        return None
+    if not isinstance(description, str) or not description.strip():
+        return None
+    if not isinstance(parameters, dict) or parameters.get("type") != "object":
+        return None
+    properties = parameters.get("properties", {})
+    required = parameters.get("required", [])
+    if not isinstance(properties, dict) or not all(
+        isinstance(key, str) and isinstance(value, dict) for key, value in properties.items()
+    ):
+        return None
+    if not isinstance(required, list) or not all(isinstance(key, str) and key in properties for key in required):
+        return None
+    return VoiceTool(
+        name=name,
+        description=description.strip(),
+        parameters={"type": "object", "properties": properties, "required": required},
+    )
+
+
+def voice_tools_from_payload(raw: Any) -> list[VoiceTool]:
+    """The well-formed tools of a session payload, each name once; anything else is left out."""
+    tools: list[VoiceTool] = []
+    for entry in raw if isinstance(raw, list) else []:
+        tool = entry if isinstance(entry, VoiceTool) else _voice_tool(entry)
+        if tool is not None and all(kept.name != tool.name for kept in tools):
+            tools.append(tool)
+    return tools
 
 
 class SessionDescriptor(BaseModel):
@@ -54,6 +107,9 @@ class SessionDescriptor(BaseModel):
     realtime_model: str | None = None
     realtime_voice: str | None = None
     realtime_instructions: str | None = None
+    # The tools the call's model may call, run on the runtime over the tunnel
+    # (voice_bot/fast_voice_tools.py). None given means a call with no tools, as before.
+    realtime_tools: list[VoiceTool] = []
 
     @classmethod
     def from_payload(cls, payload: dict[str, Any] | None, config: AppConfig) -> "SessionDescriptor":
@@ -179,6 +235,7 @@ class SessionDescriptor(BaseModel):
                 if _pick(data, "realtime_instructions", "realtimeInstructions")
                 else None
             ),
+            realtime_tools=voice_tools_from_payload(_pick(data, "realtime_tools", "realtimeTools")),
         )
 
     def public_dict(self) -> dict[str, Any]:
@@ -189,5 +246,7 @@ class SessionDescriptor(BaseModel):
                 "tts_api_key",
                 # Carries the operator's notes; the gateway keeps it off the browser too.
                 "realtime_instructions",
+                # Only the voice-bot uses them; the gateway keeps them off the browser too.
+                "realtime_tools",
             },
         )

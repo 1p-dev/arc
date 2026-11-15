@@ -133,7 +133,7 @@ class TranscriptTests(unittest.IsolatedAsyncioTestCase):
             RealtimeReplyTranscriptTap(self.recorder),
             [
                 # The call's own cue: not a reply.
-                (TTSTextFrame("Listening, go ahead!", aggregated_by="sentence"), down),
+                (TTSTextFrame("Listening, go ahead!", text_type="sentence"), down),
             ],
         )
         await self.feed(
@@ -148,8 +148,8 @@ class TranscriptTests(unittest.IsolatedAsyncioTestCase):
             RealtimeReplyTranscriptTap(self.recorder),
             [
                 (LLMFullResponseStartFrame(), down),
-                (TTSTextFrame("Paris is ", aggregated_by="sentence"), down),
-                (TTSTextFrame("the capital.", aggregated_by="sentence"), down),
+                (TTSTextFrame("Paris is ", text_type="sentence"), down),
+                (TTSTextFrame("the capital.", text_type="sentence"), down),
                 (LLMFullResponseEndFrame(), down),
             ],
         )
@@ -164,7 +164,7 @@ class TranscriptTests(unittest.IsolatedAsyncioTestCase):
             RealtimeReplyTranscriptTap(self.recorder),
             [
                 (LLMFullResponseStartFrame(), FrameDirection.DOWNSTREAM),
-                (TTSTextFrame("Well, it depends", aggregated_by="sentence"), FrameDirection.DOWNSTREAM),
+                (TTSTextFrame("Well, it depends", text_type="sentence"), FrameDirection.DOWNSTREAM),
                 (InterruptionFrame(), FrameDirection.DOWNSTREAM),
                 (LLMFullResponseEndFrame(), FrameDirection.DOWNSTREAM),
             ],
@@ -266,7 +266,7 @@ class ConversationOrderTests(unittest.IsolatedAsyncioTestCase):
         self.service.item_created(reply_item(item_id))
         down = FrameDirection.DOWNSTREAM
         await self.reply.process_frame(LLMFullResponseStartFrame(), down)
-        await self.reply.process_frame(TTSTextFrame(text, aggregated_by="sentence"), down)
+        await self.reply.process_frame(TTSTextFrame(text, text_type="sentence"), down)
         await self.reply.process_frame(LLMFullResponseEndFrame(), down)
 
     async def test_a_question_transcribed_after_its_answer_is_saved_before_it(self):

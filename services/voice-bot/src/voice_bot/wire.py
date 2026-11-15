@@ -42,13 +42,16 @@ PLAYER_ONE_CHAT_TARGET = "player-one"
 TEXT_TO_DIALOGUE_SOCKET = "text-to-dialogue"
 
 # The tunnel capabilities this voice-bot announces in its auth_ok. The runtime
-# reads preparation-ack-v1 in runtime/src/voice/tunnel.ts, and the Text to
-# Dialogue one in runtime/src/canon/voice-speech-models.ts, whose test pins
-# this copy: with it, the runtime sends a call a model served only on Text to
-# Dialogue (Eleven v4, v4 Turbo) instead of replacing it.
+# reads preparation-ack-v1 in runtime/src/voice/tunnel.ts, and the other two in
+# runtime/src/canon/voice-speech-models.ts, whose test pins these copies. With
+# the Text to Dialogue one, the runtime sends a call a model served only on
+# Text to Dialogue (Eleven v4, v4 Turbo) instead of replacing it; with the
+# Fast voice tools one, it gives a Fast voice call its tools, which this
+# voice-bot runs over the tunnel (voice_bot/fast_voice_tools.py).
 CAPABILITY_PREPARATION_ACK = "preparation-ack-v1"
 CAPABILITY_TEXT_TO_DIALOGUE = "elevenlabs-text-to-dialogue-v1"
-TUNNEL_CAPABILITIES = (CAPABILITY_PREPARATION_ACK, CAPABILITY_TEXT_TO_DIALOGUE)
+CAPABILITY_FAST_VOICE_TOOLS = "fast-voice-tools-v1"
+TUNNEL_CAPABILITIES = (CAPABILITY_PREPARATION_ACK, CAPABILITY_TEXT_TO_DIALOGUE, CAPABILITY_FAST_VOICE_TOOLS)
 
 
 def gateway_headers(

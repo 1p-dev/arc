@@ -28,21 +28,20 @@ What differs, from ElevenLabs' API reference for the socket:
 
 Eleven v4 Turbo takes one voice per connection; a call speaks one voice, and a
 voice change reconnects (``voice`` is a URL field of the settings).
+
+Pipecat 1.x has an ElevenLabsDialogueTTSService of its own; this one stays
+because it shares the guard above with the Text to Speech service.
 """
 
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
-from collections.abc import AsyncGenerator
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, ClassVar
 from urllib.parse import urlencode
 
-from pipecat.frames.frames import ErrorFrame, Frame, TTSStartedFrame, TTSStoppedFrame
-from pipecat.services.elevenlabs.tts import ElevenLabsTTSService, ElevenLabsTTSSettings
-from pipecat.services.settings import TTSSettings
-from websockets.asyncio.client import connect as websocket_connect
+from pipecat.services.elevenlabs.tts import ElevenLabsTTSSettings
 from websockets.protocol import State
 
 from voice_bot.providers import GuardedElevenLabsTTSService
@@ -51,7 +50,6 @@ logger = logging.getLogger(__name__)
 
 # The context that only keeps the connection open between replies.
 KEEPALIVE_CONTEXT_ID = "player-one-keepalive"
-_KEEPALIVE_SECS = 10.0
 
 
 def dialogue_socket_url(base_url: str, model: str, output_format: str) -> str:
@@ -69,8 +67,24 @@ def _alignment(raw: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+@dataclass
+class DialogueSettings(ElevenLabsTTSSettings):
+    """The Text to Speech service's settings, as Text to Dialogue reads them.
+
+    A change to a voice setting closes the reply's context so the next one
+    opens with it. Text to Dialogue reads stability alone, and a closed context
+    takes no more text, so a speed tag mid-reply (bot.py's
+    SpeedCommandProcessor) would otherwise cut the rest of the reply for
+    nothing; Pipecat logs a speed change here as a setting it does not apply.
+    """
+
+    VOICE_SETTINGS_FIELDS: ClassVar[frozenset[str]] = frozenset({"stability"})
+
+
 class GuardedElevenLabsDialogueTTSService(GuardedElevenLabsTTSService):
     """GuardedElevenLabsTTSService on ElevenLabs' Text to Dialogue socket."""
+
+    Settings = DialogueSettings
 
     def __init__(self, **kwargs):
         # Consecutive inputs are joined verbatim: without the trailing space one
@@ -79,68 +93,39 @@ class GuardedElevenLabsDialogueTTSService(GuardedElevenLabsTTSService):
         # Each context this connection opened: True while open, False once its
         # close was sent and until ElevenLabs' is_final for it.
         self._dialogue_contexts: dict[str, bool] = {}
+        # Contexts whose first input, which starts a new turn, is still to come.
+        self._new_turn_pending: set[str] = set()
 
     def _set_voice_settings(self):
         stability = getattr(self._settings, "stability", None)
         return {"stability": stability} if isinstance(stability, (int, float)) else None
 
-    async def _update_settings(self, delta: TTSSettings) -> dict[str, Any]:
-        """Apply a settings delta, closing the reply's context only when what it sends changed.
-
-        pipecat's ElevenLabsTTSService closes every audio context on any voice
-        setting, speed included, so the next context opens with it. Text to
-        Dialogue reads no speed, and a closed context takes no more text, so a
-        speed tag mid-reply (bot.py's SpeedCommandProcessor) would cut the rest
-        of the reply for nothing.
-        """
-        before = self._voice_settings
-        changed = await super(ElevenLabsTTSService, self)._update_settings(delta)
-        if not changed:
-            return changed
-        self._voice_settings = self._set_voice_settings()
-        if changed.keys() & ElevenLabsTTSSettings.URL_FIELDS:
-            await self._disconnect()
-            await self._connect()
-        elif self._voice_settings != before:
-            for context_id in self.get_audio_contexts():
-                await self._close_context(context_id)
-        else:
-            logger.info("ElevenLabs Text to Dialogue does not read %s; not sent", ", ".join(sorted(changed)))
-        return changed
-
     # -- Connection ------------------------------------------------------------
 
-    async def _connect_websocket(self):
-        try:
-            if self._websocket and self._websocket.state is State.OPEN:
-                return
-            self._dialogue_contexts.clear()
-            url = dialogue_socket_url(self._url, str(self._settings.model), self._output_format)
-            logger.info("ElevenLabs Text to Dialogue: connecting, model=%s", self._settings.model)
-            self._websocket = await websocket_connect(
-                url, max_size=16 * 1024 * 1024, additional_headers={"xi-api-key": self._api_key}
-            )
-            await self._open_context(KEEPALIVE_CONTEXT_ID)
-            await self._call_event_handler("on_connected")
-        except Exception as e:  # noqa: BLE001 - as pipecat's parent: any failure is reported, not raised
-            self._websocket = None
-            await self.push_error(error_msg=f"Unknown error occurred: {e}", exception=e)
-            await self._call_event_handler("on_connection_error", f"{e}")
+    def _build_websocket_url(self) -> str:
+        # Pipecat builds the URL right before it connects.
+        logger.info("ElevenLabs Text to Dialogue: connecting, model=%s", self._settings.model)
+        return dialogue_socket_url(self._url, str(self._settings.model), self._output_format)
 
-    async def _keepalive_task_handler(self):
-        """Keep the connection open between replies, through reconnects."""
-        while True:
-            await asyncio.sleep(_KEEPALIVE_SECS)
-            try:
-                if (
-                    self._websocket
-                    and self._websocket.state is State.OPEN
-                    and self._dialogue_contexts.get(KEEPALIVE_CONTEXT_ID) is True
-                ):
-                    await self._websocket.send(json.dumps({"context_id": KEEPALIVE_CONTEXT_ID, "keep_alive": True}))
-            except Exception:
-                # The receive task reconnects; the next round keeps the new connection open.
-                logger.debug("Text to Dialogue keepalive failed", exc_info=True)
+    async def _on_websocket_connected(self):
+        # A connection opened in place, to send the text at hand, skips the
+        # disconnect that clears this.
+        self._clear_connection_state()
+        await self._open_context(KEEPALIVE_CONTEXT_ID)
+
+    def _clear_connection_state(self):
+        super()._clear_connection_state()
+        self._dialogue_contexts.clear()
+        self._new_turn_pending.clear()
+
+    async def _send_keepalive(self):
+        """Keep the connection open between replies; Pipecat sends this every ten seconds."""
+        if (
+            self._websocket
+            and self._websocket.state is State.OPEN
+            and self._dialogue_contexts.get(KEEPALIVE_CONTEXT_ID) is True
+        ):
+            await self._websocket.send(json.dumps({"context_id": KEEPALIVE_CONTEXT_ID, "keep_alive": True}))
 
     # -- Contexts --------------------------------------------------------------
 
@@ -150,6 +135,13 @@ class GuardedElevenLabsDialogueTTSService(GuardedElevenLabsTTSService):
             msg["voice_settings"] = self._voice_settings
         await self._get_websocket().send(json.dumps(msg))
         self._dialogue_contexts[context_id] = True
+        if context_id != KEEPALIVE_CONTEXT_ID:
+            self._new_turn_pending.add(context_id)
+
+    async def _send_context_init(self, context_id: str):
+        """Register the reply's context, once; Pipecat calls this when the reply's audio starts."""
+        if context_id not in self._dialogue_contexts:
+            await self._open_context(context_id)
 
     async def _send_text(self, text: str, context_id: str):
         if not self._websocket or not context_id:
@@ -158,9 +150,10 @@ class GuardedElevenLabsDialogueTTSService(GuardedElevenLabsTTSService):
         if state is False:
             logger.warning("Text to Dialogue context %s is closing; %d chars for it are not spoken", context_id, len(text))
             return
-        new_turn = state is None
-        if new_turn:
+        if state is None:
             await self._open_context(context_id)
+        new_turn = context_id in self._new_turn_pending
+        self._new_turn_pending.discard(context_id)
         await self._websocket.send(
             json.dumps(
                 {
@@ -181,33 +174,8 @@ class GuardedElevenLabsDialogueTTSService(GuardedElevenLabsTTSService):
         if self._dialogue_contexts.get(context_id) is not True:
             return
         self._dialogue_contexts[context_id] = False
+        self._new_turn_pending.discard(context_id)
         await super()._close_context(context_id)
-
-    def _stream_tts(self, text: str, context_id: str) -> AsyncGenerator[Frame, None]:
-        return self._stream_dialogue(text, context_id)
-
-    async def _stream_dialogue(self, text: str, context_id: str) -> AsyncGenerator[Frame, None]:
-        """pipecat's ElevenLabsTTSService.run_tts, opening the context with its first input."""
-        try:
-            if not self._websocket or self._websocket.state is State.CLOSED:
-                await self._connect()
-            try:
-                if not self.audio_context_available(context_id):
-                    await self.create_audio_context(context_id)
-                    await self.start_ttfb_metrics()
-                    yield TTSStartedFrame(context_id=context_id)
-                    self._cumulative_time = 0
-                    self._partial_word = ""
-                    self._partial_word_start_time = 0.0
-                await self._send_text(text, context_id)
-                await self.start_tts_usage_metrics(text)
-            except Exception as e:  # noqa: BLE001 - as pipecat's parent: the reply ends with an error frame
-                yield TTSStoppedFrame(context_id=context_id)
-                yield ErrorFrame(error=f"Unknown error occurred: {e}")
-                return
-            yield None
-        except Exception as e:  # noqa: BLE001 - as pipecat's parent: the reply ends with an error frame
-            yield ErrorFrame(error=f"Unknown error occurred: {e}")
 
     # -- Receiving -------------------------------------------------------------
 
@@ -227,6 +195,7 @@ class GuardedElevenLabsDialogueTTSService(GuardedElevenLabsTTSService):
             return None
         if msg.get("is_final") is True:
             self._dialogue_contexts.pop(context_id, None)
+            self._new_turn_pending.discard(context_id)
             return {"contextId": context_id, "isFinal": True}
         out: dict[str, Any] = {"contextId": context_id}
         if msg.get("audio"):

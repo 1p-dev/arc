@@ -1,17 +1,26 @@
 from __future__ import annotations
 
+import base64
+import json
 import logging
 import time
 from collections import deque
-from typing import AsyncGenerator
+from typing import Any, AsyncGenerator
 
-from pipecat.frames.frames import Frame
+from pipecat.adapters.llm.schemas.tools_schema import ToolsSchema
+from pipecat.frames.frames import ErrorFrame, Frame, FunctionCallResultFrame, TTSAudioRawFrame, TTSStoppedFrame
+from pipecat.processors.aggregators.async_tool_messages import ASYNC_TOOL_INSTRUCTIONS
 from pipecat.services.elevenlabs.stt import (
     CommitStrategy,
     ElevenLabsRealtimeSTTService,
     ElevenLabsRealtimeSTTSettings,
 )
 from pipecat.services.elevenlabs.tts import ElevenLabsTTSService, ElevenLabsTTSSettings
+from pipecat.services.elevenlabs.tts_base import (
+    _select_alignment,
+    _strip_utterance_leading_spaces,
+    _word_timestamps_include_inter_frame_spaces,
+)
 from pipecat.services.openai.stt import OpenAIRealtimeSTTService
 from pipecat.services.openai.tts import OpenAITTSService
 from pipecat.services.openai.realtime.llm import (
@@ -20,11 +29,11 @@ from pipecat.services.openai.realtime.llm import (
 )
 from pipecat.services.openai.realtime import events as realtime_events
 from pipecat.transcriptions.language import Language
+from pipecat.utils.types import assert_given
 
 from voice_bot.config import AppConfig
 from voice_bot.failures import validate_voice_session_configuration
 from voice_bot.models import SessionDescriptor
-from voice_bot.pipecat_transcription_patch import patch_input_audio_transcription
 from voice_bot.speech_models import (
     openai_realtime_input_transcription_model,
     openai_realtime_model,
@@ -33,14 +42,6 @@ from voice_bot.speech_models import (
 from voice_bot.wire import TEXT_TO_DIALOGUE_SOCKET
 
 logger = logging.getLogger(__name__)
-
-# Before any realtime service is built: Pipecat parses OpenAI's session reply
-# into InputAudioTranscription, and without the patch it cannot read the reply
-# for gpt-transcribe (#12). It raises here, at import, if the model has moved.
-# app.py imports this module on startup, so that raise stops every provider,
-# not only Fast voice; the Dockerfile imports it too, so the image build fails
-# first.
-patch_input_audio_transcription()
 
 
 # ---------------------------------------------------------------------------
@@ -64,6 +65,9 @@ _CONTEXT_WINDOW_SECS = 12.0   # sliding window for tracking recent closes
 _CONTEXT_CLOSE_THRESHOLD = 3  # reconnect after this many closes in the window
 _INTERRUPT_COOLDOWN_SECS = 0.2  # ignore repeat interrupts within this window
 _MAX_LIVE_CONTEXTS = 3  # cap on contexts not yet finalised by ElevenLabs
+# Pipecat's max_consecutive_zero_audio_contexts: 0 reports a reply context that
+# ended with no audio but never writes the TTS off (bot.py does not count the report).
+_ZERO_AUDIO_CONTEXTS_NEVER_WRITE_OFF = 0
 
 
 class GuardedElevenLabsTTSService(ElevenLabsTTSService):
@@ -82,6 +86,9 @@ class GuardedElevenLabsTTSService(ElevenLabsTTSService):
     """
 
     def __init__(self, *, interrupt_cooldown_secs: float = _INTERRUPT_COOLDOWN_SECS, **kwargs):
+        # Pipecat 1.x writes a TTS off for the rest of the call after three
+        # reply contexts in a row end with no audio; 0.0.105 did not.
+        kwargs.setdefault("max_consecutive_zero_audio_contexts", _ZERO_AUDIO_CONTEXTS_NEVER_WRITE_OFF)
         super().__init__(**kwargs)
         self._recent_closes: deque[float] = deque()
         self._pending_close_ctx: str | None = None
@@ -92,6 +99,20 @@ class GuardedElevenLabsTTSService(ElevenLabsTTSService):
         # Each one counts against the 5-slot server-side limit until ElevenLabs
         # acks the close. Used to refuse a new context when we'd cross the cap.
         self._live_ctxs: set[str] = set()
+
+    def _clear_connection_state(self):
+        """A socket's contexts go with it, however it went: Pipecat calls this on every disconnect.
+
+        Pipecat 1.16 reconnects by itself too (a dropped socket, a settings
+        change that needs a new URL), not only through _recycle_websocket, and
+        the contexts live or awaiting a deferred close were the old socket's.
+        Kept, they would count against a cap the new socket does not have and
+        be closed on a socket that never opened them. The Text to Dialogue
+        subclass also calls this when it connects.
+        """
+        super()._clear_connection_state()
+        self._live_ctxs.clear()
+        self._pending_close_ctx = None
 
     def _prune_closes(self):
         cutoff = time.monotonic() - _CONTEXT_WINDOW_SECS
@@ -109,75 +130,104 @@ class GuardedElevenLabsTTSService(ElevenLabsTTSService):
         task running. It then interprets our deliberate close as a provider
         disconnect and starts a competing reconnect, which can emit a bogus
         ``1000 (OK)`` ErrorFrame.
+
+        Pipecat 1.x moves a turn in progress to a new context ID when its
+        connection is replaced (WebsocketTTSService._close_connection_contexts),
+        so the rest of a reply recycled before its first sentence would open a
+        second server context that the end of the turn never closes. The turn
+        keeps its ID, as it did on Pipecat 0.0.105.
         """
+        turn_context_id = self._turn_context_id
         await self._disconnect()
+        self._turn_context_id = turn_context_id
         self._live_ctxs.clear()
         self._recent_closes.clear()
         self._pending_close_ctx = None
         self._interrupts_since_tts = 0
         await self._connect()
 
-    async def _receive_task_handler(self, on_error):
-        """Wrap parent receive task to log raw messages from ElevenLabs."""
-        import json as _json
+    async def _receive_messages(self):
+        """Pipecat's receive loop, with what the guard needs from each server message.
 
-        async def _logging_recv():
-            _count = 0
-            _ctx_has_audio: set[str] = set()
-            async for message in self._get_websocket():
-                msg = self._normalise_message(_json.loads(message))
-                if msg is None:
-                    continue
-                _count += 1
-                has_audio = bool(msg.get("audio"))
-                ctx = msg.get("contextId", "?")
-                if has_audio:
-                    _ctx_has_audio.add(ctx)
-                if msg.get("error") or msg.get("message"):
-                    logger.error("11labs TTS msg #%d: %s", _count, str(msg)[:300])
-                elif msg.get("isFinal") and ctx not in _ctx_has_audio:
-                    logger.warning("11labs TTS: context %s finalised with no audio", ctx)
-                elif _count <= 3:
-                    logger.info("11labs TTS msg #%d: audio=%s ctx=%s", _count, has_audio, ctx)
+        The guard frees a live context's slot on its ``isFinal`` and logs the
+        first messages, errors and a context that ends with no audio; the Text
+        to Dialogue service translates its own messages first
+        (``_normalise_message``). Pipecat's loop reads each message inline, so
+        ``_handle_server_message`` is its body.
+        """
+        count = 0
+        contexts_with_audio: set[str] = set()
+        async for message in self._get_websocket():
+            msg = self._normalise_message(json.loads(message))
+            if msg is None:
+                continue
+            count += 1
+            has_audio = bool(msg.get("audio"))
+            ctx = msg.get("contextId", "?")
+            if has_audio:
+                contexts_with_audio.add(ctx)
+            if msg.get("error") or msg.get("message"):
+                logger.error("11labs TTS msg #%d: %s", count, str(msg)[:300])
+            elif msg.get("isFinal") and ctx not in contexts_with_audio:
+                logger.warning("11labs TTS: context %s finalised with no audio", ctx)
+            elif count <= 3:
+                logger.info("11labs TTS msg #%d: audio=%s ctx=%s", count, has_audio, ctx)
+            if msg.get("isFinal") is True and msg.get("contextId"):
+                # ElevenLabs has freed the slot for this context.
+                self._live_ctxs.discard(msg["contextId"])
+            await self._handle_server_message(msg)
 
-                # Re-parse and delegate to parent's handler logic
-                # (can't call super's _receive_messages since it consumes the same iterator)
-                # Instead, just replicate the parent's message processing inline:
-                received_ctx_id = msg.get("contextId")
-                if msg.get("isFinal") is True:
-                    # ElevenLabs has freed the slot for this context.
-                    if received_ctx_id:
-                        self._live_ctxs.discard(received_ctx_id)
-                    continue
-                if not self.audio_context_available(received_ctx_id):
-                    if self.get_active_audio_context_id() == received_ctx_id:
-                        await self.create_audio_context(received_ctx_id)
-                    else:
-                        continue
-                if msg.get("audio"):
-                    import base64
-                    from pipecat.frames.frames import TTSAudioRawFrame
-                    audio = base64.b64decode(msg["audio"])
-                    frame = TTSAudioRawFrame(audio, self.sample_rate, 1, context_id=received_ctx_id)
-                    await self.append_to_audio_context(received_ctx_id, frame)
-                if msg.get("alignment"):
-                    from pipecat.services.elevenlabs.tts import calculate_word_times
-                    alignment = msg["alignment"]
-                    word_times, self._partial_word, self._partial_word_start_time = (
-                        calculate_word_times(alignment, self._cumulative_time, self._partial_word, self._partial_word_start_time)
-                    )
-                    if word_times:
-                        await self.add_word_timestamps(word_times, received_ctx_id)
-                        char_start = alignment.get("charStartTimesMs", [])
-                        char_dur = alignment.get("charDurationsMs", [])
-                        if char_start and char_dur:
-                            self._cumulative_time += (char_start[-1] + char_dur[-1]) / 1000.0
-                        elif word_times:
-                            self._cumulative_time = word_times[-1][1]
+    async def _handle_server_message(self, msg: dict[str, Any]) -> None:
+        """One server message, as ElevenLabsTTSService._receive_messages reads it.
 
-        # Replace the parent's _receive_messages with our logging version
-        self._receive_messages = _logging_recv
-        await super()._receive_task_handler(on_error)
+        The body of that loop in pipecat-ai 1.16.0 (services/elevenlabs/tts.py,
+        ``_receive_messages``); keep it in step on a Pipecat upgrade. Its
+        ``isFinal`` ends the context: ElevenLabs sends it once the context is
+        closed and its last audio sent, and nothing else stops it.
+        """
+        received_ctx_id = msg.get("contextId")
+
+        if msg.get("isFinal") is True:
+            if self.audio_context_available(received_ctx_id):
+                await self.append_to_audio_context(received_ctx_id, TTSStoppedFrame(context_id=received_ctx_id))
+                await self.remove_audio_context(received_ctx_id)
+            return
+
+        if msg.get("audio"):
+            audio = base64.b64decode(msg["audio"])
+            frame = TTSAudioRawFrame(audio, self.sample_rate, 1, context_id=received_ctx_id)
+            await self.append_to_audio_context(received_ctx_id, frame)
+
+        # An interrupted context's alignment keeps arriving after its clock
+        # was dropped; handling it would start a clock nothing removes.
+        if not self.audio_context_available(received_ctx_id):
+            return
+
+        raw_alignment = _select_alignment(
+            msg,
+            normalized_key="normalizedAlignment",
+            alignment_key="alignment",
+            prefer_normalized=bool(self._pronunciation_dictionary_locators),
+        )
+        if not raw_alignment:
+            return
+        alignment = _strip_utterance_leading_spaces(
+            raw_alignment,
+            ("chars", "charStartTimesMs", "charDurationsMs"),
+            received_ctx_id not in self._alignment_started_context_ids,
+        )
+        self._alignment_started_context_ids.add(received_ctx_id)
+        word_times = self._word_times_from_alignment(received_ctx_id, alignment)
+        if word_times:
+            await self.add_word_timestamps(
+                word_times,
+                received_ctx_id,
+                includes_inter_frame_spaces=(
+                    True
+                    if _word_timestamps_include_inter_frame_spaces(assert_given(self._settings.language))
+                    else None
+                ),
+            )
 
     def _normalise_message(self, msg: dict) -> dict | None:
         """The server message in the Text to Speech socket's shape, or None to skip it.
@@ -256,13 +306,36 @@ class GuardedElevenLabsTTSService(ElevenLabsTTSService):
             logger.warning("flush on interrupt failed, falling back to close: %s", e)
             await self._close_context(context_id)
             self._pending_close_ctx = None
+        finally:
+            # As Pipecat's own interruption does: the context's word clock goes
+            # with it, so alignment still arriving for it starts nothing.
+            self._reset_alignment_state(context_id)
 
-    # -- Normal completion: close immediately (unchanged) --------------------
-    # on_audio_context_completed is inherited and still calls _close_context.
+    # -- Normal completion -----------------------------------------------------
+    # Pipecat 1.x closes the reply's context at the end of the turn
+    # (on_turn_context_completed), and its isFinal ends the audio context.
+
+    async def on_turn_context_completed(self):
+        """End the turn, closing its context only when a reply opened it.
+
+        Pipecat 1.16's ElevenLabs service closes the turn's context at the end
+        of every turn, whether or not any text opened it on the server
+        (services/elevenlabs/tts.py, on_turn_context_completed); Pipecat's own
+        base flushes only an opened one, and 0.0.105 closed only a context
+        that had audio. A reply the say-filter silenced whole opened nothing,
+        and its close counted towards the guard's threshold, so three of them
+        in 12 s recycled the socket before the next spoken reply. A context
+        opens when run_tts first sends it text and stays live until its
+        isFinal, which comes only after its close.
+        """
+        if self._turn_context_id and self._turn_context_id not in self._live_ctxs:
+            # The rest of the turn's end (Pipecat's flush and reset) needs no context.
+            self._turn_context_id = None
+        await super().on_turn_context_completed()
 
     # -- run_tts: close any deferred context first ---------------------------
 
-    async def run_tts(self, text: str, context_id: str) -> AsyncGenerator[Frame, None]:
+    async def run_tts(self, text: str, context_id: str) -> AsyncGenerator[Frame | None, None]:
         self._interrupts_since_tts = 0
 
         # Close the context that was flushed on the previous interruption.
@@ -277,37 +350,44 @@ class GuardedElevenLabsTTSService(ElevenLabsTTSService):
                     "deferred context close failed (already gone)", exc_info=True,
                 )
 
-        # Hard cap: if too many contexts are still live on the ElevenLabs side
-        # (close_context sent but isFinal not yet received), reconnect the
-        # WebSocket to clear all slots before opening a new context. This is
-        # the only way to guarantee we stay under the 5-slot server limit when
-        # turns arrive faster than ElevenLabs can free contexts (~2-3s each).
-        if len(self._live_ctxs) >= _MAX_LIVE_CONTEXTS:
-            logger.warning(
-                "context guard: %d live contexts on server, reconnecting WS before new TTS",
-                len(self._live_ctxs),
-            )
-            await self._recycle_websocket()
+        # Both guards make room for a context still to open. A reply's later
+        # sentences go on in the context its first one opened, which already
+        # holds its slot: counting it recycled the socket mid-reply, and the
+        # rest of the reply's audio could land behind its end and be lost.
+        if context_id not in self._live_ctxs:
+            # Hard cap: if too many contexts are still live on the ElevenLabs side
+            # (close_context sent but isFinal not yet received), reconnect the
+            # WebSocket to clear all slots before opening a new context. This is
+            # the only way to guarantee we stay under the 5-slot server limit when
+            # turns arrive faster than ElevenLabs can free contexts (~2-3s each).
+            if len(self._live_ctxs) >= _MAX_LIVE_CONTEXTS:
+                logger.warning(
+                    "context guard: %d live contexts on server, reconnecting WS before new TTS",
+                    len(self._live_ctxs),
+                )
+                await self._recycle_websocket()
 
-        # Safety net: reconnect if close_context calls still pile up.
-        self._prune_closes()
-        if len(self._recent_closes) >= _CONTEXT_CLOSE_THRESHOLD:
-            logger.info(
-                "context guard: %d closes in last %.0fs, reconnecting WebSocket",
-                len(self._recent_closes),
-                _CONTEXT_WINDOW_SECS,
-            )
-            await self._recycle_websocket()
+            # Safety net: reconnect if close_context calls still pile up.
+            self._prune_closes()
+            if len(self._recent_closes) >= _CONTEXT_CLOSE_THRESHOLD:
+                logger.info(
+                    "context guard: %d closes in last %.0fs, reconnecting WebSocket",
+                    len(self._recent_closes),
+                    _CONTEXT_WINDOW_SECS,
+                )
+                await self._recycle_websocket()
 
-        # Track this context as live until ElevenLabs sends isFinal.
-        self._live_ctxs.add(context_id)
-
-        async for frame in self._stream_tts(text, context_id):
+        # Live once its text is sent, until ElevenLabs sends isFinal. Marked
+        # after the send: Pipecat connects in place when the socket is gone,
+        # and a new connection clears the old one's contexts
+        # (_clear_connection_state), this one's included if already marked.
+        sent = True
+        async for frame in super().run_tts(text, context_id):
+            if isinstance(frame, ErrorFrame):
+                sent = False
             yield frame
-
-    def _stream_tts(self, text: str, context_id: str) -> AsyncGenerator[Frame, None]:
-        """Send one piece of a reply on its context; the Text to Dialogue service sends its own."""
-        return super().run_tts(text, context_id)
+        if sent:
+            self._live_ctxs.add(context_id)
 
 
 def _resolve_language(code: str) -> Language:
@@ -343,8 +423,8 @@ def build_stt_service(session: SessionDescriptor, config: AppConfig):
             vad_silence_threshold_secs=1.02,
             # Reject marginal ambient/echo frames at the STT boundary. The
             # browser volume gate cannot distinguish a nearby voice from the
-            # caller, and the context aggregator's Silero VAD runs after STT, so
-            # neither can prevent a false transcript from being emitted.
+            # caller, and nothing after the STT can prevent a false transcript
+            # from being emitted.
             vad_threshold=0.85,
             # Min contiguous speech for a segment to commit. Lowered 300 -> 200:
             # with vad_threshold raised to 0.85 fewer frames of a quick utterance
@@ -381,9 +461,9 @@ def build_stt_service(session: SessionDescriptor, config: AppConfig):
         return OpenAIRealtimeSTTService(
             api_key=_resolve_stt_api_key(session, config),
             base_url=(session.stt_base_url or config.providers.stt_base_url or "wss://api.openai.com/v1/realtime"),
-            model=stt_model,
             language=language,
             turn_detection=None,  # None = server VAD with defaults (per pipecat docs).
+            settings=OpenAIRealtimeSTTService.Settings(model=stt_model),
         )
 
     raise ValueError(f"Unsupported STT provider '{provider}'")
@@ -412,9 +492,12 @@ def build_tts_service(session: SessionDescriptor, config: AppConfig):
         return OpenAITTSService(
             api_key=_resolve_tts_api_key(session, config),
             base_url=session.tts_base_url or config.providers.tts_base_url,
-            voice=session.tts_voice_id or "alloy",
-            model=session.tts_model,
-            instructions=session.tts_instructions,
+            settings=OpenAITTSService.Settings(
+                model=session.tts_model,
+                voice=session.tts_voice_id or "alloy",
+                instructions=session.tts_instructions,
+            ),
+            max_consecutive_zero_audio_contexts=_ZERO_AUDIO_CONTEXTS_NEVER_WRITE_OFF,
         )
 
     raise ValueError(f"Unsupported TTS provider '{provider}'")
@@ -454,13 +537,109 @@ def realtime_instructions(session: SessionDescriptor, language_label: str) -> st
         "Do not read out punctuation, markdown, or formatting."
     )
     agent = (session.realtime_instructions or "").strip()
-    if not agent:
-        return f"You are a fast, friendly voice assistant. {speech}"
-    return f"{agent}\n\n## How to speak\n\n{speech}"
+    text = f"{agent}\n\n## How to speak\n\n{speech}" if agent else f"You are a fast, friendly voice assistant. {speech}"
+    if session.realtime_tools:
+        # Pipecat composes this into the instructions of a service with a tool
+        # that outlives an interruption (cancel_on_interruption=False, as every
+        # Fast voice tool is), but sends it only with a later session update,
+        # which a Fast voice call never sends (FastVoiceRealtimeLLMService): so
+        # the session starts with it and its instructions never change.
+        text = f"{text}\n\n{ASYNC_TOOL_INSTRUCTIONS}"
+    return text
 
 
-def build_realtime_service(session: SessionDescriptor, config: AppConfig) -> OpenAIRealtimeLLMService:
+class FastVoiceRealtimeLLMService(OpenAIRealtimeLLMService):
+    """OpenAI Realtime for a Fast voice call: its session set once, and its tool results answered.
+
+    **One session update per connection.** The call's pipeline runs no
+    context aggregator, so the service holds no context until a tool's result
+    asks for a reply (fast_voice_tools.ToolReplyTrigger). Pipecat treats that
+    first context as the start of the conversation and sends the whole
+    session again (`_create_response`, `_send_session_update`), voice
+    included, after the model has spoken; OpenAI refuses a voice change after
+    the first audio, and Pipecat ends the call on any error it does not list.
+    Nothing in a Fast voice call changes its session, so the update sent for
+    `session.created` is the only one, and a new connection sends its own.
+
+    **Results a response took in.** Pipecat clears its "results awaiting a
+    response" flag at every `response.created`, including one the server
+    created before a result reached the conversation, so a result can go
+    unanswered. This keeps the answer exactly: the server echoes each tool
+    output it adds (`conversation.item.added`), and a response created after
+    that echo has taken it in. ToolReplyTrigger's watchdog reads it.
+    """
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self._session_sent = False
+        # Tool outputs sent and not yet in the conversation, then in it and not
+        # yet taken in by a response.
+        self._results_sent: set[str] = set()
+        self._results_landed: set[str] = set()
+
+    async def _handle_evt_session_created(self, evt):
+        # A new connection: a new session and a new conversation.
+        self._session_sent = False
+        self._results_sent.clear()
+        self._results_landed.clear()
+        await super()._handle_evt_session_created(evt)
+
+    async def _send_session_update(self):
+        if self._session_sent:
+            logger.debug("fast voice: session already set on this connection; not sending it again")
+            return
+        self._session_sent = True
+        await super()._send_session_update()
+
+    async def _handle_function_call_result(self, frame: FunctionCallResultFrame):
+        is_final = frame.properties.is_final if frame.properties else True
+        as_output = is_final and frame.tool_call_id in self._open_function_calls
+        if as_output:
+            self._results_sent.add(frame.tool_call_id)
+        try:
+            await super()._handle_function_call_result(frame)
+        except BaseException:
+            self._results_sent.discard(frame.tool_call_id)
+            raise
+
+    async def _handle_evt_conversation_item_added(self, evt):
+        item = evt.item
+        if getattr(item, "type", None) == "function_call_output" and item.call_id in self._results_sent:
+            self._results_sent.discard(item.call_id)
+            self._results_landed.add(item.call_id)
+        await super()._handle_evt_conversation_item_added(evt)
+
+    async def _handle_evt_response_created(self, evt):
+        await super()._handle_evt_response_created(evt)
+        # Server events come in order: every output echoed so far is in this response.
+        self._results_landed.clear()
+
+    @property
+    def results_unanswered(self) -> bool:
+        """Whether a tool output has gone to the model with no response created after it landed."""
+        return bool(self._results_sent or self._results_landed)
+
+    @property
+    def responding(self) -> bool:
+        return self._response_active
+
+    async def answer_results(self) -> bool:
+        """Ask for a response now, for tool outputs no response has taken in. True when one was asked for."""
+        if not self.results_unanswered or self._response_active:
+            return False
+        if not self._api_session_ready or self._context is None:
+            return False
+        await self._create_response()
+        return True
+
+
+def build_realtime_service(
+    session: SessionDescriptor, config: AppConfig, *, tools: ToolsSchema | None = None
+) -> FastVoiceRealtimeLLMService:
     """Single unified audio-in/audio-out OpenAI Realtime API path.
+
+    ``tools`` are the call's tools (fast_voice_tools.py), in Pipecat's
+    provider-neutral form; OpenAI Realtime takes them with the session.
 
     This is the ChatGPT-voice backend — one WebSocket, one model, no separate
     STT/LLM/TTS hops. Round-trip latency ~250ms (vs ~2-7s for the chained
@@ -499,9 +678,9 @@ def build_realtime_service(session: SessionDescriptor, config: AppConfig) -> Ope
 
     # Pin the input transcription language so the Realtime model doesn't
     # auto-detect Dutch / German / etc. on quiet first frames. speech_models
-    # chooses the model: the session's live transcription model, which the
-    # pinned Pipecat reads the reply for only through
-    # pipecat_transcription_patch.
+    # chooses the model: the session's live transcription model. OpenAI's
+    # session reply for gpt-transcribe carries `languages`, which Pipecat reads
+    # since 1.16.0 (pipecat-ai/pipecat#5547; #12).
     transcription = realtime_events.InputAudioTranscription(
         model=openai_realtime_input_transcription_model(session.stt_model),
         language=language,
@@ -520,9 +699,10 @@ def build_realtime_service(session: SessionDescriptor, config: AppConfig) -> Ope
     session_properties = realtime_events.SessionProperties(
         instructions=voice_instructions,
         audio=audio_config,
+        **({"tools": tools} if tools else {}),
     )
 
-    return OpenAIRealtimeLLMService(
+    return FastVoiceRealtimeLLMService(
         api_key=api_key,
         settings=OpenAIRealtimeLLMSettings(
             model=model,
