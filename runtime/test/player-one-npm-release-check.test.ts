@@ -160,5 +160,4 @@ describe("collectReleasePackageMetadataErrors", () => {
       'package.json bin["1p"] must be "1p.mjs"; found "dist/entry.js".',
     );
   });
-
 });
