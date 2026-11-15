@@ -88,7 +88,7 @@ Call:
 
 ## Where it runs
 
-`oc_sessions_spawn` starts the harness on this machine. Before you start one, load `machines` for the choice of machine and the seat: take a shared seat on `machine:local` with `lock` for the harness and release it when the harness is done, since a harness has no `lock` tool of its own.
+`oc_sessions_spawn` starts the harness on this machine. Before you start one, load `machines` for the choice of machine and the seat: take a shared seat on `machine:local` with `lock` for the harness and release it when the harness is done, since the seat is taken before the harness starts.
 
 A harness on a server in `machines` is not spawned here: it is a process you start there with the command `machines seat_key` gives, pointed at this installation's LLM endpoint with a key made for your seat, and no sign-in on the server (`machines-ssh`; the harness's own steps are under "On another machine" in `claude-code-setup` and `codex-setup`). It needs the operator's switch **Let agents make seat keys** on **Admin > API keys**. When it is off, `seat_key` says so: tell the operator you need a key for your seat on that machine and ask them to turn the switch on, and do not look for another key.
 

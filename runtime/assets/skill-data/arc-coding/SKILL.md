@@ -17,7 +17,7 @@ You don't code here, and your coders don't need telling how: one of Player One's
 ## Two kinds of coder
 
 - **A coding worker** is one of Player One's own agents on the coding profile: a few file and shell tools and almost no prompt, so it is cheap to start and spends its context on the code. It is a worker like any other here: its task is pinned, it journals, it shows in the tree, you can message it while it works, and a stop or a halt reaches it.
-- **A harness** (Claude Code, Codex and the others `acp-router` lists) is a separate coding program on its own provider's models, built for long work across many files. It is trusted rather than managed: its permission prompts are approved for it, it keeps no journal or status line, and you judge it by the result it sends back. Inside its part it may run agents of its own. Like any worker it is told who else is on what, and its siblings message it by its label and get its answer back; the only message it can start goes to you (`manager_respond`), so you pass on what it needs from them.
+- **A harness** (Claude Code, Codex and the others `acp-router` lists) is a separate coding program on its own provider's models, built for long work across many files. It is trusted rather than managed: its permission prompts are approved for it, it keeps no status line, and you judge it by the result it sends back. Inside its part it may run agents of its own. Like any worker it is told who else is on what, journals its task and takes its locks itself (`journal` and `lock` on the Player One MCP), and its siblings message it by its label and get its answer back; the only message it can start goes to you (`manager_respond`), so you pass on what it needs from them.
 
 **Which to choose.** A piece you can describe and check in one sitting goes to a coding worker: a fix, a function to a spec, a change in a few files, a check, putting branches together. A large or open-ended piece, such as a feature across subsystems or a risky refactor, goes to a harness, when `coding-setup.md` says one is ready. `coding-router` has a user make this choice; in an arc it is yours. *Why: a harness holds a big codebase better, and a coding worker is the one you can watch and steer.*
 
@@ -52,7 +52,7 @@ The task and its brief are the ones `arc-hand-down` describes. For code the brie
 - **Repository and worktree:** the repository, the worktree's absolute path, its branch, and what the branch started from.
 - **Its rules:** where the repository's `AGENTS.md` and `CLAUDE.md` are. A coding worker's role tells it to read both. A harness loads by itself only the one its maker chose (Claude Code `CLAUDE.md`, Codex `AGENTS.md`), so name the other for it.
 - **How the work is checked:** the commands that must pass, taken from the repository's own rules, and that a session other than the author will check it.
-- **Which lock, when:** the shared things this work touches that `coding-setup.md` says take a lock, such as the test runner or a deploy target, named as `arc-hand-down` says. A harness has no lock tool, so you hold its lock for it, from its start to its result. *Why: two coders' test runs on one runner each fail for the other's reasons.*
+- **Which lock, when:** the shared things this work touches that `coding-setup.md` says take a lock, such as the test runner or a deploy target, named as `arc-hand-down` says. A harness takes and releases its own with `lock`, but cannot queue: nothing wakes it, so it claims again later when a lock is busy. *Why: two coders' test runs on one runner each fail for the other's reasons.*
 - **What it may do.** Inside its own worktree the brief is the confirmation, for deleting and resetting too. Say whether it pushes, as `coding-setup.md` allows; unless it does, the work stays as commits on its branch. Anything outside its worktree comes to you first. *Why: nobody is watching a coder, so one that waits to be asked waits for good, and one that reaches outside its lane breaks someone else's work.*
 
 ## Starting, and what comes back
@@ -73,7 +73,7 @@ It is your worker, in your division, in a chat under yours that the operator can
 - **When the work is not good enough, prompt it again in the same session:** `teammate({ action: "send", label, message })`. A message that reaches it mid-turn cuts that turn and is sent at once, so send one while it works only to change its course. A new session is for a new piece. *Why: it still holds everything it read.*
 - **It takes your sends as its manager's.** Its first prompt names you as its manager, and each send from you reaches it tagged "From your manager", so it acts on them as on its directive; a message from any other session reaches it as a teammate's. *Why: a harness trusts its manager as you trust it, and judges anyone else's words for itself.*
 - **Stop it at once** with `oc_subagents({ action: "kill", target: "<its label>" })`: its running turn ends, it keeps its session, and your next message resumes it. A halt above it does the same (`arc-stopping`).
-- **You journal for it:** its start, and its result with the files it changed. *Why: a harness writes no journal, and the journal read by file is how anyone learns who worked on what.*
+- **It journals for itself,** as itself in your division: its start, real progress, and its end with the files it changed, as the Player One MCP tells it to. *Why: the journal read by file is how anyone learns who worked on what, so an entry belongs to the session that did the work.*
 
 ## Putting it together, and checking
 
@@ -99,7 +99,7 @@ The operator's word to every session that writes code in this arc.
 - No secret's value in a file, a commit or a message.
 - Commit as you go, on your branch, with your task's id in each message, so that git says who changed what.
 - Check your work the way your brief says before you report.
-- A shared thing your brief names a lock for, you take with `lock` before you use it, with a reason and the shortest expiry that covers the step, and release the moment the step is done. If it is held, wait for it with `wait`: you are woken when it is yours.
+- A shared thing your brief names a lock for, you take with `lock` before you use it, with a reason and the shortest expiry that covers the step, and release the moment the step is done. If it is held, wait for it with `wait`: you are woken when it is yours. A harness cannot be woken, so it claims again later.
 - Report when you are done or blocked, in a few lines: the branch and its commits, what you ran and what it showed, what is unfinished or in doubt. One of Player One's own agents sends this to its manager with `teammate_send` (or `teammate`, if it holds that instead), loading it with tools_load first when it is not among its tools. A harness ends its turn with it, since its last message is what its manager receives, and asks its manager anything on the way with `manager_respond`.
 ```
 
@@ -121,4 +121,4 @@ A coder's result arrives
 - [ ] Checked by a session that did not write it, as much as its impact needs
 - [ ] Branches put together by a worker, and the checks run again afterwards
 - [ ] Each worktree removed once its branch is put together or dropped, so that the ones left are the live ones
-- [ ] A harness's start and result journaled by you, with the files it changed
+- [ ] Its end is in the journal, with the files it changed

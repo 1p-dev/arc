@@ -30,7 +30,7 @@ Ask the operator once, in a short card (`one-tap` recipe): run it on this machin
 A seat says "I am working here" and is a claim in `lock`: `kind: "shared"` on the resource `machine:<name>`, with `task` and a `reason` in a few words. There is no fixed number of seats, so a claim never shuts anyone out: you judge the room.
 
 - **Take it before you start and give it back when the work ends** (`lock` release). Use the shortest `ttl_minutes` that covers the job. *Why: a seat you forget frees itself at its expiry, and until then it tells everyone the machine is busier than it is.*
-- **The starter holds the seat for a harness,** since a harness has no `lock` tool: you take it, you start the harness, you release it when the harness is done.
+- **The starter holds the seat for a harness,** since the seat comes before the harness: you take it, you start the harness, you release it when the harness is done.
 - A machine with something that must run alone says so in its notes. Claim it `exclusive` for that, or `wait` to be woken when it is free.
 
 ## Measure on arrival, write it back
