@@ -4,8 +4,10 @@
  * Every page is a lazy chunk of its own (App.tsx), and the current URL's chunks start while the entry evaluates
  * (route-preload.ts). This is the next page. Reaching an in-app link with the pointer, the keyboard or a finger starts
  * that page's chunks, so the click usually finds them in hand. And once the page has loaded and gone quiet, the chat
- * and Admin's overview are fetched as well, the two places people most often go next. A connection that asks to save
- * data, or one on 2G, gets only the first. A Sidekick window gets neither: it keeps every destination but its own out of
+ * and Admin's overview are fetched as well, the two places people most often go next. That second fetch is for a
+ * desktop-class device: a coarse pointer or a phone-width viewport skips it, as does a connection that asks to save
+ * data or one on 2G, because /admin alone is about 650 KB and a phone is where that cost lands. Those get only the
+ * first, which waits on a person's intent. A Sidekick window gets neither: it keeps every destination but its own out of
  * its web view (presentation.ts), so it has no next page.
  *
  * A prefetch is the page's own `preload` (lazyWithRetry.ts): the same import its render makes later, so nothing is
@@ -13,6 +15,7 @@
  */
 import type { ComponentType, ReactNode } from "react";
 import { createRoutesFromChildren, type RouteObject } from "react-router-dom";
+import { NARROW_VIEWPORT_BREAKPOINT } from "@/hooks/use-viewport";
 import type { PreloadableLazyComponent } from "@/lib/lazyWithRetry";
 import { isSidekickPresentation, parsePresentation } from "@/lib/presentation";
 import { lazyPagesFor } from "@/lib/route-preload";
@@ -28,6 +31,17 @@ type NetworkInformationLike = { saveData?: boolean; effectiveType?: string };
 export function connectionSavesData(nav: Navigator): boolean {
   const connection = (nav as Navigator & { connection?: NetworkInformationLike }).connection;
   return Boolean(connection?.saveData) || /(^|-)2g$/.test(connection?.effectiveType ?? "");
+}
+
+/** Whether this is a phone-class device: a coarse primary pointer (a finger), or a viewport narrower than the app's mobile breakpoint. */
+export function isPhoneClassDevice(win: Window): boolean {
+  let coarse = false;
+  try {
+    coarse = win.matchMedia("(pointer: coarse)").matches;
+  } catch {
+    // No matchMedia: fall back to the width alone.
+  }
+  return coarse || win.innerWidth < NARROW_VIEWPORT_BREAKPOINT;
 }
 
 /** The same-origin path an event's link leads to, or null when the event is not on a link this tab would follow. */
@@ -94,7 +108,8 @@ export function startRoutePrefetch(routes: ReactNode, win: Window = window): () 
       else prefetchLikelyNext();
     }, IDLE_PREFETCH_AFTER_LOAD_MS);
   };
-  const idle = !connectionSavesData(win.navigator);
+  // Read once, when the app starts: the idle fetch is a one-off, and a window resized later does not start it.
+  const idle = !connectionSavesData(win.navigator) && !isPhoneClassDevice(win);
   if (idle && win.document.readyState === "complete") afterLoad();
   else if (idle) win.addEventListener("load", afterLoad, { once: true });
 

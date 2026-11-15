@@ -3,7 +3,7 @@ import path from "node:path";
 import { Outlet, Route } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
-import { connectionSavesData, IDLE_PREFETCH_AFTER_LOAD_MS, inAppLinkPath, startRoutePrefetch } from "@/lib/route-prefetch";
+import { connectionSavesData, IDLE_PREFETCH_AFTER_LOAD_MS, inAppLinkPath, isPhoneClassDevice, startRoutePrefetch } from "@/lib/route-prefetch";
 
 /**
  * The page a link leads to starts loading when the link is reached, and once a page has loaded and gone quiet the
@@ -48,6 +48,14 @@ function link(href: string, attrs: Record<string, string> = {}): HTMLAnchorEleme
 const reach = (element: Element) => element.dispatchEvent(new Event("pointerover", { bubbles: true }));
 
 let stop: () => void = () => undefined;
+const realMatchMedia = window.matchMedia;
+const realInnerWidth = window.innerWidth;
+
+/** A device as the idle fetch sees it: whether its primary pointer is coarse, and how wide its viewport is. */
+function device({ coarse, width }: { coarse: boolean; width: number }) {
+  window.matchMedia = ((query: string) => ({ ...realMatchMedia(query), matches: coarse && query === "(pointer: coarse)" })) as typeof window.matchMedia;
+  Object.defineProperty(window, "innerWidth", { value: width, configurable: true, writable: true });
+}
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -58,6 +66,8 @@ afterEach(() => {
   stop();
   document.body.replaceChildren();
   vi.useRealTimers();
+  window.matchMedia = realMatchMedia;
+  Object.defineProperty(window, "innerWidth", { value: realInnerWidth, configurable: true, writable: true });
   delete (navigator as Navigator & { connection?: unknown }).connection;
 });
 
@@ -116,6 +126,34 @@ describe("the route prefetch", () => {
     expect(t.chat.factory).toHaveBeenCalledTimes(1);
     expect(connectionSavesData({ connection: { effectiveType: "slow-2g" } } as unknown as Navigator)).toBe(true);
     expect(connectionSavesData({ connection: { effectiveType: "4g" } } as unknown as Navigator)).toBe(false);
+  });
+
+  it.each([
+    ["a phone, with a coarse pointer", { coarse: true, width: 1024 }],
+    ["a narrow window with a mouse", { coarse: false, width: 500 }],
+    ["a phone, narrow and coarse", { coarse: true, width: 390 }],
+  ])("skips the idle fetch on %s, and keeps the link prefetch", (_name, facts) => {
+    device(facts);
+    expect(isPhoneClassDevice(window)).toBe(true);
+    const t = table();
+    stop = startRoutePrefetch(t.routes);
+    vi.advanceTimersByTime(IDLE_PREFETCH_AFTER_LOAD_MS * 10);
+    expect(t.chat.factory).not.toHaveBeenCalled();
+    expect(t.admin.factory).not.toHaveBeenCalled();
+    reach(link("/admin"));
+    expect(t.admin.factory).toHaveBeenCalledTimes(1);
+  });
+
+  it("fetches the idle pages on a desktop, and on a tablet with a fine pointer", () => {
+    device({ coarse: false, width: 1280 });
+    expect(isPhoneClassDevice(window)).toBe(false);
+    device({ coarse: false, width: 768 });
+    expect(isPhoneClassDevice(window)).toBe(false);
+    const t = table();
+    stop = startRoutePrefetch(t.routes);
+    vi.advanceTimersByTime(IDLE_PREFETCH_AFTER_LOAD_MS);
+    expect(t.chat.factory).toHaveBeenCalledTimes(1);
+    expect(t.admin.factory).toHaveBeenCalledTimes(1);
   });
 
   it("fetches nothing in a Sidekick window, which keeps every other destination out", () => {
