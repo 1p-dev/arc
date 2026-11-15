@@ -760,7 +760,8 @@ function buildChat(rows: SourceHit[]): Built {
     .filter(
       (row) =>
         (row.type === "session_message" || row.type === "compaction_report") &&
-        hasHighlight(row.rank?.matchedText) &&
+        // A summary meaning search found carries no highlight: it matched by meaning, not by its words.
+        (hasHighlight(row.rank?.matchedText) || (row.matchedBy === "meaning" && row.type === "compaction_report")) &&
         !isSystemEntry(row),
     )
     .map((row) => ({
@@ -768,11 +769,17 @@ function buildChat(rows: SourceHit[]): Built {
       text: cleanCandidateText(row.rank?.matchedText),
       entryId: row.session?.entryId,
       date: formatCandidateDate(row.rank?.createdAt, row.session?.entryTs),
+      byMeaning: row.matchedBy === "meaning",
     }))
     .filter((message) => message.text)
     .slice(0, 2);
-  if (messages.length === 0) {
+  // A chat whose title alone meaning search found: the title is what matched, said as such.
+  const titleByMeaning = rows.some((row) => row.type === "session" && row.matchedBy === "meaning");
+  if (messages.length === 0 && !titleByMeaning) {
     return { unjudgeable: { kind: "chat", id: toChatReference(sessionKey), source: sourceOf(first) } };
+  }
+  if (messages.length === 0) {
+    return { candidate: chatTitleByMeaning(first, sessionKey, title, rows) };
   }
   const date = messages[0].date || formatCandidateDate(first.rank?.updatedAt ?? first.rank?.createdAt);
   const head = `"${title}"${date ? ` (${date})` : ""}`;
@@ -796,7 +803,10 @@ function buildChat(rows: SourceHit[]): Built {
   const untrusted = titleUntrusted || messages.some((message) => message.speaker.untrusted);
   const label = candidateLabel(labelHead ? `${labelHead}: "${messages[0].text}"` : `"${messages[0].text}"`);
   const text = `${head}: ${messages
-    .map((message) => `${message.speaker.label}: ${clip(message.text, CANDIDATE_TEXT_LIMITS.chatMessage, "message")}`)
+    .map(
+      (message) =>
+        `${message.speaker.label}${message.byMeaning ? " (summary, matched by meaning)" : ""}: ${clip(message.text, CANDIDATE_TEXT_LIMITS.chatMessage, "message")}`,
+    )
     .join(" / ")}`;
   const from = chatFenceSender({
     ...chat,
@@ -819,6 +829,34 @@ function buildChat(rows: SourceHit[]): Built {
         ? { untrusted: true, bareLabel: `[${chatTag} · ${lead.kind === "agent" ? "the agent" : lead.label}] ${label}` }
         : {}),
     },
+  };
+}
+
+/**
+ * A chat only its title tied to the question, by meaning. The title is the
+ * chat's own words, so it is fenced exactly when a keyword hit on it would be.
+ */
+function chatTitleByMeaning(first: SourceHit, sessionKey: string, title: string, rows: SourceHit[]): Candidate {
+  const chat = first.session!.speaker;
+  const date = formatCandidateDate(first.rank?.updatedAt ?? first.rank?.createdAt);
+  const chatTag = `agent ${chat.agentId}${chat.publicChat ? ` · public chat${chat.publicChatUnverified ? " (unverified)" : ""}` : ""}`;
+  const untrusted = chatRowSpeaker({ sessionKey, docType: "session", publicChat: chat.publicChat }).untrusted;
+  const head = `"${title}"${date ? ` (${date})` : ""}`;
+  const from = chatFenceSender({ ...chat, label: "the chat's title" });
+  const fence = (value: string) => (untrusted ? fenceChatTextInline(value, from) : value);
+  return {
+    kind: "chat",
+    id: toChatReference(sessionKey),
+    label: `[${chatTag} · title] ${fence(candidateLabel(head))}`,
+    text: `[${chatTag}] ${fence(`${head}: the chat's title, matched by meaning`)}`,
+    source: sourceOf(first),
+    sources: [...new Set(rows.flatMap(sourcesOf))],
+    budgetSource: sourceOf(first),
+    // The bucket of the source that found it, as every candidate carries: without it the row waits for leftovers.
+    ...(first.bucket ? { bucket: first.bucket } : {}),
+    names: namesOf(title),
+    contentKey: title.toLowerCase(),
+    ...(untrusted ? { untrusted: true, bareLabel: `[${chatTag} · title] ${candidateLabel(head)}` } : {}),
   };
 }
 

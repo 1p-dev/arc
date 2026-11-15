@@ -1,0 +1,70 @@
+import type { KindEmbedderResult } from "../../embeddings/kind-embedder.js";
+import { embeddingModelKey } from "../../embeddings/model-key.js";
+import { TimeoutError, withTimeout } from "../../infra/timeout.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import type { ChatMeaningDeps } from "./deps.js";
+
+/**
+ * The query's vector for meaning search over chats: the natural-language
+ * `query` of a `context_search` call, embedded on the bound model inside a
+ * short deadline. A call with keywords only never gets here, and anything that
+ * stops the embedding (the switch off, the bound model unable to serve, the
+ * deadline) leaves the search to keywords alone, as the strand always was.
+ */
+
+const log = createSubsystemLogger("chat-meaning");
+
+/** The deadline for one query's embedding: a fraction of the chat strand's own. */
+export const QUERY_EMBED_DEADLINE_MS = 1_500;
+
+/** How long an opened embedder is reused between searches: opening reads the provider's connection. */
+const OPENED_REUSE_MS = 30_000;
+
+export type ChatMeaningQuery =
+  | { ok: true; model: string; values: number[] }
+  | { ok: false; why: "off" | "cannot-serve" | "timeout" | "failed" };
+
+let opened: { key: string; changedAt?: string; at: number; result: KindEmbedderResult } | null = null;
+
+export async function chatMeaningQueryVector(
+  query: string,
+  deps: ChatMeaningDeps,
+  deadlineMs: number = QUERY_EMBED_DEADLINE_MS,
+): Promise<ChatMeaningQuery> {
+  const state = deps.store.read();
+  if (!state.on || !state.binding || !query.trim()) {
+    return { ok: false, why: "off" };
+  }
+  const key = embeddingModelKey(state.binding);
+  const now = deps.now().getTime();
+  try {
+    return await withTimeout(
+      async () => {
+        if (
+          !opened ||
+          opened.key !== key ||
+          opened.changedAt !== state.changedAt ||
+          now - opened.at > OPENED_REUSE_MS
+        ) {
+          opened = { key, changedAt: state.changedAt, at: now, result: await deps.open(state.binding) };
+        }
+        const result = opened.result;
+        if (!result.ok) {
+          return { ok: false, why: "cannot-serve" } as const;
+        }
+        const values = await deps.embedQuery(result.embedder, query);
+        return { ok: true, model: result.embedder.modelKey, values } as const;
+      },
+      { timeoutMs: deadlineMs, label: "chat meaning query" },
+    );
+  } catch (error) {
+    const why = TimeoutError.is(error) ? "timeout" : "failed";
+    log.info(`evt=chat_meaning_query_skipped reason=${why} queryLen=${query.length}`);
+    return { ok: false, why };
+  }
+}
+
+/** For tests: forget the opened embedder. */
+export function resetChatMeaningQueryCacheForTests(): void {
+  opened = null;
+}

@@ -1079,6 +1079,44 @@ describe("chats", () => {
   });
 });
 
+describe("chats only meaning found", () => {
+  const LISBON = "agent:main:aa:0d6f2a11-3b4c-4d5e-8f90-112233445566";
+
+  it("a summary is judged, says it matched by meaning, and waits in the full-text bucket", () => {
+    const summary = {
+      ...fts(
+        "compaction_report",
+        { session_key: CHAT, entry_id: "cmp-2", _formatted: { body: "We booked flights to Lisbon." } },
+        "chat:x (compaction_report)",
+        "We booked flights to Lisbon.",
+        { sessionKey: CHAT, entryId: "cmp-2" },
+      ),
+      matchedBy: "meaning" as const,
+      bucket: "full text" as const,
+    };
+    const built = one(summary);
+    expect(built.text).toContain("(summary, matched by meaning)");
+    expect(built.bucket).toBe("full text");
+  });
+
+  it("a chat only its title tied to the question is judged on its title, in the full-text bucket", () => {
+    const titleRow = (matchedBy?: "meaning") => ({
+      ...fts("session", { session_key: LISBON, title: "Lisbon" }, "chat:y", "Lisbon", {
+        sessionKey: LISBON,
+        sessionTitle: "Lisbon",
+      }),
+      ...(matchedBy ? { matchedBy } : {}),
+      bucket: "full text" as const,
+    });
+    const built = one(titleRow("meaning"));
+    expect(built.text).toContain("the chat's title, matched by meaning");
+    // Without its bucket the row waits for whatever places the other buckets leave.
+    expect(built.bucket).toBe("full text");
+    // A title row the words found, with no message, stays unjudgeable as before.
+    expect(dropped(titleRow()).kind).toBe("chat");
+  });
+});
+
 /** The bucket each source declares (`sources/kinds/`). */
 function bucketOf(source: string): SourceBucket | undefined {
   if (source.startsWith("fold:")) {

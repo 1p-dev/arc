@@ -1,6 +1,7 @@
 /**
  * The instance's own full-text index: chats, jobs, tasks, workspace files,
- * agents and skills, by keyword. Its chat rows have already passed the
+ * agents and skills, by keyword, and chats by meaning when the operator has
+ * switched that on. Its chat rows, by either, have already passed the
  * per-chat rule (`chat-hit-access.ts`) when they leave it.
  */
 
@@ -50,6 +51,9 @@ export const instanceIndexKind: SourceKind = {
             { agentId, workspaceDir, projectId },
             // Whose chats it may read: public chats only fenced, and only on request.
             { requesterAgentId: agentId, publicChats: caller.publicChats },
+            // The angle's question in words: with "Search chats by meaning" on, chats are found by meaning as well
+            // (search/chat-meaning/). A keywords-only angle stays keyword-only.
+            query.query,
           ),
       },
     ];

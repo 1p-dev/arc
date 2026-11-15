@@ -161,7 +161,9 @@ export function appendSessionResultGroups(
             ...(detail && !sharedLineage && session.lineage ? [`lineage=${session.lineage}`] : []),
           ].join(" ")
         : "no entry marker (session-level result)";
-      lines.push(`    - ${score ? `${score} | ` : ""}${speaker.label} | ${marker}`);
+      // A row only meaning search found says so: its words may not appear in it at all.
+      const byMeaning = match.matchedBy === "meaning" ? " | matched by meaning" : "";
+      lines.push(`    - ${score ? `${score} | ` : ""}${speaker.label} | ${marker}${byMeaning}`);
       pushIndented(
         lines,
         speaker.untrusted ? fenceChatText(match.snippet, chatFenceSender(speaker)) : match.snippet,

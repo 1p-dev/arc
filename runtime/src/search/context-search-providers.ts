@@ -35,6 +35,9 @@ import { toChatReference } from "../sessions/chat-reference.js";
 import { type ChatRowSpeaker } from "../sessions/chat-row-speaker.js";
 import { getAgentWorkspaceIdSync, workspaceGet, workspaceGetDefault } from "../workspaces/manager.js";
 import { admitChatHits, readableSessionKeys, type ChatHitReader } from "./chat-hit-access.js";
+import { productionChatMeaningDeps } from "./chat-meaning/deps.js";
+import { mergeKeywordAndMeaningHits } from "./chat-meaning/merge.js";
+import { chatMeaningQueryVector } from "./chat-meaning/query.js";
 import { indexedWorkspaceHeader } from "./context-search-candidates.js";
 import { allocateGroupedSessionResults } from "./context-search-rank.js";
 import {
@@ -82,6 +85,9 @@ export async function searchFts5(
   /** Who reads the chat rows: a public sandboxed agent's chats are left out
    *  unless this reader may see them (`chat-hit-access.ts`, audit item A3). */
   chatReader: ChatHitReader,
+  /** The call's natural-language question: with "Search chats by meaning" on,
+   *  chats are found by meaning as well as by words (`search/chat-meaning/`). */
+  meaningQuery?: string,
 ): Promise<UnifiedResult[]> {
   // Build filters
   const filterParts: string[] = [];
@@ -97,6 +103,10 @@ export async function searchFts5(
   }
 
   const filter = filterParts.length > 0 ? filterParts.join(" AND ") : undefined;
+
+  // Meaning search, when the operator switched it on and the call asked a question in words: the question's vector
+  // goes with the keyword search, so the indexer finds the nearest chat titles and summaries inside the same filter.
+  const meaning = meaningQuery ? await chatMeaningQueryVector(meaningQuery, productionChatMeaningDeps) : undefined;
 
   const result: SearchQueryResult = await querySearchIndex(
     {
@@ -118,11 +128,16 @@ export async function searchFts5(
             },
           }
         : {}),
+      ...(meaning?.ok
+        ? { vector: { model: meaning.model, values: meaning.values, limit: Math.min(limit * 2, 50) } }
+        : {}),
     },
     gateOpts,
   );
 
-  const projectHits = projectScope ? filterSearchHitsForProject(result.hits, projectScope) : result.hits;
+  // Both lists made one, then every filter below runs on the meaning hits exactly as on the keyword hits.
+  const { hits: foundHits, byMeaning } = mergeKeywordAndMeaningHits(result.hits, result.vectorHits ?? []);
+  const projectHits = projectScope ? filterSearchHitsForProject(foundHits, projectScope) : foundHits;
   const unshadowedHits = filterProjectSkillShadows(projectHits, projectSkillNames);
   const { hits: loadableHits, facts: skillFacts } = await filterLoadableSkillHits(unshadowedHits, skillCaller);
   // Without a project there is no membership to narrow, so this is the only
@@ -148,6 +163,7 @@ export async function searchFts5(
         snippet,
         ...(session ? { session } : {}),
         rank: withSkillFacts(buildFts5RankFacts(hit, docType), skillFacts),
+        ...(typeof hit.id === "string" && byMeaning.has(hit.id) ? { matchedBy: "meaning" } : {}),
       } as UnifiedResult;
     })
     .filter((r): r is UnifiedResult => r !== null);
