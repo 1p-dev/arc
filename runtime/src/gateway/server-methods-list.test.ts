@@ -414,6 +414,7 @@ const ADVERTISED = [
   "providers.setAccountPlace",
   "providers.setEnabled",
   "providers.test",
+  "providers.testAccount",
   "providers.usedFor",
   "push.test",
   "queue.pause",

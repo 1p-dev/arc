@@ -412,6 +412,10 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // A real tool-free model request. Like ordinary dispatch it can update the
     // selected account's success/failure state, so it is not a pure READ.
     "providers.probe",
+    // Test on the Accounts page: the provider's own test of one account, which
+    // can be a billed request (a one-line chat, a 1-result search), so it
+    // gates like providers.probe.
+    "providers.testAccount",
     // One real decision-model request (the Test button on Decision Models).
     // The judge writes no account state, but the call is billed, so it gates
     // like providers.probe and not as a READ.

@@ -165,13 +165,29 @@ Load handles them in one way for all of them: legacy rules in `legacy.rules.ts` 
 
 ## Verify an account and read its state
 
-1. Press **Test** on the card. The page lists models, picks that provider's cheapest row that can carry a chat (graded `agentic: native`, so never a specialist coding, image or voice model while the provider has a chat row), and calls `providers.probe` with the profile id.
-2. Read the result. The probe is a real dispatch, prompt "Reply with OK. Do not use tools." with a 16-token output floor, and it reports `ok`, `auth`, `rate_limit`, `billing`, `timeout`, `format` or `unknown` with a latency.
-3. Trust it about that one account. The probe is pinned to the exact profile, so a healthy sibling cannot green-light a broken one, and on an expired sign-in it forces one real refresh attempt first, so a dead credential reaches its verdict in one press.
+1. Press **Test** on the card. The page calls `providers.testAccount` with the provider and the account (its profile id, or a memory account's id), and the provider decides how its account is tested (operator, 2026-11-15: each provider offers its own test). The contract is in `runtime/src/agents/providers/account-test/contract.ts`, and the runner tries, in order:
+   - **A chat**, when the provider has a chat model: its cheapest row that can carry a chat (`selectProviderTestModel`, graded `agentic: native`), sent "Reply with OK. Do not use tools." with a 16-token output floor, through the same path as `providers.probe`. It proves the key, the plan and the billing, which a free key check cannot.
+   - **The provider's own test**: `testAccount` on the web search, speech, media understanding or image generation provider that speaks to it (exported to plugins through `player-one/plugin-sdk/account-test`), or, for a provider with no plugin, `CORE_ACCOUNT_TESTS` in `account-test/core-tests.ts`. A free key check where the API has one, else the cheapest real call of its kind. It runs on exactly that account's key and endpoint (`resolveAccountConnection` in the provider access seam), so a parked or cooling account is still tested and a sibling never answers for it.
+   - **Its address**, with no key sent, for a provider with neither: "This provider has no test of its own; checked that its address answers".
+2. Read the result. It always says which test ran (`method`), what a pass found (`detail`) and how long it took, and a failure carries a closed reason (`auth`, `billing`, `rate_limit`, `timeout`, `unreachable`, `unavailable`, `failed`) and the provider's own words with the key struck out. One line per test is logged (`evt=account-test`), with no key and no message.
+3. Trust it about that one account. Every test is pinned to the exact account, and on an expired sign-in the chat test forces one real refresh attempt first, so a dead credential reaches its verdict in one press.
 
-A media-only provider has nothing chat-capable to probe, so no call is made and the card reads configured rather than connected. Today that is `fal`, whose single catalogue row is `chat: "unsupported"`. Verify it by generating an image.
+| Provider | Its test |
+|---|---|
+| A chat provider (Anthropic, OpenAI, Google, xAI, OpenRouter, Perplexity and the rest) | One short chat with its cheapest chat model |
+| Brave Search | A 1-result web search (Brave has no free call that reads a key; it refuses a key with 422 and its own code) |
+| Exa | A 1-result search with no contents |
+| Tavily | `GET /usage`, free |
+| Firecrawl | `GET /v2/team/credit-usage`, free |
+| ElevenLabs | `GET /v1/voices`, free |
+| Deepgram | `GET /v1/projects` on the connection's region, free |
+| fal | `GET https://api.fal.ai/v1/account/billing`, free; a 403 means fal knows the key but it may not read billing, which passes. A connection on an address of its own gets the address check, so its key never goes to fal's platform API |
+| Groq, before its chat models are listed | `GET /models`, free |
+| TypeSafe | `GET /v1/models`, free, the check its key passed when it was connected |
+| Voyage | One word embedded with its cheapest embedding model |
+| Fold and Fold Community memory accounts | Listing the spaces or projects the key can reach |
 
-A judgement provider is the same shape with one difference. `typesafe` (TypeSafe's Jev, graded `judgement: "native", chat: "unsupported"`) has no chat model to probe either, but its key is proven at connect time: `providers.connect` calls `validateTypeSafeProviderCredential` (`runtime/src/agents/providers/typesafe-credential-validation.ts`), one free `GET /v1/models`, before it links the credential. A key TypeSafe refuses is never linked, the error carries `safeToDiscardCredentialRef`, and the browser deletes the vault item it captured. So the card's Test reads "Key verified when it was connected" rather than "configured". An outage during that check is reported as unavailable, never as a bad key. Only the official origin is probed, so a connection pointed at a private proxy never discloses its key to TypeSafe.
+TypeSafe's key is also proven at connect time: `providers.connect` calls `validateTypeSafeProviderCredential` (`runtime/src/agents/providers/typesafe-credential-validation.ts`), one free `GET /v1/models`, before it links the credential. A key TypeSafe refuses is never linked, the error carries `safeToDiscardCredentialRef`, and the browser deletes the vault item it captured. An outage during that check is reported as unavailable, never as a bad key. Only the official origin is probed at connect time, so a connection pointed at a private proxy never discloses its key to TypeSafe; Test sends the same request to the connection's own endpoint.
 
 TypeSafe is in private preview: the setup card says a key needs an invitation, and the catalogue row says the same. It has no provider plugin, so it declares `agentConnectableAuth: "api_key"` in `known-providers.ts`; that is what lists it in `providers.available`, which the agent `providers` tool requires before it will connect a brand by id. Once connected, the `judge` tool answers through it (`runtime/src/judge/`), and the row appears under the Judgement capability in the model picker, never among chat models.
 

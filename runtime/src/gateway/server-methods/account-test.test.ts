@@ -1,0 +1,192 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import type { ProviderAccountTest } from "../../agents/providers/account-test/contract.js";
+import { accountTestHandlers } from "./account-test.js";
+
+const mocks = vi.hoisted(() => ({
+  loadAuthProfileStoreForRuntime: vi.fn<() => AuthProfileStore>(),
+  findProviderOwnTest: vi.fn<(provider: string) => ProviderAccountTest | undefined>(),
+  resolveAccountConnection: vi.fn(),
+  testMemoryAccount: vi.fn(),
+  probeProviderAccount: vi.fn(),
+}));
+
+vi.mock("../../agents/auth-profiles/store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/auth-profiles/store.js")>()),
+  loadAuthProfileStoreForRuntime: mocks.loadAuthProfileStoreForRuntime,
+}));
+vi.mock("../../agents/providers/account-test/own-tests.js", () => ({
+  findProviderOwnTest: mocks.findProviderOwnTest,
+}));
+vi.mock("../../agents/providers/provider-access.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/providers/provider-access.js")>()),
+  resolveAccountConnection: mocks.resolveAccountConnection,
+}));
+vi.mock("../../memory-providers/accounts/test.js", () => ({ testMemoryAccount: mocks.testMemoryAccount }));
+vi.mock("../../agents/providers/account-probe.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/providers/account-probe.js")>()),
+  probeProviderAccount: mocks.probeProviderAccount,
+}));
+vi.mock("../../config/config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../config/config.js")>()),
+  loadConfig: () => ({}),
+}));
+
+// Inert fixture values, never real keys.
+const BRAVE_KEY = "fixture-brave-account-key"; // secret-scan-ok: inert fixture
+const OPENAI_KEY = "fixture-openai-account-key-0001"; // secret-scan-ok: inert fixture
+
+function store(): AuthProfileStore {
+  return {
+    version: 1,
+    profiles: {
+      "brave:default": { type: "api_key", provider: "brave", key: "fixture" },
+      "openai:default": { type: "api_key", provider: "openai", key: OPENAI_KEY },
+    },
+  };
+}
+
+type Reply = { ok: boolean; payload?: { result?: Record<string, unknown> }; error?: { message?: string } };
+
+async function invoke(params: Record<string, unknown>, catalog: unknown[] = []): Promise<Reply> {
+  let reply: Reply | undefined;
+  await accountTestHandlers["providers.testAccount"]({
+    params,
+    respond: (ok: boolean, payload?: unknown, error?: unknown) => {
+      reply = { ok, payload, error } as Reply;
+    },
+    context: { loadGatewayModelCatalog: async () => catalog },
+  } as never);
+  if (!reply) {
+    throw new Error("handler did not respond");
+  }
+  return reply;
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.loadAuthProfileStoreForRuntime.mockReturnValue(store());
+  mocks.resolveAccountConnection.mockResolvedValue({
+    ok: true,
+    provider: "brave",
+    profileId: "brave:default",
+    apiKey: BRAVE_KEY,
+    baseUrl: "https://api.search.brave.com/res/v1",
+  });
+});
+
+describe("providers.testAccount", () => {
+  it("runs Brave's own test on the Brave account, where the old Test found no models", async () => {
+    mocks.findProviderOwnTest.mockReturnValue(async (ctx) => ({
+      ok: true,
+      method: "Ran a 1-result Brave search",
+      detail: ctx.connection.apiKey === BRAVE_KEY ? "1 result" : "the wrong key",
+    }));
+    const reply = await invoke({ provider: "brave", account: "brave:default" });
+    expect(reply.ok).toBe(true);
+    expect(mocks.resolveAccountConnection).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: "brave", profileId: "brave:default" }),
+    );
+    expect(reply.payload?.result).toMatchObject({
+      ok: true,
+      provider: "brave",
+      account: "brave:default",
+      via: "own",
+      method: "Ran a 1-result Brave search",
+      detail: "1 result",
+    });
+  });
+
+  it("strikes the key out when Brave's answer echoes it", async () => {
+    mocks.findProviderOwnTest.mockReturnValue(async (ctx) => ({
+      ok: false,
+      method: "Ran a 1-result Brave search",
+      reason: "auth",
+      message: `HTTP 422: token ${ctx.connection.apiKey} is invalid, see https://api.search.brave.com/x?token=${ctx.connection.apiKey}`,
+    }));
+    const reply = await invoke({ provider: "brave", account: "brave:default" });
+    expect(reply.payload?.result).toMatchObject({ ok: false, reason: "auth" });
+    expect(JSON.stringify(reply)).not.toContain(BRAVE_KEY);
+  });
+
+  it("strikes the account's own key out of a failed chat test's words", async () => {
+    mocks.probeProviderAccount.mockResolvedValue({
+      provider: "openai",
+      model: "openai/gpt-cheap",
+      profileId: "openai:default",
+      status: "auth",
+      reason: "auth",
+      error: `401 Incorrect API key provided: ${OPENAI_KEY}`,
+      latencyMs: 12,
+    });
+    const reply = await invoke({ provider: "openai", account: "openai:default" }, [
+      { provider: "openai", id: "gpt-cheap", name: "GPT Cheap", cost: { input: 0.1, output: 0.2 } },
+    ]);
+    expect(reply.payload?.result).toMatchObject({ ok: false, via: "chat", reason: "auth" });
+    expect(JSON.stringify(reply)).not.toContain(OPENAI_KEY);
+  });
+
+  it("refuses a provider or an account id that is not an id, before reading anything", async () => {
+    for (const params of [
+      { provider: "brave\nevt=forged", account: "brave:default" },
+      { provider: "brave", account: "brave:default\nevt=forged" },
+      { provider: "../brave" },
+    ]) {
+      const reply = await invoke(params);
+      expect(reply.ok).toBe(false);
+    }
+    expect(mocks.loadAuthProfileStoreForRuntime).not.toHaveBeenCalled();
+  });
+
+  it("refuses an account of another provider, so one provider's test never reads another's key", async () => {
+    const reply = await invoke({ provider: "brave", account: "openai:default" });
+    expect(reply.ok).toBe(false);
+    expect(reply.error?.message).toMatch(/does not belong to provider/);
+    expect(mocks.resolveAccountConnection).not.toHaveBeenCalled();
+    expect(mocks.findProviderOwnTest).not.toHaveBeenCalled();
+  });
+
+  it("needs a provider", async () => {
+    const reply = await invoke({ account: "brave:default" });
+    expect(reply.ok).toBe(false);
+  });
+
+  it("talks to the provider's cheapest chat row when it has one", async () => {
+    mocks.probeProviderAccount.mockResolvedValue({
+      provider: "openai",
+      model: "openai/gpt-cheap",
+      profileId: "openai:default",
+      status: "ok",
+      latencyMs: 12,
+    });
+    const reply = await invoke({ provider: "openai", account: "openai:default" }, [
+      { provider: "openai", id: "gpt-cheap", name: "GPT Cheap", cost: { input: 0.1, output: 0.2 } },
+      { provider: "openai", id: "gpt-dear", name: "GPT Dear", cost: { input: 5, output: 15 } },
+    ]);
+    expect(mocks.probeProviderAccount).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: "openai", model: "gpt-cheap", profileId: "openai:default" }),
+    );
+    expect(reply.payload?.result).toMatchObject({
+      ok: true,
+      via: "chat",
+      method: "Sent a one-line chat to openai/gpt-cheap",
+    });
+    expect(mocks.findProviderOwnTest).not.toHaveBeenCalled();
+  });
+
+  it("tests a memory account by its memory provider's own check", async () => {
+    mocks.testMemoryAccount.mockResolvedValue({
+      ok: true,
+      provider: "fold-cloud",
+      account: "fold-cloud:1",
+      via: "own",
+      method: "Listed the spaces its token can reach",
+      detail: "2 spaces",
+      latencyMs: 40,
+    });
+    const reply = await invoke({ provider: "fold-cloud", account: "fold-cloud:1" });
+    expect(mocks.testMemoryAccount).toHaveBeenCalledWith({ provider: "fold-cloud", id: "fold-cloud:1" });
+    expect(reply.payload?.result).toMatchObject({ ok: true, detail: "2 spaces" });
+    expect(mocks.loadAuthProfileStoreForRuntime).not.toHaveBeenCalled();
+  });
+});

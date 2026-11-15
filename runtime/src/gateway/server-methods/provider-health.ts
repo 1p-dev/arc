@@ -1,14 +1,12 @@
 import { describeStoredProviderAccount } from "../../agents/auth-profiles/account-subject.js";
-import { refreshProviderOAuthProfile } from "../../agents/auth-profiles/provider-refresh.js";
 import { loadAuthProfileStoreForRuntime } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileStore, ProfileUsageStats } from "../../agents/auth-profiles/types.js";
 import { resolveProfilesUnavailableReason } from "../../agents/auth-profiles/usage.js";
-import { normalizeProviderIdForAuth, parseModelRef } from "../../agents/model-selection.js";
-import { MIN_PROVIDER_PROBE_OUTPUT_TOKENS, probeProviderAccount } from "../../agents/providers/account-probe.js";
+import { parseModelRef } from "../../agents/model-selection.js";
+import { accountProviderFamily, testChatAccount } from "../../agents/providers/account-test/chat.js";
 import { presentProviderIssue } from "../../agents/providers/provider-issue.js";
 import { isProviderStatedUsageWindowReason } from "../../canon/availability.js";
 import { describeOAuthRefreshFailure } from "../../canon/oauth-refresh-codes.js";
-import { loadConfig } from "../../config/config.js";
 import { listFaults, type FaultRecord } from "../../faults/injection-store.js";
 import { redactSensitiveText } from "../../logging/redact.js";
 import type { ProviderIssue } from "../../shared/provider-issue.js";
@@ -254,14 +252,6 @@ function requiredString(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-/** Credential-compatible provider family used only to validate manual probes. */
-function probeProviderFamily(provider: string): string {
-  const normalised = normalizeProviderIdForAuth(provider);
-  // Google AI Studio is exposed under both ids and uses the same credential.
-  // Vertex remains separate and must never pass this check.
-  return normalised === "google" || normalised === "gemini" ? "google-ai-studio" : normalised;
-}
-
 export const providerHealthHandlers: GatewayRequestHandlers = {
   "providers.health": async ({ respond }) => {
     respond(true, buildProviderHealthSnapshot(loadAuthProfileStoreForRuntime(), Date.now(), listFaults()), undefined);
@@ -276,7 +266,7 @@ export const providerHealthHandlers: GatewayRequestHandlers = {
       return;
     }
     const parsedModel = parseModelRef(modelRef, provider);
-    if (!parsedModel || probeProviderFamily(parsedModel.provider) !== probeProviderFamily(provider)) {
+    if (!parsedModel || accountProviderFamily(parsedModel.provider) !== accountProviderFamily(provider)) {
       respond(
         false,
         undefined,
@@ -287,7 +277,7 @@ export const providerHealthHandlers: GatewayRequestHandlers = {
 
     const store = loadAuthProfileStoreForRuntime();
     const credential = profileId ? store.profiles[profileId] : undefined;
-    if (profileId && (!credential || probeProviderFamily(credential.provider) !== probeProviderFamily(provider))) {
+    if (profileId && (!credential || accountProviderFamily(credential.provider) !== accountProviderFamily(provider))) {
       respond(
         false,
         undefined,
@@ -296,51 +286,15 @@ export const providerHealthHandlers: GatewayRequestHandlers = {
       return;
     }
 
-    // Operator ruling (#480): an interactive Test always skips "retry after".
-    // When the stored credential cannot serve as-is, force one real exchange
-    // first through the manual path -- it resets transient backoff, and a dead
-    // token reaches its terminal classification (and the reconnect card) in
-    // one click instead of hiding behind a deferred retry.
-    if (
-      profileId &&
-      credential?.type === "oauth" &&
-      typeof credential.expires === "number" &&
-      credential.expires <= Date.now()
-    ) {
-      try {
-        await refreshProviderOAuthProfile({
-          profileId,
-          provider: parsedModel.provider,
-          source: "manual_refresh",
-          force: true,
-        });
-      } catch {
-        // The probe itself reports the resulting state.
-      }
-    }
-
     try {
-      const result = await probeProviderAccount({
-        config: loadConfig(),
-        provider: parsedModel.provider,
+      const result = await testChatAccount({
+        provider,
+        modelProvider: parsedModel.provider,
         model: parsedModel.model,
         profileId,
-        // Manual Test is interactive: a hanging provider should answer
-        // "timeout" in seconds, not pin "Testing…" for a minute (#500). The
-        // CLI sweep keeps its own tighter budget.
-        timeoutMs: 15_000,
-        maxTokens: MIN_PROVIDER_PROBE_OUTPUT_TOKENS, // secret-scan-ok -- numeric output budget
+        credential,
       });
-      const issue =
-        result.status === "ok"
-          ? undefined
-          : presentProviderIssue({
-              provider,
-              reason: result.reason ?? "unknown",
-              credentialType: credential?.type,
-              detail: result.error,
-            });
-      respond(true, { result: { ...result, ...(issue ? { issue } : {}) } }, undefined);
+      respond(true, { result }, undefined);
     } catch (error) {
       respond(
         false,

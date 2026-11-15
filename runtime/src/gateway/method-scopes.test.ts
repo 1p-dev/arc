@@ -45,6 +45,7 @@ describe("method scope resolution", () => {
     ["system.resources.events", ["operator.read"]],
     ["providers.health", ["operator.read"]],
     ["providers.probe", ["operator.write"]],
+    ["providers.testAccount", ["operator.write"]],
     ["judge.probe", ["operator.write"]],
     ["embedding.probe", ["operator.write"]],
     ["chatMeaning.status", ["operator.read"]],

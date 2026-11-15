@@ -1,3 +1,5 @@
+import type { ProviderAccountTest } from "../agents/providers/account-test/contract.js";
+
 export type MediaUnderstandingKind = "audio.transcription" | "video.description" | "image.description";
 
 export type MediaUnderstandingCapability = "image" | "audio" | "video";
@@ -136,4 +138,10 @@ export type MediaUnderstandingProvider = {
   describeVideo?: (req: VideoDescriptionRequest) => Promise<VideoDescriptionResult>;
   describeImage?: (req: ImageDescriptionRequest) => Promise<ImageDescriptionResult>;
   describeImages?: (req: ImagesDescriptionRequest) => Promise<ImagesDescriptionResult>;
+  /**
+   * The provider's own test of one account, run by Test on the Accounts page
+   * (account-test/contract.ts): a free key check where the API has one, else
+   * the cheapest real call of its kind, saying which it ran.
+   */
+  testAccount?: ProviderAccountTest;
 };

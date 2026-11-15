@@ -117,6 +117,7 @@ const BASE_METHODS = [
   "providers.test",
   "providers.health",
   "providers.probe",
+  "providers.testAccount",
   "providers.discover",
   "providers.connect",
   "providers.migrateFromEnv",

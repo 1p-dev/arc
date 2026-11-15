@@ -317,3 +317,48 @@ export async function resolveProviderAccess(
   const baseUrl = providerEndpoint(provider, deps);
   return { ok: true, provider, apiKey, profileId, ...(baseUrl ? { baseUrl } : {}) };
 }
+
+/**
+ * The key and endpoint of ONE named account, for a test of that account (Test
+ * on the Accounts page, `providers.testAccount`). Nothing is chosen: the
+ * account is the one named, and no availability verdict applies, because
+ * testing an account the operator parked or one cooling down is theirs to ask
+ * for (the Accounts page keeps Test on such a row). Still the credential store
+ * and the providers row alone: a missing account is `not-connected`, a sign-in
+ * is no key (`needs-api-key`), and a key that will not resolve is
+ * `unavailable`.
+ */
+export async function resolveAccountConnection(
+  params: { provider: string; profileId: string; cfg?: PlayerOneConfig; agentDir?: string },
+  deps: ProviderAccessDeps = productionProviderAccessDeps,
+): Promise<ProviderAccess> {
+  const provider = params.provider.trim().toLowerCase();
+  const profileId = params.profileId.trim();
+  let store: AuthProfileStore;
+  try {
+    store = deps.authStore(params.agentDir);
+  } catch (err) {
+    log.warn(`evt=provider_access_store_unreadable provider=${provider} error=${formatErrorMessage(err)}`);
+    return { ok: false, provider, reason: "unavailable" };
+  }
+  if (!listProfilesForProvider(store, provider).includes(profileId)) {
+    return { ok: false, provider, reason: "not-connected" };
+  }
+  if (store.profiles[profileId]?.type !== "api_key") {
+    return { ok: false, provider, reason: "needs-api-key" };
+  }
+  let apiKey: string | undefined;
+  try {
+    apiKey = await deps.resolveKey({ provider, profileId, cfg: params.cfg, agentDir: params.agentDir });
+  } catch (err) {
+    log.warn(
+      `evt=provider_access_key_unresolved provider=${provider} profile=${profileId} error=${formatErrorMessage(err)}`,
+    );
+    return { ok: false, provider, reason: "unavailable" };
+  }
+  if (!apiKey?.trim()) {
+    return { ok: false, provider, reason: "unavailable" };
+  }
+  const baseUrl = providerEndpoint(provider, deps);
+  return { ok: true, provider, apiKey, profileId, ...(baseUrl ? { baseUrl } : {}) };
+}

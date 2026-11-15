@@ -1,4 +1,5 @@
 import type { AuthProfileStore } from "../agents/auth-profiles.js";
+import type { ProviderAccountTest } from "../agents/providers/account-test/contract.js";
 import type { PlayerOneConfig } from "../config/config.js";
 
 export type GeneratedImageAsset = {
@@ -122,4 +123,10 @@ export type ImageGenerationProvider = {
   models?: string[];
   capabilities: ImageGenerationProviderCapabilities;
   generateImage: (req: ImageGenerationRequest) => Promise<ImageGenerationResult>;
+  /**
+   * The provider's own test of one account, run by Test on the Accounts page
+   * (account-test/contract.ts): a free key check where the API has one, else
+   * the cheapest real call of its kind, saying which it ran.
+   */
+  testAccount?: ProviderAccountTest;
 };

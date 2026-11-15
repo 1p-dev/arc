@@ -22,6 +22,7 @@ import { ADMIN_SCOPE, authorizeOperatorScopesForMethod } from "./method-scopes.j
 import { ErrorCodes, errorShape } from "./protocol/index.js";
 import { isRoleAuthorizedForMethod, parseGatewayRole } from "./role-policy.js";
 import { a2aHandlers } from "./server-methods/a2a.js";
+import { accountTestHandlers } from "./server-methods/account-test.js";
 import { agentInstructionsHandlers } from "./server-methods/agent-instructions.js";
 import { agentTagsHandlers } from "./server-methods/agent-tags.js";
 import { agentHandlers } from "./server-methods/agent.js";
@@ -245,6 +246,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...providersHandlers,
   ...providerPlacesHandlers,
   ...providerHealthHandlers,
+  ...accountTestHandlers,
   ...observeHandlers,
   ...operatorHandlers,
   ...projectsHandlers,

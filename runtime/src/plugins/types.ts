@@ -12,6 +12,7 @@ import type {
 } from "../agents/auth-profiles/types.js";
 import type { ModelCatalogEntry } from "../agents/model-catalog.js";
 import type { ProviderCapabilities } from "../agents/provider-capabilities.js";
+import type { ProviderAccountTest } from "../agents/providers/account-test/contract.js";
 import type { SessionOwnerAuthoritySource } from "../agents/session-owner-authority.js";
 import type { AnyAgentTool } from "../agents/tools/common.js";
 import type { OperatorDeviceTurn } from "../agents/tools/policy/operator-devices.js";
@@ -902,6 +903,12 @@ export type WebSearchProviderPlugin = {
   autoDetectOrder?: number;
   applySelectionConfig?: (config: PlayerOneConfig) => PlayerOneConfig;
   createTool: (ctx: WebSearchProviderContext) => WebSearchProviderToolDefinition | null;
+  /**
+   * The provider's own test of one account, run by Test on the Accounts page
+   * (account-test/contract.ts): a free key check where the API has one, else
+   * the cheapest real call of its kind, saying which it ran.
+   */
+  testAccount?: ProviderAccountTest;
 };
 
 export type PluginWebSearchProviderEntry = WebSearchProviderPlugin & {
@@ -927,6 +934,12 @@ export type SpeechProviderPlugin = {
   synthesize: (req: SpeechSynthesisRequest) => Promise<SpeechSynthesisResult>;
   synthesizeTelephony?: (req: SpeechTelephonySynthesisRequest) => Promise<SpeechTelephonySynthesisResult>;
   listVoices?: (req: SpeechListVoicesRequest) => Promise<SpeechVoiceOption[]>;
+  /**
+   * The provider's own test of one account, run by Test on the Accounts page
+   * (account-test/contract.ts): a free key check where the API has one, else
+   * the cheapest real call of its kind, saying which it ran.
+   */
+  testAccount?: ProviderAccountTest;
 };
 
 export type PluginSpeechProviderEntry = SpeechProviderPlugin & {
