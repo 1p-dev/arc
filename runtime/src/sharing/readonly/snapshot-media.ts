@@ -19,10 +19,12 @@
 
 import { constants as fsConstants } from "node:fs";
 import fs, { type FileHandle } from "node:fs/promises";
+import { isAgentWriteOnlyWorkspaceFile } from "../../canon/agent-write-only-workspace-files.js";
 import { relativeWithin } from "../../canon/paths.js";
 import { containedPath } from "../../sessions/chat-attachment-files.js";
 import { requireWorkspaceFileAccess } from "../../workspaces/access.js";
 import { workspaceGet } from "../../workspaces/manager.js";
+import { namesSecretBearingFile } from "../../workspaces/protected-names.js";
 import type { ReadonlyFileRequest } from "./snapshot-build.js";
 import { readonlyStageFile } from "./snapshot-store.js";
 import {
@@ -112,7 +114,14 @@ export async function readUploadBytes(
     const [realRoot, real] = await Promise.all([fs.realpath(root), fs.realpath(absolute)]);
     // Both real paths: the file itself, inside the workspace, and no hidden folder on the way.
     const relative = relativeWithin(realRoot, real, { realpath: false });
-    if (!relative || hasHiddenSegment(relative)) {
+    // The files share's own name rules, asked again of the file actually read
+    // (a pick passed them at admission; a link moved since must not).
+    if (
+      !relative ||
+      hasHiddenSegment(relative) ||
+      namesSecretBearingFile(relative) ||
+      isAgentWriteOnlyWorkspaceFile(relative)
+    ) {
       return missing;
     }
     // No link followed at the last step, and the checks made on what was opened.
@@ -163,6 +172,7 @@ function settle(bytes: Buffer, mask: (text: string) => string): { bytes: Buffer;
  */
 export async function stageReadonlyFiles(
   stage: string,
+  filesDir: string,
   requests: readonly ReadonlyFileRequest[],
   mask: (text: string) => string,
   deps: ReadonlyMediaDeps = {},
@@ -186,7 +196,7 @@ export async function stageReadonlyFiles(
       continue;
     }
     total += settled.bytes.length;
-    await fs.writeFile(readonlyStageFile(stage, index), settled.bytes, { mode: 0o600 });
+    await fs.writeFile(readonlyStageFile(stage, filesDir, index), settled.bytes, { mode: 0o600 });
     files.push({ ...entry, mimeType: settled.mimeType, bytes: settled.bytes.length });
   }
   return files;

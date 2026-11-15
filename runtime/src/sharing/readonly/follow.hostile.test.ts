@@ -164,6 +164,31 @@ describe("Live", () => {
     expect(body).toContain("what an earlier update showed cannot be recalled");
   });
 
+  it("a refresh that started first never puts back what an update made during it removed", async () => {
+    messages.push(
+      { role: "assistant", content: [{ type: "toolCall", id: "c1", name: "exec", arguments: { cmd: "ls" } }] },
+      { role: "toolResult", toolCallId: "c1", toolName: "exec", content: [{ type: "text", text: "tool output that must go" }] },
+    );
+    const copy = await made({ live: true, includeToolDetails: true });
+    expect(await page(copy.path)).toContain("tool output that must go");
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const slow: TakeReadonlyDeps = {
+      ...deps,
+      readMessages: async () => {
+        await gate;
+        return messages;
+      },
+    };
+    const refreshing = refreshLiveReadonlyCopy(copy.id, tick(), slow);
+    const updating = updateReadonlyShare(PERSON, { shareId: copy.id, includeToolDetails: false }, tick(), deps);
+    release();
+    await Promise.all([refreshing, updating]);
+    expect(await page(copy.path)).not.toContain("tool output that must go");
+  });
+
   it("is never taken again by the refresher once it is not Live", async () => {
     const copy = await made();
     say("assistant", "A turn the copy must not follow.");

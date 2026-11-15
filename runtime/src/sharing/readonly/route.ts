@@ -190,12 +190,17 @@ function signedInGate(
   head: boolean,
 ): boolean {
   if (parsed.kind === "signin") {
+    // A HEAD, a prefetch's check, never spends the code.
+    if (head) {
+      return redirect(res, `/read/${parsed.token}`, head);
+    }
     const code = readonlySigninCode(req.url);
     const session = code ? redeemReadonlySigninCode(code, copy, now) : null;
     if (!session) {
       return redirect(res, `/read/${parsed.token}`, head);
     }
-    const secure = resolveA2aExpectedOrigin()?.startsWith("https:") ?? false;
+    const secure =
+      (resolveA2aExpectedOrigin()?.startsWith("https:") ?? false) || req.headers["x-forwarded-proto"] === "https";
     return redirect(res, `${READONLY_ROUTE_PREFIX}/${parsed.token}`, head, {
       "Set-Cookie": readonlySessionCookie(parsed.token, session, secure),
     });
@@ -289,7 +294,7 @@ export async function readonlyHttpHandler(req: IncomingMessage, res: ServerRespo
     return notFound(req, res, head, false);
   }
   const file = snapshot.files[parsed.index];
-  const bytes = file && !file.left ? await readReadonlyFile(copy.localId, parsed.index) : null;
+  const bytes = file && !file.left ? await readReadonlyFile(copy.localId, parsed.index, snapshot.filesDir) : null;
   if (!file || !bytes) {
     return notFound(req, res, head, false);
   }

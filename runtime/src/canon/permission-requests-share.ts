@@ -80,8 +80,9 @@ export type ShareRequestChange =
       /** Live: the page follows the chat after each turn. Only ever on through this card. */
       live: boolean;
       access: "anyone" | "signed_in";
-      /** Offer the chat's file tabs for preview. */
+      /** Offer files for preview: these, the chat's file tabs when the agent asked, fixed on the card. */
       includeFiles: boolean;
+      files: Array<{ workspaceId: string; path: string }>;
     }
   | { kind: "share"; action: "add"; shareId: string; shareName: string; documents: ShareDocumentPick[] }
   | { kind: "share"; action: "invite"; shareId: string; shareName: string; to: ShareInviteTarget }
@@ -318,6 +319,20 @@ export function normalizeShareRequestChange(raw: Record<string, unknown>): Norma
         if (typeof live !== "boolean" || typeof includeFiles !== "boolean" || (access !== "anyone" && access !== "signed_in")) {
           return refuse("a read-only copy is Live or a copy, open to anyone or to people signed in here, with files or not");
         }
+        // The files are fixed on the card, so what the operator approves is what is published, whatever tabs open later.
+        const rawFiles = raw.files === undefined ? [] : raw.files;
+        if (!Array.isArray(rawFiles) || rawFiles.length > MAX_PICKS || (!includeFiles && rawFiles.length > 0)) {
+          return refuse("a read-only copy's files are a list of workspace paths, and only with files included");
+        }
+        const files: Array<{ workspaceId: string; path: string }> = [];
+        for (const item of rawFiles as unknown[]) {
+          const file = item as Record<string, unknown> | null;
+          const filePath = plainPath(file?.path);
+          if (!file || typeof file.workspaceId !== "string" || !IDENT.test(file.workspaceId) || !filePath) {
+            return refuse("each file of a read-only copy is a workspace and a plain path inside it");
+          }
+          files.push({ workspaceId: file.workspaceId, path: filePath });
+        }
         return {
           ok: true,
           change: {
@@ -331,6 +346,7 @@ export function normalizeShareRequestChange(raw: Record<string, unknown>): Norma
             live,
             access,
             includeFiles,
+            files,
           },
         };
       }
@@ -511,7 +527,14 @@ export function describeShareChangeAsked(change: ShareRequestChange): string {
         return `make a ${change.live ? "Live " : ""}read-only copy of this chat that ${
           change.access === "signed_in" ? "people signed in to this instance" : "anyone with its link"
         } can read${change.live ? ", following the chat as it goes on" : ""}${
-          change.includeFiles ? ", with the chat's files to preview" : ""
+          change.includeFiles
+            ? change.files.length > 0
+              ? `, with ${listed(
+                  change.files.map((file) => file.path),
+                  "file",
+                )} to preview`
+              : ", with no files to preview yet"
+            : ""
         }, as ${q(change.name)}, ${
           change.includeToolDetails ? "with each tool step's input and output" : "with tool steps by name only"
         }, naming you ${change.operatorLabel === "operator" ? "as Operator" : "by your name"}${

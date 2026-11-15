@@ -148,9 +148,9 @@ export async function takeReadonlySnapshot(
       });
     }
   }
-  const stage = await openReadonlyStage(input.localId);
+  const { stage, filesDir } = await openReadonlyStage(input.localId);
   try {
-    const files = await stageReadonlyFiles(stage, built.files, mask, {
+    const files = await stageReadonlyFiles(stage, filesDir, built.files, mask, {
       ...(deps.workspaceRoot ? { workspaceRoot: deps.workspaceRoot } : {}),
       access: deps.access ?? chatAgentAccess(input.agentId, input.sessionKey),
     });
@@ -166,6 +166,7 @@ export async function takeReadonlySnapshot(
       files,
       live: input.live === true,
       shared,
+      filesDir,
     };
     const bytes = await writeReadonlyStageSnapshot(stage, snapshot);
     if (bytes > READONLY_SNAPSHOT_MAX_BYTES) {

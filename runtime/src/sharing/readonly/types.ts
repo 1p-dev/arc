@@ -108,4 +108,6 @@ export type ReadonlySnapshot = {
   live?: boolean;
   /** The files offered for preview, as indexes into `files`, in the order the operator picked them. */
   shared?: number[];
+  /** The folder this snapshot's files are in; absent on a snapshot an older build wrote (`files`). */
+  filesDir?: string;
 };

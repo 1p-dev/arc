@@ -64,12 +64,19 @@ describe("a Live copy an agent suggested", () => {
       live: true,
       access: "signed_in",
       includeFiles: true,
+      files: [{ workspaceId: "ws-1", path: "docs/plan.md" }],
     };
     const applied = await applyShareRequest(record(change), change);
     expect(created).toEqual([
       {
         authority: { kind: "decision", requestId: "decision-7" },
-        input: expect.objectContaining({ sessionKey: CHAT, live: true, access: "signed_in", includeFiles: true }),
+        input: expect.objectContaining({
+          sessionKey: CHAT,
+          live: true,
+          access: "signed_in",
+          includeFiles: true,
+          files: [{ workspaceId: "ws-1", path: "docs/plan.md" }],
+        }),
       },
     ]);
     expect(applied).toMatchObject({ outcomeData: { copy: { kind: "share_link" } } });

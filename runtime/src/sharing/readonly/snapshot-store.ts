@@ -29,16 +29,23 @@ function copyDir(localId: string): string {
   return path.join(readonlyRoot(), localId);
 }
 
-/** A staging folder for one snapshot: write `snapshot.json` and `files/` into it, then `commitReadonlyStage`. */
-export async function openReadonlyStage(localId: string): Promise<string> {
+/**
+ * A staging folder for one snapshot, and the name of its files' folder: write
+ * `snapshot.json` and the files into it, then `commitReadonlyStage`. The files'
+ * folder is named for this snapshot and recorded in it (`filesDir`), so a file
+ * is always read from the snapshot that names it: a reader holding an older
+ * snapshot while a newer one lands finds no file, never another one's bytes.
+ */
+export async function openReadonlyStage(localId: string): Promise<{ stage: string; filesDir: string }> {
   copyDir(localId);
   const stage = path.join(readonlyRoot(), `.stage-${localId}-${randomUUID()}`);
-  await fs.mkdir(path.join(stage, FILES_DIR), { recursive: true, mode: 0o700 });
-  return stage;
+  const filesDir = `${FILES_DIR}-${randomUUID()}`;
+  await fs.mkdir(path.join(stage, filesDir), { recursive: true, mode: 0o700 });
+  return { stage, filesDir };
 }
 
-export function readonlyStageFile(stage: string, index: number): string {
-  return path.join(stage, FILES_DIR, String(index));
+export function readonlyStageFile(stage: string, filesDir: string, index: number): string {
+  return path.join(stage, filesDir, String(index));
 }
 
 export async function writeReadonlyStageSnapshot(stage: string, snapshot: ReadonlySnapshot): Promise<number> {
@@ -83,13 +90,19 @@ export async function readReadonlySnapshot(localId: string): Promise<ReadonlySna
   }
 }
 
-/** One file of the snapshot by its index, or null. */
-export async function readReadonlyFile(localId: string, index: number): Promise<Buffer | null> {
-  if (!Number.isSafeInteger(index) || index < 0) {
+const FILES_DIR_SHAPE = /^files(-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?$/;
+
+/** One file of a snapshot by its index, from the folder that snapshot names, or null. */
+export async function readReadonlyFile(
+  localId: string,
+  index: number,
+  filesDir: string = FILES_DIR,
+): Promise<Buffer | null> {
+  if (!Number.isSafeInteger(index) || index < 0 || !FILES_DIR_SHAPE.test(filesDir)) {
     return null;
   }
   try {
-    return await fs.readFile(path.join(copyDir(localId), FILES_DIR, String(index)));
+    return await fs.readFile(path.join(copyDir(localId), filesDir, String(index)));
   } catch {
     return null;
   }

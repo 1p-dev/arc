@@ -166,6 +166,8 @@ export async function applyShareRequest(
             live: change.live,
             access: change.access,
             includeFiles: change.includeFiles,
+            // The files the card showed, never the tabs open when it is approved.
+            files: change.files,
           }),
         );
         return {

@@ -98,6 +98,30 @@ function liveCopy(shareId: string): ReadonlyCopyRecord | null {
   return copy && copy.state === "active" ? copy : null;
 }
 
+/**
+ * One change at a time per copy: Update copy, a Live refresh and End each
+ * read the row and take or delete under this, so a refresh that started before
+ * the operator turned something off can never put back what they removed, and
+ * two takes never race for the folder.
+ */
+const copyLocks = new Map<string, Promise<unknown>>();
+
+function withCopyLock<T>(localId: string, work: () => Promise<T>): Promise<T> {
+  const held = copyLocks.get(localId) ?? Promise.resolve();
+  const next = held.then(work, work);
+  const settled = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  copyLocks.set(localId, settled);
+  void settled.then(() => {
+    if (copyLocks.get(localId) === settled) {
+      copyLocks.delete(localId);
+    }
+  });
+  return next;
+}
+
 export type ReadonlyCreateInput = {
   sessionKey: string;
   /** The page's title an approved card named; otherwise the chat's title. */
@@ -219,6 +243,14 @@ export async function updateReadonlyShare(
   if (!allowed.ok) {
     return allowed;
   }
+  return await withCopyLock(input.shareId, () => updateLocked(input, now, deps));
+}
+
+async function updateLocked(
+  input: ReadonlyUpdateInput,
+  now: number,
+  deps?: TakeReadonlyDeps,
+): Promise<ReadonlyResult<{ view: ShareView }>> {
   const copy = liveCopy(input.shareId);
   if (!copy) {
     return NOT_FOUND;
@@ -293,6 +325,10 @@ export async function refreshLiveReadonlyCopy(
   now: number = Date.now(),
   deps?: TakeReadonlyDeps,
 ): Promise<void> {
+  await withCopyLock(localId, () => refreshLocked(localId, now, deps));
+}
+
+async function refreshLocked(localId: string, now: number, deps?: TakeReadonlyDeps): Promise<void> {
   const copy = liveCopy(localId);
   if (!copy || !copy.live) {
     return;
@@ -366,7 +402,7 @@ export async function endReadonlyShare(
   if (!allowed.ok) {
     return allowed;
   }
-  await removeCopy(copy);
+  await withCopyLock(copy.localId, () => removeCopy(copy));
   return { ok: true, view: { ...readonlyShareView(copy, now), state: "ended", hasLink: false, endedAt: now } };
 }
 
