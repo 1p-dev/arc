@@ -7,7 +7,7 @@ import { RoutingList } from "@/components/routing-list/RoutingList";
 import type { RoutingMove, RoutingRow } from "@/components/routing-list/types";
 import { Button } from "@/components/ui/button";
 import { useGateway } from "@/gateway/hooks";
-import { resetKindLists, setKindOrder, setModelSwitch, type ListedKind, type ModelSwitch } from "@/gateway/kindLists";
+import { resetKindLists, setKindOrder, setModelSwitch, type ListedKind } from "@/gateway/kindLists";
 import type { PurposeListRow, PurposeLists } from "@/gateway/modelPurposesApi";
 import { writeForMove } from "./kind-moves";
 import { hasAccount, rowBilling, servingRows, shownListRows, toRoutingRow } from "./kind-rows";
@@ -32,13 +32,6 @@ import { TurnedOffRows } from "./TurnedOffRows";
  * rows keep. The rows turned off sit at the foot, collapsed (`TurnedOffRows`),
  * each with Turn back on.
  */
-
-/** The switch a row had before it was turned off, read from the level that decided it: what Undo puts back. */
-function switchBefore(row: PurposeListRow): ModelSwitch {
-  if (row.decidedBy === "allowed") return "always";
-  if (row.decidedBy === "blocked") return "never";
-  return null;
-}
 
 type Props = {
   kind: ListedKind;
@@ -122,12 +115,13 @@ export function KindLists(props: Props) {
   };
 
   // Turning a row off asks nothing (it can only stop a use, never start a bill) and says so, with an Undo that puts
-  // back the switch it had. Turning one back on puts it below the line ("never"), so it is never used by itself.
+  // back the row's own switch, as the runtime sent it (none: it follows its account again). Turning one back on puts
+  // it below the line ("never"), so it is never used by itself.
   const turnOff = (row: PurposeListRow) =>
     void write(async () => {
       await setModelSwitch(gateway, kind, row.key, "off");
       toast(`${row.name} is turned off for ${purposeInSentence(props.use)}`, {
-        action: { label: "Undo", onClick: () => void write(() => setModelSwitch(gateway, kind, row.key, switchBefore(row))) },
+        action: { label: "Undo", onClick: () => void write(() => setModelSwitch(gateway, kind, row.key, row.switch ?? null)) },
       });
     });
   const turnBackOn = (row: PurposeListRow) => void write(() => setModelSwitch(gateway, kind, row.key, "never"));

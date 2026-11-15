@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ModelPurposes, PurposeLists } from "@/gateway/modelPurposesApi";
+import type { ModelPurposes, PurposeListRow, PurposeLists } from "@/gateway/modelPurposesApi";
 import { fixtureModelPurposes, kindLists, listRow } from "@/test/helpers/model-purposes";
 import {
   hasRow,
@@ -58,7 +58,7 @@ import { expectOpensOnGroup } from "@/test/helpers/add-account";
 
 const LEAD = listRow({ key: "fixture-media/judge-a", provider: "fixture-media", id: "judge-a", name: "Judge A", accountKind: "api", billing: "pay_per_use", decidedBy: "nothing" });
 const SECOND = listRow({ key: "fixture-media/judge-b", provider: "fixture-media", id: "judge-b", name: "Judge B", accountKind: "api", billing: "pay_per_use", decidedBy: "nothing" });
-const LIMITED = listRow({ key: "fixture-media/judge-c", provider: "fixture-media", id: "judge-c", name: "Judge C", accountKind: "api", billing: "pay_per_use", decidedBy: "blocked" });
+const LIMITED = listRow({ key: "fixture-media/judge-c", provider: "fixture-media", id: "judge-c", name: "Judge C", accountKind: "api", billing: "pay_per_use", decidedBy: "blocked", switch: "never" });
 
 function setLists(lists: PurposeLists | undefined) {
   (state.purposes as ModelPurposes).purposes.judgement.lists = lists;
@@ -183,7 +183,7 @@ describe("Admin > Decision Models", () => {
   });
 
   it("allows a model whose account is kept out with one switch, and says why it was below the line", async () => {
-    const kept = listRow({ ...LIMITED, decidedBy: "account", billing: "free", accountKind: undefined });
+    const kept = listRow({ ...LIMITED, decidedBy: "account", switch: undefined, billing: "free", accountKind: undefined });
     setLists(kindLists([LEAD, SECOND], [kept]));
     renderPage();
     await waitFor(() => routable());
@@ -328,6 +328,34 @@ describe("Admin > Decision Models", () => {
           { kind: "judgement", modelKey: LIMITED.key, switch: "never" },
         ]),
       );
+    });
+
+    // The review of Turn off, 2026-11-15: Undo guessed the switch from decidedBy, which names the level that won, not
+    // the switch. Undo now puts back the row's own switch, as the runtime sends it.
+    async function undoTurnOff(row: PurposeListRow, upper: PurposeListRow[], lower: PurposeListRow[]) {
+      setLists(kindLists(upper, lower));
+      renderPage();
+      await waitFor(() => routable());
+      turnOff(row.key, row.name, "decisions");
+      await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
+      const [, options] = toast.mock.calls[0] as [string, { action: { onClick: () => void } }];
+      options.action.onClick();
+      await waitFor(() => expect(calls("routing.model.setSwitch")).toHaveLength(2));
+      return calls("routing.model.setSwitch")[1];
+    }
+
+    it("Undo blocks again a row blocked on an account kept out of the kind, which the account decided", async () => {
+      const blocked = listRow({ ...LIMITED, decidedBy: "account", switch: "never" });
+      expect(await undoTurnOff(blocked, [LEAD, SECOND], [blocked])).toEqual({ kind: "judgement", modelKey: blocked.key, switch: "never" });
+    });
+
+    it("Undo allows again an allowed row whose provider cannot serve, which reads as off", async () => {
+      const allowed = listRow({ ...SECOND, decidedBy: "off", usable: false, reason: "unavailable", switch: "always", placed: true });
+      expect(await undoTurnOff(allowed, [LEAD, allowed], [LIMITED])).toEqual({ kind: "judgement", modelKey: allowed.key, switch: "always" });
+    });
+
+    it("Undo writes no switch for a row that had none, so it follows its account again", async () => {
+      expect(await undoTurnOff(SECOND, [LEAD, SECOND], [LIMITED])).toEqual({ kind: "judgement", modelKey: SECOND.key, switch: null });
     });
 
     it("draws no Turned off section while nothing is turned off", async () => {

@@ -1,7 +1,7 @@
 import type { KindOrder, KindRowState, ListedKind } from "../../agents/routing/kind-resolver.js";
 import type { AccountKind } from "../../canon/account-kind.js";
 import { type BillingPhrase, billingPhraseOfRow } from "../../canon/billing-phrase.js";
-import type { DecidingLevel } from "../../canon/model-routability.js";
+import type { DecidingLevel, ModelSwitch } from "../../canon/model-routability.js";
 import type { PurposeProvider, PurposeUnusableReason } from "./model-purposes.js";
 
 /**
@@ -30,6 +30,8 @@ export type PurposeListRow = {
   billing: BillingPhrase;
   /** The level that decided the row, in the canon's order: off, allowed, the account, blocked, or nothing above. */
   decidedBy: DecidingLevel;
+  /** The row's own switch for the kind, absent when it has none: what a page's Undo puts back, never read from `decidedBy`. */
+  switch?: ModelSwitch;
   /** The provider can serve it now, and its model is neither ignored nor turned off for the kind. A row that cannot is still in its list, marked. */
   usable: boolean;
   /** Why not, when its provider cannot serve. */
@@ -77,6 +79,7 @@ function rowOf(
     ...(entry.accountKind ? { accountKind: entry.accountKind } : {}),
     billing: billingPhraseOfRow({ accountKind: entry.accountKind, keyless: entry.accountKind === undefined }),
     decidedBy: state.decidedBy,
+    ...(state.switch ? { switch: state.switch } : {}),
     usable:
       state.kept?.drop !== "provider_unavailable" &&
       state.kept?.drop !== "model_ignored" &&

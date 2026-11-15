@@ -297,6 +297,25 @@ describe("a model's own switch: allowed, the account, blocked (canon order)", ()
       kept: { drop: "model_ignored" },
     });
   });
+
+  // The review of Turn off, 2026-11-15: Undo guessed the switch from decidedBy, and lost a block on a kept-out
+  // account and an allow whose provider could not serve. Each row carries its own switch, whatever decided it.
+  it("carries each row's own switch, whatever level decided it", () => {
+    const order = resolveKindOrder({
+      kind: "judgement",
+      rows,
+      stored: { routable: [], notRoutable: ["b/1"], allowed: ["a/1"], off: ["o/1"] },
+      facts: facts({
+        ...accountOut(["b/1"]),
+        providerBlock: (candidate) => (candidate.key === "a/1" ? "not-connected" : undefined),
+      }),
+    });
+    const of = (key: string) => [...order.routable, ...order.notRoutable, ...order.off].find((s) => s.row.key === key);
+    expect(of("a/1")).toMatchObject({ decidedBy: "off", switch: "always" });
+    expect(of("b/1")).toMatchObject({ decidedBy: "account", switch: "never" });
+    expect(of("o/1")).toMatchObject({ decidedBy: "off", switch: "off" });
+    expect(of("c/1")?.switch).toBeUndefined();
+  });
 });
 
 // Frank, 2026-11-15: "we need to have a 'turn off' or something - so you can stop it being in the 'only when you pick

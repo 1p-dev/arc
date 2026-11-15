@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
+import type { ModelSwitch } from "@/gateway/kindLists";
 import type { AccountKind } from "@/lib/accountKind";
 import type { BillingPhrase } from "@/lib/billingPhrase";
 
@@ -121,6 +122,11 @@ export type PurposeListRow = {
   billing?: BillingPhrase;
   /** The level that decided which list the row is in: off, allowed, the account, blocked, or nothing above. */
   decidedBy?: DecidingLevel;
+  /**
+   * The row's own switch for the kind, absent when it has none and follows its account. Not `decidedBy`, which names
+   * the level that won (an allowed row whose provider cannot serve is decided "off"): Undo puts this back.
+   */
+  switch?: Exclude<ModelSwitch, null>;
 };
 
 /** The levels of the routing rule, in the order they are asked (the runtime's canon `model-routability.ts`). */

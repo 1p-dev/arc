@@ -31,6 +31,7 @@
 import type { NotRoutableReason } from "../../canon/account-routability.js";
 import {
   type DecidingLevel,
+  type ModelSwitch,
   resolveRowRoutability,
   type NotRoutableDropReason,
 } from "../../canon/model-routability.js";
@@ -117,6 +118,12 @@ export type KindRowState = {
   placed: boolean;
   /** The level that decided the row, in the canon's order: off, allowed, account, blocked, or nothing above. */
   decidedBy: DecidingLevel;
+  /**
+   * The row's own switch for the kind, as the operator set it; absent when it has none and follows its account. Not
+   * `decidedBy`, which names the level that won: an allowed row whose provider cannot serve is decided "off", a
+   * blocked row on a kept-out account "account". A page that undoes a change puts this back.
+   */
+  switch?: ModelSwitch;
 };
 
 export type KindOrder = {
@@ -243,6 +250,8 @@ export function resolveKindOrder(params: {
   // whether or not its provider can serve now.
   // A row offered only on purpose is reported as not routable, as a blocked one is: it is in the lower list.
   const lowerKeys = new Set([...blockedKeys, ...offered.map((row) => row.key)]);
+  const switchOf = (key: string): ModelSwitch | undefined =>
+    allowedKeys.has(key) ? "always" : blockedKeys.has(key) ? "never" : undefined;
   const stateOf = (row: KindRow): { state: KindRowState; accountOut: boolean } => {
     const verdict = resolveRowRoutability({
       kind,
@@ -256,10 +265,12 @@ export function resolveKindOrder(params: {
     const off = blocked ? ({ drop: "provider_unavailable", detail: blocked } as const) : undefined;
     const ignored = facts.ignored?.(row) ? ({ drop: "model_ignored" } as const) : undefined;
     const kept: KindDrop | undefined = off ?? ignored ?? (verdict.routable ? undefined : { drop: verdict.drop });
+    const modelSwitch = switchOf(row.key);
     return {
       state: {
         row,
         placed: placedKeys.has(row.key),
+        ...(modelSwitch ? { switch: modelSwitch } : {}),
         decidedBy:
           off || ignored
             ? "off"
@@ -281,6 +292,7 @@ export function resolveKindOrder(params: {
   const off: KindRowState[] = offRows.map((row) => ({
     row,
     placed: true,
+    switch: "off",
     decidedBy: "off",
     kept: { drop: "model_off" },
   }));
