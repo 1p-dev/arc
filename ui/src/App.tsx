@@ -21,6 +21,7 @@ import { PresentationProvider } from "./contexts/PresentationContext";
 import { SidekickRouteGuard } from "./components/sidekick/SidekickRouteGuard";
 import { SidekickFrameBridge } from "./components/sidekick/SidekickFrameBridge";
 import { DocumentTitle } from "./components/shell/DocumentTitle";
+import { Favicon } from "./components/shell/Favicon";
 import { LEGACY_SIDEKICK_ROUTE, LEGACY_SIDEKICK_VIEW_ROUTE } from "./lib/chat-routes";
 import { PageSubtitleProvider } from "./contexts/PageSubtitleContext";
 import { SessionProvider } from "./contexts/SessionContext";
@@ -391,6 +392,9 @@ const App = () => (
             sign in from here, above the gate that would show the login form. */}
         <SidekickFrameBridge />
         <ProjectProvider>
+        {/* The browser tab's icon: the open agent's face, else the project's
+            icon, else Branding's, for every route and gate. */}
+        <Favicon />
         <PageSubtitleProvider>
         <SiteAssistProvider>
         <ReadinessProvider>

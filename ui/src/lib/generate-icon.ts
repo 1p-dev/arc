@@ -1,4 +1,5 @@
 import { LEGACY_DEFAULT_SITE_NAMES } from "../../../runtime/src/canon/legacy-names.js";
+import { setIconLink } from "./favicon/favicon-links";
 
 /**
  * The product's own tab and home-screen icons, built from the approved red
@@ -12,9 +13,12 @@ export const PRODUCT_APPLE_TOUCH_ICON_URL = "/apple-touch-icon.png";
 
 /* The light theme's primary and its foreground (--primary and
  * --primary-foreground in index.css, private-repo/1p/plans/ui-shell/ ruling 7). Written as
- * hexes because the icon is a standalone SVG and PNG, outside the page's CSS. */
-const BG = "#262523";
-const FG = "#FCFCFA";
+ * hexes because the icon is a standalone SVG and PNG, outside the page's CSS.
+ * The tab icon's glyph box wears them too (lib/favicon/favicon-face.ts). */
+export const APP_ICON_BACKGROUND = "#262523";
+export const APP_ICON_FOREGROUND = "#FCFCFA";
+const BG = APP_ICON_BACKGROUND;
+const FG = APP_ICON_FOREGROUND;
 const DEFAULT_NAME = "Player One";
 const DEFAULT_DESCRIPTION = "AI agent orchestration platform";
 
@@ -152,25 +156,6 @@ function roundRect(
 // DOM helpers
 // ---------------------------------------------------------------------------
 
-/**
- * Point every link of this rel at the href, or add one if there is none.
- * index.html links two icons (the .ico and the .png); updating only the first
- * left the second on the old asset, and a browser may pick either.
- */
-function setLinkHref(rel: string, href: string, type?: string): void {
-  const links = [...document.querySelectorAll<HTMLLinkElement>(`link[rel="${rel}"]`)];
-  if (links.length === 0) {
-    const el = document.createElement("link");
-    el.rel = rel;
-    document.head.appendChild(el);
-    links.push(el);
-  }
-  for (const el of links) {
-    if (type) el.type = type;
-    el.href = href;
-  }
-}
-
 function setMeta(selector: string, content: string): void {
   const el = document.querySelector<HTMLMetaElement>(selector);
   if (el) el.content = content;
@@ -207,7 +192,7 @@ export async function updateAppIcons(
   const useProductIcon = !useHostedIcon && isDefaultSiteName(siteName);
   const useHostedLogo = hasDisplayLogo && Boolean(assetBaseUrl);
 
-  setLinkHref(
+  setIconLink(
     "icon",
     useHostedIcon ? assetUrl("favicon.png") : useProductIcon ? PRODUCT_FAVICON_URL : svgUrl,
     useHostedIcon || useProductIcon ? "image/png" : "image/svg+xml",
@@ -217,14 +202,14 @@ export async function updateAppIcons(
   // kit). Linked as a distinct rel so it sits alongside the PNG icon; browsers
   // and "add to home screen" tools that still prefer .ico pick it up. Re-set
   // with the ?v= cache-buster so a brand change refreshes the cached icon.
-  setLinkHref(
+  setIconLink(
     "shortcut icon",
     useHostedIcon ? assetUrl("favicon.ico") : useProductIcon ? PRODUCT_FAVICON_URL : svgUrl,
     useHostedIcon ? "image/x-icon" : useProductIcon ? "image/png" : "image/svg+xml",
   );
 
   try {
-    setLinkHref(
+    setIconLink(
       "apple-touch-icon",
       useHostedIcon
         ? assetUrl("apple-touch-icon.png")
