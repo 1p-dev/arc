@@ -1,23 +1,29 @@
 /**
- * When a change to a read-only copy takes it again (roll 61, 2026-11-15:
- * changing who could open a frozen copy re-took it, 6 messages to 8).
+ * When a change to a read-only copy takes it again, and what a Copy does with
+ * a change it does not take (roll 61, 2026-11-15: changing who could open a
+ * frozen copy re-took it, 6 messages to 8; the coordinator, for Frank, the same
+ * day: what shows readers less applies at once, what shows them more waits).
  *
  * - **Update copy** (a change that names no setting) takes it again.
  * - **Copy or Live**: Copy to Live takes it at once; Live to Copy takes it
  *   once more, so it freezes as the chat is at that moment, not as the last
  *   refresh left it.
- * - **What readers see** (Include tool details, Show me as Operator, Include
- *   files and the picks): a Live copy takes it again at once, since it follows
- *   the chat anyway; a Copy keeps the snapshot it has, and the change waits for
- *   Update copy ("Update copy to apply"), so a frozen copy never takes in newer
- *   messages unasked.
+ * - **What readers see** on a Live copy: every change takes it again at once,
+ *   since it follows the chat anyway.
+ * - **What readers see** on a Copy, never taken again, so no newer message
+ *   comes in:
+ *   - narrowing applies at once to the stored snapshot (`snapshot-narrow.ts`):
+ *     Include tool details off, Show me as Operator on, Include files off, and
+ *     files taken off the picks;
+ *   - widening waits for Update copy, and the copy says what waits: tool
+ *     details or files on, the operator's name back, files added.
  * - **Who can open it** and **how long its link works** never take it again:
  *   the route reads them from the row at each request.
  *
  * Pure: the arm (`arm.ts`) applies it.
  */
 
-import type { ReadonlyAccess, ReadonlyContentSettings } from "./types.js";
+import type { ReadonlyAccess, ReadonlyContentSettings, ReadonlyFilePick, ReadonlyWaitingPart } from "./types.js";
 
 /** A copy's settings as the update rule reads them. */
 export type ReadonlySettingsState = ReadonlyContentSettings & { live: boolean; access: ReadonlyAccess };
@@ -63,14 +69,74 @@ export function retakesOnUpdate(
   return after.live && !sameReadonlyContent(before, after);
 }
 
+/** What showing readers less does to a stored snapshot, and what the snapshot is taken with after. */
+export type ReadonlyNarrowing = {
+  /** What the snapshot holds once narrowed; with `keepFiles`, its picks are those the snapshot had. */
+  taken: ReadonlyContentSettings;
+  stripToolDetails: boolean;
+  asOperator: boolean;
+  /** The picks whose files stay offered, in this order ([] for none), or null to leave them as they are. */
+  keepFiles: ReadonlyFilePick[] | null;
+};
+
 /**
- * Whether the copy's settings say more than its snapshot holds: a Copy whose
- * reader-facing settings changed since it was taken. `taken` is null on a row
- * from before it was kept, whose snapshot was taken with the row's settings.
+ * The narrowing in a change from what the snapshot was `taken` with to the
+ * `next` settings, or null when the change shows readers nothing less. A
+ * widening part of the same change is left to wait (`readonlyWaitingFor`).
  */
-export function readonlyUpdatePending(
+export function narrowingOf(taken: ReadonlyContentSettings, next: ReadonlyContentSettings): ReadonlyNarrowing | null {
+  const stripToolDetails = taken.includeToolDetails && !next.includeToolDetails;
+  const asOperator = taken.operatorLabel === "name" && next.operatorLabel === "operator";
+  let keepFiles: ReadonlyFilePick[] | null = null;
+  let files: Pick<ReadonlyContentSettings, "includeFiles" | "files"> = {
+    includeFiles: taken.includeFiles,
+    files: taken.files,
+  };
+  if (taken.includeFiles && !next.includeFiles) {
+    keepFiles = [];
+    files = { includeFiles: false, files: next.files };
+  } else if (taken.includeFiles && next.includeFiles && next.files !== null && !samePicks(taken.files, next.files)) {
+    // A list of picks in place of the tabs or another list: the files not on it go now, and one
+    // on it that the snapshot lacks waits.
+    keepFiles = next.files;
+    files = { includeFiles: true, files: next.files };
+  }
+  if (!stripToolDetails && !asOperator && keepFiles === null) {
+    return null;
+  }
+  return {
+    taken: {
+      includeToolDetails: stripToolDetails ? false : taken.includeToolDetails,
+      operatorLabel: asOperator ? "operator" : taken.operatorLabel,
+      ...files,
+    },
+    stripToolDetails,
+    asOperator,
+    keepFiles,
+  };
+}
+
+/**
+ * What the copy's settings show that its snapshot does not yet, each waiting
+ * for Update copy. `taken` is null on a row from before it was kept, whose
+ * snapshot was taken with the row's settings.
+ */
+export function readonlyWaitingFor(
   current: ReadonlyContentSettings,
   taken: ReadonlyContentSettings | null,
-): boolean {
-  return taken !== null && !sameReadonlyContent(current, taken);
+): ReadonlyWaitingPart[] {
+  if (taken === null) {
+    return [];
+  }
+  const waiting: ReadonlyWaitingPart[] = [];
+  if (current.includeToolDetails && !taken.includeToolDetails) {
+    waiting.push("tool_details");
+  }
+  if (current.operatorLabel === "name" && taken.operatorLabel === "operator") {
+    waiting.push("operator_name");
+  }
+  if (current.includeFiles && (!taken.includeFiles || !samePicks(current.files, taken.files))) {
+    waiting.push("files");
+  }
+  return waiting;
 }

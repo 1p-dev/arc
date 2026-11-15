@@ -212,23 +212,29 @@ describe("a read-only copy", () => {
     expect(state.gateway.calls("shares.update")).toEqual([{ shareId: COPY_ID, readonly: { includeToolDetails: true } }]);
   });
 
-  it("a Copy says a change to what readers see waits for Update copy", async () => {
+  it("a Copy says turning something off shows at once and turning something on waits", async () => {
     gatewayWith([], [copyRow()]);
     const dialog = await openDialog();
     await within(dialog).findByText(COPY_LINK);
-    expect(dialog.querySelector("[data-share-copy-note]")).toHaveTextContent("A change here waits for Update copy.");
+    expect(dialog.querySelector("[data-share-copy-note]")).toHaveTextContent(
+      "Turning something off shows at once; turning something on waits for Update copy.",
+    );
     expect(dialog.querySelector("[data-share-copy-pending]")).toBeNull();
+    expect(within(dialog).getByRole("button", { name: "Update copy" }).className).not.toContain("bg-primary");
   });
 
-  it("a Copy with a change waiting asks for Update copy", async () => {
-    gatewayWith([], [copyRow({ readonlyCopy: { ...(copyRow().readonlyCopy as object), includeToolDetails: true, pendingUpdate: true } })]);
+  it("a Copy with something waiting names it, and fills Update copy", async () => {
+    gatewayWith([], [copyRow({ readonlyCopy: { ...(copyRow().readonlyCopy as object), includeToolDetails: true, includeFiles: true, waitingFor: ["tool_details", "files"] } })]);
     const dialog = await openDialog();
     await within(dialog).findByText(COPY_LINK);
-    expect(dialog.querySelector("[data-share-copy-pending]")).toHaveTextContent("Update copy to apply your changes.");
+    expect(dialog.querySelector("[data-share-copy-pending]")).toHaveTextContent(
+      "Waiting for Update copy: tool details and files. Update copy shows them, with the chat as it is now.",
+    );
+    expect(within(dialog).getByRole("button", { name: "Update copy" }).className).toContain("bg-primary");
   });
 
   it("a Live copy says a change shows at once, and never that one waits", async () => {
-    gatewayWith([], [copyRow({ readonlyCopy: { ...(copyRow().readonlyCopy as object), live: true, pendingUpdate: true } })]);
+    gatewayWith([], [copyRow({ readonlyCopy: { ...(copyRow().readonlyCopy as object), live: true, waitingFor: ["files"] } })]);
     const dialog = await openDialog();
     await within(dialog).findByText(COPY_LINK);
     expect(dialog.querySelector("[data-share-copy-note]")).toHaveTextContent("A change here shows at once.");

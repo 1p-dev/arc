@@ -4,8 +4,9 @@
  * preview. On a new one they wait for Make link. On an existing one each is
  * saved at once: Copy or Live takes it again (Live to Copy freezes it at that
  * moment), who can open it applies without taking it again, and what readers
- * see applies at once to a Live copy but waits for Update copy on a Copy,
- * which then says so.
+ * see applies at once to a Live copy. On a Copy, turning something off applies
+ * at once to the snapshot it has, and turning something on waits for Update
+ * copy, which the panel then names.
  */
 
 import { useEffect, useId, useState } from "react";
@@ -15,7 +16,15 @@ import { Switch } from "@/components/ui/switch";
 import { SegmentedFilter } from "@/components/SegmentedFilter";
 import { useGateway } from "@/gateway/hooks";
 import { listReadonlyFiles, type ReadonlyCopySettings, type ReadonlyFileCandidate, type SharesGateway } from "@/gateway/sharesApi";
-import { READONLY_ACCESS_WORDS, READONLY_COPY_LINE, READONLY_LIVE_LINE } from "./readonly-copy-words";
+import type { ReadonlyWaitingPart } from "@/lib/sharing-vocabulary";
+import {
+  READONLY_ACCESS_WORDS,
+  READONLY_COPY_CHANGE_LINE,
+  READONLY_COPY_LINE,
+  READONLY_LIVE_CHANGE_LINE,
+  READONLY_LIVE_LINE,
+  readonlyWaitingLine,
+} from "./readonly-copy-words";
 import { ShareSection, ShareSettingRow } from "./ShareSection";
 
 type Follow = "copy" | "live";
@@ -117,7 +126,7 @@ export function ReadonlyCopySettingsSections({
   settings,
   busy,
   existing,
-  pending = false,
+  waiting = [],
   onChange,
 }: {
   sessionKey: string;
@@ -125,8 +134,8 @@ export function ReadonlyCopySettingsSections({
   busy: boolean;
   /** An existing copy: each change is saved at once. */
   existing: boolean;
-  /** An existing Copy whose reader-facing settings changed since it was taken. */
-  pending?: boolean;
+  /** What an existing Copy's settings show that its snapshot does not yet. */
+  waiting?: readonly ReadonlyWaitingPart[];
   onChange: (next: Partial<ReadonlyCopySettings>) => void;
 }) {
   const accessId = useId();
@@ -216,11 +225,11 @@ export function ReadonlyCopySettingsSections({
         <FilePicker sessionKey={sessionKey} settings={settings} busy={busy} onChange={onChange} />
         <p data-share-copy-note className="text-xs leading-4 text-muted-foreground">
           Stored secrets are always hidden, at every update. Images and files other than text are copied as they are.
-          {existing ? (settings.live ? " A change here shows at once." : " A change here waits for Update copy.") : ""}
+          {existing ? ` ${settings.live ? READONLY_LIVE_CHANGE_LINE : READONLY_COPY_CHANGE_LINE}` : ""}
         </p>
-        {existing && pending && !settings.live ? (
+        {existing && !settings.live && readonlyWaitingLine(waiting) ? (
           <p data-share-copy-pending className="text-xs font-medium leading-4 text-foreground">
-            Update copy to apply your changes. Readers still see the copy as it was taken.
+            {readonlyWaitingLine(waiting)}
           </p>
         ) : null}
       </ShareSection>

@@ -36,9 +36,10 @@ export const READONLY_SHARED_FILES_MAX = 50;
 export type ReadonlyFilePick = { workspaceId: string; path: string };
 
 /**
- * The settings that change what a copy holds, beyond the chat itself: what a
- * Copy keeps as it was taken until Update copy (`retake-rule.ts`). Who may
- * open it and how long its link works are read at each request instead.
+ * The settings that change what a copy holds, beyond the chat itself
+ * (`retake-rule.ts`): on a Copy, one that shows readers less applies to the
+ * stored snapshot at once, and one that shows them more waits for Update copy.
+ * Who may open it and how long its link works are read at each request instead.
  */
 export type ReadonlyContentSettings = {
   includeToolDetails: boolean;
@@ -46,6 +47,10 @@ export type ReadonlyContentSettings = {
   includeFiles: boolean;
   files: ReadonlyFilePick[] | null;
 };
+
+/** What a Copy's settings show that its snapshot does not yet: each waits for Update copy. UI copy pinned by the parity test. */
+export const READONLY_WAITING_PARTS = ["tool_details", "operator_name", "files"] as const;
+export type ReadonlyWaitingPart = (typeof READONLY_WAITING_PARTS)[number];
 
 export const READONLY_STATES = ["active", "ended", "expired"] as const;
 export type ReadonlyState = (typeof READONLY_STATES)[number];

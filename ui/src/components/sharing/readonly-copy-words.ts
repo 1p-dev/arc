@@ -5,6 +5,7 @@
  */
 
 import type { ReadonlyCopySettings } from "@/gateway/sharesApi";
+import type { ReadonlyWaitingPart } from "@/lib/sharing-vocabulary";
 import type { ShareView } from "./share-types";
 
 /** A new copy's settings and expiry, held by the dialog for the panel and its footer. */
@@ -24,6 +25,24 @@ export const READONLY_ACCESS_WORDS: Readonly<Record<"anyone" | "signed_in", stri
   anyone: "Anyone with the link",
   signed_in: "Only people signed in to this instance",
 };
+
+/** Under an existing copy's settings: what applies at once, and what waits. */
+export const READONLY_COPY_CHANGE_LINE = "Turning something off shows at once; turning something on waits for Update copy.";
+export const READONLY_LIVE_CHANGE_LINE = "A change here shows at once.";
+
+const WAITING_WORDS: Readonly<Record<ReadonlyWaitingPart, string>> = {
+  tool_details: "tool details",
+  operator_name: "your name",
+  files: "files",
+};
+
+/** "Waiting for Update copy: tool details and files. …", or null when nothing waits. */
+export function readonlyWaitingLine(parts: readonly ReadonlyWaitingPart[]): string | null {
+  const words = parts.map((part) => WAITING_WORDS[part]);
+  if (words.length === 0) return null;
+  const list = words.length === 1 ? words[0] : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
+  return `Waiting for Update copy: ${list}. Update copy shows them, with the chat as it is now.`;
+}
 
 function count(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;

@@ -22,13 +22,20 @@ function sha256(text: string): Buffer {
   return createHash("sha256").update(text, "utf8").digest();
 }
 
+function idOf(localId: string, source: string): string {
+  return sha256(`readonly-file\u0000${localId}\u0000${source}`).toString("base64url").slice(0, ID_CHARS);
+}
+
+/** The id of a workspace file in a copy: an upload, or a file offered for preview. */
+export function readonlyRefId(localId: string, ref: { workspaceId: string; path: string }): string {
+  return idOf(localId, `ref\u0000${ref.workspaceId}\u0000${ref.path}`);
+}
+
 /** The id of a file a copy wants, from its source: the same file, the same id, at every snapshot. */
 export function readonlyFileId(localId: string, request: ReadonlyFileRequest): string {
-  const source =
-    request.kind === "ref"
-      ? `ref\u0000${request.ref.workspaceId}\u0000${request.ref.path}`
-      : `inline\u0000${sha256(request.data).toString("hex")}`;
-  return sha256(`readonly-file\u0000${localId}\u0000${source}`).toString("base64url").slice(0, ID_CHARS);
+  return request.kind === "ref"
+    ? readonlyRefId(localId, request.ref)
+    : idOf(localId, `inline\u0000${sha256(request.data).toString("hex")}`);
 }
 
 /** The address of the file at this place; a snapshot an older build wrote has no ids, and keeps places. */

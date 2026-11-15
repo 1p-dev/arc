@@ -26,7 +26,8 @@ import { expiryFromDays } from "../decide.js";
 import { emitSharesChanged } from "../events.js";
 import type { ShareAuthority, ShareRefusal, ShareView } from "../types.js";
 import { deriveReadonlyLink, mintReadonlyDigest } from "./link.js";
-import { readonlyContentOf, readonlyUpdatePending, retakesOnUpdate } from "./retake-rule.js";
+import { narrowStoredReadonlySnapshot } from "./narrow.js";
+import { narrowingOf, readonlyContentOf, readonlyWaitingFor, retakesOnUpdate } from "./retake-rule.js";
 import { forgetReadonlySessions } from "./signin.js";
 import { deleteReadonlySnapshot, removeReadonlyLeftovers } from "./snapshot-store.js";
 import {
@@ -38,7 +39,7 @@ import {
   type ReadonlyCopyPatch,
   type ReadonlyCopyRecord,
 } from "./store.js";
-import { takeReadonlySnapshot, type TakeReadonlyDeps } from "./take.js";
+import { readonlySecretValues, takeReadonlySnapshot, type TakeReadonlyDeps } from "./take.js";
 import type { ReadonlyAccess, ReadonlyFilePick, ReadonlyOperatorLabel } from "./types.js";
 
 export type ReadonlyResult<T> = ({ ok: true } & T) | ShareRefusal;
@@ -79,7 +80,7 @@ export function readonlyShareView(copy: ReadonlyCopyRecord, now: number): ShareV
       access: copy.access,
       includeFiles: copy.includeFiles,
       files: copy.files,
-      pendingUpdate: readonlyUpdatePending(readonlyContentOf(copy), copy.taken),
+      waitingFor: readonlyWaitingFor(readonlyContentOf(copy), copy.taken),
     },
     rev: copy.rev,
     createdAt: copy.createdAt,
@@ -251,9 +252,10 @@ function namesNoSetting(input: ReadonlyUpdateInput): boolean {
  * the settings given are kept, and the copy is taken again only as
  * `retake-rule.ts` says. Update copy and a switch between Copy and Live take a
  * new snapshot of the chat as it is now; a Copy keeps its snapshot through a
- * change of who can open it, its expiry or what readers see (that one waits for
- * Update copy). Widening, since it can publish more of the chat. The link and
- * the count of views stay.
+ * change of who can open it, its expiry or what readers see: what shows them
+ * less is trimmed from the stored snapshot at once, what shows them more waits
+ * for Update copy. Widening, since it can publish more of the chat. The link
+ * and the count of views stay.
  */
 export async function updateReadonlyShare(
   authority: ShareAuthority,
@@ -287,6 +289,7 @@ async function updateLocked(
   };
   const retaking = retakesOnUpdate(copy, settings, namesNoSetting(input));
   let snapshot: Pick<ReadonlyCopyPatch, "taken" | "snapshotAt" | "snapshotMessages"> | null = null;
+  let wrote = retaking;
   if (retaking) {
     const taken = await retake(copy, settings, now, deps);
     if (!taken.ok) {
@@ -297,10 +300,19 @@ async function updateLocked(
       snapshotAt: taken.taken.takenAt,
       snapshotMessages: taken.taken.messages,
     };
-  } else if (copy.taken === null) {
-    // A copy from before `taken` was kept was taken with the row's settings as they stand:
-    // recorded now, so the change made here shows as waiting for Update copy.
-    snapshot = { taken: readonlyContentOf(copy) };
+  } else {
+    // A copy from before `taken` was kept was taken with the row's settings as they stood.
+    const taken = copy.taken ?? readonlyContentOf(copy);
+    // What shows readers less applies to the stored snapshot now; what shows them more waits.
+    const narrowing = narrowingOf(taken, settings);
+    if (narrowing) {
+      wrote = true;
+      snapshot = {
+        taken: await narrowStoredReadonlySnapshot(copy.localId, narrowing, deps?.secretValues ?? readonlySecretValues),
+      };
+    } else if (copy.taken === null) {
+      snapshot = { taken };
+    }
   }
   if (settings.access !== copy.access) {
     // A change of who may open it ends every signed-in reader's way in.
@@ -316,8 +328,8 @@ async function updateLocked(
     now,
   );
   if (!updated || updated.state !== "active") {
-    // Ended while the snapshot was being taken: the snapshot just put in place goes too.
-    if (retaking) {
+    // Ended while the snapshot was being taken or narrowed: the snapshot just put in place goes too.
+    if (wrote) {
       await deleteReadonlySnapshot(copy.localId);
     }
     return NOT_FOUND;

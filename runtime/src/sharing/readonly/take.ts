@@ -96,9 +96,14 @@ function chatAgentMessages(sessionKey: string): ReadonlyAgentMessages {
   );
 }
 
+/** The stored secrets' exact values, which every text in a copy is masked with. */
+export async function readonlySecretValues(): Promise<readonly string[]> {
+  return (await maskableSecrets()).map((secret) => secret.value);
+}
+
 const DEFAULT_DEPS: TakeReadonlyDeps = {
   readMessages: readChatMessages,
-  secretValues: async () => (await maskableSecrets()).map((secret) => secret.value),
+  secretValues: readonlySecretValues,
   agentMessages: chatAgentMessages,
   operatorName: () => getOperatorIdentity().displayName,
   agentName: shareAgentName,

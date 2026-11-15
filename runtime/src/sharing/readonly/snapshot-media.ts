@@ -87,7 +87,7 @@ function namesOf(request: ReadonlyFileRequest): string[] {
 }
 
 /** Whether the bytes read as text: no NUL, and valid UTF-8, in the first few KB. */
-function looksLikeText(bytes: Buffer): boolean {
+export function looksLikeText(bytes: Buffer): boolean {
   const head = bytes.subarray(0, SNIFF_BYTES);
   if (head.includes(0)) {
     return false;

@@ -263,6 +263,14 @@ export function isShareJoinLink(value: unknown): value is string {
   return params.length === 0 || (params.length === 1 && params[0][0] === "agent" && params[0][1] !== "");
 }
 
+/**
+ * What a read-only Copy's settings show that its snapshot does not yet, each
+ * waiting for Update copy (`runtime/src/sharing/readonly/types.ts`,
+ * `READONLY_WAITING_PARTS`; pinned by the parity test).
+ */
+export const READONLY_WAITING_PARTS = ["tool_details", "operator_name", "files"] as const;
+export type ReadonlyWaitingPart = (typeof READONLY_WAITING_PARTS)[number];
+
 /** A read-only copy's page (`runtime/src/sharing/readonly/types.ts`, `READONLY_ROUTE_PREFIX`). */
 export const READONLY_COPY_PATH_PREFIX = "/__a2a__/read/";
 const READONLY_TOKEN_SHAPE = /^[A-Za-z0-9_-]{43}$/;

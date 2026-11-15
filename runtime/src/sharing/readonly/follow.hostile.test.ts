@@ -6,9 +6,10 @@
  * - Live is taken again with the same rules and a fresh mask each time; Live
  *   to Copy freezes it, Copy to Live takes it at once; the page reloads itself
  *   by a meta refresh only while Live.
- * - A Copy keeps its snapshot through a change of who can open it or its
- *   expiry, and a change to what readers see waits for Update copy; a Live
- *   copy shows that change at once (`retake-rule.ts`).
+ * - A Copy takes in no newer message unasked: who can open it and its expiry
+ *   leave it as it is, a change that shows readers less applies at once to
+ *   the snapshot it has, and one that shows them more waits for Update copy,
+ *   named; a Live copy shows any change at once (`retake-rule.ts`).
  * - "Include files" previews each picked file on the server, inert: Markdown
  *   rendered with raw HTML off, text as text, a PDF (even an all-ASCII one)
  *   and anything else a download. A file's address is its own, the same at
@@ -233,7 +234,7 @@ describe("Live", () => {
     const copy = await made({ live: true });
     say("assistant", "Said after it went Live.");
     const changed = await updateReadonlyShare(PERSON, { shareId: copy.id, operatorLabel: "operator" }, tick(), deps);
-    expect(changed).toMatchObject({ ok: true, view: { readonlyCopy: { pendingUpdate: false } } });
+    expect(changed).toMatchObject({ ok: true, view: { readonlyCopy: { waitingFor: [] } } });
     const body = await page(copy.path);
     expect(body).toContain("Operator with Mai");
     expect(body).toContain("Said after it went Live.");
@@ -247,76 +248,181 @@ describe("Live", () => {
   });
 });
 
-describe("A Copy keeps its snapshot until Update copy", () => {
-  it("through a change of who can open it or of its expiry (roll 61: 6 messages became 8)", async () => {
-    const copy = await made({ access: "signed_in" });
-    const before = getReadonlyCopy(copy.id);
+describe("A Copy takes in no newer message unasked", () => {
+  const NOTES = { workspaceId: "ws-1", path: "docs/notes.txt" };
+  const PLAN = { workspaceId: "ws-1", path: "docs/plan.md" };
+
+  /** A copy of a chat with a tool step in it, then a turn the copy must not take in. */
+  async function frozen(overrides: Partial<Parameters<typeof createReadonlyShare>[1]> = {}) {
+    messages.push(
+      { role: "assistant", content: [{ type: "toolCall", id: "c1", name: "exec", arguments: { cmd: "ls -la" } }] },
+      { role: "toolResult", toolCallId: "c1", toolName: "exec", content: [{ type: "text", text: "tool output" }] },
+    );
+    const copy = await made(overrides);
+    const takenAt = getReadonlyCopy(copy.id)?.snapshotAt;
     say("user", "Asked after it was copied");
     say("assistant", "Said after it was copied.");
-    const opened = await updateReadonlyShare(PERSON, { shareId: copy.id, access: "anyone" }, tick(), deps);
-    expect(opened).toMatchObject({
-      ok: true,
-      view: { readonlyCopy: { access: "anyone", messages: 2, takenAt: before?.snapshotAt, pendingUpdate: false } },
-    });
-    await updateReadonlyShare(PERSON, { shareId: copy.id, expiresInDays: 7 }, tick(), deps);
-    const body = await page(copy.path);
-    expect(body).toContain("Anyone with the link can read this");
-    expect(body).not.toContain("Said after it was copied.");
-    expect(getReadonlyCopy(copy.id)).toMatchObject({ snapshotAt: before?.snapshotAt, snapshotMessages: 2 });
-  });
+    return { ...copy, takenAt };
+  }
 
-  it("and a change to what readers see waits for Update copy, which applies it with the chat as it is", async () => {
-    messages.push(
-      { role: "assistant", content: [{ type: "toolCall", id: "c1", name: "exec", arguments: { cmd: "ls" } }] },
-      {
-        role: "toolResult",
-        toolCallId: "c1",
-        toolName: "exec",
-        content: [{ type: "text", text: "tool output shown only once applied" }],
-      },
-    );
-    const copy = await made();
-    say("assistant", "Said after it was copied.");
-    const changed = await updateReadonlyShare(PERSON, { shareId: copy.id, includeToolDetails: true }, tick(), deps);
-    expect(changed).toMatchObject({
-      ok: true,
-      view: { readonlyCopy: { includeToolDetails: true, pendingUpdate: true } },
-    });
-    let body = await page(copy.path);
-    expect(body).not.toContain("tool output shown only once applied");
-    expect(body).not.toContain("Said after it was copied.");
-    // Put back as it was taken, nothing waits.
-    const back = await updateReadonlyShare(PERSON, { shareId: copy.id, includeToolDetails: false }, tick(), deps);
-    expect(back).toMatchObject({ ok: true, view: { readonlyCopy: { pendingUpdate: false } } });
-    // The operator's name and the files wait the same way.
-    for (const change of [{ operatorLabel: "operator" as const }, { includeFiles: true }]) {
-      const waiting = await updateReadonlyShare(PERSON, { shareId: copy.id, ...change }, tick(), deps);
-      expect(waiting, JSON.stringify(change)).toMatchObject({
-        ok: true,
-        view: { readonlyCopy: { pendingUpdate: true } },
-      });
+  async function change(copy: { id: string }, patch: Omit<Parameters<typeof updateReadonlyShare>[1], "shareId">) {
+    const result = await updateReadonlyShare(PERSON, { shareId: copy.id, ...patch }, tick(), deps);
+    if (!result.ok) {
+      throw new Error(JSON.stringify(result));
     }
-    await updateReadonlyShare(PERSON, { shareId: copy.id, includeToolDetails: true }, tick(), deps);
-    body = await page(copy.path);
-    expect(body).toContain("Frank with Mai");
-    expect(body).not.toContain("plan.md");
-    const applied = await updateReadonlyShare(PERSON, { shareId: copy.id }, tick(), deps);
-    expect(applied).toMatchObject({ ok: true, view: { readonlyCopy: { pendingUpdate: false } } });
-    body = await page(copy.path);
-    expect(body).toContain("tool output shown only once applied");
-    expect(body).toContain("Said after it was copied.");
-    expect(body).toContain("Operator with Mai");
-    expect(previewOf(body, "plan.md")).toMatch(/\/p\//);
+    return result.view.readonlyCopy;
+  }
+
+  /** Still the copy that was taken: the same moment, the same two messages, none of the later ones. */
+  async function asTaken(copy: { id: string; path: string; takenAt: number | null | undefined }) {
+    expect(getReadonlyCopy(copy.id)).toMatchObject({ snapshotAt: copy.takenAt, snapshotMessages: 2 });
+    const body = await page(copy.path);
+    expect(body).not.toContain("Said after it was copied.");
+    return body;
+  }
+
+  it("through a change of who can open it or of its expiry (roll 61: 6 messages became 8)", async () => {
+    const copy = await frozen({ access: "signed_in" });
+    expect(await change(copy, { access: "anyone" })).toMatchObject({ access: "anyone", messages: 2, waitingFor: [] });
+    await change(copy, { expiresInDays: 7 });
+    expect(await asTaken(copy)).toContain("Anyone with the link can read this");
   });
 
-  it("says a change waits on a copy made before what it was taken with was kept", async () => {
-    const copy = await made();
-    await runPlayerOneDbWrite(() =>
-      db().prepare("UPDATE share_readonly_copies SET taken_json = NULL WHERE local_id = ?").run(copy.id),
-    );
-    const changed = await updateReadonlyShare(PERSON, { shareId: copy.id, includeToolDetails: true }, tick(), deps);
-    expect(changed).toMatchObject({ ok: true, view: { readonlyCopy: { pendingUpdate: true } } });
-    expect(getReadonlyCopy(copy.id)?.taken).toMatchObject({ includeToolDetails: false });
+  describe("showing readers less applies at once, to the copy they have", () => {
+    it("Include tool details off: each step keeps only its name", async () => {
+      const copy = await frozen({ includeToolDetails: true });
+      expect(await page(copy.path)).toContain("tool output");
+      expect(await change(copy, { includeToolDetails: false })).toMatchObject({ messages: 2, waitingFor: [] });
+      const body = await asTaken(copy);
+      expect(body).not.toContain("tool output");
+      expect(body).not.toContain("ls -la");
+      expect(body).toContain('<span class="step">exec</span>');
+    });
+
+    it("Show me as Operator on", async () => {
+      const copy = await frozen();
+      expect(await page(copy.path)).toContain("Frank with Mai");
+      expect(await change(copy, { operatorLabel: "operator" })).toMatchObject({ messages: 2, waitingFor: [] });
+      const body = await asTaken(copy);
+      expect(body).toContain("Operator with Mai");
+      expect(body).not.toContain("Frank");
+    });
+
+    it("Include files off: the files' previews and downloads stop", async () => {
+      const copy = await frozen({ includeFiles: true });
+      const plan = previewOf(await page(copy.path), "plan.md");
+      expect(await change(copy, { includeFiles: false })).toMatchObject({ messages: 2, waitingFor: [] });
+      expect(await asTaken(copy)).not.toContain("plan.md");
+      expect((await get(plan)).status).toBe(404);
+      expect((await get(bytesOf(plan))).status).toBe(404);
+    });
+
+    it("a file taken off the picks goes, and the files that stay keep their addresses", async () => {
+      const copy = await frozen({ includeFiles: true, files: [NOTES, PLAN] });
+      const before = await page(copy.path);
+      const notes = previewOf(before, "notes.txt");
+      const plan = previewOf(before, "plan.md");
+      expect(await change(copy, { files: [PLAN] })).toMatchObject({ messages: 2, waitingFor: [] });
+      const body = await asTaken(copy);
+      expect(body).not.toContain("notes.txt");
+      expect(previewOf(body, "plan.md")).toBe(plan);
+      expect(await page(plan)).toContain("<h1>Shoot plan</h1>");
+      expect((await get(notes)).status).toBe(404);
+      expect((await get(bytesOf(notes))).status).toBe(404);
+      // Ticking off the last one leaves none.
+      expect(await change(copy, { files: [] })).toMatchObject({ messages: 2, waitingFor: [] });
+      expect((await get(plan)).status).toBe(404);
+    });
+
+    it("masks again with the stored secrets as they are now, as every update does, the files too", async () => {
+      say("assistant", `The new key is ${LATER_SECRET}.`);
+      const copy = await frozen({
+        includeToolDetails: true,
+        includeFiles: true,
+        files: [{ workspaceId: "ws-1", path: "docs/keyed.pdf" }, PLAN],
+      });
+      const keyed = previewOf(await page(copy.path), "keyed.pdf");
+      expect(await (await get(bytesOf(keyed))).text()).toContain(LATER_SECRET);
+      secrets = [LATER_SECRET]; // secret-scan-ok: the made-up value above, now stored
+      await change(copy, { includeToolDetails: false, files: [{ workspaceId: "ws-1", path: "docs/keyed.pdf" }] });
+      const body = await asTaken(copy);
+      expect(body).toContain("The new key is [masked].");
+      expect(body).not.toContain(LATER_SECRET);
+      const raw = await (await get(bytesOf(keyed))).text();
+      expect(raw).toContain("BT (key [masked]) Tj ET");
+      expect(raw).not.toContain(LATER_SECRET);
+    });
+  });
+
+  describe("showing readers more waits for Update copy, and the copy says what waits", () => {
+    it("Include tool details on", async () => {
+      const copy = await frozen();
+      expect(await change(copy, { includeToolDetails: true })).toMatchObject({
+        includeToolDetails: true,
+        messages: 2,
+        waitingFor: ["tool_details"],
+      });
+      expect(await asTaken(copy)).not.toContain("tool output");
+    });
+
+    it("Show me as Operator off", async () => {
+      const copy = await frozen({ operatorLabel: "operator" });
+      expect(await change(copy, { operatorLabel: "name" })).toMatchObject({
+        messages: 2,
+        waitingFor: ["operator_name"],
+      });
+      const body = await asTaken(copy);
+      expect(body).toContain("Operator with Mai");
+      expect(body).not.toContain("Frank");
+    });
+
+    it("Include files on", async () => {
+      const copy = await frozen();
+      expect(await change(copy, { includeFiles: true })).toMatchObject({ messages: 2, waitingFor: ["files"] });
+      expect(await asTaken(copy)).not.toContain("plan.md");
+    });
+
+    it("a file added to the picks", async () => {
+      const copy = await frozen({ includeFiles: true, files: [PLAN] });
+      expect(await change(copy, { files: [PLAN, NOTES] })).toMatchObject({ messages: 2, waitingFor: ["files"] });
+      const body = await asTaken(copy);
+      expect(previewOf(body, "plan.md")).toMatch(/\/p\//);
+      expect(body).not.toContain("notes.txt");
+    });
+
+    it("a change that does both applies its narrowing now and leaves the rest waiting", async () => {
+      const copy = await frozen({ includeFiles: true, files: [NOTES] });
+      const notes = previewOf(await page(copy.path), "notes.txt");
+      expect(await change(copy, { files: [PLAN] })).toMatchObject({ messages: 2, waitingFor: ["files"] });
+      const body = await asTaken(copy);
+      expect(body).not.toContain("notes.txt");
+      expect(body).not.toContain("plan.md");
+      expect((await get(notes)).status).toBe(404);
+    });
+
+    it("Update copy shows what waits, with the chat as it is now", async () => {
+      const copy = await frozen({ operatorLabel: "operator" });
+      await change(copy, { includeToolDetails: true });
+      await change(copy, { operatorLabel: "name" });
+      expect(await change(copy, { includeFiles: true })).toMatchObject({
+        waitingFor: ["tool_details", "operator_name", "files"],
+      });
+      expect(await change(copy, {})).toMatchObject({ messages: 4, waitingFor: [] });
+      const body = await page(copy.path);
+      expect(body).toContain("tool output");
+      expect(body).toContain("Frank with Mai");
+      expect(body).toContain("Said after it was copied.");
+      expect(previewOf(body, "plan.md")).toMatch(/\/p\//);
+    });
+
+    it("on a copy made before what it was taken with was kept", async () => {
+      const copy = await frozen();
+      await runPlayerOneDbWrite(() =>
+        db().prepare("UPDATE share_readonly_copies SET taken_json = NULL WHERE local_id = ?").run(copy.id),
+      );
+      expect(await change(copy, { includeToolDetails: true })).toMatchObject({ waitingFor: ["tool_details"] });
+      expect(getReadonlyCopy(copy.id)?.taken).toMatchObject({ includeToolDetails: false });
+    });
   });
 });
 

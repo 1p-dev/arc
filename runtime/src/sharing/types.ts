@@ -365,8 +365,11 @@ export type ReadonlyShareViewSlot = {
   includeFiles: boolean;
   /** The files offered for preview, or null for the chat's own file tabs. */
   files: Array<{ workspaceId: string; path: string }> | null;
-  /** A Copy whose tool details, operator name or files changed since it was taken: Update copy applies them. */
-  pendingUpdate: boolean;
+  /**
+   * What a Copy's settings show readers that its snapshot does not yet, each
+   * waiting for Update copy (`readonly/retake-rule.ts`); empty when nothing waits.
+   */
+  waitingFor: Array<"tool_details" | "operator_name" | "files">;
 };
 
 export type ShareView = {

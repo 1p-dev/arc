@@ -18,7 +18,7 @@ import { SHARE_SYNC_WORDS } from "./files/sync-check.js";
 import { parseShareLink, shareLinkUrl } from "./link.js";
 import { isSharePeerId, shareNameKey, sharePeerId } from "./paths.js";
 import { readonlyToken, readonlyUrl } from "./readonly/link.js";
-import { READONLY_ROUTE_PREFIX } from "./readonly/types.js";
+import { READONLY_ROUTE_PREFIX, READONLY_WAITING_PARTS } from "./readonly/types.js";
 import { SHARE_SEND_STATES } from "./sends.js";
 import {
   SHARE_DOCUMENT_STATES,
@@ -70,6 +70,7 @@ type UiVocabulary = {
   SHARE_TOOL_NAME: string;
   SHARE_PERMISSION_ACTIONS: readonly string[];
   READONLY_COPY_PATH_PREFIX: string;
+  READONLY_WAITING_PARTS: readonly string[];
   isReadonlyCopyLink: (value: unknown) => boolean;
 };
 
@@ -129,6 +130,10 @@ describe("the sharing vocabulary and the UI copy agree", () => {
     expect(ui.isReadonlyCopyLink(readonlyUrl("https://p1.example", token ?? ""))).toBe(true);
     expect(ui.isReadonlyCopyLink(shareLinkUrl("https://p1.example", token ?? ""))).toBe(false);
     expect(ui.isReadonlyCopyLink(`${readonlyUrl("https://p1.example", token ?? "")}?x=1`)).toBe(false);
+  });
+
+  it("agrees on what a read-only Copy can say waits for Update copy", () => {
+    expect([...ui.READONLY_WAITING_PARTS]).toEqual([...READONLY_WAITING_PARTS]);
   });
 
   it("agrees on the states a send row can be in", () => {

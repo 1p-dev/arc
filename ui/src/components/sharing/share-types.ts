@@ -9,11 +9,13 @@
  */
 
 import {
+  READONLY_WAITING_PARTS,
   SHARE_DOCUMENT_STATES,
   SHARE_KINDS,
   SHARE_REQUEST_STATES,
   SHARE_ROLES,
   SHARE_STATES,
+  type ReadonlyWaitingPart,
   type ShareDocumentState,
   type ShareKind,
   type ShareRequestState,
@@ -113,8 +115,8 @@ export type ReadonlyCopySlot = {
   includeFiles: boolean;
   /** The files picked for preview, or null for the chat's own file tabs as they change. */
   files: Array<{ workspaceId: string; path: string }> | null;
-  /** A Copy whose tool details, operator name or files changed since it was taken: Update copy applies them. */
-  pendingUpdate: boolean;
+  /** What a Copy's settings show readers that its snapshot does not yet, each waiting for Update copy. */
+  waitingFor: ReadonlyWaitingPart[];
 };
 
 export function readReadonlyCopySlot(value: unknown): ReadonlyCopySlot | null {
@@ -138,7 +140,9 @@ export function readReadonlyCopySlot(value: unknown): ReadonlyCopySlot | null {
           return workspaceId && path ? [{ workspaceId, path }] : [];
         })
       : null,
-    pendingUpdate: row.pendingUpdate === true,
+    waitingFor: Array.isArray(row.waitingFor)
+      ? READONLY_WAITING_PARTS.filter((part) => (row.waitingFor as unknown[]).includes(part))
+      : [],
   };
 }
 

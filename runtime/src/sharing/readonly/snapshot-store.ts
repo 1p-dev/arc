@@ -108,6 +108,39 @@ export async function readReadonlyFile(
   }
 }
 
+/**
+ * Carry one file of the copy's snapshot in place into a stage as it is: a hard
+ * link (both folders are under the copies' root), or a copy where a link cannot
+ * be made. Answers false when the snapshot has no such file.
+ */
+export async function carryReadonlyFile(
+  localId: string,
+  index: number,
+  fromDir: string,
+  stage: string,
+  toDir: string,
+): Promise<boolean> {
+  if (!Number.isSafeInteger(index) || index < 0 || !FILES_DIR_SHAPE.test(fromDir)) {
+    return false;
+  }
+  const from = path.join(copyDir(localId), fromDir, String(index));
+  const to = readonlyStageFile(stage, toDir, index);
+  try {
+    await fs.link(from, to);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return false;
+    }
+  }
+  try {
+    await fs.copyFile(from, to);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Delete the copy's snapshot and its files. */
 export async function deleteReadonlySnapshot(localId: string): Promise<void> {
   await fs.rm(copyDir(localId), { recursive: true, force: true });
