@@ -100,7 +100,7 @@ const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/admin/phone-lines": { title: "Phone lines", subtitle: "Telephone lines and the calls they carried" },
   "/admin/observe": { title: "Observe", subtitle: "Trace viewer over captured LLM calls" },
   "/admin/resources": { title: "Resources", subtitle: "CPU, memory, and runtime resource usage" },
-  "/admin/fold": { title: "Fold", subtitle: "Search indexing and token usage" },
+  "/admin/fold": { title: "Fold Community", subtitle: "The open-source Fold: indexing and token usage" },
   "/admin/engram": { title: "Engram", subtitle: "Memory sleep queue, safety, and scheduling" },
   "/admin/engram/history": { title: "Engram", subtitle: "Memory sleep run history" },
   "/admin/engram/settings": { title: "Engram", subtitle: "Memory sleep safeguards and scheduling" },

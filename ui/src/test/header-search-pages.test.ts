@@ -77,6 +77,7 @@ describe("header search pages", () => {
       "/jobs",
       "/agents",
       "/admin/skills",
+      "/admin/fold",
       "/activity",
       "/workspaces",
       "/manage/memories",
