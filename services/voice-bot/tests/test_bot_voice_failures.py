@@ -6,8 +6,10 @@ from pipecat.frames.frames import ErrorFrame, OutputTransportMessageUrgentFrame
 from pipecat.processors.frame_processor import FrameDirection
 
 import voice_bot.bot as bot_module
+from voice_bot.providers import build_realtime_service
 
 from test_voice_failures import make_config, make_session
+from test_voice_providers import app_config, openai_session
 
 
 class RecordingErrorProcessor(bot_module.ErrorSpeakProcessor):
@@ -104,6 +106,59 @@ class ErrorSpeakProcessorTests(unittest.IsolatedAsyncioTestCase):
             json.loads(messages[0])["data"]["code"],
             "voice_provider_authentication_failed",
         )
+
+    async def test_an_error_event_on_a_fast_voice_connection_ends_the_call(self):
+        # Pipecat stops reading the connection after an error event it does
+        # not list, but reports it as one the call carries on from: on mai a
+        # refused session update left the call open on an unread socket for
+        # 50 s (2026-11-15).
+        service = build_realtime_service(openai_session(), app_config())
+        service.push_error = AsyncMock()
+        evt = Mock()
+        await service._handle_evt_error(evt)
+        self.assertTrue(service.connection_ended)
+        service.push_error.assert_awaited_once()
+
+        for ended in (True, False):
+            with self.subTest(ended=ended):
+                service.connection_ended = ended
+                reports = []
+                processor = RecordingErrorProcessor(
+                    lambda phase, **values: reports.append((phase, values)),
+                    session=make_session(),
+                    speak_errors=False,
+                )
+                hangup = Mock()
+                processor.request_hangup = hangup
+                error = ErrorFrame(error="Error: type='error' error=RealtimeError(type='invalid_request_error')")
+                error.processor = service
+                await processor.process_frame(error, FrameDirection.UPSTREAM)
+                self.assertEqual(hangup.called, ended)
+                self.assertEqual(reports[-1][1]["data"]["terminal"], ended)
+
+    async def test_errors_after_a_terminal_one_are_neither_reported_nor_acted_on(self):
+        # Every audio send queued behind a closed socket raises its own error:
+        # on mai some 80 followed the first.
+        reports = []
+        processor = RecordingErrorProcessor(
+            lambda phase, **values: reports.append((phase, values)),
+            session=make_session(),
+            speak_errors=False,
+        )
+        hangup = Mock()
+        processor.request_hangup = hangup
+        await processor.process_frame(ErrorFrame(error="OpenAI returned 401 invalid_api_key"), FrameDirection.UPSTREAM)
+        for _ in range(5):
+            await processor.process_frame(
+                ErrorFrame(error="Error sending client event: sent 1011 (internal error) keepalive ping timeout"),
+                FrameDirection.UPSTREAM,
+            )
+        hangup.assert_called_once_with()
+        self.assertEqual(len(reports), 1)
+        self.assertEqual(
+            len([frame for frame, _ in processor.pushed if isinstance(frame, OutputTransportMessageUrgentFrame)]), 1
+        )
+        self.assertEqual([frame for frame, _ in processor.pushed if isinstance(frame, ErrorFrame)], [])
 
     async def test_a_speech_service_pipecat_wrote_off_ends_the_call(self):
         # Pipecat 1.8 marks the service unusable where 0.0.105 sent a fatal

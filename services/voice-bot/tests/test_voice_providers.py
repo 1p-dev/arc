@@ -80,6 +80,28 @@ class OpenAISpeechModelTests(unittest.TestCase):
             sent["session"]["audio"]["input"]["transcription"], {"model": "gpt-transcribe", "language": "en"}
         )
 
+    def test_fast_voice_sends_only_a_language_openai_transcription_takes(self):
+        # OpenAI refuses the whole session update over a language it does not
+        # list, and the call then runs without its instructions, voice and
+        # tools: the first value is the one a browser's Language setting held
+        # on mai (2026-11-15).
+        cases = {
+            "zqsudw0xdruwhfol0rvmrpmq": "en",
+            "English": "en",
+            "": "en",
+            "en-GB": "en",
+            "pt_BR": "pt",
+            "DE": "de",
+            "fr": "fr",
+        }
+        for given, sent_language in cases.items():
+            with self.subTest(given=given):
+                service = build_realtime_service(openai_session(stt_language=given), app_config())
+                sent = realtime_events.SessionUpdateEvent(session=service._settings.session_properties).model_dump(
+                    exclude_none=True
+                )
+                self.assertEqual(sent["session"]["audio"]["input"]["transcription"]["language"], sent_language)
+
     def test_a_chained_call_still_transcribes_with_gpt_transcribe(self):
         service = build_stt_service(openai_session(stt_model="gpt-transcribe"), app_config())
         self.assertEqual(service._settings.model, "gpt-transcribe")

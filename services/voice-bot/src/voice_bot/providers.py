@@ -395,6 +395,36 @@ def _resolve_language(code: str) -> Language:
     return getattr(Language, normalised, Language.EN)
 
 
+# The languages OpenAI Realtime's input transcription takes: its refusal of any
+# other lists exactly these (2026-11-15).
+OPENAI_REALTIME_TRANSCRIPTION_LANGUAGES = frozenset(
+    "af ar az be bg bs ca cs cy da de el en es et fa fi fr gl he hi hr hu hy id is it iw ja "
+    "kk kn ko lt lv mi mk mr ms ne nl no pl pt ro ru sk sl sr sv sw ta th tl tr uk ur vi zh".split()
+)
+
+
+def realtime_transcription_language(code: str | None) -> str:
+    """The call's language as OpenAI Realtime's input transcription takes it.
+
+    The setting is free text (the browser's Voice page, an agent's voice
+    config), and OpenAI refuses the whole session update over a language it
+    does not list, so the call would run without its instructions, voice and
+    tools. A regional tag keeps its language ("en-GB" is "en"); anything else
+    is English, as the chained path's ``_resolve_language`` makes it.
+    """
+    given = (code or "").strip()
+    primary = given.lower().replace("_", "-").split("-", 1)[0]
+    if primary in OPENAI_REALTIME_TRANSCRIPTION_LANGUAGES:
+        return primary
+    if given:
+        # Its length only: the setting is the caller's.
+        logger.warning(
+            "fast voice: the call's language (%d chars) is not one OpenAI transcription takes; using en",
+            len(given),
+        )
+    return "en"
+
+
 def _resolve_stt_api_key(session: SessionDescriptor, config: AppConfig) -> str:
     # The key comes only with the call, from the provider's connection.
     if session.stt_api_key:
@@ -567,11 +597,20 @@ class FastVoiceRealtimeLLMService(OpenAIRealtimeLLMService):
     unanswered. This keeps the answer exactly: the server echoes each tool
     output it adds (`conversation.item.added`), and a response created after
     that echo has taken it in. ToolReplyTrigger's watchdog reads it.
+
+    **An error event ends the call.** Pipecat stops reading the connection
+    after any server error it does not list (its receive loop returns) but
+    reports it as one the call can carry on from. Carried on, the call
+    stays open on a socket nobody reads: OpenAI's events fill the queue, the
+    keepalive pong is never read, and some 20 to 50 s later the socket closes
+    with every audio send queued behind it failing. `connection_ended` says
+    the connection is done, and the bot ends the call at once on it.
     """
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self._session_sent = False
+        self.connection_ended = False
         # Tool outputs sent and not yet in the conversation, then in it and not
         # yet taken in by a response.
         self._results_sent: set[str] = set()
@@ -580,9 +619,16 @@ class FastVoiceRealtimeLLMService(OpenAIRealtimeLLMService):
     async def _handle_evt_session_created(self, evt):
         # A new connection: a new session and a new conversation.
         self._session_sent = False
+        self.connection_ended = False
         self._results_sent.clear()
         self._results_landed.clear()
         await super()._handle_evt_session_created(evt)
+
+    async def _handle_evt_error(self, evt):
+        # Pipecat's receive loop returns after this: nothing more is read on
+        # this connection.
+        self.connection_ended = True
+        await super()._handle_evt_error(evt)
 
     async def _send_session_update(self):
         if self._session_sent:
@@ -654,7 +700,7 @@ def build_realtime_service(
 
     model = openai_realtime_model(session.realtime_model)
     voice = session.realtime_voice or session.tts_voice_id or "alloy"
-    language = (session.stt_language or "en").strip().lower() or "en"
+    language = realtime_transcription_language(session.stt_language)
 
     language_label_map = {
         "en": "English",

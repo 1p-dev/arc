@@ -70,7 +70,12 @@ from voice_bot.failures import (
     validate_voice_session_configuration,
 )
 from voice_bot.models import SessionDescriptor
-from voice_bot.providers import build_stt_service, build_tts_service, build_realtime_service
+from voice_bot.providers import (
+    FastVoiceRealtimeLLMService,
+    build_realtime_service,
+    build_stt_service,
+    build_tts_service,
+)
 from voice_bot.turn_admission import (
     AdmissionDecision,
     AssistantAudioActivityProcessor,
@@ -1180,6 +1185,16 @@ def _written_off(error: ErrorFrame) -> bool:
     return processor is not None and not processor.is_usable and not isinstance(processor, LLMService)
 
 
+def _realtime_connection_ended(error: ErrorFrame) -> bool:
+    """Whether the error ended its Fast voice connection (FastVoiceRealtimeLLMService.connection_ended).
+
+    Pipecat reads nothing more on that connection, so the call cannot go on,
+    though Pipecat reports the error as one it can.
+    """
+    processor = error.processor
+    return isinstance(processor, FastVoiceRealtimeLLMService) and processor.connection_ended
+
+
 def _is_silent_speech_report(error: ErrorFrame) -> bool:
     """Pipecat 1.x's report of a reply context its TTS finished with no audio.
 
@@ -1218,6 +1233,10 @@ class ErrorSpeakProcessor(FrameProcessor):
         self._last_error_time: float = 0
         self._cooldown_secs: float = 5.0
         self._error_timestamps: list[float] = []
+        # Set at the first terminal error: the call is ending, and the errors
+        # after it (every queued send on a closed socket raises one) are
+        # neither reported nor acted on again.
+        self._ending = False
         self._pipeline_task: PipelineWorker | None = None
         # Set by run_voice_session to HangupCommandProcessor.arm: terminal
         # errors end the call cleanly (phrase plays, client notified) instead
@@ -1260,7 +1279,7 @@ class ErrorSpeakProcessor(FrameProcessor):
 
     def _is_terminal(self, error: ErrorFrame) -> bool:
         """Decide whether this error should end the session."""
-        if error.fatal or _written_off(error):
+        if error.fatal or _written_off(error) or _realtime_connection_ended(error):
             return True
         error_text = (error.error or "").lower()
         # STT throttling errors auto-recover -- never terminal.
@@ -1312,6 +1331,9 @@ class ErrorSpeakProcessor(FrameProcessor):
             if not frame.fatal and _is_silent_speech_report(frame):
                 logger.info("a TTS reply context ended with no audio; not a call failure")
                 return
+            if self._ending:
+                logger.debug("call already ending on a terminal error; not reporting this one")
+                return
 
             terminal = self._is_terminal(frame)
             failure = classify_voice_failure(
@@ -1354,6 +1376,7 @@ class ErrorSpeakProcessor(FrameProcessor):
                 await self._send_error_to_client(failure)
 
             if terminal:
+                self._ending = True
                 if self.handle_terminal:
                     await self.handle_terminal()
                 elif self.request_hangup:
