@@ -434,6 +434,25 @@ describe("buildExecExitOutcome", () => {
     expect(reason).not.toContain("lightweight");
   });
 
+  // #99: an explicit memoryMiB cap is the caller's own number, so the way out
+  // is a bigger cap or none, never "split the work".
+  it("tells a memoryMiB kill to raise the cap or drop it", () => {
+    const reason = formatExecFailureReason({
+      failureKind: "memory-limit",
+      exitSignal: "SIGKILL",
+      timeoutSec: null,
+      memoryLimitBytes: 240 * 1024 ** 2,
+      peakMemoryBytes: 252 * 1024 ** 2,
+      memoryClass: "explicit",
+    });
+    expect(reason).toContain("memoryMiB cap");
+    expect(reason).toContain("240 MiB");
+    expect(reason).toContain("252 MiB");
+    expect(reason).toContain("larger memoryMiB");
+    expect(reason).not.toContain("split the work");
+    expect(reason).not.toContain("lightweight");
+  });
+
   // #811: both used to fall through to "Command aborted by signal SIGTERM",
   // the same words as a kill from outside Player One.
   it.each([
@@ -466,6 +485,15 @@ describe("buildExecExitOutcome", () => {
 });
 
 describe("execSchema", () => {
+  it("offers an explicit memoryMiB cap and says it overrides memoryClass (#99)", async () => {
+    const { execSchema } = await import("./bash-tools.exec-runtime.js");
+    const description = String(execSchema.properties.memoryMiB.description);
+    expect(description).toContain("128");
+    expect(description).toContain("per-command limit");
+    expect(description).toContain("Overrides memoryClass");
+    expect(String(execSchema.properties.memoryClass.description)).toContain("memoryMiB");
+  });
+
   it("says beside vaultImport that yieldMs, background and pty are refused with it", async () => {
     // 0.3.230 shakedown, abnormality 12: the tool refused "vaultImport must run
     // synchronously without yieldMs, background or PTY." and nothing in its

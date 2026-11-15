@@ -21,7 +21,11 @@ import {
   minSecurity,
   resolveExecPermissionMode,
 } from "../infra/exec-approvals.js";
-import { type ExecMemoryClass, resolveExecMemoryClass } from "../infra/exec-memory-class.js";
+import {
+  type ExecMemoryClass,
+  resolveExecMemoryClass,
+  resolveExplicitExecMemoryMiB,
+} from "../infra/exec-memory-class.js";
 import { describePermissionFileWrite } from "../infra/exec-permission-files.js";
 import { prepareAgentExecRuntime, renderExecArgv } from "../infra/exec-runtime.js";
 import { resolveExecSafeBinRuntimePolicy } from "../infra/exec-safe-bin-runtime-policy.js";
@@ -475,6 +479,7 @@ export function createExecTool(
         yieldMs?: number;
         background?: boolean;
         memoryClass?: "standard" | "lightweight";
+        memoryMiB?: number;
         timeout?: number;
         pty?: boolean;
         elevated?: boolean;
@@ -1206,13 +1211,17 @@ export function createExecTool(
       let run: Awaited<ReturnType<typeof runExecProcess>>;
       if (!sandbox) {
         try {
-          const memoryClass: ExecMemoryClass = resolveExecMemoryClass({
-            requested: params.memoryClass,
-            command: params.command,
-            cwd: workdir,
-            env,
-            platform: process.platform,
-          });
+          const explicitMemoryMiB = resolveExplicitExecMemoryMiB(params.memoryMiB);
+          const memoryClass: ExecMemoryClass =
+            explicitMemoryMiB !== undefined
+              ? "explicit"
+              : resolveExecMemoryClass({
+                  requested: params.memoryClass,
+                  command: params.command,
+                  cwd: workdir,
+                  env,
+                  platform: process.platform,
+                });
           resolvedMemoryClass = memoryClass;
           const cgroupReader = new CgroupReader();
           const admission = await reserveExecMemoryBudgetWithWait({
@@ -1229,7 +1238,9 @@ export function createExecTool(
                 cfg,
                 containerLimitBytes: ceiling ? ceiling.ceilingBytes : memory?.limitBytes,
                 containerWorkingSetBytes: memory?.workingSetBytes,
-                requestedMemoryMiB: memoryClass === "lightweight" ? DEFAULT_EXEC_LIGHTWEIGHT_MEMORY_MIB : undefined,
+                requestedMemoryMiB:
+                  explicitMemoryMiB ??
+                  (memoryClass === "lightweight" ? DEFAULT_EXEC_LIGHTWEIGHT_MEMORY_MIB : undefined),
               };
             },
             owner: {

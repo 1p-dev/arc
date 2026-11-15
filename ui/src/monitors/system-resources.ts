@@ -117,7 +117,7 @@ export interface ResourceSnapshot {
   cgroupMode: CgroupMode;
   memory: {
     currentBytes: number;
-    /** current minus inactive file cache -- the OOM-relevant figure. */
+    /** current minus reclaimable file cache and kernel slab -- the OOM-relevant figure. */
     workingSetBytes: number;
     /** null when the environment imposes no memory limit. */
     limitBytes: number | null;
@@ -126,6 +126,8 @@ export interface ResourceSnapshot {
     /** Anonymous and reclaimable file-cache breakdown; optional on older runtimes. */
     anonBytes?: number | null;
     fileBytes?: number | null;
+    /** Reclaimable kernel slab (dentry and inode caches); null on cgroup v1. */
+    slabReclaimableBytes?: number | null;
   };
   cpu: {
     /** Whole-container CPU%, 0..100; null on the first sample / counter reset. */

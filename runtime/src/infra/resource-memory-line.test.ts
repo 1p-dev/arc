@@ -40,6 +40,15 @@ describe("formatMemoryPressureLine", () => {
     expect(line({ fileBytes: 1229 * MIB })).toBe("3584 MiB of 4096 MiB (88%), plus 1229 MiB reclaimable file cache");
   });
 
+  it("names reclaimable kernel cache beside the file cache (#99)", () => {
+    expect(line({ fileBytes: 1175 * MIB, slabReclaimableBytes: 1229 * MIB })).toBe(
+      "3584 MiB of 4096 MiB (88%), plus 1175 MiB reclaimable file cache and 1229 MiB reclaimable kernel cache",
+    );
+    expect(line({ slabReclaimableBytes: 1229 * MIB })).toBe(
+      "3584 MiB of 4096 MiB (88%), plus 1229 MiB reclaimable kernel cache",
+    );
+  });
+
   it("says nothing about a ceiling that is the limit", () => {
     const text = line({ ceilingBytes: 4096 * MIB, ceilingBoundBy: "limit" });
     expect(text).toBe("3584 MiB of 4096 MiB (88%)");

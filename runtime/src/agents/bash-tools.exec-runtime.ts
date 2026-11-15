@@ -206,7 +206,17 @@ export const execSchema = Type.Object({
         "the complete process tree is stopped if it exceeds that cap, and the work is lost. " +
         "Document rendering (LibreOffice, WeasyPrint, pandoc to PDF, ImageMagick), browser " +
         "automation and compilers all exceed it: leave those on standard. Set standard to " +
-        "disable automatic classification.",
+        "disable automatic classification. memoryMiB, when set, takes precedence.",
+    }),
+  ),
+  memoryMiB: Type.Optional(
+    Type.Number({
+      description:
+        `Hard memory cap in MiB for the whole process tree, at least ${DEFAULT_EXEC_LIGHTWEIGHT_MEMORY_MIB} and at most ` +
+        "this instance's per-command limit. The command starts when that much protected budget is free, instead of " +
+        "the standard class's larger minimum, and is stopped if it grows past the cap. Use it for work you can size, " +
+        "such as a small script, when a standard command is refused and the refusal says a smaller command fits; set " +
+        "the peak you expect plus a margin. Overrides memoryClass.",
     }),
   ),
   timeout: Type.Optional(
@@ -619,6 +629,13 @@ export function formatExecFailureReason(params: {
       // class untouched -- telling it to split the work sends it to rewrite a
       // command that was never too big, only mis-classed. The standard class is
       // the instance budget, where splitting is the real remedy.
+      if (params.memoryClass === "explicit") {
+        return (
+          `Command stopped by its memoryMiB cap${measured}${limit}. ` +
+          "The cap is the one this call asked for, not the instance limit: re-run with a larger memoryMiB, " +
+          "or without memoryMiB to use the standard class."
+        );
+      }
       if (params.memoryClass === "lightweight") {
         return (
           `Command stopped by its lightweight memory cap${measured}${limit}. ` +

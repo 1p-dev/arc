@@ -72,6 +72,35 @@ describe("CgroupReader v2", () => {
     expect(mem?.fileBytes).toBe(1228 * MIB);
   });
 
+  it("does not count reclaimable kernel slab as pressure (#99 tenant regression)", () => {
+    const MIB = 1024 ** 2;
+    const reader = v2Fixture();
+    // The evidence tenant, idle on a 4 GiB limit: 1419 MiB anon, 1175 MiB of
+    // page cache and 1229 MiB of dentry and inode slab from walking /data.
+    // Subtracting page cache alone read 2816 MiB (69%), which left exec
+    // admission 256 MiB and refused a 250 MiB script. The kernel was
+    // reclaiming that slab at the limit with PSI at zero: it is not usage.
+    write("cgroup/memory.current", `${3992 * MIB}\n`);
+    write("cgroup/memory.max", `${4096 * MIB}\n`);
+    write(
+      "cgroup/memory.stat",
+      `anon ${1419 * MIB}\nfile ${1175 * MIB}\nkernel ${1273 * MIB}\n` +
+        `slab_reclaimable ${1229 * MIB}\nslab_unreclaimable ${7 * MIB}\n` +
+        `active_file ${1090 * MIB}\ninactive_file ${85 * MIB}\n`,
+    );
+    const mem = reader.readMemory();
+    expect(mem?.workingSetBytes).toBe(1588 * MIB); // 39% of the limit, not 69%
+    expect(mem?.slabReclaimableBytes).toBe(1229 * MIB);
+    expect(mem?.fileBytes).toBe(1175 * MIB);
+    expect(mem?.anonBytes).toBe(1419 * MIB);
+  });
+
+  it("leaves reclaimable slab null and the working set unchanged when memory.stat omits it", () => {
+    const mem = v2Fixture().readMemory();
+    expect(mem?.slabReclaimableBytes).toBeNull();
+    expect(mem?.workingSetBytes).toBe(1073741824 - 268435456);
+  });
+
   /**
    * #490. Both markers preceding an unexplained restart read healthy (0.493,
    * 0.268), and nothing retained could say whether those were the whole story
@@ -208,6 +237,8 @@ describe("CgroupReader v1", () => {
     expect(mem?.workingSetBytes).toBe(2147483648 - 536870912);
     expect(mem?.anonBytes).toBe(1073741824);
     expect(mem?.fileBytes).toBe(536870912);
+    // v1 does not publish slab_reclaimable, so it stays unknown, never zero.
+    expect(mem?.slabReclaimableBytes).toBeNull();
     write("cgroup/memory/memory.limit_in_bytes", "9223372036854771712\n");
     expect(reader.readMemory()?.limitBytes).toBeNull();
   });

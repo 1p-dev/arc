@@ -111,7 +111,12 @@ export interface ExecMemoryAdmissionInput {
   containerLimitBytes: number | null | undefined;
   containerWorkingSetBytes: number | null | undefined;
   activeReservedBytes: number;
-  /** Optional hard cap for a deliberately small command. */
+  /**
+   * Optional hard cap for a deliberately small command: the lightweight
+   * class's 128 MiB, or an explicit `memoryMiB` from the caller. A capped
+   * command is admitted against its own size rather than the standard
+   * minimum, and never below 128 MiB.
+   */
   requestedMemoryMiB?: number | null;
 }
 
@@ -183,6 +188,8 @@ function resolveAdmissionConstraint(params: {
 
 function admissionConstraintNote(params: {
   constraint: Exclude<ExecMemoryAdmissionConstraint, "cancelled">;
+  /** The most one command may reserve here: per-command share, pool and operator ceiling. */
+  policyLimitBytes: number;
   activeReservedBytes: number;
   aggregateRemainingBytes: number;
   aggregatePoolBytes: number;
@@ -211,7 +218,7 @@ function admissionConstraintNote(params: {
     );
   }
   if (params.constraint === "policy") {
-    return "The configured per-command protected-exec policy limits this command.";
+    return `One command may reserve at most ${mib(params.policyLimitBytes)} MiB on this instance (the per-command protected-exec policy).`;
   }
   if (reservationsConstrain && measuredMemoryConstrains) {
     return (
@@ -255,12 +262,8 @@ export function resolveExecMemoryAdmission(params: ExecMemoryAdmissionInput): Ex
     typeof params.requestedMemoryMiB === "number" && Number.isFinite(params.requestedMemoryMiB)
       ? Math.floor(Math.max(DEFAULT_EXEC_LIGHTWEIGHT_MEMORY_MIB, params.requestedMemoryMiB)) * MIB
       : Number.POSITIVE_INFINITY;
-  const policyAvailableBytes = Math.min(
-    perCommandBytes,
-    aggregatePoolBytes,
-    operatorCeilingBytes,
-    requestedCeilingBytes,
-  );
+  const policyLimitBytes = Math.min(perCommandBytes, aggregatePoolBytes, operatorCeilingBytes);
+  const policyAvailableBytes = Math.min(policyLimitBytes, requestedCeilingBytes);
   const availableBytes = Math.floor(
     Math.min(perCommandBytes, aggregateRemainingBytes, safeHeadroomBytes, operatorCeilingBytes, requestedCeilingBytes),
   );
@@ -284,6 +287,7 @@ export function resolveExecMemoryAdmission(params: ExecMemoryAdmissionInput): Ex
         `budget, below the ${mib(minimumBytes)} MiB command minimum. ` +
         `${admissionConstraintNote({
           constraint,
+          policyLimitBytes,
           activeReservedBytes: params.activeReservedBytes,
           aggregateRemainingBytes,
           aggregatePoolBytes,
@@ -293,6 +297,7 @@ export function resolveExecMemoryAdmission(params: ExecMemoryAdmissionInput): Ex
           reserveBytes,
           minimumBytes,
         })} ` +
+        smallerCommandHint(availableBytes) +
         "This is an admission limit, not a report of free system memory. " +
         `${admissionNextStep(constraint)} ` +
         "Wait for other commands to finish or reduce memory load, then try again.",
@@ -309,6 +314,20 @@ export function resolveExecMemoryAdmission(params: ExecMemoryAdmissionInput): Ex
       sampleMilliseconds: resolved.sampleMilliseconds,
     },
   };
+}
+
+/**
+ * The way out when a command needs less than the standard minimum (#99): the
+ * budget that is left can still admit a command capped to fit it. Without
+ * this the only choices were a refused standard command and the 128 MiB
+ * lightweight cap, which no Node script fits.
+ */
+function smallerCommandHint(availableBytes: number): string {
+  if (availableBytes < DEFAULT_EXEC_LIGHTWEIGHT_MEMORY_MIB * MIB) {
+    return "";
+  }
+  const fits = mib(availableBytes);
+  return `A command that fits in ${fits} MiB can start now with memoryMiB set to ${fits} or less. `;
 }
 
 /**

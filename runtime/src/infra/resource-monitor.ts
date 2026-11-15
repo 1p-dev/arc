@@ -206,6 +206,8 @@ export interface ResourceSnapshot {
     anonBytes?: number | null;
     /** Reclaimable file cache; the honest counterweight to workingSetBytes. */
     fileBytes?: number | null;
+    /** Reclaimable kernel slab (#99), likewise left out of workingSetBytes. */
+    slabReclaimableBytes?: number | null;
     /**
      * The kernel's high-water mark and its own kill counter (#490). Carried on
      * the snapshot because the snapshot IS the marker: `writeMarker` persists
@@ -1228,6 +1230,7 @@ export function startResourceMonitor(opts: {
           requestBytes: ceiling.requestBytes,
           anonBytes: memory.anonBytes,
           fileBytes: memory.fileBytes,
+          slabReclaimableBytes: memory.slabReclaimableBytes,
           peakBytes: memory.peakBytes,
           oomKillCount: memory.oomKillCount,
         },

@@ -65,6 +65,57 @@ describe("exec memory admission", () => {
     }
   });
 
+  describe("explicit memoryMiB cap (#99)", () => {
+    // The tenant from #99 as admission saw it before the slab fix: 4 GiB,
+    // 2816 MiB working set, 1 GiB reserve, so 256 MiB of headroom.
+    const tenant = { containerLimitBytes: 4 * GIB, containerWorkingSetBytes: 2816 * MIB };
+
+    it("refuses a standard command but says a smaller capped one fits", () => {
+      const standard = decide(tenant);
+      expect(standard.allowed).toBe(false);
+      if (!standard.allowed) {
+        expect(standard.availableBytes).toBe(256 * MIB);
+        expect(standard.reason).toContain(
+          "A command that fits in 256 MiB can start now with memoryMiB set to 256 or less.",
+        );
+      }
+    });
+
+    it("admits a capped command against its own size, not the 384 MiB floor", () => {
+      const capped = decide({ ...tenant, requestedMemoryMiB: 240 });
+      expect(capped.allowed).toBe(true);
+      if (capped.allowed && capped.budget) {
+        expect(capped.budget.memoryLimitBytes).toBe(240 * MIB);
+        expect(capped.budget.nodeHeapMiB).toBe(128);
+      }
+      expect(decide({ ...tenant, requestedMemoryMiB: 300 }).allowed).toBe(false);
+    });
+
+    it("raises a cap below 128 MiB to the lightweight floor", () => {
+      const tiny = decide({ ...tenant, requestedMemoryMiB: 64 });
+      expect(tiny.allowed && tiny.budget?.memoryLimitBytes).toBe(128 * MIB);
+    });
+
+    it("refuses a cap above the per-command limit and names that limit", () => {
+      const huge = decide({
+        containerLimitBytes: 4 * GIB,
+        containerWorkingSetBytes: 0.5 * GIB,
+        requestedMemoryMiB: 2000,
+      });
+      expect(huge.allowed).toBe(false);
+      if (!huge.allowed) {
+        expect(huge.constraint).toBe("policy");
+        expect(huge.reason).toContain("One command may reserve at most 1638 MiB on this instance");
+        expect(huge.reason).toContain("memoryMiB set to 1638 or less");
+      }
+    });
+
+    it("gives no capped-command hint when even 128 MiB does not fit", () => {
+      const full = decide({ containerLimitBytes: 4 * GIB, containerWorkingSetBytes: 3000 * MIB });
+      expect(!full.allowed && full.reason).not.toContain("memoryMiB");
+    });
+  });
+
   it("explains whether measured memory, reservations, or both blocked admission", () => {
     const measured = decide({ containerWorkingSetBytes: 5.5 * GIB });
     expect(!measured.allowed && measured.reason).toContain("Measured cgroup memory");

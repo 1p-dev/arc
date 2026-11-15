@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { isAutoLightweightExecCommand, resolveExecMemoryClass } from "./exec-memory-class.js";
+import {
+  isAutoLightweightExecCommand,
+  resolveExecMemoryClass,
+  resolveExplicitExecMemoryMiB,
+} from "./exec-memory-class.js";
 
 describe("exec memory class", () => {
   it("classifies common low-memory command chains and pipelines as lightweight", () => {
@@ -46,4 +50,20 @@ describe("exec memory class", () => {
       }),
     ).toBe("lightweight");
   });
+});
+
+describe("explicit memoryMiB cap (#99)", () => {
+  it("takes a whole number of MiB and leaves the bounds to admission", () => {
+    expect(resolveExplicitExecMemoryMiB(240)).toBe(240);
+    expect(resolveExplicitExecMemoryMiB(240.9)).toBe(240);
+    // Below the 128 MiB floor is still a cap: admission raises it.
+    expect(resolveExplicitExecMemoryMiB(64)).toBe(64);
+  });
+
+  it.each([undefined, null, 0, -5, Number.NaN, Number.POSITIVE_INFINITY, "256"])(
+    "treats %s as no explicit cap",
+    (value) => {
+      expect(resolveExplicitExecMemoryMiB(value)).toBeUndefined();
+    },
+  );
 });

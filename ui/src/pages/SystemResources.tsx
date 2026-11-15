@@ -1295,6 +1295,9 @@ export default function SystemResources() {
                       {snapshot.memory.fileBytes !== undefined && snapshot.memory.fileBytes !== null
                         ? `${formatBytes(snapshot.memory.fileBytes)} file cache`
                         : "file cache unknown"}
+                      {typeof snapshot.memory.slabReclaimableBytes === "number"
+                        ? ` · ${formatBytes(snapshot.memory.slabReclaimableBytes)} kernel cache`
+                        : null}
                     </div>
                   ) : null}
                   {snapshot.recentPressurePeak ? (
