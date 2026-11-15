@@ -95,7 +95,6 @@ describe("the chooser", () => {
   const brave = choice("brave", { name: "Brave Search", serves: ["web-search"] });
   const custom = choice("custom", { method: "endpoint", phrase: undefined, name: "Custom provider", serves: ["chat"] });
   const all = [claude, codex, openai, elevenlabs, brave, custom];
-  const none = new Map<string, number>();
 
   it("finds a provider by its name, by what it serves, and by how it connects, every word in any order", () => {
     expect(matchesQuery(elevenlabs, "eleven")).toBe(true);
@@ -113,19 +112,13 @@ describe("the chooser", () => {
   });
 
   it("shows only the group's cards, the subscriptions that serve it first, the custom endpoint last", () => {
-    const images = arrangeChoices(all, { group: "images", query: "" }, none);
+    const images = arrangeChoices(all, { group: "images", query: "" });
     expect(images.recommended.map((entry) => entry.id)).toEqual(["codex"]);
     expect(images.others.map((entry) => entry.id)).toEqual(["openai-api"]);
 
-    const every = arrangeChoices(all, { group: ALL_PROVIDERS, query: "" }, none);
+    const every = arrangeChoices(all, { group: ALL_PROVIDERS, query: "" });
     expect(every.recommended.map((entry) => entry.id)).toEqual(["claude-code", "codex"]);
     expect(every.others.map((entry) => entry.id)).toEqual(["brave", "elevenlabs", "openai-api", "custom"]);
-  });
-
-  it("recommends nothing already connected", () => {
-    const every = arrangeChoices(all, { group: ALL_PROVIDERS, query: "" }, connectedByChoice([{ provider: "anthropic", type: "oauth" }]));
-    expect(every.recommended.map((entry) => entry.id)).toEqual(["codex"]);
-    expect(every.others.map((entry) => entry.id)).toContain("claude-code");
   });
 
   it("counts each group's matches for a search, so the rail says where they are", () => {

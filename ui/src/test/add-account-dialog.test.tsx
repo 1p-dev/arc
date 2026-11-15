@@ -160,13 +160,15 @@ describe("the chooser", () => {
     expect(groupTab("all")).toHaveAttribute("aria-selected", "true");
   });
 
-  it("says which providers are connected already, and stops recommending them", async () => {
+  it("says which providers are connected already, and keeps a connected subscription in Recommended", async () => {
     accounts = [{ provider: "openai-codex", type: "oauth" }];
     renderAddAccount();
     await chooser();
     await waitFor(() => expect(cardOf("codex").querySelector("[data-connected]")).toHaveTextContent("Connected"));
-    expect(cardOf("codex")).not.toHaveAttribute("data-recommended");
+    expect(cardOf("codex")).toHaveAttribute("data-recommended", "true");
     expect(cardOf("claude-code")).toHaveAttribute("data-recommended", "true");
+    const recommended = document.querySelector("[data-choice-section='recommended']") as HTMLElement;
+    expect(recommended.contains(cardOf("codex"))).toBe(true);
   });
 });
 

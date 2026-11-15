@@ -20,8 +20,9 @@ import { CUSTOM_CHOICE_ID, connectLabelOf, type ProviderChoice } from "./catalog
  *
  * Recommended: a card whose new account bills inside a plan (the runtime's
  * "In your plan") and serves what the group is for, chat in the all-providers
- * view, and that has no account yet: the subscriptions, which cost far less
- * than a key for the same models.
+ * view: the subscriptions, which cost far less than a key for the same models.
+ * A connected one stays there with its Connected tag, so signing in does not
+ * move the card a person just used.
  */
 
 function fold(text: string): string {
@@ -59,8 +60,8 @@ export function inGroup(choice: ProviderChoice, group: ProviderGroupView): boole
   return group === ALL_PROVIDERS || choice.groups.includes(group);
 }
 
-export function isRecommended(choice: ProviderChoice, group: ProviderGroupView, connected: number): boolean {
-  if (choice.phrase !== "in_your_plan" || connected > 0) return false;
+export function isRecommended(choice: ProviderChoice, group: ProviderGroupView): boolean {
+  if (choice.phrase !== "in_your_plan") return false;
   return group === ALL_PROVIDERS ? choice.serves.includes("chat") : choice.groups.includes(group);
 }
 
@@ -77,10 +78,9 @@ export interface ArrangedChoices {
 export function arrangeChoices(
   choices: readonly ProviderChoice[],
   view: { group: ProviderGroupView; query: string },
-  connected: ReadonlyMap<string, number>,
 ): ArrangedChoices {
   const shown = choices.filter((choice) => inGroup(choice, view.group) && matchesQuery(choice, view.query));
-  const recommended = shown.filter((choice) => isRecommended(choice, view.group, connected.get(choice.id) ?? 0));
+  const recommended = shown.filter((choice) => isRecommended(choice, view.group));
   const others = shown
     .filter((choice) => !recommended.includes(choice))
     .sort((a, b) => {

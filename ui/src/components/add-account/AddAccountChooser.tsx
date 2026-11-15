@@ -72,8 +72,8 @@ export function AddAccountChooser({
   const counts = useMemo(() => groupCounts(choices, query), [choices, query]);
   const groups = useMemo(() => offeredGroups(choices, group), [choices, group]);
   const { recommended, others } = useMemo(
-    () => arrangeChoices(choices, { group, query }, connected),
-    [choices, group, query, connected],
+    () => arrangeChoices(choices, { group, query }),
+    [choices, group, query],
   );
   const shown = recommended.length + others.length;
   const words = groupViewWords(group);
