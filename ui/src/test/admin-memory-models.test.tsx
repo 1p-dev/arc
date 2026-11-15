@@ -251,6 +251,44 @@ describe("Embedding Models", () => {
       expect(screen.queryAllByText(/until you rebuild it/)).toHaveLength(0);
     });
 
+    it("says in one line what an index is, and draws no row for an agent whose index is not built yet", async () => {
+      const { current } = rows();
+      const waiting = (agentId: string) => ({ agentId, built: null, wants: ref(current.id), own: false, state: "none" });
+      state.indexes = [
+        { agentId: "voice", built: ref(current.id), wants: ref(current.id), own: false, state: "current" },
+        waiting("alpha"),
+        waiting("beta"),
+        waiting("gamma"),
+      ];
+      renderPage();
+      await waitFor(() => expect(within(card()).getAllByRole("listitem")).toHaveLength(1));
+      expect(within(card()).getByText("Each agent's saved memory, turned into embeddings so its memory search finds notes by meaning.")).toBeTruthy();
+      expect(indexRow("voice")).toBeTruthy();
+      for (const id of ["alpha", "beta", "gamma"]) expect(card().querySelector(`[data-search-index="${id}"]`)).toBeNull();
+      expect(within(card()).queryByText("Not built yet")).toBeNull();
+      expect(within(card()).getByText("3 other agents have no index yet. An index is built the first time an agent searches its memory.")).toBeTruthy();
+    });
+
+    it("keeps a row for an index that is rebuilding or whose rebuild failed, and says so when no index is built at all", async () => {
+      const { current, other } = rows();
+      state.indexes = [
+        { agentId: "main", built: { provider: "x", model: "old" }, wants: ref(current.id), own: false, state: "rebuilding" },
+        { agentId: "voice", built: ref(other.id), wants: ref(current.id), own: false, state: "differs", lastError: "rejected" },
+        { agentId: "alpha", built: null, wants: ref(current.id), own: false, state: "none" },
+      ];
+      renderPage();
+      await waitFor(() => expect(within(card()).getAllByRole("listitem")).toHaveLength(2));
+      expect(within(card()).getByText("1 other agent has no index yet. An index is built the first time an agent searches its memory.")).toBeTruthy();
+    });
+
+    it("says no agent has an index yet when none is built, with no list", async () => {
+      const { current } = rows();
+      state.indexes = ["alpha", "beta"].map((agentId) => ({ agentId, built: null, wants: ref(current.id), own: false, state: "none" }));
+      renderPage();
+      await waitFor(() => expect(within(card()).getByText(/^None of the 2 agents has an index yet\./)).toBeTruthy());
+      expect(within(card()).queryAllByRole("listitem")).toHaveLength(0);
+    });
+
     it("says the first in the list is now another model, for an index behind the list whose model still serves", async () => {
       const { current, other } = rows();
       state.indexes = [{ agentId: "main", built: ref(other.id), wants: ref(current.id), own: false, state: "differs" }];

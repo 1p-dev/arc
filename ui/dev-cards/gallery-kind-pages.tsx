@@ -218,6 +218,8 @@ const gateway = {
             { agentId: "memory", built: gemini, wants: openai, own: false, state: "differs" },
             { agentId: "main", built: { provider: "openai", model: "text-embedding-3-large" }, wants: openai, own: false, state: "differs" },
             { agentId: "voice", built: openai, wants: openai, own: false, state: "current" },
+            // The rest of a real instance: agents whose index is not built yet, which the card counts in one line.
+            ...Array.from({ length: 31 }, (_, i) => ({ agentId: `agent-${i + 1}`, built: null, wants: openai, own: false, state: "none" })),
           ],
         },
       };
