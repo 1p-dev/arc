@@ -121,9 +121,9 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
    *
    * A group template names many core tools (`exec`, `read`, `write` and the
    * rest of TOOLS_CODING reach a worker through TOOLS_ANY_ACTIVE) but not all
-   * of them: thirteen a coding agent can call -- memory_search, memory_get,
-   * the sessions_* family, agent_chat, subagents, cron, webhook, image --
-   * appear in no template, and a `full` agent has sixteen. Reading the
+   * of them: those a coding agent can call -- the sessions_* family,
+   * agent_chat, subagents, cron, webhook, image -- appear in no template,
+   * and a `full` agent has more. Reading the
    * template alone told the tab those tools did not exist, so the deny picker
    * refused to offer them and the chip preview under-reported the agent.
    *

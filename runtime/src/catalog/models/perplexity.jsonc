@@ -347,7 +347,7 @@
   //     dimensionOptions.
   //   - The direct route answers only base64-encoded signed int8, never floats: a request with no encoding_format and one
   //     with "base64_int8" both answer base64 strings of one byte per dimension, and "float" answers 400. A vector is each
-  //     byte read as a signed int8, divided by 128 (memory/embeddings-perplexity.ts). The same vectors come back as floats
+  //     byte read as a signed int8, divided by 128 (embeddings/perplexity.ts). The same vectors come back as floats
   //     from OpenRouter's perplexity/pplx-embed-v1-4b (cosine 1.000000 on 24 texts, checked by the operator's Fold team).
   //   - Takes no input_type and no instruction prefix: a plain OpenAI-style request works.
   //   - Retention: Perplexity's API terms (23 January 2026) bar it from training on customer content; its zero data

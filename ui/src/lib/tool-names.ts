@@ -41,7 +41,6 @@ export const TOOL_DISPLAY_NAMES: Record<string, string> = {
   gateway: "Runtime",
   image_generate: "Generate image",
   memory_search: "Search memory",
-  memory_get: "Get memory",
   // Plugin -- job management
   job_create: "Create job",
   job_list: "List jobs",
@@ -179,7 +178,6 @@ const TOOL_PROGRESS_LABELS: Record<string, string> = {
   oc_tts: "Speaking",
   // Memory, skills, tools
   memory_search: "Searching memory",
-  memory_get: "Reading memory",
   context_search: "Searching memory",
   save_memory: "Using memory",
   sandbox_memory_search: "Searching memory",

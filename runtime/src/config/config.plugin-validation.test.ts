@@ -268,6 +268,29 @@ describe("config plugin validation", () => {
     }
   });
 
+  it("warns, never refuses, for the removed memory-core plugin in a stored slot, deny list or entry", async () => {
+    // memory-core went with the per-agent memory index (2026-11-15); an older `plugins uninstall` could leave the
+    // memory slot naming it, and that must not stop an upgraded instance loading its config.
+    const res = validateInSuite({
+      agents: { list: [{ id: "pi" }] },
+      plugins: {
+        entries: { "memory-core": { enabled: true } },
+        deny: ["memory-core"],
+        slots: { memory: "memory-core" },
+      },
+    });
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      const removed = "plugin removed: memory-core (stale config entry ignored; remove it from plugins config)";
+      expect(res.warnings).toEqual(
+        expect.arrayContaining([
+          { path: "plugins.deny", message: removed },
+          { path: "plugins.slots.memory", message: removed },
+        ]),
+      );
+    }
+  });
+
   it("warns for removed google gemini auth plugin ids instead of failing validation", async () => {
     const removedId = "google-gemini-cli-auth";
     const res = validateInSuite({

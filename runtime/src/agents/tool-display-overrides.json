@@ -82,11 +82,6 @@
       "title": "Memory Search",
       "detailKeys": ["query"]
     },
-    "memory_get": {
-      "emoji": "\ud83d\udcd3",
-      "title": "Memory Get",
-      "detailKeys": ["path", "from", "lines"]
-    },
     "web_search": {
       "emoji": "\ud83d\udd0e",
       "title": "Web Search",
