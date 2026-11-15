@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useGateway } from "@/gateway/hooks";
+import { memoryAccountsApi, type MemoryAccount, type MemoryProviderChoice } from "@/gateway/memoryAccountsApi";
 import { parseConnectableProviders, type ConnectableProvider } from "@/lib/providerConnectCards";
 import type { ConnectedAccount } from "./catalogue";
 
@@ -68,4 +69,35 @@ export function useConnectedAccounts(): ConnectedAccount[] {
     };
   }, []);
   return accounts;
+}
+
+/**
+ * The memory providers an account can be added for, and the memory accounts
+ * there are (`memory_accounts.list`), so the Memory group has its cards and a
+ * card can say it is connected. Read once per mount; a failed read leaves the
+ * group out, as it was before memory providers existed.
+ */
+export function useMemoryProviderCatalogue(): { providers: MemoryProviderChoice[]; accounts: MemoryAccount[] } {
+  const gw = useGateway();
+  const gwRef = useRef(gw);
+  gwRef.current = gw;
+  const [state, setState] = useState<{ providers: MemoryProviderChoice[]; accounts: MemoryAccount[] }>({
+    providers: [],
+    accounts: [],
+  });
+  useEffect(() => {
+    let cancelled = false;
+    void memoryAccountsApi
+      .list(gwRef.current)
+      .then((answer) => {
+        if (!cancelled) setState({ providers: answer.providers ?? [], accounts: answer.accounts ?? [] });
+      })
+      .catch(() => {
+        // No Memory group.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return state;
 }

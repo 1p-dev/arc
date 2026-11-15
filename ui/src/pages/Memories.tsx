@@ -85,6 +85,7 @@ import { EMPTY_STATE_BUTTON_SIZE, ProjectScopedEmptyState } from "@/components/P
 import { memorySpacesKind } from "@/components/projects/add-existing-kinds";
 import { useAddExisting } from "@/components/projects/AddExistingSheet";
 import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
+import { ConnectedMemories } from "@/components/memory-providers/ConnectedMemories";
 import {
   deleteMemorySystem,
   getGlobalMemoryAccess,
@@ -601,6 +602,9 @@ export default function Memories() {
             ))}
           </div>
         )}
+
+        {/* Memories kept by a provider (Fold, a Fold Community server) and connected from a memory account. */}
+        <ConnectedMemories search={search} />
       </div>
       {addExisting.sheet}
     </PageShell>

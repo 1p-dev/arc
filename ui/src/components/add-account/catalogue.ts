@@ -1,4 +1,5 @@
 import { ALL_PROVIDER_DEFS, catalogueIdOf, genericProviderDefs, setupIdForProvider } from "@/components/setup/provider-defs";
+import type { MemoryProviderChoice } from "@/gateway/memoryAccountsApi";
 import type { BillingPhrase } from "@/lib/billingPhrase";
 import { groupsServing, type ProviderGroupId } from "@/lib/provider-groups";
 import type { RoutingKind } from "@/lib/provider-kinds";
@@ -32,6 +33,8 @@ export interface ProviderChoice {
   /** How a new account would bill; left out where the runtime did not say, and for a custom endpoint, which may be free. */
   phrase?: BillingPhrase;
   groups: ProviderGroupId[];
+  /** A memory provider's card: the runtime's declaration of it, which the connect step reads. */
+  memory?: MemoryProviderChoice;
 }
 
 /** One stored account, as `onboard.status` lists it: enough to say which card it came from. */
@@ -70,6 +73,26 @@ export function providerChoices(rows: readonly ConnectableProvider[]): ProviderC
       groups: groupsServing(custom),
     },
   ];
+}
+
+/**
+ * The memory providers' cards (Fold Community, Fold): the Memory group, from
+ * the runtime's `memory_accounts.list`. Each says how it connects and how a new
+ * account would bill, as the runtime declares it; the group shows once one of
+ * them is offered.
+ */
+export function memoryProviderChoices(providers: readonly MemoryProviderChoice[]): ProviderChoice[] {
+  return providers.map((provider) => ({
+    id: `memory:${provider.id}`,
+    name: provider.name,
+    description: provider.description,
+    logo: { providerId: provider.id, colorClass: "bg-primary/10 text-primary" },
+    method: provider.connect === "token" ? "key" : "endpoint",
+    serves: [],
+    phrase: provider.bills,
+    groups: ["memory"],
+    memory: provider,
+  }));
 }
 
 /** How many stored accounts came from each card, by the card an account reopens (`setupIdForProvider`). */

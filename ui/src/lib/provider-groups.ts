@@ -13,10 +13,10 @@ import type { RoutingKind } from "@/lib/provider-kinds";
  * Image Models page's Vision lists are served by chat models, so they open on
  * Images rather than counting every chat provider as an image provider.
  *
- * Memory (Fold, Fold Community, mem0; private-repo plan
- * memory-space-providers) joins as one more row once those providers carry a
- * kind of their own. A group no provider is in is not shown, so the row costs
- * nothing until then.
+ * Memory (Fold Community and Fold; private-repo plan
+ * memory-space-providers) serves no routing kind: its cards are the memory
+ * providers the runtime declares (`memory_accounts.list`, put in this group by
+ * `add-account/catalogue.ts`). A group no card is in is not shown.
  */
 const GROUPS = [
   {

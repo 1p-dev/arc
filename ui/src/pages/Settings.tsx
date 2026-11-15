@@ -9,6 +9,7 @@ import { Binary, Bug, Globe, Plug, Scale } from "lucide-react";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useJobsApi, type SearchIndexerStatus, type SearchIndexerReindexResult, type SessionIndexStats, type SessionIndexReindexResult } from "@/gateway/jobsApi";
 import { ProvidersHeaderActions, ProvidersSection } from "@/components/settings/ProvidersSection";
+import { MemoryAccountsSection } from "@/components/memory-providers/MemoryAccountsSection";
 import { ProviderAddButton, ProviderAddTriggerProvider, useAccountCount } from "@/components/settings/provider-add-trigger";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import { RoutingSection } from "@/components/settings/RoutingSection";
@@ -336,6 +337,7 @@ export default function Settings({ tab: activeTab }: SettingsSurfaceProps) {
                 ProvidersSection card order). The old auth-profile ordering
                 section was removed -- provider/account order is set here now. */}
             <ProvidersSection />
+            <MemoryAccountsSection />
           </div>
         ) : null}
 

@@ -24,7 +24,10 @@ export function UsedForList({ children, label }: { children: ReactNode; label: s
 }
 
 export interface UsedForRowLineProps {
-  row: UsedForRow;
+  /** A routing kind's row; a memory account's one use passes its own kind and `label`. */
+  row: Pick<UsedForRow, "phrase"> & { kind: UsedForRow["kind"] | "memory" };
+  /** The use's name, where it is not a routing kind's ("Memory"). */
+  label?: string;
   /** Where the switch stands: the row's place on a page, the person's choice in the last step. */
   on: boolean;
   /** Names the switch for assistive technology with the account ("OpenAI API key"). */
@@ -35,8 +38,8 @@ export interface UsedForRowLineProps {
   note: string;
 }
 
-export function UsedForRowLine({ row, on, accountName, onChange, disabled, note }: UsedForRowLineProps) {
-  const label = ROUTING_KIND_LABELS[row.kind];
+export function UsedForRowLine({ row, label: ownLabel, on, accountName, onChange, disabled, note }: UsedForRowLineProps) {
+  const label = ownLabel ?? (row.kind === "memory" ? "Memory" : ROUTING_KIND_LABELS[row.kind]);
   // Container variants are spelled whole: Tailwind builds only the classes it finds written out.
   return (
     <li

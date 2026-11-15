@@ -4,11 +4,14 @@ import { CHIP_BASE, CHIP_NEUTRAL } from "@/components/chat/model-picker/pickerSt
 import { PANEL_BAND_BUTTON } from "@/components/panels/panel-controls-slot";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { BillingChip } from "@/components/routing-list/BillingChip";
+import { MemoryAccountForm } from "@/components/memory-providers/MemoryAccountForm";
+import { MemoryLastStep } from "@/components/memory-providers/MemoryLastStep";
 import { AddProviderLastStep } from "@/components/settings/used-for/AddProviderLastStep";
 import { ProviderSetupScreen, type ProviderConnected } from "@/components/setup/ProviderSetupScreen";
 import { ShellTouchReach } from "@/components/shell/corner-segments";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { useGateway } from "@/gateway/hooks";
+import type { MemoryAccount } from "@/gateway/memoryAccountsApi";
 import { useSurface } from "@/hooks/use-surface";
 import { accountDisplayName } from "@/lib/accountName";
 import { providerDisplayName } from "@/lib/provider-display";
@@ -16,9 +19,15 @@ import { ALL_PROVIDERS, groupViewWords, type ProviderGroupView } from "@/lib/pro
 import type { RoutingKind } from "@/lib/provider-kinds";
 import { cn } from "@/lib/utils";
 import { AddAccountChooser } from "./AddAccountChooser";
-import { CONNECT_METHOD_LABELS, connectedByChoice, providerChoices, type ProviderChoice } from "./catalogue";
+import {
+  CONNECT_METHOD_LABELS,
+  connectedByChoice,
+  memoryProviderChoices,
+  providerChoices,
+  type ProviderChoice,
+} from "./catalogue";
 import { FRAME_DESKTOP, FRAME_PHONE, STEP_BODY } from "./frame";
-import { useConnectableProviders, useConnectedAccounts } from "./useProviderCatalogue";
+import { useConnectableProviders, useConnectedAccounts, useMemoryProviderCatalogue } from "./useProviderCatalogue";
 
 /**
  * Where the dialog opens: the chooser (on a group, from a kind's page), a card's
@@ -30,7 +39,8 @@ import { useConnectableProviders, useConnectedAccounts } from "./useProviderCata
 export type AddAccountOpening =
   | { step: "choose"; group?: ProviderGroupView }
   | { step: "connect"; providerId: string; profileId?: string; notice?: string }
-  | { step: "used-for"; profileId: string; accountName: string };
+  | { step: "used-for"; profileId: string; accountName: string }
+  | { step: "memory-used-for"; account: MemoryAccount };
 
 export interface AddAccountDialogProps {
   open: boolean;
@@ -105,7 +115,7 @@ export function AddAccountDialog({ open, opensOn, onClose, onConnected, onAdded,
   useLayoutEffect(() => {
     if (!open) return;
     // An account whose last step is offered again was added before: finishing it announces it as an add does.
-    addedRef.current = opensOn.step === "used-for";
+    addedRef.current = opensOn.step === "used-for" || opensOn.step === "memory-used-for";
     returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps -- taken as it opens, from what it opens on then
   const searchRef = useRef<HTMLInputElement>(null);
@@ -186,11 +196,12 @@ export function AddAccountDialog({ open, opensOn, onClose, onConnected, onAdded,
 type Step =
   | { step: "choose" }
   | { step: "connect"; providerId: string; profileId?: string; notice?: string; fromChooser: boolean }
-  | { step: "used-for"; profileId: string; accountName: string };
+  | { step: "used-for"; profileId: string; accountName: string }
+  | { step: "memory-used-for"; account: MemoryAccount };
 
 function firstStep(opensOn: AddAccountOpening): Step {
   if (opensOn.step === "connect") return { ...opensOn, fromChooser: false };
-  if (opensOn.step === "used-for") return opensOn;
+  if (opensOn.step === "used-for" || opensOn.step === "memory-used-for") return opensOn;
   return { step: "choose" };
 }
 
@@ -227,8 +238,18 @@ function AddAccountSteps({
   const [query, setQuery] = useState("");
   const { rows, loaded } = useConnectableProviders();
   const accounts = useConnectedAccounts();
-  const choices = useMemo(() => providerChoices(rows), [rows]);
-  const connected = useMemo(() => connectedByChoice(accounts), [accounts]);
+  const memory = useMemoryProviderCatalogue();
+  const choices = useMemo(
+    () => [...providerChoices(rows), ...memoryProviderChoices(memory.providers)],
+    [rows, memory.providers],
+  );
+  const connected = useMemo(() => {
+    const counts = connectedByChoice(accounts);
+    for (const account of memory.accounts) {
+      if (!account.own) counts.set(`memory:${account.provider}`, (counts.get(`memory:${account.provider}`) ?? 0) + 1);
+    }
+    return counts;
+  }, [accounts, memory.accounts]);
 
   // Back on the chooser from a card, the search takes the caret again on a desktop.
   const backedRef = useRef(false);
@@ -257,6 +278,18 @@ function AddAccountSteps({
           onPick={(choice) => setStep({ step: "connect", providerId: choice.id, fromChooser: true })}
           searchRef={searchRef}
         />
+      </div>
+    );
+  }
+
+  if (step.step === "memory-used-for") {
+    return (
+      <div
+        className="flex min-h-0 min-w-0 flex-1 flex-col"
+        data-add-account-step="memory-used-for"
+        data-assist-surface="Add an account › What it is used for"
+      >
+        <MemoryLastStep key={step.account.id} account={step.account} close={<CloseButton />} onFinished={onDone} />
       </div>
     );
   }
@@ -311,6 +344,17 @@ function AddAccountSteps({
         <ConnectHeader choice={choice} providerId={step.providerId} reconnecting={reconnecting} />
       </div>
       <div className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain px-[var(--add-account-gutter)] pb-8 pt-6", STEP_BODY)}>
+        {choice?.memory ? (
+          <MemoryAccountForm
+            provider={choice.memory}
+            onBusyChange={onBusyChange}
+            onAdded={(account) => {
+              // The runtime proved the address and the key before keeping the account; its last step comes next.
+              if (onConnected(undefined, undefined) === "closed") return;
+              setStep({ step: "memory-used-for", account });
+            }}
+          />
+        ) : (
         <ProviderSetupScreen
           key={`${step.providerId} ${step.profileId ?? ""}`}
           recheck={() => {}}
@@ -334,6 +378,7 @@ function AddAccountSteps({
             });
           }}
         />
+        )}
       </div>
     </div>
   );
