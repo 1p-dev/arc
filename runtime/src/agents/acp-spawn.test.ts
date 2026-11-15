@@ -581,6 +581,31 @@ describe("spawnAcpDirect", () => {
     expect(lineagePatch()?.messageOrigin).toBeUndefined();
   });
 
+  it("sends the first task as the starting session's, with the starting turn's origin, never as a person's", async () => {
+    const result = await spawnAcpDirect(
+      { task: "Build it", agentId: "codex", cwd: "/tmp", inTree: true },
+      {
+        agentSessionKey: "agent:main:aa:webchat-parent",
+        agentChannel: "webchat",
+        operatorDeviceTurn: {
+          sessionKey: "agent:main:aa:webchat-parent",
+          origin: { origin: "operator", passedOn: false },
+        },
+      },
+    );
+
+    expect(result.status).toBe("accepted");
+    expect(findAgentGatewayCall()?.params).toMatchObject({
+      message: "Build it",
+      inputProvenance: {
+        kind: "inter_session",
+        sourceSessionKey: "agent:main:aa:webchat-parent",
+        sourceTool: "sessions_spawn",
+        origin: "operator",
+      },
+    });
+  });
+
   it("spawns Matrix thread-bound ACP sessions from top-level room targets", async () => {
     enableMatrixAcpThreadBindings();
     hoisted.sessionBindingBindMock.mockImplementationOnce(

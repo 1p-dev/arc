@@ -33,6 +33,7 @@ import { areSentryEnabled } from "../infra/sentry-wake.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { inheritSessionProjectId } from "../projects/store.js";
 import { isSubagentSessionKey, normalizeAgentId, parseAgentSessionKey } from "../routing/session-key.js";
+import { runtimeNoticeInputProvenance, stampInputProvenanceOrigin } from "../sessions/input-provenance.js";
 import { originToRecord } from "../sessions/message-origin.js";
 import { resolveRootSessionKey } from "../sessions/root-session-key.js";
 import { parseSessionLabel } from "../sessions/session-label.js";
@@ -57,6 +58,9 @@ import { resolveInternalSessionKey, resolveMainSessionAlias } from "./tools/sess
 import { readRunTurnOrigin } from "./turn-origin.js";
 
 const log = createSubsystemLogger("agents/acp-spawn");
+
+/** The `sourceTool` of a harness's first task: the door every ACP spawn comes through. */
+const ACP_SPAWN_SOURCE_TOOL = "sessions_spawn";
 
 export const ACP_SPAWN_MODES = ["run", "session"] as const;
 export type SpawnAcpMode = (typeof ACP_SPAWN_MODES)[number];
@@ -938,15 +942,15 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
     preparedBinding = prepared.binding;
   }
 
+  // Where the turn that starts it came from, for good: stamped on the session
+  // with its parentage, and on its first task (mirrors subagent-spawn).
+  const spawningTurnOrigin =
+    ctx.operatorDeviceTurn?.origin ?? readRunTurnOrigin(ctx.operatorDeviceTurn?.runId ?? undefined);
   let binding: SessionBindingRecord | null = null;
   let sessionCreated = false;
   let initializedRuntime: AcpSpawnRuntimeCloseHandle | undefined;
   let modelNotice: string | undefined;
   try {
-    // Where the turn that starts it came from, for good, stamped with its
-    // parentage (mirrors subagent-spawn).
-    const spawningTurnOrigin =
-      ctx.operatorDeviceTurn?.origin ?? readRunTurnOrigin(ctx.operatorDeviceTurn?.runId ?? undefined);
     await callGateway({
       method: "sessions.patch",
       params: {
@@ -1073,6 +1077,15 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
         idempotencyKey: childIdem,
         deliver: deliveryPlan.useInlineDelivery,
         label: params.label || undefined,
+        // The first task is the starting session's, as a helper's is: left
+        // undeclared, the `agent` method takes the runtime's own call for a
+        // person's, and the harness chat's first bubble read as the operator's.
+        // Naming the starter is also what tags it for the harness as its
+        // manager's (`acp/harness-manager.ts`).
+        inputProvenance: stampInputProvenanceOrigin(
+          runtimeNoticeInputProvenance(ACP_SPAWN_SOURCE_TOOL, requesterInternalKey),
+          spawningTurnOrigin.origin,
+        ),
       },
       timeoutMs: 10_000,
     });

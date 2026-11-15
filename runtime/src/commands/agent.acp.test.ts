@@ -800,6 +800,59 @@ describe("agentCommand ACP runtime routing", () => {
     });
   });
 
+  it("tags the start's directive as its manager's and records it as the manager's words; a runtime stop and another session's message stay untagged", async () => {
+    // The ACP spawn's first task carried no provenance, so the harness chat's
+    // first bubble read as the operator's, and the directive had no tag.
+    await withAcpSessionEnvInfo(async ({ storePath }) => {
+      const sessionKey = "agent:codex:acp:test";
+      const store = JSON.parse(fs.readFileSync(storePath, "utf8")) as Record<string, Record<string, unknown>>;
+      store[sessionKey] = { ...store[sessionKey], spawnedBy: "agent:main:main" };
+      store["agent:main:main"] = { sessionId: "manager-session", updatedAt: Date.now(), label: "Roll 50 test arc" };
+      fs.writeFileSync(storePath, JSON.stringify(store, null, 2));
+      const sent: string[] = [];
+      const answer = createRunTurnFromTextDeltas(["OK"]);
+      mockAcpManager({
+        runTurn: async (input: unknown) => {
+          sent.push((input as { text: string }).text);
+          await answer(input);
+        },
+      });
+      const turn = (message: string, runId: string, sourceSessionKey: string | undefined, sourceTool: string) =>
+        agentCommand(
+          {
+            message,
+            sessionKey,
+            runId,
+            inputProvenance: {
+              kind: "inter_session",
+              ...(sourceSessionKey ? { sourceSessionKey } : {}),
+              sourceTool,
+            },
+          },
+          runtime,
+        );
+      await turn("Fix the parser", "acp-start", "agent:main:main", "sessions_spawn");
+      await turn("Stop now", "acp-stop", undefined, "worker_cancel");
+      await turn("Look at this", "acp-other", "agent:other:main", "sessions_send");
+
+      expect(sent).toHaveLength(3);
+      expect(sent[0]).toContain(
+        '[From your manager "Roll 50 test arc", who started you and directs this work. Not the operator.]\n\nFix the parser',
+      );
+      for (const text of sent.slice(1)) {
+        expect(text).not.toContain("From your manager");
+      }
+      // The chat draws a row with inter-session provenance as the sending agent's card, never the operator's bubble.
+      const persistedStore = loadSessionStore(storePath, "test") as Record<string, { sessionFile?: string }>;
+      const messages = readSessionMessages("acp-session-1", storePath, persistedStore[sessionKey]?.sessionFile);
+      expect(messages[0]).toMatchObject({
+        role: "user",
+        content: "Fix the parser",
+        provenance: { kind: "inter_session", sourceSessionKey: "agent:main:main", sourceTool: "sessions_spawn" },
+      });
+    });
+  });
+
   it("preserves exact ACP transcript text without trimming whitespace", async () => {
     await withAcpSessionEnvInfo(async ({ storePath }) => {
       await runAcpTurnWithTextDeltas({
