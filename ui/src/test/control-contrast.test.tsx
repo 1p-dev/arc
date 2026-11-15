@@ -1,8 +1,11 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
+import { GlobalSettingsDivider } from "@/components/chat-settings/all-chats/GlobalSettingsDivider";
 import { block, contrast, over, rgb, token } from "@/test/helpers/token-contrast";
 
 /**
@@ -51,6 +54,12 @@ describe("an unchecked switch", () => {
     expect(["background", "card", "sidebar-background"].map((s) => ratio(dark, s))).toEqual([4.7, 4, 5.3]);
   });
 
+  it("is drawn in --switch-off by the hand-made Auto pick switch too", () => {
+    const source = readFileSync(path.join(process.cwd(), "src/components/settings/AutoPickToggle.tsx"), "utf8");
+    expect(source).toContain('"bg-[hsl(var(--switch-off))]"');
+    expect(source).not.toContain("bg-input");
+  });
+
   it("was under 3:1 on a card as --input, which is why it changed", () => {
     expect(contrast(token(light, "input"), token(light, "card"))).toBeLessThan(1.3);
     expect(contrast(token(dark, "input"), token(dark, "card"))).toBeLessThan(1.2);
@@ -97,7 +106,58 @@ describe("an outline button", () => {
     expect([ratio(dark, "card"), ratio(dark, "popover"), ratio(dark, "background")]).toEqual([1.7, 1.7, 2]);
   });
 
+  it("hovers in --button-hover, not --accent", () => {
+    const { getByRole } = render(<Button variant="outline">Flush caches</Button>);
+    expect(getByRole("button").className).toContain("hover:bg-[hsl(var(--button-hover))]");
+    expect(getByRole("button").className).not.toMatch(/hover:bg-accent\b/);
+  });
+
+  it("shows its hover on a card and a dialog in dark, by 1.3:1 or more", () => {
+    const ratio = (body: string, surface: string) => Math.round(contrast(token(body, "button-hover"), token(body, surface)) * 10) / 10;
+    expect(ratio(dark, "card")).toBeGreaterThanOrEqual(1.3);
+    expect(ratio(dark, "popover")).toBeGreaterThanOrEqual(1.3);
+    expect([ratio(dark, "card"), ratio(dark, "background")]).toEqual([1.4, 1.7]);
+    // Light keeps the Hover tone every other hover takes.
+    expect(token(light, "button-hover")).toBe(token(light, "accent"));
+    expect(ratio(light, "card")).toBe(1.2);
+  });
+
+  it("keeps its hover quieter than its edge in dark, so the edge stays the outline", () => {
+    expect(contrast(token(dark, "button-hover"), token(dark, "card"))).toBeLessThan(contrast(token(dark, "button-border"), token(dark, "card")));
+  });
+
+  it("was invisible on a dark card as --accent, which is why it changed", () => {
+    expect(contrast(token(dark, "accent"), token(dark, "card"))).toBeLessThan(1.05);
+  });
+
   it("had no edge on a dark card as --border, which is why it changed", () => {
     expect(contrast(token(dark, "border"), token(dark, "card"))).toBeLessThan(1.1);
+  });
+});
+
+describe("the Global settings divider", () => {
+  it("draws its line in --divider, not --border", () => {
+    const { container } = render(<GlobalSettingsDivider />);
+    const lines = container.querySelectorAll("[data-global-settings-divider] > span.h-px");
+    expect(lines).toHaveLength(2);
+    for (const line of lines) {
+      expect(line.className).toContain("bg-[hsl(var(--divider))]");
+      expect(line.className).not.toMatch(/\bbg-border\b/);
+    }
+  });
+
+  it("reaches 1.5:1 on the chat settings modal's surface in dark, and stays under the edge of a button", () => {
+    // The modal is bg-background (frame-layout.ts FRAME_DESKTOP); a card or popover inside it is the lighter step.
+    expect(contrast(token(dark, "divider"), token(dark, "background"))).toBeGreaterThanOrEqual(1.5);
+    const ratio = (body: string, surface: string) => Math.round(contrast(token(body, "divider"), token(body, surface)) * 10) / 10;
+    expect([ratio(dark, "background"), ratio(dark, "card")]).toEqual([1.7, 1.4]);
+    expect(contrast(token(dark, "divider"), token(dark, "background"))).toBeLessThan(contrast(token(dark, "button-border"), token(dark, "background")));
+  });
+
+  it("is a step past --border in both themes, and was about 1.1:1 on the dark modal as --border", () => {
+    for (const body of [light, dark]) {
+      expect(contrast(token(body, "divider"), token(body, "background"))).toBeGreaterThan(contrast(token(body, "border"), token(body, "background")));
+    }
+    expect(contrast(token(dark, "border"), token(dark, "background"))).toBeLessThan(1.15);
   });
 });

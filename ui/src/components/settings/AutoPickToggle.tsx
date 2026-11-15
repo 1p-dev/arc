@@ -16,7 +16,9 @@ import { decisionModelReadiness } from "@/components/chat-home/notices/decision-
  *
  * The control is a native checkbox (`role="checkbox"`, `data-auto-pick-toggle`)
  * drawn as a switch: the input itself is visually hidden and a sibling track
- * and thumb, driven straight off `props.on`, carry the look.
+ * and thumb, driven straight off `props.on`, carry the look, the off track in `--switch-off` as the shared Switch draws it. It
+ * stays a checkbox, not the Radix Switch (a button), so its role, label and
+ * keyboard behaviour do not change.
  *
  * `children` (the Default tab's Guidance for Auto) belong to the switch: they
  * open beneath it, inside the same panel, while it is on, and close with it.
@@ -80,7 +82,7 @@ export function AutoPickToggle(props: {
           aria-hidden="true"
           className={cn(
             "inline-flex h-6 w-11 shrink-0 items-center rounded-full border-2 border-transparent transition-colors",
-            props.on ? "bg-primary" : "bg-input",
+            props.on ? "bg-primary" : "bg-[hsl(var(--switch-off))]",
           )}
         >
           <span
