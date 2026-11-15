@@ -112,16 +112,19 @@ function callsTo(method: string) {
   return state.calls.filter((call) => call.method === method);
 }
 
-/** The text of the copy block a label names. */
-function codeIn(label: string): string {
-  return screen.getByRole("figure", { name: label }).querySelector("pre")?.textContent ?? "";
+/** The value an identity row shows. */
+function identityValue(label: string): string {
+  return document.querySelector(`[data-signed-identity-value="${label}"]`)?.textContent ?? "";
 }
 
 async function openAddDialog() {
-  const add = await screen.findByRole("button", { name: "Add" });
-  await waitFor(() => expect((add as HTMLButtonElement).disabled).toBe(false));
-  fireEvent.click(add);
+  fireEvent.click(await screen.findByRole("button", { name: "Add connection" }));
   return screen.findByRole("dialog");
+}
+
+/** The state tag a destination's row shows. */
+function stateOf(id: string): string {
+  return document.querySelector(`[data-signed-destination="${id}"] [data-signed-state]`)?.textContent ?? "";
 }
 
 beforeEach(() => {
@@ -146,10 +149,10 @@ afterEach(() => {
 describe("this installation's identity", () => {
   it("shows the key ID and public key with copy buttons, and says they are for the service", async () => {
     renderPage();
-    await screen.findByRole("figure", { name: "Key ID" });
+    await screen.findByRole("button", { name: "Copy Key ID" });
     expect(screen.getByRole("heading", { name: "Signed connections" })).toBeTruthy();
-    expect(codeIn("Key ID")).toBe(KEY_ID);
-    expect(codeIn("Public key")).toBe(PUBLIC_KEY);
+    expect(identityValue("Key ID")).toBe(KEY_ID);
+    expect(identityValue("Public key")).toBe(PUBLIC_KEY);
     expect(screen.getByText(/Give both to the service so it can link this installation to your account/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Copy Key ID" }));
@@ -163,7 +166,15 @@ describe("this installation's identity", () => {
     state.instance = { unavailable: true };
     renderPage();
     await screen.findByText(/identity could not be read/);
-    expect(screen.queryByRole("figure", { name: "Key ID" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Copy Key ID" })).toBeNull();
+  });
+
+  it("marks an enabled service as not signing while the identity cannot be read", async () => {
+    state.instance = { unavailable: true };
+    state.destinations = [meme()];
+    renderPage();
+    await screen.findByText(/identity could not be read/);
+    expect(stateOf("meme")).toBe("Not signing");
   });
 });
 
@@ -227,6 +238,15 @@ describe("adding a destination", () => {
 });
 
 describe("a destination's row", () => {
+  it("says Signing while it is on and Off once the operator turns it off", async () => {
+    state.destinations = [meme(), meme({ id: "partner", label: "Partner", enabled: false, mcpServers: [] })];
+    renderPage();
+    await screen.findByRole("switch", { name: "Meme enabled" });
+    expect(stateOf("meme")).toBe("Signing");
+    expect(stateOf("partner")).toBe("Off");
+    expect(document.querySelector('[data-signed-destination="partner"]')?.textContent).toContain("MCP serverNone");
+  });
+
   it("turns it off by sending the same fields with enabled false, leaving its MCP server be", async () => {
     state.destinations = [meme()];
     renderPage();
@@ -287,16 +307,29 @@ describe("a destination's row", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(callsTo(SIGNED_REQUESTS_METHODS.remove)).toEqual([{ method: "signedRequests.destination.remove", params: { id: "meme" } }]);
     expect(document.querySelector("[data-signed-destination]")).toBeNull();
-    expect(screen.getByText("No signed connections yet.")).toBeTruthy();
+    expect(screen.getByText("No signed connections yet")).toBeTruthy();
   });
 });
 
 describe("a status that cannot be read", () => {
-  it("shows the runtime's message where the section would be", async () => {
+  it("shows the runtime's message where the section would be, with nothing to add to", async () => {
     state.refuse[SIGNED_REQUESTS_METHODS.status] = "missing scope: operator.read";
     renderPage();
     expect((await screen.findByRole("alert")).textContent).toBe("missing scope: operator.read");
-    expect((screen.getByRole("button", { name: "Add" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: "Add connection" })).toBeNull();
+  });
+
+  it("reads once more on Try again, and draws what it answers", async () => {
+    state.refuse[SIGNED_REQUESTS_METHODS.status] = "Not read: the config was being written. Try again.";
+    state.destinations = [meme()];
+    renderPage();
+    await screen.findByRole("alert");
+    const before = callsTo(SIGNED_REQUESTS_METHODS.status).length;
+    delete state.refuse[SIGNED_REQUESTS_METHODS.status];
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(document.querySelector('[data-signed-destination="meme"]')).not.toBeNull());
+    expect(callsTo(SIGNED_REQUESTS_METHODS.status).length - before).toBe(1);
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });
 

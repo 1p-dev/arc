@@ -61,12 +61,14 @@ async function shoot(tab, file, locator) {
 async function checks(tab, tag, phone, scope = SECTION) {
   const result = await tab.evaluate(
     ({ isPhone, root }) => {
+      // Hidden form mirrors (Radix's bubble inputs) are aria-hidden and never reached by a person.
       const visible = (el) => {
         const r = el.getBoundingClientRect();
-        return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden";
+        return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden" && !el.closest('[aria-hidden="true"]');
       };
       const named = (el) =>
         (el.getAttribute("aria-label") ?? "").trim() ||
+        [...(el.labels ?? [])].map((label) => label.textContent ?? "").join("").trim() ||
         (el.getAttribute("aria-labelledby") ? "labelled" : "") ||
         (el.textContent ?? "").trim() ||
         (el.getAttribute("title") ?? "").trim();

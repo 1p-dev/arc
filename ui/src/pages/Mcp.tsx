@@ -68,9 +68,10 @@ const MCP_ASSIST_DEF = defineAssist({
     "must do for it to load, calls the setup tool, saves the Player One skill and says what it can do) and Do it myself " +
     "(the command or config, then a short setup prompt). 3, Watch: an optional line to paste when the harness " +
     "should watch its Player One inbox. Below, closed panels: What a harness can do, The Player One skill, and Stdio-only clients. " +
-    "Last, Signed connections: this installation's public key ID and public key with copy buttons, to give a service such as " +
-    "Meme so it can link the installation to the operator's account, and the services it signs requests to (origin, allowed " +
-    "paths, bound MCP server, an on switch, Edit and Remove), added with Add, which has a Meme button that fills the form.",
+    "Last, Signed connections: the services this installation signs requests to, each a row with a state tag (Signing, " +
+    "Off, or Not signing while the identity cannot be read), its origin, signed paths and MCP server, an on switch, Edit " +
+    "and Remove, added with Add connection, whose form has a Meme button that fills it in; then this installation's key " +
+    "ID and public key with copy buttons, to give a service such as Meme so it can link the installation to the operator's account.",
   context:
     "Player One keeps only a fingerprint of each key, so an existing key's secret can never be shown again. Pasting it " +
     "keeps it in the page's memory only. Reissuing gives the same key (same id, contact, permissions and history) a " +
