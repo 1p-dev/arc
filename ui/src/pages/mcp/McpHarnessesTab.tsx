@@ -1,4 +1,5 @@
-import { Download } from "lucide-react";
+import { useState } from "react";
+import { ChevronDown, Download } from "lucide-react";
 import { SectionHeader, SubsectionHeader } from "@/components/SectionHeader";
 import { KEYS_ACTION_BUTTON_CLASS } from "@/components/api-keys/page-classes";
 import { CopyBlock, HarnessConnect } from "@/components/mcp/HarnessSetup";
@@ -7,6 +8,7 @@ import { HARNESS_SKILL_FALLBACK, HARNESS_SKILL_LOCATIONS, harnessStdioConfig } f
 import { heldKeySecret, type HeldHarnessKey } from "@/lib/harnessKeys";
 import { HARNESS_SKILL_FILE_NAME, HARNESS_SKILL_TEXT, HARNESS_SKILL_VERSION } from "@/lib/harnessSkill";
 import { MCP_TAB_DESCRIPTIONS } from "@/lib/mcpTabs";
+import { cn } from "@/lib/utils";
 
 const SURFACE_CLASS = "rounded-xl bg-card px-4 py-4 shadow-surface sm:px-5";
 
@@ -30,6 +32,8 @@ export function McpHarnessesTab({
   onNeedKey: () => void;
 }) {
   const heldMask = heldKeySecret(held, revealed, onKeyCopied);
+  // The skill runs to a few hundred lines; it opens on request, so the setup above stays the page.
+  const [skillShown, setSkillShown] = useState(false);
   const skillHref = `data:text/markdown;charset=utf-8,${encodeURIComponent(HARNESS_SKILL_TEXT)}`;
 
   return (
@@ -78,13 +82,29 @@ export function McpHarnessesTab({
               <li>{HARNESS_SKILL_FALLBACK}</li>
             </ul>
           </div>
-          <CopyBlock
-            label="The Player One skill"
-            hint={HARNESS_SKILL_VERSION ? `version ${HARNESS_SKILL_VERSION}` : undefined}
-            text={HARNESS_SKILL_TEXT}
-            copyWhat="Player One skill"
-            wrap
-          />
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className={cn(KEYS_ACTION_BUTTON_CLASS, "-ml-3 text-muted-foreground hover:text-foreground")}
+            aria-expanded={skillShown}
+            aria-controls="mcp-skill-text"
+            onClick={() => setSkillShown((shown) => !shown)}
+          >
+            <ChevronDown className={cn("h-4 w-4 transition-transform duration-150", skillShown && "rotate-180")} aria-hidden="true" />
+            {skillShown ? "Hide the skill" : "Show the skill"}
+          </Button>
+          {skillShown ? (
+            <div id="mcp-skill-text">
+              <CopyBlock
+                label="The Player One skill"
+                hint={HARNESS_SKILL_VERSION ? `version ${HARNESS_SKILL_VERSION}` : undefined}
+                text={HARNESS_SKILL_TEXT}
+                copyWhat="Player One skill"
+                wrap
+              />
+            </div>
+          ) : null}
         </div>
       </section>
 

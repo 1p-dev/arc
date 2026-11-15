@@ -597,6 +597,9 @@ describe("the Permissions and Harnesses tabs", () => {
 
   it("offers the Player One skill to download or copy, at the version its own front matter carries", async () => {
     renderPage(mcpTabPath("harnesses"));
+    // The text opens on request, under the setup it belongs to.
+    expect(screen.queryByRole("figure", { name: "Player One skill" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show the skill" }));
     expect(HARNESS_SKILL_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
     expect(HARNESS_SKILL_VERSION).toBe(readHarnessSkillVersion(HARNESS_SKILL_TEXT));
     const download = screen.getByRole("link", { name: "Download SKILL.md" });

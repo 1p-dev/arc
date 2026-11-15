@@ -90,7 +90,7 @@ function Spend({ spend, canSpend }: { spend?: ApiKeyUsageTotals; canSpend: boole
     return (
       <>
         <div className="text-sm font-medium tabular-nums text-foreground">{formatCost(spend.costUsd)}</div>
-        <div className="text-xs tabular-nums text-muted-foreground">
+        <div className="whitespace-nowrap text-xs tabular-nums text-muted-foreground">
           {formatTokens(spend.totalTokens)} tokens · {spend.calls} call{spend.calls === 1 ? "" : "s"}
         </div>
       </>
@@ -125,7 +125,7 @@ export function ModelKeyRow({ k, spend, onRevoke }: { k: ApiKeyRecord; spend?: A
   return (
     <article
       data-key-id={k.id}
-      className={cn(KEYS_ROW_CLASS, "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 sm:grid-cols-[minmax(0,1fr)_10rem_6rem]")}
+      className={cn(KEYS_ROW_CLASS, "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 sm:grid-cols-[minmax(0,1fr)_11rem_6rem]")}
     >
       <div className="col-span-2 min-w-0 space-y-1 sm:col-span-1">
         <KeyName live={status === "active"} tag={<KeyStatusTag status={status} />}>
