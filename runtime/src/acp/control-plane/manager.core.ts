@@ -14,8 +14,8 @@ import { normalizeAgentId } from "../../routing/session-key.js";
 import { isAcpSessionKey } from "../../sessions/session-key-utils.js";
 import { harnessManagerName } from "../harness-manager.js";
 import { requireAcpBackendWhenReady } from "../runtime/backend-startup.js";
-import type { AcpRuntimeBackend } from "../runtime/registry.js";
 import { AcpRuntimeError, toAcpRuntimeError, withAcpRuntimeErrorBoundary } from "../runtime/errors.js";
+import type { AcpRuntimeBackend } from "../runtime/registry.js";
 import {
   applySessionIdentityReconcile,
   createIdentityFromEnsure,

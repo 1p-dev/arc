@@ -55,6 +55,12 @@ function createRuntime() {
       runtimeSessionName: `${input.sessionKey}:runtime`,
     })),
     runTurn,
+    getCapabilities: vi.fn(async () => ({
+      controls: ["session/set_mode" as const, "session/set_config_option" as const, "session/status" as const],
+    })),
+    getStatus: vi.fn(async () => ({ summary: "status=alive", details: { status: "alive" } })),
+    setMode: vi.fn(async () => {}),
+    setConfigOption: vi.fn(async () => {}),
     cancel: vi.fn(async () => {}),
     close: vi.fn(async () => {}),
   };
