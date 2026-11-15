@@ -6,7 +6,7 @@
  *
  * It writes, light and dark where it says so: the bar with the gear, the actions menu with its item, the information
  * panel with its link, the modal's pages (This chat: Compaction › Settings and History, Pinned items › Pinned and Add;
- * All chats › Display and Messages; the rail on a desktop and a row per section on a phone), a clamped value, idle not
+ * All chats › Display, Messages and Voice; the rail on a desktop and a row per section on a phone), a clamped value, idle not
  * applying, idle with the timer's checks, a brand-new chat, a channel that shows part of the history, a chat in a mode
  * that manages its own context, a past compaction opened, "Compact now" in progress, a read-only chat, the chat's own
  * compaction result opened for each thing that can start a compaction (gallery-compaction-result.tsx), and the phone's
@@ -130,8 +130,12 @@ try {
       await pinned.close();
     }
 
-    // All chats › Display and › Messages.
-    for (const [settings, name] of [["all/display", "all-chats-display"], ["all/messages", "all-chats-messages"]]) {
+    // All chats › Display, › Messages and › Voice.
+    for (const [settings, name] of [
+      ["all/display", "all-chats-display"],
+      ["all/messages", "all-chats-messages"],
+      ["all/voice", "all-chats-voice"],
+    ]) {
       const all = await openModal(desktop, { theme, settings });
       await shoot(all, `modal-${name}-${theme}`, "page");
       await all.close();

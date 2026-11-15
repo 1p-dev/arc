@@ -4,9 +4,9 @@
 // all the settings we have already (like compact mode for team chat, etc) - and some settings that we dont yet have
 // like a font-size setting for the chat"). Display: the chat's text size (new: Small, Default, Large, kept in the
 // instance's ui.prefs and on the document root), how messages between agents show (the operator's card), helper chats
-// inline and the working animation (this browser). Messages: the voice messages' playback speed (this browser), under
-// the chat's agent's own voice (chat-settings-voice.test.tsx). The warning before sending a key moved to Security
-// (chat-settings-security.test.tsx). What the size does to a chat is measured in a browser
+// inline and the working animation (this browser). Messages: the voice messages' playback speed (this browser); the
+// chat's agent's own voice has its own page, Voice (chat-settings-voice.test.tsx). The warning before sending a key
+// moved to Security (chat-settings-security.test.tsx). What the size does to a chat is measured in a browser
 // (e2e/chat-text-size.spec.ts).
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";

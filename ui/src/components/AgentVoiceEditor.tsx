@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Check, Loader2, Play, RefreshCw, Save, Square, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { SECTION_LIST_CLASS, SectionCount, SectionHeader } from "@/components/SectionHeader";
+import { SECTION_LIST_CLASS, SectionCount, SectionHeader, SubsectionHeader } from "@/components/SectionHeader";
 import { ShellSearchField } from "@/components/shell/ShellSearchField";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { VoiceProviderVoiceRecord } from "@/gateway/voiceSettingsApi";
@@ -55,11 +55,26 @@ function voiceMatchesLabel(voice: VoiceProviderVoiceRecord, q: string): boolean 
 // ---------------------------------------------------------------------------
 
 /**
- * The agent page's Voice section (`/agents/<id>/settings/voice`): the notices, Fast voice, and the provider's voices
- * to search, filter, preview and choose, saved with Save. What is read and saved is `useAgentVoice`'s, shared with
- * Chat settings › All chats › Messages › Voice for <agent>, which draws the essentials and links here for the rest.
+ * An agent's voice, in both of its homes: the agent page's Voice section (`/agents/<id>/settings/voice`) and Chat
+ * settings › All chats › Voice (`ChatAgentVoice`, Frank, 2026-11-15: "make a voice menu item"). The notices, Fast
+ * voice, and the provider's voices to search, filter, preview and choose, saved with Save; what is read and saved is
+ * `useAgentVoice`'s. On the agent page it is the page's section, an `h2` titled Voice; in the dialog, whose frame
+ * titles the pane, it is a group under it (`nested`, an `h3` titled "Voice for <agent>").
  */
-export function AgentVoiceEditor({ agentId }: { agentId: string }) {
+export function AgentVoiceEditor({ agentId, title = "Voice", nested = false }: { agentId: string; title?: string; nested?: boolean }) {
+  const headingId = useId();
+  const header = (props: { count?: ReactNode; description?: ReactNode; actions?: ReactNode }) =>
+    nested ? (
+      <SubsectionHeader
+        headingId={headingId}
+        title={title}
+        note={props.count}
+        description={props.description}
+        action={props.actions ? <div className="flex items-center gap-2">{props.actions}</div> : undefined}
+      />
+    ) : (
+      <SectionHeader headingId={headingId} title={title} count={props.count} description={props.description} actions={props.actions} />
+    );
   const agentVoice = useAgentVoice(agentId);
   const { loading, config: serverConfig, providerLabel, providerConnected, voices, voicesLoading, refreshVoices, saving } = agentVoice;
 
@@ -168,8 +183,8 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
 
   if (loading) {
     return (
-      <section aria-labelledby="agent-voice-heading" data-testid="agent-voice" className="space-y-5">
-        <SectionHeader headingId="agent-voice-heading" title="Voice" />
+      <section aria-labelledby={headingId} data-testid="agent-voice" className="space-y-5">
+        {header({})}
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
           Loading the voice settings…
@@ -183,13 +198,11 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
   // One section on the page frame: its header, the notices and the Fast voice
   // switch on the page, then the voices on one surface. No card holds the rest.
   return (
-    <section aria-labelledby="agent-voice-heading" data-testid="agent-voice" className="space-y-5">
-      <SectionHeader
-        headingId="agent-voice-heading"
-        title="Voice"
-        count={voices.length > 0 ? <SectionCount value={voices.length} label={voices.length === 1 ? "voice" : "voices"} /> : undefined}
-        description={<CurrentVoice config={serverConfig} voices={voices} />}
-        actions={
+    <section aria-labelledby={headingId} data-testid="agent-voice" className="space-y-5">
+      {header({
+        count: voices.length > 0 ? <SectionCount value={voices.length} label={voices.length === 1 ? "voice" : "voices"} /> : undefined,
+        description: <CurrentVoice config={serverConfig} voices={voices} />,
+        actions: (
           <>
             {isDirty && (
               <Button
@@ -214,8 +227,8 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
               {voicesLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
             </Button>
           </>
-        }
-      />
+        ),
+      })}
       <AgentVoiceNotices voice={agentVoice} />
       <FastVoiceSetting fastVoice={agentVoice.fastVoice} className="max-w-2xl" />
 
@@ -319,31 +332,43 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
                         )}
                         onClick={() => setDraftVoiceId(voice.voiceId)}
                       >
-                        <div className={cn(
-                          "shrink-0 w-4 h-4 rounded-full [corner-shape:round] border flex items-center justify-center",
-                          isSelected ? "border-primary bg-primary" : "border-input",
-                        )}>
-                          {isSelected && <Check className="w-2.5 h-2.5 text-primary-foreground" />}
-                        </div>
-
-                        <div className="flex-1 min-w-0 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                          <span className="text-sm font-medium text-foreground truncate shrink-0">
-                            {voice.name}
+                        {/* The row takes a click anywhere; its name and traits are a button, so a keyboard can choose it too. */}
+                        <button
+                          type="button"
+                          aria-pressed={isSelected}
+                          data-voice-choice={voice.voiceId}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setDraftVoiceId(voice.voiceId);
+                          }}
+                          className="flex min-w-0 flex-1 items-center gap-2 rounded-md text-left"
+                        >
+                          <span aria-hidden="true" className={cn(
+                            "shrink-0 w-4 h-4 rounded-full [corner-shape:round] border flex items-center justify-center",
+                            isSelected ? "border-primary bg-primary" : "border-input",
+                          )}>
+                            {isSelected && <Check className="w-2.5 h-2.5 text-primary-foreground" />}
                           </span>
-                          {isCurrent && !isSelected && (
-                            <span className="text-[10px] text-muted-foreground shrink-0">current</span>
-                          )}
-                          {labels.map((label) => (
-                            <span key={label} className="text-[10px] text-muted-foreground/70 shrink-0">
-                              {labelCase(label!)}
+
+                          <span className="flex-1 min-w-0 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                            <span className="text-sm font-medium text-foreground truncate shrink-0">
+                              {voice.name}
                             </span>
-                          ))}
-                          {voice.description && (
-                            <span className="text-[10px] text-muted-foreground/50 truncate basis-full sm:basis-auto">
-                              {voice.description}
-                            </span>
-                          )}
-                        </div>
+                            {isCurrent && !isSelected && (
+                              <span className="text-[10px] text-muted-foreground shrink-0">current</span>
+                            )}
+                            {labels.map((label) => (
+                              <span key={label} className="text-[10px] text-muted-foreground/70 shrink-0">
+                                {labelCase(label!)}
+                              </span>
+                            ))}
+                            {voice.description && (
+                              <span className="text-[10px] text-muted-foreground/50 truncate basis-full sm:basis-auto">
+                                {voice.description}
+                              </span>
+                            )}
+                          </span>
+                        </button>
 
                         {voice.previewUrl && (
                           <Button
@@ -357,6 +382,7 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
                                 : "text-muted-foreground hover:text-foreground",
                             )}
                             title={isPlaying ? "Stop" : "Preview"}
+                            aria-label={isPlaying ? `Stop ${voice.name}` : `Preview ${voice.name}`}
                           >
                             {isPlaying
                               ? <Square className="w-3.5 h-3.5" />

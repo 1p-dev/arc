@@ -20,7 +20,7 @@
  *   none yet (see the Help stand-in), so the chat's text size can be read in it too.
  *
  * All chats › Security reads the permission levels from gallery-chat-settings-permissions.ts: five agents, the chat's
- * (Mai) on the site default. All chats › Messages reads Mai's voice from gallery-chat-settings-voice.ts.
+ * (Mai) on the site default. All chats › Voice reads Mai's voice from gallery-chat-settings-voice.ts.
  * `gallery-chat-settings-security.shoot.mjs` shoots both pages and the default's confirmations.
  */
 /* eslint-disable react-refresh/only-export-components */

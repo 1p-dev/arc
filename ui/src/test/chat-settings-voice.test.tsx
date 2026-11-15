@@ -1,11 +1,11 @@
 /** @vitest-environment jsdom */
 
-// Chat settings › All chats › Messages › Voice for <agent> (Frank, 2026-11-15: "can we add voice settings to the all
-// chats settings in chat modal popup - for the specific agent we're on ofc"). The chat's agent's own voice, on the
-// agent page's own storage (voice.config.get and voice.config.set, through useAgentVoice) and its own Fast voice
-// switch: shown for the chat's agent (on the new chat page, the agent the greeting names), a voice chosen is saved at
-// once for that agent alone, the agent's Voice page is a link away, and an agent that does not speak here says why.
-// The playback speed stays under it, as it was.
+// Chat settings › All chats › Voice (Frank, 2026-11-15: "can we also get voice settings in the settings modal - very
+// usefull to have it there (for the agent ofc) - make a voice menu item"). Its own page after Messages: the chat's
+// agent's own voice, drawn by the agent page's own Voice section (AgentVoiceEditor, on voice.config.get and
+// voice.config.set), then the Global settings line and the language every agent's calls are spoken in, chosen from a
+// list and never typed (a typed 24-character id broke a Fast voice call the same night). The Voice Harness's call
+// profile takes the same picker.
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
@@ -50,12 +50,19 @@ vi.mock("@/hooks/useVoiceConnections", () => ({
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-import AllChatsMessagesPage from "@/components/chat-settings/all-chats/AllChatsMessagesPage";
+import AllChatsVoicePage from "@/components/chat-settings/all-chats/AllChatsVoicePage";
+import { ALL_CHATS_SECTION } from "@/components/chat-settings/all-chats/all-chats-section";
+import { VoiceConfigurationForm } from "@/components/voice/VoiceConfigurationForm";
+import { defaultVoiceSettings, VoiceSettingsProvider } from "@/contexts/VoiceSettingsContext";
 
 const MAI: RosterAgent = { id: "main", name: "Mai", executionKind: "embedded", sessions: { count: 0 } };
 const NOVA: RosterAgent = { id: "nova", name: "Nova", executionKind: "embedded", sessions: { count: 0 } };
 const SCOUT: RosterAgent = { id: "scout", name: "Scout", sandbox: true, executionKind: "embedded", sessions: { count: 0 } };
 const FAR: RosterAgent = { id: "far", name: "Far", executionKind: "a2a", sessions: { count: 0 } };
+
+const VOICE_SETTINGS_KEY = "aa:voice-settings";
+// The Voice Harness's old free-text box saved this; OpenAI Realtime refused the call over it (2026-11-15).
+const TYPED_ID = "zqsudw0xdruwhfol0rvmrpmq";
 
 const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
 
@@ -96,49 +103,66 @@ afterEach(() => {
 function renderPage(sessionKey: string | null = "agent:main:chat-2", agentId?: string) {
   return render(
     <MemoryRouter>
-      <AllChatsMessagesPage sessionKey={sessionKey} readOnly={false} agentId={agentId} />
+      <VoiceSettingsProvider>
+        <AllChatsVoicePage sessionKey={sessionKey} readOnly={false} agentId={agentId} />
+      </VoiceSettingsProvider>
     </MemoryRouter>,
   );
 }
 
 const voiceSets = () => state.request.mock.calls.filter(([method]) => method === "voice.config.set").map(([, params]) => params);
+const storedLanguage = () => JSON.parse(window.localStorage.getItem(VOICE_SETTINGS_KEY) ?? "{}").sttLanguage;
+const languagePicker = () => screen.getByRole("combobox", { name: "Language" });
 
-describe("Voice for the chat's agent", () => {
-  it("is titled with the chat's agent, says it covers all its chats, shows its voice, and stands over the playback speed", async () => {
+async function chooseLanguage(name: string) {
+  fireEvent.keyDown(languagePicker(), { key: "ArrowDown" });
+  const list = await screen.findByRole("listbox");
+  fireEvent.click(within(list).getByRole("option", { name }));
+}
+
+describe("All chats › Voice", () => {
+  it("is its own item in the menu, after Messages", () => {
+    expect(ALL_CHATS_SECTION.pages.map((page) => `${page.id}:${page.label}`)).toEqual([
+      "display:Display",
+      "security:Security",
+      "messages:Messages",
+      "voice:Voice",
+    ]);
+  });
+
+  it("draws the agent page's own voice section for the chat's agent, under the pane's title", async () => {
     renderPage();
-    const heading = screen.getByRole("heading", { name: "Voice for Mai" });
-    expect(screen.getByText(/It applies to all of Mai's chats\./)).toBeInTheDocument();
-    const picker = await screen.findByRole("combobox", { name: "Voice" });
-    await waitFor(() => expect(picker).toHaveTextContent("Aria"));
+    const heading = screen.getByRole("heading", { level: 3, name: "Voice for Mai" });
+    const section = screen.getByTestId("agent-voice");
+    expect(section).toHaveAttribute("aria-labelledby", heading.id);
+    expect(within(section).queryByRole("heading", { level: 2 })).toBeNull();
+    await waitFor(() => expect(section.querySelector('[data-voice-choice="brook"]')).not.toBeNull());
+    expect(section).toHaveTextContent("Speaks as Aria (premade).");
+    expect(within(section).getByRole("searchbox", { name: "Search voices" })).toBeInTheDocument();
     expect(state.request).toHaveBeenCalledWith("voice.config.get", { agentId: "main", checkPlan: true });
     expect(screen.getByRole("switch", { name: "Fast voice (OpenAI Realtime)" })).toHaveAttribute("aria-checked", "false");
-    // The agent's part first, then the playback speed, with no Global settings line: there is no default voice.
-    const speed = screen.getByRole("region", { name: "Playback speed" });
-    expect(heading.compareDocumentPosition(speed) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.queryByRole("separator", { name: "Global settings" })).toBeNull();
   });
 
   it("is, on the new chat page with no chat yet, for the agent the greeting names", async () => {
     renderPage(null, "nova");
     expect(screen.getByRole("heading", { name: "Voice for Nova" })).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "Voice" })).toHaveTextContent("Nina"));
+    await waitFor(() => expect(screen.getByTestId("agent-voice")).toHaveTextContent("Speaks as Nina (professional)."));
     expect(state.request).toHaveBeenCalledWith("voice.config.get", { agentId: "nova", checkPlan: true });
   });
 
-  it("saves a voice chosen at once, for that agent alone, through the agent's voice RPC", async () => {
+  it("saves the agent's voice with Save, for that agent alone, through the agent's voice RPC", async () => {
     renderPage();
-    const picker = await screen.findByRole("combobox", { name: "Voice" });
-    await waitFor(() => expect(picker).not.toBeDisabled());
-    fireEvent.keyDown(picker, { key: "ArrowDown" });
-    const list = await screen.findByRole("listbox");
-    expect(within(list).getAllByRole("option").map((option) => option.textContent)).toEqual(["Aria", "Brook", "Nina"]);
-    fireEvent.click(within(list).getByRole("option", { name: "Brook" }));
+    const brook = await screen.findByRole("button", { name: /^Brook/, pressed: false });
+    fireEvent.click(brook);
+    expect(brook).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() =>
       expect(voiceSets()).toEqual([{ agentId: "main", config: { ttsVoiceId: "brook", ttsVoiceName: "Brook" } }]),
     );
     expect(state.configs.nova.ttsVoiceId).toBe("nina");
-    await waitFor(() => expect(picker).toHaveTextContent("Brook"));
+    await waitFor(() => expect(screen.getByTestId("agent-voice")).toHaveTextContent("Speaks as Brook (premade)."));
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
   });
 
   it("turns Fast voice on through the same RPC, as the agent page's switch does", async () => {
@@ -149,12 +173,6 @@ describe("Voice for the chat's agent", () => {
     await waitFor(() => expect(toggle).toHaveAttribute("aria-checked", "true"));
   });
 
-  it("links to the agent's Voice page for previews, search and the rest", async () => {
-    renderPage();
-    const link = await screen.findByRole("link", { name: /More voice settings/ });
-    expect(link).toHaveAttribute("href", "/agents/main/settings/voice");
-  });
-
   it("says why for an agent that does not speak here, with no controls and no read of its voice", async () => {
     renderPage("agent:scout:chat-1");
     expect(screen.getByRole("heading", { name: "Voice for Scout" })).toBeInTheDocument();
@@ -162,7 +180,62 @@ describe("Voice for the chat's agent", () => {
     cleanup();
     renderPage("agent:far:chat-1");
     expect(document.querySelector('[data-voice-not-voiced="remote"]')).toHaveTextContent("set on the instance it runs on");
-    expect(screen.queryByRole("combobox", { name: "Voice" })).toBeNull();
+    expect(screen.queryByTestId("agent-voice")).toBeNull();
     expect(state.request).not.toHaveBeenCalledWith("voice.config.get", expect.anything());
+  });
+
+  it("puts the Global settings line under the agent's part, and the calls' language under the line", async () => {
+    renderPage();
+    const agentPart = screen.getByTestId("agent-voice");
+    const line = screen.getByRole("separator", { name: "Global settings" });
+    const calls = screen.getByRole("region", { name: "Calls" });
+    expect(agentPart.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(line.compareDocumentPosition(calls) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(calls).getByRole("combobox", { name: "Language" })).toHaveTextContent("English");
+    expect(within(calls).queryByRole("textbox")).toBeNull();
+  });
+});
+
+describe("the calls' language", () => {
+  it("offers Automatic, then languages by name, and writes only a language tag", async () => {
+    renderPage();
+    fireEvent.keyDown(languagePicker(), { key: "ArrowDown" });
+    const names = within(await screen.findByRole("listbox"))
+      .getAllByRole("option")
+      .map((option) => option.textContent);
+    expect(names[0]).toBe("Automatic");
+    expect(names).toContain("German");
+    expect(names.slice(1)).toEqual([...names.slice(1)].sort((a, b) => a!.localeCompare(b!, "en")));
+    fireEvent.click(screen.getByRole("option", { name: "German" }));
+    await waitFor(() => expect(storedLanguage()).toBe("de"));
+    expect(languagePicker()).toHaveTextContent("German");
+
+    await chooseLanguage("Automatic");
+    await waitFor(() => expect(storedLanguage()).toBe(""));
+    expect(languagePicker()).toHaveTextContent("Automatic");
+  });
+
+  it("shows a stored value that is no language tag as Automatic, keeps it until a language is chosen, then writes the tag", async () => {
+    window.localStorage.setItem(VOICE_SETTINGS_KEY, JSON.stringify({ ...defaultVoiceSettings, sttLanguage: TYPED_ID }));
+    renderPage();
+    expect(languagePicker()).toHaveTextContent("Automatic");
+    await screen.findByTestId("agent-voice");
+    expect(JSON.parse(window.localStorage.getItem(VOICE_SETTINGS_KEY)!).sttLanguage).toBe(TYPED_ID);
+
+    await chooseLanguage("French");
+    await waitFor(() => expect(storedLanguage()).toBe("fr"));
+  });
+
+  it("is the Voice Harness's Language too: a choice, not a text box, and a typed id shows as Automatic", () => {
+    const onChange = vi.fn();
+    render(<VoiceConfigurationForm value={{ ...defaultVoiceSettings, sttLanguage: TYPED_ID }} onChange={onChange} />);
+    const picker = screen.getByRole("combobox", { name: "Language" });
+    expect(picker).toHaveTextContent("Automatic");
+    expect(screen.queryByRole("textbox", { name: "Language" })).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(picker, { key: "ArrowDown" });
+    fireEvent.click(screen.getByRole("option", { name: "Spanish" }));
+    expect(onChange).toHaveBeenCalledWith({ sttLanguage: "es" });
   });
 });

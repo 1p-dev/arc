@@ -59,8 +59,8 @@ export type AgentVoice = {
 /**
  * One agent's voice, read and written through `voice.config.get` and `voice.config.set` (the agent's
  * `voice-config.json`), with its provider's voices (`voice.provider.listVoices` through `useVoiceConnections`). The one
- * source for both of its homes: the agent page's Voice section (`AgentVoiceEditor`, `/agents/<id>/settings/voice`)
- * and Chat settings › All chats › Messages › Voice for <agent> (`ChatAgentVoice`). Each draws its own layout; what
+ * source for both of its homes, which draw it the same (`AgentVoiceEditor`): the agent page's Voice section
+ * (`/agents/<id>/settings/voice`) and Chat settings › All chats › Voice › Voice for <agent> (`ChatAgentVoice`). What
  * is read, what is saved and what a save says are here once.
  *
  * The voices are the agent's own voice provider's. An agent with none set gets the first voice provider (in the

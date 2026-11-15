@@ -5,6 +5,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { SubsectionHeader } from "@/components/SectionHeader";
+import { CallLanguagePicker } from "@/components/voice/CallLanguagePicker";
 import type { VoiceSettings } from "@/contexts/VoiceSettingsContext";
 import { useVoiceModels, type VoiceModelRow } from "@/gateway/voiceGatewayApi";
 import { voiceProviderIds, voiceProviderLabel } from "@/lib/voice-providers";
@@ -105,12 +106,12 @@ export function VoiceConfigurationForm({
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="stt-language" className="text-xs">Language</Label>
-            <Input
+            {/* A choice of languages, never free text: the call sends it, and a typed id once broke Fast voice. */}
+            <CallLanguagePicker
               id="stt-language"
               value={value.sttLanguage}
-              onChange={(event) => onChange({ sttLanguage: event.target.value })}
-              placeholder="en"
-              className="rounded-xl h-9"
+              onChange={(sttLanguage) => onChange({ sttLanguage })}
+              className="rounded-xl h-9 w-full text-sm"
             />
           </div>
         </div>

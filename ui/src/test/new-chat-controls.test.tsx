@@ -18,6 +18,7 @@ vi.mock("@/components/chat-settings/all-chats/AllChatsDisplayPage", () => ({
 }));
 vi.mock("@/components/chat-settings/all-chats/AllChatsMessagesPage", () => ({ default: () => <p>Messages body</p> }));
 vi.mock("@/components/chat-settings/all-chats/AllChatsSecurityPage", () => ({ default: () => <p>Security body</p> }));
+vi.mock("@/components/chat-settings/all-chats/AllChatsVoicePage", () => ({ default: () => <p>Voice body</p> }));
 
 import { NewChatControls } from "@/components/assistant-ui/thread/NewChatControls";
 import { ChatControlsDockContext, type ChatControlsPlacement } from "@/components/assistant-ui/thread/chat-controls-placement";
@@ -68,7 +69,7 @@ describe("the new chat page's gear", () => {
     // There is no chat yet, so no choice of area and nothing of This chat's.
     expect(within(dialog).queryByRole("radiogroup", { name: "Settings for" })).not.toBeInTheDocument();
     expect(within(dialog).queryByText("This chat")).not.toBeInTheDocument();
-    expect(within(dialog).getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Display", "Security", "Messages"]);
+    expect(within(dialog).getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Display", "Security", "Messages", "Voice"]);
     // The page is told there is no chat, and which agent the next chat starts with.
     expect(await within(dialog).findByText("Display body for no chat, agent nova")).toBeInTheDocument();
   });

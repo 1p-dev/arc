@@ -198,7 +198,7 @@ test.describe("on a desktop", () => {
     const dialog = await openModal(page, { settings: "all/display" });
     await shoot(page, "chat-settings-desktop-all-chats");
     await expect(dialog.getByRole("radio", { name: "All chats" })).toHaveAttribute("aria-checked", "true");
-    expect(await dialog.getByRole("tab").allTextContents()).toEqual(["Display", "Security", "Messages"]);
+    expect(await dialog.getByRole("tab").allTextContents()).toEqual(["Display", "Security", "Messages", "Voice"]);
     await expect(dialog.locator("[data-chat-settings-section-title]")).toHaveCount(0);
     await expect(dialog.locator("[data-chat-settings-pane-title]")).toHaveText("Display");
     const frame = await box(dialog);
@@ -383,7 +383,7 @@ test.describe("on a phone", () => {
   test("shows All chats on a phone, its pages in one row with no label", async ({ page }) => {
     const dialog = await openModal(page, { settings: "all/display" });
     await shoot(page, "chat-settings-phone-all-chats");
-    expect(await dialog.getByRole("tab").allTextContents()).toEqual(["Display", "Security", "Messages"]);
+    expect(await dialog.getByRole("tab").allTextContents()).toEqual(["Display", "Security", "Messages", "Voice"]);
     await expect(dialog.locator("[data-chat-settings-section-title]")).toHaveCount(0);
     for (const control of await boxes(dialog.locator("[data-chat-wide-control]"))) {
       expect(control.x + control.width).toBeLessThanOrEqual(390);
