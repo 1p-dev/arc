@@ -102,8 +102,15 @@ async function inspect(page, cdp) {
   const layers = await new Promise((resolve) => {
     const done = (event) => event.layers && resolve(event.layers);
     cdp.on("LayerTree.layerTreeDidChange", done);
-    void cdp.send("LayerTree.enable");
-    setTimeout(() => resolve([]), 3000);
+    void cdp.send("LayerTree.enable").then(() =>
+      // A settled page commits nothing, so nothing would report the layers: nudge the list a pixel and back.
+      page.evaluate(() => {
+        const list = document.querySelector("[data-add-account-results]").parentElement;
+        list.scrollTop = 1;
+        requestAnimationFrame(() => (list.scrollTop = 0));
+      }),
+    );
+    setTimeout(() => resolve([]), 4000);
   });
   const own = layers.filter((layer) => layer.backendNodeId === node.backendNodeId);
   const reasons = [];
@@ -122,9 +129,18 @@ async function inspect(page, cdp) {
       }
     }
   }
+  // Where the compositor has to ask the main thread: regions that repaint on scroll, and blocking input handlers.
+  const mainThreadRegions = {};
+  for (const layer of layers) {
+    for (const rect of layer.scrollRects ?? []) {
+      const key = `${rect.type}:${Math.round(rect.rect.width)}x${Math.round(rect.rect.height)}`;
+      mainThreadRegions[key] = (mainThreadRegions[key] ?? 0) + 1;
+    }
+  }
   return {
     ...styles,
     layers: layers.length,
+    mainThreadRegions,
     listComposited: own.length > 0,
     listLayerReasons: [...new Set(reasons)],
     listeners,
@@ -233,8 +249,15 @@ function summarise(trace, samples) {
     tally(states, reporter.state ?? "unknown");
     if (reporter.scroll_state) tally(scrollStates, reporter.scroll_state);
   }
-  const presented = (states.STATE_PRESENTED_ALL ?? 0) + (states.STATE_PRESENTED_PARTIAL ?? 0);
-  const dropped = states.STATE_DROPPED ?? 0;
+  // The DevTools frame track's events, by name, as a second count of frames.
+  const frameEvents = {};
+  for (const event of events) {
+    if (event.cat?.includes("devtools.timeline.frame") && inWindow(event)) tally(frameEvents, `${event.name}:${event.ph}`);
+  }
+  const reporterSample = events.filter((event) => event.name === "PipelineReporter" && inWindow(event)).slice(0, 3);
+  const presented =
+    (states.STATE_PRESENTED_ALL ?? 0) + (states.STATE_PRESENTED_PARTIAL ?? 0) || (frameEvents["DrawFrame:I"] ?? frameEvents["DrawFrame:X"] ?? 0);
+  const dropped = states.STATE_DROPPED ?? frameEvents["DroppedFrame:I"] ?? 0;
   // Input to the frame that showed it, for each scroll update (EventLatency).
   const latency = {};
   for (const slice of slices(events, "EventLatency", inWindow)) {
@@ -288,7 +311,8 @@ function summarise(trace, samples) {
   const intervals = span.slice(1).map((sample, index) => sample.t - span[index].t);
   const still = span.slice(1).filter((sample, index) => sample.top === span[index].top).length;
   return {
-    frames: { presented, dropped, droppedShare: round(dropped / Math.max(1, presented + dropped), 3), states, scrollStates },
+    frames: { presented, dropped, droppedShare: round(dropped / Math.max(1, presented + dropped), 3), states, scrollStates, frameEvents },
+    ...(process.env.SCROLL_DEBUG ? { reporterSample } : {}),
     scrollLatency: latencyOf,
     raf: {
       frames: intervals.length,
