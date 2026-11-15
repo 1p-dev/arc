@@ -26,6 +26,7 @@ import {
   readImportSource,
   type UiImportedFrom,
 } from "./imported-reply";
+import { readScheduledTaskPost, SCHEDULED_TASK_POST_FIELD, type UiScheduledTaskPost } from "./scheduled-task-post";
 import { isScheduledToolsLoadResult, isValidToolsLoadedMarker, unwrapToolsLoadCall } from "./tools-loaded";
 import { isToolResultOmission, type ToolResultOmission } from "./tool-result-omission";
 import {
@@ -169,6 +170,12 @@ export type RawChatMessage = {
    * product wrote it, not the agent, so it is drawn under that product's name.
    */
   importedFrom?: UiImportedFrom;
+  /**
+   * The scheduled task that posted this agent row into its chat
+   * (`lib/scheduled-task-post.ts`): drawn with the task's name, and never
+   * folded into the reply before it.
+   */
+  scheduledTask?: UiScheduledTaskPost;
   /** Token usage for this assistant message. */
   usage?: AssistantUsageBuckets;
   /** Version-gated cumulative usage emitted only for supported new sessions. */
@@ -1006,6 +1013,8 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
         readImportedFrom((msg as Record<string, unknown>).importedFrom) ??
         (entry.provider === IMPORTED_REPLY_PROVIDER ? { ...(importSource ? { source: importSource } : {}) } : undefined);
       if (importedFrom) entry.importedFrom = importedFrom;
+      const scheduledTask = readScheduledTaskPost((msg as Record<string, unknown>)[SCHEDULED_TASK_POST_FIELD]);
+      if (scheduledTask) entry.scheduledTask = scheduledTask;
     }
 
     // CLI-provider transcripts persist the model-facing marker block as the
@@ -1943,6 +1952,7 @@ function convertMessage(
   if (msg.teamChat) custom.teamChat = msg.teamChat;
   if (msg.remoteLiveVoice) custom.remoteLiveVoice = msg.remoteLiveVoice;
   if (msg.importedFrom) custom.importedFrom = msg.importedFrom;
+  if (msg.scheduledTask) custom.scheduledTask = msg.scheduledTask;
   addTranscriptMetadata(custom, msg);
   if (convertedTimeline?.length) custom.timelineAfter = convertedTimeline;
   const metadata = Object.keys(custom).length > 0 ? { custom } : undefined;
@@ -2070,6 +2080,9 @@ function fingerprint(
   // An imported reply first seen on a page without its chat's entry is drawn
   // unnamed; it re-converts once the page holding the entry names its source.
   const imported = msg.importedFrom ? `imported:${msg.importedFrom.source ?? ""}:` : "";
+  const scheduled = msg.scheduledTask
+    ? `scheduled:${msg.scheduledTask.jobId}:${msg.scheduledTask.status}:${msg.scheduledTask.jobName}:`
+    : "";
   const usage = msg.usage
     ? `${msg.usage.input ?? ""},${msg.usage.output ?? ""},${msg.usage.cacheRead ?? ""},${msg.usage.cacheWrite ?? ""},${msg.usage.calls ?? ""},${msg.usage.last?.input ?? ""},${msg.usage.last?.cacheRead ?? ""},${msg.usage.last?.cacheWrite ?? ""}`
     : "";
@@ -2129,7 +2142,7 @@ function fingerprint(
   } else {
     contentSig = "0";
   }
-  return `${role}:${mid}:${ts}:${locators}:${team}${reply}${live}${caller}${imported}${episode}${provider}/${model}:${usage}:${usageAccounting}:${systemSig}:${timelineSig}:${contentSig}`;
+  return `${role}:${mid}:${ts}:${locators}:${team}${reply}${live}${caller}${imported}${scheduled}${episode}${provider}/${model}:${usage}:${usageAccounting}:${systemSig}:${timelineSig}:${contentSig}`;
 }
 
 type FoldedTimelineRow = {
@@ -3074,6 +3087,13 @@ function mergeConsecutiveAssistant(messages: RawChatMessage[]): RawChatMessage[]
     // reply, nor the agent's into it. Two of the source's in a row stay one
     // reply, as they were in the source.
     if (!!msg.importedFrom !== !!prev.importedFrom || msg.importedFrom?.source !== prev.importedFrom?.source) {
+      result.push(msg);
+      continue;
+    }
+
+    // A scheduled task's post answers nobody: never folded into the reply
+    // before it, nor anything into it, and two posts stay two.
+    if (msg.scheduledTask || prev.scheduledTask) {
       result.push(msg);
       continue;
     }

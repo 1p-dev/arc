@@ -21,6 +21,7 @@ import { Separator } from "@/components/ui/separator";
 import { ModelPickerModal } from "@/components/ModelPickerModal";
 import { useConnectedModels } from "@/monitors/hooks";
 import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
+import { useChatDeliveryTitle } from "./useChatDeliveryTitle";
 import type {
   CronFormState, CronFieldErrors, CronPreset, CronJob, CronWakeMode, CronDeliveryMode, CronWeekday,
   CronFormTimesRule,
@@ -34,6 +35,7 @@ import {
   suggestNextTime,
   PRESETS,
   announceHasNoChannel,
+  chatDeliveryTarget,
   validateForm,
   hasErrors,
   formToCreatePayload,
@@ -206,6 +208,11 @@ export default function CronJobForm({
   const canAnnounce = form.sessionTargetKind !== "main" && form.payloadKind === "agentTurn";
   // An announce with no channel is allowed: the runtime keeps the result in the job's run history, so the form says so.
   const keptInRunHistory = announceHasNoChannel(form);
+  // "This chat": a job an agent made in a web chat can post its answers back
+  // there. Only an isolated agent turn has an answer to post.
+  const chatKey = chatDeliveryTarget(editingJob);
+  const canPostToChat = !!chatKey && form.sessionTargetKind === "isolated" && form.payloadKind === "agentTurn";
+  const chatTitle = useChatDeliveryTitle(chatKey);
 
   return (
     <>
@@ -697,10 +704,19 @@ export default function CronJobForm({
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none">No delivery</SelectItem>
+                    {(canPostToChat || form.deliveryMode === "chat") && (
+                      <SelectItem value="chat">This chat ({chatTitle})</SelectItem>
+                    )}
                     {canAnnounce && <SelectItem value="announce">Announce (channel message)</SelectItem>}
                     <SelectItem value="webhook">Webhook (HTTP POST)</SelectItem>
                   </SelectContent>
                 </Select>
+
+                {form.deliveryMode === "chat" && (
+                  <p className="text-xs text-muted-foreground" data-testid="cron-chat-delivery-note">
+                    Each answer is posted into {chatTitle} as the agent&apos;s message. It starts no turn there.
+                  </p>
+                )}
 
                 {form.deliveryMode === "webhook" && (
                   <div className="space-y-2">

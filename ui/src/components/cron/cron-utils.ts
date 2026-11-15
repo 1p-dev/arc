@@ -30,7 +30,11 @@ export type CronSessionTargetKind = "isolated" | "main" | "current" | "session";
 export type CronWakeMode = "next-sentry" | "now";
 export type CronRunStatus = "ok" | "error" | "skipped";
 export type CronDeliveryStatus = "delivered" | "not-delivered" | "unknown" | "not-requested";
-export type CronDeliveryMode = "none" | "announce" | "webhook";
+/**
+ * `chat` posts each run's answer back into the web chat the job was made in
+ * (`delivery.sessionKey`, recorded by the runtime), as the agent's message.
+ */
+export type CronDeliveryMode = "none" | "announce" | "webhook" | "chat";
 
 export type CronPayload =
   | { kind: "systemEvent"; text: string }
@@ -58,6 +62,8 @@ export type CronDelivery = {
   mode: CronDeliveryMode;
   channel?: string;
   to?: string;
+  /** The chat a `chat` delivery posts into: the job's own, recorded by the runtime. */
+  sessionKey?: string;
   accountId?: string;
   bestEffort?: boolean;
   deliverWhenQuiet?: boolean;
@@ -504,6 +510,17 @@ export function announceHasNoChannel(form: Pick<CronFormState, "deliveryMode" | 
   return form.deliveryMode === "announce" && !form.deliveryChannel.trim();
 }
 
+/**
+ * The chat a job can post its answers into: the one it was made in, or the one
+ * its chat delivery already names. A job made on this page has none, so the
+ * form offers "This chat" only when editing a job an agent made in a chat.
+ */
+export function chatDeliveryTarget(job: Pick<CronJob, "sessionKey" | "delivery" | "sessionTarget"> | null | undefined): string | undefined {
+  if (!job || job.sessionTarget !== "isolated") return undefined;
+  const recorded = job.delivery?.mode === "chat" ? job.delivery.sessionKey?.trim() : undefined;
+  return recorded || job.sessionKey?.trim() || undefined;
+}
+
 // ---------------------------------------------------------------------------
 // Form <-> API conversion
 // ---------------------------------------------------------------------------
@@ -566,8 +583,12 @@ export function formToCreatePayload(form: CronFormState): CronCreatePayload {
 
   if (form.deliveryMode !== "none") {
     const delivery: CronDelivery = { mode: form.deliveryMode };
-    if (form.deliveryTo) delivery.to = form.deliveryTo;
-    if (form.deliveryChannel) delivery.channel = form.deliveryChannel;
+    // A chat delivery names no channel and no key: the runtime posts into the
+    // job's own chat and refuses any other.
+    if (form.deliveryMode !== "chat") {
+      if (form.deliveryTo) delivery.to = form.deliveryTo;
+      if (form.deliveryChannel) delivery.channel = form.deliveryChannel;
+    }
     if (form.deliveryBestEffort) delivery.bestEffort = true;
     // Only persisted when turned off: delivering quiet runs is the default.
     if (!form.deliverWhenQuiet) delivery.deliverWhenQuiet = false;
@@ -636,6 +657,11 @@ function scheduleChanged(form: CronFormState, opened: CronFormState): boolean {
 export function formToUpdatePatch(form: CronFormState, job: CronJob): Record<string, unknown> {
   const { schedule, ...rest } = formToCreatePayload(form);
   const patch: Record<string, unknown> = { ...rest };
+  // "No delivery" sends no delivery on a new job, so an edit to it has to say
+  // so: left out, the patch changed nothing and the job kept posting.
+  if (form.deliveryMode === "none" && job.delivery && job.delivery.mode !== "none") {
+    patch.delivery = { mode: "none" };
+  }
   if (scheduleChanged(form, jobToFormState(job))) {
     patch.schedule =
       schedule.kind === "every" && job.schedule.kind === "every" && job.schedule.anchorMs !== undefined
@@ -651,7 +677,10 @@ export function formToUpdatePatch(form: CronFormState, job: CronJob): Record<str
  * included (or its absence), so the copy runs when the original does.
  */
 export function cloneJobToFormState(job: CronJob): CronFormState {
-  return { ...jobToFormState(job), name: `Copy of ${job.name}` };
+  const form: CronFormState = { ...jobToFormState(job), name: `Copy of ${job.name}` };
+  // A copy made on this page has no chat of its own to post into.
+  if (form.deliveryMode === "chat") form.deliveryMode = "none";
+  return form;
 }
 
 export function jobToFormState(job: CronJob): CronFormState {

@@ -4,8 +4,8 @@
 // runs, then behind the progress log in the footer once it settles.
 
 import { Fragment, memo, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
-import { AlertTriangle } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { AlertTriangle, Clock } from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { chatDebug } from "@/lib/chat-debug";
 import { MessagePrimitive, useMessage } from "@assistant-ui/react";
@@ -32,6 +32,7 @@ import { RemoteAgentBadge } from "@/components/agents/RemoteAgentBadge";
 import { isRemoteAgent } from "@/lib/agent-detail-policy";
 import type { UiRemoteLiveVoice, UiTeamChatRecord } from "@/lib/message-converter";
 import { importedReplyName, importSourceLogo, type UiImportedFrom } from "@/lib/imported-reply";
+import type { UiScheduledTaskPost } from "@/lib/scheduled-task-post";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { resolveProviderFamily } from "@/components/modelProviders";
 import {
@@ -477,6 +478,10 @@ export const AssistantMessage = memo(function AssistantMessage() {
     ? undefined
     : (message.metadata?.custom as { importedFrom?: UiImportedFrom } | undefined)?.importedFrom;
   const importedLogo = importedFrom ? importSourceLogo(importedFrom.source) : undefined;
+  // An answer a scheduled task posted into this chat: still the agent's, with
+  // the task named beside the agent and linked to its page.
+  const scheduledTask = (message.metadata?.custom as { scheduledTask?: UiScheduledTaskPost } | undefined)
+    ?.scheduledTask;
   // Someone other than the agent spoke: no link to the agent's page, no badge.
   const senderIsNotAgent = !!remoteVoiceProvider || !!importedFrom;
   const senderDisplayName = remoteVoiceProvider
@@ -761,7 +766,9 @@ export const AssistantMessage = memo(function AssistantMessage() {
                   />
                 )}
                 <AssistantMessageFooterMetadata
-                  model={msgModel}
+                  // A scheduled task's post has no model of its own in this
+                  // chat: the runtime wrote the row, the task's run made it.
+                  model={scheduledTask ? undefined : msgModel}
                   provider={msgProvider}
                   usage={msgUsage}
                   usageAccounting={msgUsageAccounting}
@@ -861,6 +868,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
           )}
           {senderIsRemoteAgent && !senderIsNotAgent ? <RemoteAgentBadge /> : null}
           {importedFrom ? <ImportedTag /> : null}
+          {scheduledTask ? <ScheduledTaskTag task={scheduledTask} /> : null}
         </div>
         <div className={cn("hidden items-center gap-2 text-xs font-semibold text-foreground leading-tight pt-3 mb-1.5 tracking-tight", outboard && "md:flex")}>
           {senderIsNotAgent ? (
@@ -877,6 +885,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
           )}
           {senderIsRemoteAgent && !senderIsNotAgent ? <RemoteAgentBadge /> : null}
           {importedFrom ? <ImportedTag /> : null}
+          {scheduledTask ? <ScheduledTaskTag task={scheduledTask} /> : null}
         </div>
         {failedAttempt && (
           // Above the body, never in the footer: the footer is a fixed-height
@@ -927,6 +936,26 @@ export function SegmentErrorNotice() {
     <Notice role="status" thread>
       <NoticeText className="text-muted-foreground">This part of the message could not be displayed.</NoticeText>
     </Notice>
+  );
+}
+
+/** Beside the agent's name on a scheduled task's post: the task, linked to its page. */
+function ScheduledTaskTag({ task }: { task: UiScheduledTaskPost }) {
+  return (
+    <Link
+      to={`/cron/${encodeURIComponent(task.jobId)}`}
+      className={cn(
+        "inline-flex min-w-0 max-w-[16rem] items-center gap-1 text-[11px] font-normal underline-offset-4 hover:underline",
+        task.status === "error" ? "text-destructive" : "text-muted-foreground",
+      )}
+      title={task.status === "error" ? `Scheduled task "${task.jobName}" did not finish` : `Scheduled task "${task.jobName}"`}
+      data-testid="scheduled-task-tag"
+    >
+      <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
+      <span className="shrink-0">Scheduled task</span>
+      <span aria-hidden="true">·</span>
+      <bdi className="truncate">{task.jobName}</bdi>
+    </Link>
   );
 }
 
