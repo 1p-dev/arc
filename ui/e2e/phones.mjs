@@ -15,6 +15,10 @@ export const PHONES = [
   { name: "iphone-14-pro-max", label: "iPhone 14 Pro Max, Frank's", width: 430, height: 932, top: 59, bottom: 34 },
   { name: "pixel-7", label: "Pixel 7, three-button navigation", width: 412, height: 915, top: 0, bottom: 0 },
   { name: "pixel-7-edge", label: "Pixel 7, drawn edge to edge", width: 412, height: 915, top: 24, bottom: 24 },
+  // An Android phone with a camera cutout in its status bar and the gesture bar, drawn edge to edge: its cutout makes the
+  // top inset taller than the status bar alone. The safe-area tokens read the phone's own env(safe-area-inset-*), so
+  // this is the same four values as an iPhone (Frank's question, 2026-11-15, mobile shell decisions, section 02).
+  { name: "galaxy-s23", label: "Galaxy S23, a camera cutout and the gesture bar", width: 360, height: 780, top: 40, bottom: 16 },
   { name: "narrowest", label: "The narrowest", width: 320, height: 568, top: 20, bottom: 0 },
 ];
 

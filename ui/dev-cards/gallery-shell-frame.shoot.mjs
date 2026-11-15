@@ -2,8 +2,8 @@
  * Shots of the shell-frame gallery (gallery-shell-frame.tsx), the app's real Layout around stand-in pages, for the
  * mobile shell's phase 2 (private-repo/1p/plans/mobile-shell/details/build-plan.md, lane 2):
  *
- * - phones (e2e/phones.mjs: the narrowest, the iPhone 14 and Frank's iPhone 14 Pro Max, with their safe areas set over
- *   CDP), light and dark, installed (`app=installed`) and as a tab, on the new chat page, an open chat, Home and
+ * - phones (e2e/phones.mjs: the narrowest, the iPhone 14, Frank's iPhone 14 Pro Max and an Android phone with a camera
+ *   cutout and the gesture bar, with their safe areas set over CDP), light and dark, installed (`app=installed`) and as a tab, on the new chat page, an open chat, Home and
  *   Admin's Accounts page (Frank's screenshot), and Accounts scrolled so its sticky header stands over the list;
  * - a desktop at 1280 by 800, light and dark, on an open chat and on Accounts (scrolled too), for the desktop's shell.
  *
@@ -28,7 +28,7 @@ const out = path.resolve(process.argv[3] ?? "shots");
 const only = process.argv[4] ?? "";
 mkdirSync(out, { recursive: true });
 
-const PHONES = ["narrowest", "iphone-14", "iphone-14-pro-max"].map(phone);
+const PHONES = ["narrowest", "iphone-14", "iphone-14-pro-max", "galaxy-s23"].map(phone);
 const THEMES = ["light", "dark"];
 const MODES = ["installed", "tab"];
 const PHONE_PAGES = ["new", "chat", "home", "accounts"];
