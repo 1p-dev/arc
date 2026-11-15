@@ -21,7 +21,7 @@ Descriptions are the tool's own first sentence, trimmed. A parenthesised list of
 
 ## Tools
 
-248 tools.
+249 tools.
 
 | Tool | Purpose | Kind | Toolsets | Groups | Limits |
 |---|---|---|---|---|---|
@@ -54,6 +54,7 @@ Descriptions are the tool's own first sentence, trimmed. A parenthesised list of
 | `debug_session_read` | Read messages from a session transcript. | deferred | `job-debug` | coordinator, main | - |
 | `decide` | Ask a connected judgment model (TypeSafe Jev) typed questions about a piece of text and get probabilities back. | core | - | coordinator, main, worker | - |
 | `edit` | Make precise edits to files | core | - | coordinator, main, worker | - |
+| `embeddings` | Compare texts by meaning with the instance's embedding model: rank items against a query, find near-duplicates, or get the vectors | core | - | coordinator, main, worker | - |
 | `engram_status` | Read the Engram coordinator snapshot, including pause and circuit state, queue counts, scheduling and per-Memory-Space sleep faults. | deferred | - | coordinator, main, worker | - |
 | `exec` | Run shell commands (pty available for TTY-required CLIs) | core | - | coordinator, main, worker | - |
 | `files_search` | Keyword search over files in your workspace. | deferred | - | coordinator, main, worker | - |
@@ -334,9 +335,9 @@ A profile grants core tools only, so a policy that names a profile and nothing e
 | Profile | Core tools granted |
 |---|---|
 | `minimal` | `oc_session_status`, `summarise_file`, `timer` |
-| `coding` | `agent_chat`, `apply_patch`, `oc_cron`, `decide`, `edit`, `exec`, `oc_image`, `image_generate`, `process`, `read`, `session_reports`, `oc_session_status`, `oc_sessions_history`, `oc_sessions_list`, `sessions_send`, `oc_sessions_spawn`, `sessions_yield`, `oc_subagents`, `summarise_file`, `timer`, `web_fetch`, `web_search`, `webhook`, `write` |
-| `messaging` | `agent_chat`, `decide`, `oc_message`, `session_reports`, `oc_session_status`, `oc_sessions_history`, `oc_sessions_list`, `sessions_send`, `summarise_file`, `timer` |
-| `full` | all 32: `agent_chat`, `oc_agents_list`, `apply_patch`, `oc_browser`, `chat_folders`, `oc_cron`, `decide`, `edit`, `exec`, `gateway`, `oc_image`, `image_generate`, `oc_message`, `oc_nodes`, `phone_line`, `process`, `read`, `session_reports`, `oc_session_status`, `oc_sessions_history`, `oc_sessions_list`, `sessions_send`, `oc_sessions_spawn`, `sessions_yield`, `oc_subagents`, `summarise_file`, `timer`, `oc_tts`, `web_fetch`, `web_search`, `webhook`, `write` |
+| `coding` | `agent_chat`, `apply_patch`, `oc_cron`, `decide`, `edit`, `embeddings`, `exec`, `oc_image`, `image_generate`, `process`, `read`, `session_reports`, `oc_session_status`, `oc_sessions_history`, `oc_sessions_list`, `sessions_send`, `oc_sessions_spawn`, `sessions_yield`, `oc_subagents`, `summarise_file`, `timer`, `web_fetch`, `web_search`, `webhook`, `write` |
+| `messaging` | `agent_chat`, `decide`, `embeddings`, `oc_message`, `session_reports`, `oc_session_status`, `oc_sessions_history`, `oc_sessions_list`, `sessions_send`, `summarise_file`, `timer` |
+| `full` | all 33: `agent_chat`, `oc_agents_list`, `apply_patch`, `oc_browser`, `chat_folders`, `oc_cron`, `decide`, `edit`, `embeddings`, `exec`, `gateway`, `oc_image`, `image_generate`, `oc_message`, `oc_nodes`, `phone_line`, `process`, `read`, `session_reports`, `oc_session_status`, `oc_sessions_history`, `oc_sessions_list`, `sessions_send`, `oc_sessions_spawn`, `sessions_yield`, `oc_subagents`, `summarise_file`, `timer`, `oc_tts`, `web_fetch`, `web_search`, `webhook`, `write` |
 
 ## What each group gets on every turn
 
@@ -364,7 +365,7 @@ The `agent.tools.catalogue` RPC groups core tools into sections, which is the or
 | Sessions (`sessions`) | `oc_sessions_list`, `oc_sessions_history`, `session_reports`, `sessions_send`, `agent_chat`, `oc_sessions_spawn`, `sessions_yield`, `oc_subagents`, `oc_session_status` |
 | UI (`ui`) | `oc_browser`, `chat_folders` |
 | Messaging (`messaging`) | `phone_line`, `oc_message` |
-| Automation (`automation`) | `oc_cron`, `timer`, `webhook`, `gateway`, `decide` |
+| Automation (`automation`) | `oc_cron`, `timer`, `webhook`, `gateway`, `decide`, `embeddings` |
 | Nodes (`nodes`) | `oc_nodes` |
 | Agents (`agents`) | `oc_agents_list` |
 | Media (`media`) | `oc_image`, `image_generate`, `oc_tts` |
