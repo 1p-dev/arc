@@ -535,7 +535,7 @@ export function createImageGenerateTool(options?: {
           ];
         });
         // Lead with which built-in providers can actually generate RIGHT NOW (their
-        // connection, made on Settings -> Accounts, can serve) so the agent pins
+        // connection, made on Admin → Accounts, can serve) so the agent pins
         // a usable one instead of a provider that is not connected.
         const configuredIds = providers.filter((provider) => provider.connected).map((p) => p.id);
         const unconfiguredIds = providers.filter((provider) => !provider.connected).map((p) => p.id);

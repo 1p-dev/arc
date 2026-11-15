@@ -35,7 +35,7 @@ Four paths depending on the provider:
 - **Paste token.** The operator copies a key from the provider's dashboard and pastes it into the UI.
 - **Browser OAuth.** Redirect to the provider's sign-in page; no raw key ever touches the platform.
 - **CLI auth.** Run a CLI command in a terminal; some providers support this for service-account-style access.
-- **Custom endpoint.** Add an OpenAI-compatible provider with a base URL + key in Settings -> Accounts; its models are live-discovered from the endpoint.
+- **Custom endpoint.** Add an OpenAI-compatible provider with a base URL + key in Admin → Accounts; its models are live-discovered from the endpoint.
 
 Credentials live in the per-agent **auth-profiles** store (`auth-profiles.json`), shared by default across agents so they stay consistent, never inline in `1p.json`. Tokens auto-refresh before expiry; expired tokens can be refreshed manually from the UI.
 

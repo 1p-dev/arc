@@ -117,7 +117,7 @@ export function providerConnectErrorShape(error: unknown): ErrorShape {
 // into `cfg.models.providers` at config resolution, so a store edit is picked up
 // within the cache TTL. `providers.set` validates through the strict Zod
 // write-boundary and rejects any credential field; `providers.test` is a pure,
-// side-effect-free connectivity probe. The Settings -> Accounts UI drives these.
+// side-effect-free connectivity probe. The Admin → Accounts UI drives these.
 //
 // SECRET MATERIAL NEVER ENTERS THE PROVIDERS STORE OR THESE RPC PARAMS.
 // Validation rejects raw strings and legacy vault tokens. The browser captures
@@ -1006,7 +1006,7 @@ export const providersHandlers: GatewayRequestHandlers = {
         throw new Error(`Unable to update auth profile ${providerId}:${label}`);
       }
       // 3) Connection -> providers store. EVERY connected provider gets a store
-      //    entry so it appears in the Settings -> Accounts list (the overlay
+      //    entry so it appears in the Admin → Accounts list (the overlay
       //    surfaces it as a config models.providers entry the UI lists). A KNOWN
       //    curated built-in connects discovery:FALSE -- its models come from the
       //    curated catalogue, not a live /models scan -- while still showing in

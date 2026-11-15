@@ -56,8 +56,8 @@ function ttsUsage(): ReplyPayload {
       `• /tts audio <text> — Generate audio from text\n\n` +
       `**Providers:**\n` +
       `• microsoft — Microsoft Edge-backed speech (default fallback)\n` +
-      `• openai — High quality (speaks on the OpenAI connection, Settings > Accounts)\n` +
-      `• elevenlabs — Premium voices (speaks on the ElevenLabs connection, Settings > Accounts)\n\n` +
+      `• openai — High quality (speaks on the OpenAI connection, Admin → Accounts)\n` +
+      `• elevenlabs — Premium voices (speaks on the ElevenLabs connection, Admin → Accounts)\n\n` +
       `**Text Limit (default: 1500, max: 4096):**\n` +
       `When text exceeds the limit:\n` +
       `• Summary ON: AI summarizes, then generates audio\n` +

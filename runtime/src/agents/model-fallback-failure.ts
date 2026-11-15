@@ -305,7 +305,7 @@ export function formatKeyThatCouldServeSentence(keys: readonly KeyThatCouldServe
     `and ${one ? "is" : "are"} used for chat only when you pick ${one ? "it" : "them"}. ` +
     `To use ${one ? "it" : "one"} for this chat, pick it with /model ${first.ref}@${first.profileId}. ` +
     `To let Player One use ${one ? "it" : "them"} automatically when a subscription is at its limit, ` +
-    `switch Chat on in ${one ? "its" : "their"} Used for ${one ? "panel" : "panels"} under Settings → Accounts.`
+    `switch Chat on in ${one ? "its" : "their"} Used for ${one ? "panel" : "panels"} under Admin → Accounts.`
   );
 }
 
@@ -378,7 +378,7 @@ function presentTerminalModelFailureBase(params: {
       provider,
       title: providerIssue?.title ?? "Provider connections need attention",
       message: appendHint(
-        providerIssue?.message ?? `Reconnect ${formatProviderList(providers)} under Settings → Accounts.`,
+        providerIssue?.message ?? `Reconnect ${formatProviderList(providers)} under Admin → Accounts.`,
         hint,
       ),
       action: { label: "Reconnect provider", path: "/admin/accounts" },
@@ -492,7 +492,7 @@ function presentTerminalModelFailureBase(params: {
       provider,
       title: providerIssue?.title ?? "No account can serve this model",
       message: appendHint(
-        "Every account for this provider is switched off, cooling down, or needs reconnecting. Re-enable or reconnect one under Settings → Accounts.",
+        "Every account for this provider is switched off, cooling down, or needs reconnecting. Re-enable or reconnect one under Admin → Accounts.",
         hint,
       ),
       action: { label: "Review accounts", path: "/admin/accounts" },
@@ -755,7 +755,7 @@ export function noConnectedProviderFailure(): ModelFallbackFailureError {
 /** What the card says when every connected account is kept out of automatic use, in the pages' words. */
 export const NO_ROUTABLE_MODEL_TITLE = "No model is selected";
 const NO_ROUTABLE_MODEL_FIX =
-  "a model for this chat, or switch Chat on for an account in its Used for panel under Settings → Accounts, or for one model under Also used automatically on Settings → Agent Models.";
+  "a model for this chat, or switch Chat on for an account in its Used for panel under Admin → Accounts, or for one model under Also used automatically on Settings → Agent Models.";
 export const NO_ROUTABLE_MODEL_MESSAGE = `Nothing connected is used automatically for chat: every account, or every model it serves, is used only when you pick it. Select ${NO_ROUTABLE_MODEL_FIX}`;
 
 /**

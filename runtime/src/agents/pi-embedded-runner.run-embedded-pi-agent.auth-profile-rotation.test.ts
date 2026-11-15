@@ -613,7 +613,7 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
       rescueTesting.setRefreshForTest(refresh as never);
       try {
         mockFailedThenSuccessfulAttempt(
-          "Authentication failed for openai. Reconnect this provider under Settings → Accounts.",
+          "Authentication failed for openai. Reconnect this provider under Admin → Accounts.",
         );
         await runAutoPinnedOpenAiTurn({
           agentDir,

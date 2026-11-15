@@ -88,7 +88,7 @@ describe("a subscription at its limit with an API key beside it", () => {
     expect(message).toContain("Claude (work)");
     expect(message).toContain("used for chat only when you pick it");
     expect(message).toContain(`/model anthropic/claude-opus-5@${KEY}`);
-    expect(message).toContain("switch Chat on in its Used for panel under Settings → Accounts");
+    expect(message).toContain("switch Chat on in its Used for panel under Admin → Accounts");
   });
 
   it("is served by the key once the operator makes it routable", async () => {

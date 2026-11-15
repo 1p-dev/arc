@@ -332,7 +332,7 @@ describe("the terminal card carries the explainer (operator, 2026-08-20)", () =>
       { ref: "openai-codex/gpt-5.5", outcome: "skipped", reason: "auth" },
     ]);
     expect(result.why).toBe(
-      "No model could serve this turn. Why: openai-codex/gpt-5.6-terra: signed out on every usable account, needs reconnecting; openai-codex/gpt-5.5: signed out on every usable account, needs reconnecting. To: openai-codex/gpt-5.6-terra → openai-codex/gpt-5.5 (none served). No fallback is configured under Routes, so the chat stopped there. What you can do: add a fallback under Routes so the chat can continue on another model, or reconnect the account under Settings → Accounts, or pick another model.",
+      "No model could serve this turn. Why: openai-codex/gpt-5.6-terra: signed out on every usable account, needs reconnecting; openai-codex/gpt-5.5: signed out on every usable account, needs reconnecting. To: openai-codex/gpt-5.6-terra → openai-codex/gpt-5.5 (none served). No fallback is configured under Routes, so the chat stopped there. What you can do: add a fallback under Routes so the chat can continue on another model, or reconnect the account under Admin → Accounts, or pick another model.",
     );
     // The existing guidance is untouched beside it.
     expect(result.reason).toBe("auth");
@@ -563,10 +563,10 @@ describe("noConnectedProviderFailure", () => {
     expect(failure.presentation.reason).toBe("auth");
     expect(failure.presentation.provider).toBeUndefined();
     expect(failure.presentation.title).toBe("Provider connections need attention");
-    expect(failure.presentation.message).toBe("Reconnect your provider under Settings → Accounts.");
+    expect(failure.presentation.message).toBe("Reconnect your provider under Admin → Accounts.");
     expect(failure.presentation.action).toEqual({ label: "Reconnect provider", path: "/admin/accounts" });
     expect(formatTerminalModelFailureForUser(failure)).toBe(
-      "⚠️ Provider connections need attention. Reconnect your provider under Settings → Accounts.",
+      "⚠️ Provider connections need attention. Reconnect your provider under Admin → Accounts.",
     );
   });
 

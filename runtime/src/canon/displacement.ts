@@ -337,20 +337,20 @@ type RemedyKey =
 
 const REMEDY_TEXT: Record<RemedyKey, string> = {
   add_fallback: "add a fallback under Routes so the chat can continue on another model",
-  re_enable_provider: "re-enable the provider under Settings → Accounts",
+  re_enable_provider: "re-enable the provider under Admin → Accounts",
   unignore: "unignore the model from its info panel",
-  reconnect: "reconnect the account under Settings → Accounts",
+  reconnect: "reconnect the account under Admin → Accounts",
   billing: "check the account's billing with the provider",
   wait: "wait for it to recover",
   fix_routing: "fix or replace the routing entry",
-  connect_provider: "connect the provider under Settings → Accounts",
+  connect_provider: "connect the provider under Admin → Accounts",
   allowed_model: "pick a model this agent is allowed to use",
   compact: "compact the conversation or start a new chat",
-  account: "re-enable or reconnect an account under Settings → Accounts",
+  account: "re-enable or reconnect an account under Admin → Accounts",
   retry_shortly: "wait for the restart to finish and send it again",
   fix_config: "ask an operator to fix this instance's configuration — no model or account is at fault",
   plan_includes: "pick another model, or connect an account whose plan includes this one",
-  make_routable: "switch Chat on for an account of the provider, in its Used for panel under Settings → Accounts",
+  make_routable: "switch Chat on for an account of the provider, in its Used for panel under Admin → Accounts",
   make_model_routable: "switch the model on under Also used automatically, on Settings → Agent Models",
 };
 

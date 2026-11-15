@@ -2284,7 +2284,7 @@ describe("runReplyAgent terminal provider failure copy", () => {
       reason: "auth" as const,
       status: 401,
       raw: '401 {"error":{"message":"invalid oauth token"}}',
-      expected: ["Claude credentials rejected", "Settings → Accounts"],
+      expected: ["Claude credentials rejected", "Admin → Accounts"],
     },
     {
       reason: "billing" as const,

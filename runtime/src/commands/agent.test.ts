@@ -2912,7 +2912,7 @@ describe("agentCommand", () => {
         ],
         why:
           "Why: openai-codex/gpt-5.6-terra: signed out on every usable account, needs reconnecting. To: openai-codex/gpt-5.6-terra → openai/gpt-5.2 (serving). " +
-          "What you can do: reconnect the account under Settings → Accounts, or pick another model.",
+          "What you can do: reconnect the account under Admin → Accounts, or pick another model.",
         attempt: 1,
       });
     });
@@ -3330,7 +3330,7 @@ describe("agentCommand", () => {
             runtime,
           ),
         ).rejects.toThrow(
-          'Provider "openai" is switched off. Re-enable it under Settings → Accounts to use "openai/gpt-4.1-mini".',
+          'Provider "openai" is switched off. Re-enable it under Admin → Accounts to use "openai/gpt-4.1-mini".',
         );
         expect(vi.mocked(runEmbeddedPiAgent)).not.toHaveBeenCalled();
       });
@@ -3381,7 +3381,7 @@ describe("agentCommand", () => {
           why:
             `You pinned openai/gpt-4.1-mini. Why: openai/gpt-4.1-mini: provider switched off by you. ` +
             `To: openai/gpt-4.1-mini → anthropic/${lastRun?.model} (serving). The chat stays pinned to openai/gpt-4.1-mini; it serves again as soon as that changes. ` +
-            `What you can do: re-enable the provider under Settings → Accounts, or pick another model.`,
+            `What you can do: re-enable the provider under Admin → Accounts, or pick another model.`,
         });
         // The pin SURVIVES the outage, organically (operator ruling): it is
         // never cleared by a provider-off, so the moment the provider is back

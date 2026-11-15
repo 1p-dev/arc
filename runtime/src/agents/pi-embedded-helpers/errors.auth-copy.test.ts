@@ -50,7 +50,7 @@ describe("auth error copy keys on evidence, not classification", () => {
     const text = format("OAuth token was revoked by the provider", "openai-codex");
 
     expect(text).toBe(
-      "ChatGPT sign-in is no longer valid because its OAuth token was revoked. Reconnect this ChatGPT account under Settings → Accounts.",
+      "ChatGPT sign-in is no longer valid because its OAuth token was revoked. Reconnect this ChatGPT account under Admin → Accounts.",
     );
   });
 });

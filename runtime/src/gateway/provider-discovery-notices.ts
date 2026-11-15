@@ -35,7 +35,7 @@ export function formatProviderCredentialRefusedNotice(event: ProviderCredentialR
   return (
     `${describeRefusedProviderAccount(event)} refused its stored API key (HTTP ${event.status}), so its model ` +
     "list could not be read. Retries have been backed off; the models stay missing until the key is " +
-    "replaced under Settings -> Accounts."
+    "replaced under Admin → Accounts."
   );
 }
 

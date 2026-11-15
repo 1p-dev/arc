@@ -286,7 +286,7 @@ export function getDiscoveredModels(providerId: string): ModelDefinitionConfig[]
 
 /**
  * Resolve ONE provider's api key from the canonical auth-profiles store, for the
- * `providers.discover` RPC (the Settings -> Accounts confirm step). Plaintext,
+ * `providers.discover` RPC (the Admin → Accounts confirm step). Plaintext,
  * OAuth and native vault refs all use the normal async profile resolver.
  */
 export async function resolveProviderApiKeyFromAuthStore(providerId: string): Promise<string | undefined> {

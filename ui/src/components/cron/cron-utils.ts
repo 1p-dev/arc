@@ -496,11 +496,11 @@ export function hasErrors(errors: CronFieldErrors): boolean {
 }
 
 /**
- * Whether a form announces its result with no channel to announce it on, which is what the templates that announce
- * (Morning briefing, Nightly report, Weekly digest) start as. Saving such a job is refused, on purpose, so the form asks
- * for the channel as soon as one of them is picked (`CronJobForm`) instead of leaving that for the refusal to say.
+ * Whether a form announces its result with no channel chosen, which is what the templates that announce (Morning
+ * briefing, Nightly report, Weekly digest) start as. That is allowed: the runtime keeps the result in the job's run
+ * history, so `CronJobForm` says so beside the channel field instead of asking for a channel.
  */
-export function announceNeedsChannel(form: Pick<CronFormState, "deliveryMode" | "deliveryChannel">): boolean {
+export function announceHasNoChannel(form: Pick<CronFormState, "deliveryMode" | "deliveryChannel">): boolean {
   return form.deliveryMode === "announce" && !form.deliveryChannel.trim();
 }
 

@@ -172,7 +172,7 @@ describe("runWithImageModelFallback and the account store", () => {
       actionLabel: "Add a Claude API key",
     });
     expect(issue?.message).toContain("reconnecting will not help");
-    expect(issue?.message).toContain("Add a Claude API key under Settings → Accounts");
+    expect(issue?.message).toContain("Add a Claude API key under Admin → Accounts");
     expect(`${issue?.title} ${issue?.actionLabel}`).not.toMatch(/Reconnect/);
   });
 

@@ -222,7 +222,7 @@ describe("/model chat UX", () => {
 
       expect(resolved.modelSelection).toBeUndefined();
       expect(resolved.errorText).toBe(
-        'Provider "anthropic" is switched off. Re-enable it under Settings → Accounts to use "anthropic/claude-opus-4-5".',
+        'Provider "anthropic" is switched off. Re-enable it under Admin → Accounts to use "anthropic/claude-opus-4-5".',
       );
     } finally {
       setProvidersDbPathForTests(null);
