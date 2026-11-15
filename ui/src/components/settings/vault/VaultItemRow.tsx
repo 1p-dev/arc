@@ -7,14 +7,15 @@ import { Badge } from "@/components/ui/badge";
 import type { VaultApi, VaultItem } from "@/gateway/vaultApi";
 import { cn } from "@/lib/utils";
 import {
-  VAULT_CHIP_CLASS,
   VAULT_KIND_LABELS,
   VAULT_ROW_CLASS,
   VAULT_ROW_HOVER_CLASS,
   VaultBadge,
+  VaultChipButton,
   formatVaultDate,
   vaultErrorMessage,
 } from "./vault-ui";
+import { vaultChips } from "./vault-chips";
 
 /**
  * Whether the item lives only in the vault (the golden key) or an older copy
@@ -103,10 +104,7 @@ export function VaultItemRow({
   const provenanceText = provenance
     ? ` · From ${provenance.sourceName ?? provenance.sourceType}${provenance.provider ? ` ${provenance.provider}` : ""}${provenance.accountHint ? ` ${provenance.accountHint}` : ""}`
     : "";
-  const chips = [
-    ...item.metadata.tags.map((value) => ({ key: `tag:${value}`, value, alias: false })),
-    ...item.metadata.aliases.map((value) => ({ key: `alias:${value}`, value, alias: true })),
-  ];
+  const chips = vaultChips(item.metadata);
   const actions: RowAction[] = [
     { key: "edit", label: "Edit details", icon: Pencil, onSelect: onEdit, disabled: busy },
     { key: "rotate", label: "Replace value", icon: RotateCw, onSelect: onRotate, disabled: busy },
@@ -155,16 +153,7 @@ export function VaultItemRow({
           {chips.length > 0 && (
             <div className="flex flex-wrap items-center gap-1 pt-0.5">
               {chips.slice(0, 4).map((chip) => (
-                <button
-                  key={chip.key}
-                  type="button"
-                  data-vault-chip=""
-                  title={`Search for ${chip.value}`}
-                  onClick={() => onSearch(chip.value)}
-                  className={VAULT_CHIP_CLASS}
-                >
-                  <Badge variant={chip.alias ? "outline" : "secondary"}>{chip.value}</Badge>
-                </button>
+                <VaultChipButton key={chip.key} chip={chip} onSearch={onSearch} />
               ))}
               {chips.length > 4 && <Badge variant="outline">+{chips.length - 4}</Badge>}
             </div>

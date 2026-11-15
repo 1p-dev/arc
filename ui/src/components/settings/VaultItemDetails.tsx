@@ -23,15 +23,16 @@ import EmptyState from "@/components/EmptyState";
 import PageHeader from "@/components/PageHeader";
 import { SECTION_LIST_CLASS, SectionCount, SectionHeader, SubsectionHeader } from "@/components/SectionHeader";
 import { Skeleton } from "@/components/ui/skeleton";
+import { vaultChips } from "@/components/settings/vault/vault-chips";
 import { VaultItemBadges } from "@/components/settings/vault/VaultItemRow";
 import {
   VAULT_BUTTON_CLASS,
-  VAULT_CHIP_CLASS,
   VAULT_DANGER_BUTTON_CLASS,
   VAULT_KIND_LABELS,
   VAULT_ROW_CLASS,
   VAULT_ROW_HIGHLIGHT_CLASS,
   VaultBadge,
+  VaultChipButton,
   VaultSectionSkeleton,
 } from "@/components/settings/vault/vault-ui";
 import { LOADER_DELAY_MS, useDelayedTrue } from "@/hooks/useDelayedTrue";
@@ -49,7 +50,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Switch } from "@/components/ui/switch";
@@ -553,6 +553,7 @@ export function VaultItemDetails({
       <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> Sharing…
     </span>
   );
+  const tagChips = vaultChips(item.metadata);
   const groupLabelClass = "flex min-h-9 items-center gap-1.5 text-xs text-muted-foreground sm:w-32 sm:shrink-0";
   const activeGrants = grants.filter((grantRecord) => grantRecord.expiresAt === undefined || grantRecord.expiresAt > Date.now()).length;
   const activeBindings = bindings.filter(
@@ -593,32 +594,15 @@ export function VaultItemDetails({
                   <code className="font-mono text-xs" title={item.ref.id} translate="no">{item.ref.id.slice(0, 8)}</code>
                 </Fact>
               </dl>
-              {(item.metadata.tags.length > 0 || item.metadata.aliases.length > 0) && (
+              {tagChips.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5 border-t border-border pt-3">
                   <span className="mr-1 text-xs text-muted-foreground">Tags and aliases</span>
-                  {item.metadata.tags.map((tag) => (
-                    <button
-                      key={`tag:${tag}`}
-                      type="button"
-                      data-vault-chip=""
-                      title={`Search for ${tag}`}
-                      onClick={() => navigate(`/admin/vault/items?query=${encodeURIComponent(tag)}`)}
-                      className={VAULT_CHIP_CLASS}
-                    >
-                      <Badge variant="secondary">{tag}</Badge>
-                    </button>
-                  ))}
-                  {item.metadata.aliases.map((alias) => (
-                    <button
-                      key={`alias:${alias}`}
-                      type="button"
-                      data-vault-chip=""
-                      title={`Search for ${alias}`}
-                      onClick={() => navigate(`/admin/vault/items?query=${encodeURIComponent(alias)}`)}
-                      className={VAULT_CHIP_CLASS}
-                    >
-                      <Badge variant="outline">{alias}</Badge>
-                    </button>
+                  {tagChips.map((chip) => (
+                    <VaultChipButton
+                      key={chip.key}
+                      chip={chip}
+                      onSearch={(value) => navigate(`/admin/vault/items?query=${encodeURIComponent(value)}`)}
+                    />
                   ))}
                 </div>
               )}

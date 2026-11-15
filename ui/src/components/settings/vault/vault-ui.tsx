@@ -6,6 +6,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { SECTION_LIST_CLASS } from "@/components/SectionHeader";
 import type { VaultItemKind } from "@/gateway/vaultApi";
 import { cn } from "@/lib/utils";
+import type { VaultChip } from "./vault-chips";
 
 /**
  * The Vault pages' shared look: one button size for every action so a row of
@@ -100,5 +101,21 @@ export function VaultSectionSkeleton({ rows = 4, label }: { rows?: number; label
       </div>
       <VaultRowsSkeleton rows={rows} label={label} />
     </div>
+  );
+}
+
+/** A tag or alias as a button that runs a search. A value that is both says so to a screen reader and in its tooltip. */
+export function VaultChipButton({ chip, onSearch }: { chip: VaultChip; onSearch: (value: string) => void }) {
+  return (
+    <button
+      type="button"
+      data-vault-chip=""
+      title={`Search for ${chip.value}${chip.alsoAlias ? " (also an alias)" : ""}`}
+      onClick={() => onSearch(chip.value)}
+      className={VAULT_CHIP_CLASS}
+    >
+      <Badge variant={chip.alias ? "outline" : "secondary"}>{chip.value}</Badge>
+      {chip.alsoAlias && <span className="sr-only">(also an alias)</span>}
+    </button>
   );
 }

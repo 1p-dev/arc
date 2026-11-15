@@ -157,4 +157,16 @@ describe("Vault items", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(mocks.reloadKeys).toHaveBeenCalledTimes(1));
   });
+
+  it("lists a value that is both a tag and an alias once on the item's row", async () => {
+    mocks.items.mockResolvedValue({
+      items: [{ ...ITEM, metadata: { ...ITEM.metadata, tags: ["provider", "1p-provider"], aliases: ["1p-provider", "1p-provider:default"] } }],
+      total: 1,
+    });
+    renderItems();
+    const section = await screen.findByRole("region", { name: "Secure items" });
+    await within(section).findByText("OpenAI production key");
+    expect(within(section).getAllByText("1p-provider")).toHaveLength(1);
+    expect(within(section).getByText("1p-provider:default")).toBeVisible();
+  });
 });
