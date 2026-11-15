@@ -6,10 +6,10 @@ import { hasAvailableAuthForProvider } from "../agents/model-auth.js";
 import { findModelInCatalog, loadModelCatalog, modelSupportsVision } from "../agents/model-catalog.js";
 import { modelKey } from "../agents/model-key.js";
 import { providerAccessStatus } from "../agents/providers/provider-access.js";
-import { turnedOffRefusal } from "../agents/routing/kind-resolver.js";
-import { isTurnedOffForKind, splitKindKey } from "../agents/routing/kind-sources.js";
+import { type KindStoredLists, turnedOffRefusal } from "../agents/routing/kind-resolver.js";
+import { isTurnedOffForKind, productionKindSources, splitKindKey } from "../agents/routing/kind-sources.js";
 import type { MsgContext } from "../auto-reply/templating.js";
-import { curatedDispatchModelId } from "../catalog/curated-models.js";
+import { curatedDispatchModelId, curatedKindDispatchId } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { MediaUnderstandingConfig, MediaUnderstandingModelConfig } from "../config/types.tools.js";
 import { logVerbose, shouldLogVerbose } from "../globals.js";
@@ -282,6 +282,49 @@ async function canServeNow(params: {
   return providerAccessStatus({ provider: params.providerId, cfg: params.cfg, agentDir: params.agentDir }).ok;
 }
 
+/** The kind whose lists each capability reads (media-kind.ts). */
+const MEDIA_KIND: Readonly<Record<MediaUnderstandingCapability, MediaListKind>> = {
+  image: "image-description",
+  video: "video-description",
+  audio: "transcription",
+};
+
+/**
+ * The entries the operator wrote whose model is turned off for the kind, each with the refusal its attempt carries.
+ * They run first and on purpose, so they ask the kind's off switch as a model named on purpose does: an entry that
+ * names no model stands for its provider's default row, and a superseded id for the ids it is sent as. A command-line
+ * entry runs no row of a list.
+ */
+function turnedOffEntries(
+  capability: MediaUnderstandingCapability,
+  entries: readonly MediaUnderstandingModelConfig[],
+): ReadonlyMap<MediaUnderstandingModelConfig, string> {
+  const kind = MEDIA_KIND[capability];
+  // The kind's switches, read once, and only when an entry asks.
+  let stored: KindStoredLists | undefined;
+  const sources = { stored: () => (stored ??= productionKindSources(kind).stored()) };
+  const turnedOff = new Map<MediaUnderstandingModelConfig, string>();
+  for (const entry of entries) {
+    const provider = normalizeMediaProviderId(entry.provider ?? "");
+    if ((entry.type ?? (entry.command ? "cli" : "provider")) === "cli" || !provider) {
+      continue;
+    }
+    const model = entry.model?.trim() || defaultMediaModelFor(capability, provider);
+    if (!model) {
+      continue;
+    }
+    // As runProviderEntry sends it: the catalogue's current id, and for transcription that id's transcription row.
+    const sent = curatedDispatchModelId(provider, model);
+    const transcribed = capability === "audio" ? [curatedKindDispatchId("transcription", provider, sent)] : [];
+    const keys = [model, sent, ...transcribed].map((id) => modelKey(provider, id));
+    const key = keys.find((candidate) => isTurnedOffForKind(kind, candidate, sources));
+    if (key) {
+      turnedOff.set(entry, turnedOffRefusal(kind, key));
+    }
+  }
+  return turnedOff;
+}
+
 /**
  * The entries a media job tries when no command-line entry is configured: the
  * kind's routable list in its order (media-kind.ts; the Image Models page's
@@ -301,44 +344,6 @@ async function canServeNow(params: {
  * an account kept out of the kind may serve. Every other entry the list chose by itself, and its account picks refuse
  * a kept-out account.
  */
-/** The kind whose lists each capability reads (media-kind.ts). */
-const MEDIA_KIND: Readonly<Record<MediaUnderstandingCapability, MediaListKind>> = {
-  image: "image-description",
-  video: "video-description",
-  audio: "transcription",
-};
-
-/**
- * The entries the operator wrote whose model is turned off for the kind, each with the refusal its attempt carries.
- * They run first and on purpose, so they ask the kind's off switch as a model named on purpose does: an entry that
- * names no model stands for its provider's default row, and a superseded id for the id it is sent as. A command-line
- * entry runs no row of a list.
- */
-function turnedOffEntries(
-  capability: MediaUnderstandingCapability,
-  entries: readonly MediaUnderstandingModelConfig[],
-): ReadonlyMap<MediaUnderstandingModelConfig, string> {
-  const kind = MEDIA_KIND[capability];
-  const turnedOff = new Map<MediaUnderstandingModelConfig, string>();
-  for (const entry of entries) {
-    const provider = normalizeMediaProviderId(entry.provider ?? "");
-    if ((entry.type ?? (entry.command ? "cli" : "provider")) === "cli" || !provider) {
-      continue;
-    }
-    const model = entry.model?.trim() || defaultMediaModelFor(capability, provider);
-    if (!model) {
-      continue;
-    }
-    const key = [modelKey(provider, model), modelKey(provider, curatedDispatchModelId(provider, model))].find(
-      (candidate) => isTurnedOffForKind(kind, candidate),
-    );
-    if (key) {
-      turnedOff.set(entry, turnedOffRefusal(kind, key));
-    }
-  }
-  return turnedOff;
-}
-
 type AutoEntries = {
   entries: MediaUnderstandingModelConfig[];
   onPurpose: ReadonlySet<MediaUnderstandingModelConfig>;

@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
+import { setModelSwitch } from "../agents/routing/store.js";
 import { bundledCatalogue } from "../catalog/catalogue-holder.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { withEnvAsync } from "../test-utils/env.js";
@@ -133,6 +134,36 @@ describe("runCapability auto audio entries", () => {
 
     expect(result.outputs[0]?.text).toBe("ok");
     expect(seenModel).toBe(configured);
+  });
+
+  // The review of Turn off, 2026-11-15: an entry with settings of its own runs first and on purpose, and is skipped,
+  // saying so, when the model it is sent as is turned off for transcription, a superseded id included.
+  it("skips a configured entry whose model, as it is sent, is turned off for transcription", async () => {
+    const [[dropped, successor]] = supersededOpenAiTranscriptionModels();
+    const cfg = createOpenAiAudioCfg({
+      tools: { media: { audio: { models: [{ provider: "openai", model: dropped, language: "en" }] } } },
+    } as Partial<PlayerOneConfig>);
+    // An entry with settings of its own is no pick, so nothing is placed from it: the lists are as the case left them.
+    setModelSwitch("transcription", `openai/${successor}`, "off");
+    const seen: Array<string | undefined> = [];
+    let result: Awaited<ReturnType<typeof runCapability>> | undefined;
+    await withAudioFixture("player-one-audio-turned-off", async ({ ctx, media, cache }) => {
+      result = await runCapabilityRaw({
+        capability: "audio",
+        cfg,
+        ctx,
+        attachments: cache,
+        media,
+        providerRegistry: createOpenAiAudioProvider(async (req) => {
+          seen.push(req.model);
+          return { text: "ok", model: req.model ?? "unknown" };
+        }),
+      });
+    });
+    expect(seen).not.toContain(successor);
+    const [skipped] = result?.decision.attachments[0]?.attempts ?? [];
+    expect(skipped).toMatchObject({ provider: "openai", model: dropped, outcome: "skipped" });
+    expect(skipped?.reason).toContain(`openai/${successor} is turned off for transcription`);
   });
 
   it("sends a configured model OpenAI has deprecated, or a dated snapshot of it, as the catalogue's successor", async () => {
