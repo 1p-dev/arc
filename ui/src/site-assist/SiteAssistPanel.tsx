@@ -21,6 +21,7 @@ import {
   type TransformUserMessage,
 } from "@/components/assistant-ui/AgentRuntimeProvider";
 import Thread from "@/components/assistant-ui/thread";
+import { ReplyText } from "@/components/assistant-ui/thread/smart-text";
 import { ChatModelProvider } from "@/contexts/ChatModelContext";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { SHELL_PHONE_ROW_PX, usePhoneShellRow } from "@/components/shell/usePhoneShellRow";
@@ -59,7 +60,8 @@ const ASSIST_INTRO =
  *  the Thread's empty state, so it needs no turn and is never persisted, and it
  *  is gated on history-loading so it never flashes while a resumed conversation
  *  is still being fetched. Matches the squeezed assistant-message look (no
- *  avatar, agent name above the body). */
+ *  avatar, agent name above the body), and its words are a reply's (ReplyText),
+ *  so the chat's text size sizes them as it sizes the replies under it. */
 function AssistChatIntro({ agentLabel }: { agentLabel: string }) {
   // Only greets an assist chat that is genuinely empty. Gating on "not
   // loading" showed it for a frame before a resumed conversation landed.
@@ -69,7 +71,9 @@ function AssistChatIntro({ agentLabel }: { agentLabel: string }) {
       <div className="text-xs font-semibold text-foreground leading-tight pt-3 tracking-tight">
         {agentLabel}
       </div>
-      <p className="text-foreground pb-3 text-base leading-relaxed">{ASSIST_INTRO}</p>
+      <div className="pb-3">
+        <ReplyText text={ASSIST_INTRO} />
+      </div>
     </div>
   );
 }
@@ -334,6 +338,7 @@ export default function SiteAssistPanel() {
           : `right-0 bottom-0 border-l border-border ${presentation === "overlay" ? "shadow-2xl" : ""}`
       }`}
       style={{ width: isMobile ? undefined : widthPx, top }}
+      data-site-assist-panel
     >
       {/* Drag handle: the panel's left border, draggable left/right. The
           chosen width persists (player-one.siteAssist.v1). */}

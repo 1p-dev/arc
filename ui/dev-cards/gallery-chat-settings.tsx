@@ -16,6 +16,8 @@
  * - `pins=default|empty|sandbox|harness|heavy`: what the chat has pinned (see the pins stand-in).
  * - `text=small|large`: the chat's text size, as stored on the instance (see the ui.prefs stand-in).
  * - `arc=main|given`: the chat is an arc's main chat, its go-ahead not given or given (see the arc stand-in).
+ * - `help=1|empty`: the real Help panel (`SiteAssistPanel`) open beside the chat, on a conversation of one exchange or
+ *   none yet (see the Help stand-in), so the chat's text size can be read in it too.
  *
  * All chats › Security reads the permission levels from gallery-chat-settings-permissions.ts: five agents, the chat's
  * (Mai) on the site default. All chats › Messages reads Mai's voice from gallery-chat-settings-voice.ts.
@@ -42,7 +44,8 @@ import { TrashActionProvider } from "../src/contexts/TrashActionContext";
 import { ChatModelProvider } from "../src/contexts/ChatModelContext";
 import { VoiceSettingsProvider } from "../src/contexts/VoiceSettingsContext";
 import { SidebarCollapseProvider, SIDEBAR_HIDDEN_STORAGE_KEY } from "../src/contexts/SidebarCollapseContext";
-import { SiteAssistProvider } from "../src/site-assist/SiteAssistContext";
+import { SiteAssistProvider, useSiteAssist } from "../src/site-assist/SiteAssistContext";
+import SiteAssistPanel from "../src/site-assist/SiteAssistPanel";
 import { chatPathForSessionKey } from "../src/lib/chat-routes";
 import { createShellGateway } from "./gallery-shell-gateway";
 import { GalleryChat, createGalleryThreads } from "./gallery-shell-thread";
@@ -52,6 +55,7 @@ import { installUiPrefs } from "./gallery-chat-settings-prefs";
 import { installArcMainChat } from "./gallery-chat-settings-arc";
 import { installPermissionsRuntime } from "./gallery-chat-settings-permissions";
 import { installVoiceRuntime } from "./gallery-chat-settings-voice";
+import { installHelpChat } from "./gallery-chat-settings-help";
 import { ChatTextSizeSync } from "../src/components/ChatTextSizeSync";
 import { applyChatTextSizeMirror } from "../src/lib/chat-text-size";
 
@@ -80,6 +84,8 @@ installPermissionsRuntime(gateway);
 installVoiceRuntime(gateway);
 const arc = params.get("arc");
 if (arc === "main" || arc === "given") installArcMainChat(gateway, SESSION_KEY, arc === "given");
+const help = params.get("help") === "empty" ? "empty" : params.get("help") === "1" ? "chat" : null;
+if (help) installHelpChat(gateway, help);
 // As main.tsx does: the first paint at the size this browser last saw.
 applyChatTextSizeMirror();
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -111,6 +117,17 @@ function ChatPage() {
   );
 }
 
+/** `?help=`: the Help panel opened from its button, as on a page beside which it is not already open. */
+function HelpPanel() {
+  const { open } = useSiteAssist();
+  useEffect(() => open(), [open]);
+  return (
+    <VoiceSettingsProvider>
+      <SiteAssistPanel />
+    </VoiceSettingsProvider>
+  );
+}
+
 function Shell() {
   useEffect(() => {
     agentsMonitor.start(gateway);
@@ -123,6 +140,7 @@ function Shell() {
           <ChatPage />
         </div>
       </main>
+      {help ? <HelpPanel /> : null}
       <Toaster />
       <ChatTextSizeSync />
     </div>

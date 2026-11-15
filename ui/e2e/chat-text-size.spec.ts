@@ -11,9 +11,13 @@
  *   the side.
  * - The size chosen in Chat settings › All chats › Display shows at once, behind the modal, and is kept: a reload
  *   paints it from the first frame.
+ * - The Help panel beside a page (Frank, 2026-11-15: "the admin chat doesnt respect the font size settings from
+ *   regular chat") reads at the same size: its replies, its opening line, the operator's text and its input, and a
+ *   size chosen in Chat settings reaches it while it is open. Its title keeps its size.
  *
  * Gateway-agnostic: the page is the chat settings gallery (ui/dev-cards/gallery-chat-settings.tsx), whose stand-in
- * ui.prefs takes `?text=small|large` as the size stored on the instance. With TEAMS_SHOTS_DIR set, each size is shot,
+ * ui.prefs takes `?text=small|large` as the size stored on the instance, and `?help=1|empty` opens the real Help panel
+ * beside the chat (ui/dev-cards/gallery-chat-settings-help.ts). With TEAMS_SHOTS_DIR set, each size is shot,
  * named by TEAMS_SHOTS_TAG. From ui/:
  *
  *   npx playwright test --project=chromium chat-text-size.spec.ts
@@ -163,6 +167,94 @@ test.describe("on a desktop", () => {
     await openChat(page, "large");
     expect(await page.evaluate(() => window.localStorage.getItem("aa:chatTextSize"))).toBe("large");
     expect((await measure(page)).reply).toBe(18);
+  });
+});
+
+/** The real Help panel, open beside the chat (`?help=`). */
+const HELP = "[data-site-assist-panel]";
+
+async function openHelp(page: Page, size: Size, help: "1" | "empty" = "1", more: Record<string, string> = {}): Promise<void> {
+  const query = new URLSearchParams({ help, ...(size === "default" ? {} : { text: size }), ...more });
+  // As openChat: only the instance's size counts, and the panel mints a new conversation.
+  if (page.url().startsWith("http")) await page.evaluate(() => window.localStorage.clear());
+  await page.goto(`${GALLERY}?${query}`);
+  // With a conversation, its rows, not the opening line an empty one shows: the operator's words are only in a row.
+  const loaded = help === "1" ? `${HELP} [data-chat-text-part="operator"] .prose p` : `${HELP} [data-chat-text-part="reply"] .prose p`;
+  await expect(page.locator(loaded).first()).toBeVisible({ timeout: 60_000 });
+  await page.waitForTimeout(500);
+}
+
+type HelpMeasures = {
+  root: string | null;
+  reply: number;
+  operator: number;
+  input: number;
+  title: number;
+  /** The words of the reply measured, so a check can tell the conversation's reply from the opening line. */
+  replyText: string;
+  /** The operator's words as the bubble shows them, the panel's hidden site-context marker taken off. */
+  operatorText: string;
+};
+
+function measureHelp(page: Page): Promise<HelpMeasures> {
+  return page.evaluate((selector) => {
+    const panel = document.querySelector(selector);
+    const px = (element: Element | null | undefined) => (element ? parseFloat(getComputedStyle(element).fontSize) : NaN);
+    const reply = panel?.querySelector('[data-chat-text-part="reply"] .prose p');
+    const operator = panel?.querySelector('[data-chat-text-part="operator"] .prose p');
+    return {
+      root: document.documentElement.getAttribute("data-chat-text"),
+      reply: px(reply),
+      replyText: reply?.textContent ?? "",
+      operator: px(operator),
+      operatorText: operator?.textContent ?? "",
+      input: px(panel?.querySelector("[data-thread-composer-area] textarea")),
+      // The panel's title bar: around the chat, so it keeps its 14px.
+      title: px(panel?.querySelector(".font-semibold.truncate")),
+    };
+  }, HELP);
+}
+
+test.describe("the Help panel beside a page", () => {
+  test.use({ viewport: { width: 1280, height: 860 } });
+
+  test("reads at the chat's text size: its replies, the operator's text and its input, and not its title", async ({ page }) => {
+    for (const size of SIZES) {
+      await openHelp(page, size);
+      const at = await measureHelp(page);
+      await shoot(page, `chat-text-${size}-help`);
+      expect(at.root, `${size}: the page's mark`).toBe(size === "default" ? null : size);
+      expect(at.replyText, `${size}: the conversation's reply, not the opening line`).toMatch(/^When the first model/);
+      expect(at.reply, `${size}: the panel's reply`).toBe(REPLY_PX[size]);
+      expect(at.operatorText, `${size}: the operator's question, as sent from a page`).toBe("What does the fallback chain on this page do?");
+      expect(at.operator, `${size}: the operator's text in the panel`).toBe(OPERATOR_PX[size]);
+      expect(at.input, `${size}: the panel's input`).toBe(REPLY_PX[size]);
+      expect(at.title, `${size}: the panel's title keeps its size`).toBe(14);
+    }
+  });
+
+  test("an empty conversation's opening line reads as a reply does", async ({ page }) => {
+    for (const size of SIZES) {
+      await openHelp(page, size, "empty");
+      const at = await measureHelp(page);
+      expect(at.replyText, `${size}: the opening line`).toMatch(/^I can see the page/);
+      expect(at.reply, `${size}: the opening line`).toBe(REPLY_PX[size]);
+    }
+  });
+
+  test("takes a size chosen in Chat settings while it is open", async ({ page }) => {
+    await openHelp(page, "default", "1", { settings: "all/display" });
+    const dialog = page.locator("[data-chat-settings-dialog]");
+    await expect(dialog.getByRole("radio", { name: "Large" })).toBeVisible({ timeout: 60_000 });
+    expect((await measureHelp(page)).reply).toBe(16);
+
+    await dialog.getByRole("radio", { name: "Large" }).click();
+    await expect.poll(async () => (await measureHelp(page)).reply).toBe(18);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    const after = await measureHelp(page);
+    expect(after.reply).toBe(18);
+    expect(after.input).toBe(18);
   });
 });
 
