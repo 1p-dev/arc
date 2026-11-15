@@ -7,7 +7,7 @@
  * group).
  */
 
-import { useId, type ReactNode } from "react";
+import { useId, type ReactNode, type Ref } from "react";
 import * as RadioGroupPrimitive from "@radix-ui/react-radio-group";
 import { BookOpen, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -24,16 +24,19 @@ function ChoiceTile({
   icon,
   status,
   selected,
+  tileRef,
 }: {
   value: ShareChoice;
   icon: ReactNode;
   status: ShareChoiceStatus;
   selected: boolean;
+  tileRef?: Ref<HTMLButtonElement>;
 }) {
   const id = useId();
   const words = SHARE_CHOICE_WORDS[value];
   return (
     <RadioGroupPrimitive.Item
+      ref={selected ? tileRef : undefined}
       value={value}
       data-share-choice={value}
       data-share-choice-selected={selected ? "" : undefined}
@@ -75,11 +78,14 @@ export function ShareChoicePicker({
   onChange,
   copyStatus,
   agentsStatus,
+  selectedRef,
 }: {
   value: ShareChoice;
   onChange: (choice: ShareChoice) => void;
   copyStatus: ShareChoiceStatus;
   agentsStatus: ShareChoiceStatus;
+  /** The chosen tile, for the dialog to put focus on when it opens. */
+  selectedRef?: Ref<HTMLButtonElement>;
 }) {
   return (
     <RadioGroupPrimitive.Root
@@ -89,8 +95,8 @@ export function ShareChoicePicker({
       data-share-choices
       className="grid min-w-0 gap-1 rounded-2xl bg-sidebar p-1 sm:grid-cols-2"
     >
-      <ChoiceTile value="copy" icon={<BookOpen />} status={copyStatus} selected={value === "copy"} />
-      <ChoiceTile value="agents" icon={<Users />} status={agentsStatus} selected={value === "agents"} />
+      <ChoiceTile value="copy" icon={<BookOpen />} status={copyStatus} selected={value === "copy"} tileRef={selectedRef} />
+      <ChoiceTile value="agents" icon={<Users />} status={agentsStatus} selected={value === "agents"} tileRef={selectedRef} />
     </RadioGroupPrimitive.Root>
   );
 }

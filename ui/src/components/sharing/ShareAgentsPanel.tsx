@@ -65,7 +65,7 @@ export function ShareAgentsPanel({
 
   return (
     <div data-share-agents-panel className="min-w-0 divide-y divide-border">
-      <p className="py-3 text-xs leading-4 text-muted-foreground">
+      <p className="pb-3 text-xs leading-4 text-muted-foreground">
         They also see your name, your agent's name and, if you allow it, when your agent is working.
       </p>
       {live.map((share) => (

@@ -11,13 +11,14 @@
  *    and, in a chat another installation started, the chat invite). The chat
  *    itself is never sent.
  *
- * The header and the choice stay pinned while the chosen panel scrolls, and
- * nothing in the body is wider than the dialog. The footer holds the house's
+ * The title stays pinned; the choices and the chosen panel scroll under it
+ * (on a phone the choices then leave the panel the screen), and nothing in
+ * the body is wider than the dialog. Focus opens on the chosen choice. The footer holds the house's
  * two edges for the chosen panel: End at the left, its primary action at the
  * right. On a phone the two choices stack.
  */
 
-import { useState, type RefObject } from "react";
+import { useRef, useState, type RefObject } from "react";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -57,6 +58,7 @@ export function ShareDialog({
   const [madeCopy, setMadeCopy] = useState<Made | null>(null);
   const [copyDraft, setCopyDraft] = useState<ReadonlyCopyDraft>(EMPTY_READONLY_DRAFT);
   const [stagedDismissed, setStagedDismissed] = useState(false);
+  const selectedChoiceRef = useRef<HTMLButtonElement | null>(null);
 
   const live = chat.shares.filter(isShareLive);
   const staged = stagedTabIds !== undefined && stagedTabIds.length > 0 && !stagedDismissed && made === null;
@@ -101,6 +103,13 @@ export function ShareDialog({
       <DialogContent
         data-share-dialog
         className="flex max-h-[100dvh] w-[calc(100vw-1rem)] max-w-2xl flex-col gap-0 overflow-hidden p-0 sm:max-h-[85vh] sm:rounded-2xl"
+        onOpenAutoFocus={(event) => {
+          // Focus starts on the chosen choice, the dialog's first question, not on whatever control comes first.
+          const tile = selectedChoiceRef.current;
+          if (!tile) return;
+          event.preventDefault();
+          tile.focus();
+        }}
         onCloseAutoFocus={(event) => {
           const target = returnFocusTo?.current;
           if (!target) return;
@@ -108,58 +117,60 @@ export function ShareDialog({
           target.focus();
         }}
       >
-        <DialogHeader className="shrink-0 space-y-3 border-b border-border px-4 pb-4 pt-5 pr-12 text-left sm:px-5">
-          <div className="space-y-1">
-            <DialogTitle className="text-base font-semibold leading-6">Share</DialogTitle>
-            <DialogDescription className="text-xs text-muted-foreground">
-              Two different things. Choose one; each says what it shares.
-            </DialogDescription>
-          </div>
-          <ShareChoicePicker
-            value={choice}
-            onChange={setPicked}
-            copyStatus={readonlyCopyStatus(chat.readonlyCopy)}
-            agentsStatus={agentsStatus(chat.shares)}
-          />
+        <DialogHeader className="shrink-0 space-y-1 px-4 pb-3 pt-5 pr-12 text-left sm:px-5 sm:pr-12">
+          <DialogTitle className="text-base font-semibold leading-6">Share</DialogTitle>
+          <DialogDescription className="text-xs text-muted-foreground">
+            Two different things. Choose one; each says what it shares.
+          </DialogDescription>
         </DialogHeader>
 
         <div
           data-share-dialog-body
           data-share-dialog-choice={choice}
-          className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-4 sm:px-5"
+          className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-4 pb-4 sm:px-5"
         >
-          {choice === "copy" ? (
-            <ReadonlyCopyPanel
-              sessionKey={sessionKey}
-              copy={chat.readonlyCopy}
-              madeLink={madeCopy && madeCopy.shareId === chat.readonlyCopy?.shareId ? madeCopy.link : undefined}
-              draft={copyDraft}
-              onDraft={setCopyDraft}
-            />
-          ) : (
-            <ShareAgentsPanel
-              sessionKey={sessionKey}
-              chat={chat}
-              live={live}
-              hostedChat={hostedChat}
-              showDraft={showDraft}
-              stagedTabIds={stagedTabIds}
-              made={made}
-              footerShareId={footerShare?.shareId ?? null}
-              onMade={(next) => {
-                setMade(next);
-                setDrafting(false);
-              }}
-              onCancelDraft={
-                nothingYet
-                  ? undefined
-                  : () => {
-                      setDrafting(false);
-                      setStagedDismissed(true);
-                    }
-              }
-            />
-          )}
+          {/* In the body, so on a phone the two choices scroll away and leave the panel the screen. */}
+          <ShareChoicePicker
+            value={choice}
+            onChange={setPicked}
+            copyStatus={readonlyCopyStatus(chat.readonlyCopy)}
+            agentsStatus={agentsStatus(chat.shares)}
+            selectedRef={selectedChoiceRef}
+          />
+          <div className="mt-4 border-t border-border pt-4">
+            {choice === "copy" ? (
+              <ReadonlyCopyPanel
+                sessionKey={sessionKey}
+                copy={chat.readonlyCopy}
+                madeLink={madeCopy && madeCopy.shareId === chat.readonlyCopy?.shareId ? madeCopy.link : undefined}
+                draft={copyDraft}
+                onDraft={setCopyDraft}
+              />
+            ) : (
+              <ShareAgentsPanel
+                sessionKey={sessionKey}
+                chat={chat}
+                live={live}
+                hostedChat={hostedChat}
+                showDraft={showDraft}
+                stagedTabIds={stagedTabIds}
+                made={made}
+                footerShareId={footerShare?.shareId ?? null}
+                onMade={(next) => {
+                  setMade(next);
+                  setDrafting(false);
+                }}
+                onCancelDraft={
+                  nothingYet
+                    ? undefined
+                    : () => {
+                        setDrafting(false);
+                        setStagedDismissed(true);
+                      }
+                }
+              />
+            )}
+          </div>
         </div>
 
         {footer ? (

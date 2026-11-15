@@ -24,6 +24,7 @@ h1{font-size:20px;line-height:1.35;font-weight:600;margin:12px 0 4px;overflow-wr
 .who .face{width:24px;height:24px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;background:var(--muted);color:var(--fg)}
 .op{display:flex;flex-direction:column;align-items:flex-end}
 .op .who{justify-content:flex-end}
+.op .files{justify-content:flex-end}
 .bubble{max-width:min(36rem,100%);background:var(--card);border:1px solid var(--border);border-radius:16px;padding:8px 14px;font-size:15px;white-space:pre-wrap;overflow-wrap:anywhere}
 .agent .body{min-width:0;overflow-wrap:anywhere}
 .agent .body>:first-child{margin-top:0}

@@ -114,10 +114,17 @@ export function ReadonlyCopyPanel({
         <p className="min-w-0 truncate text-sm font-medium text-foreground">
           <PeerText value={copy.name || "Read-only copy"} />
         </p>
-        <ShareLinkBlock share={copy} kind="readonly" madeLink={madeLink} onChanged={refresh} />
-        <p data-share-copy-facts className="text-xs text-muted-foreground">
-          {readonlyCopyFacts(copy, Date.now())}
-        </p>
+        <ShareLinkBlock
+          share={copy}
+          kind="readonly"
+          madeLink={madeLink}
+          onChanged={refresh}
+          expiry={
+            <p data-share-copy-facts className="min-w-0 text-xs text-muted-foreground">
+              {readonlyCopyFacts(copy, Date.now())}
+            </p>
+          }
+        />
       </ShareSection>
       <CopySettings
         settings={settings}
