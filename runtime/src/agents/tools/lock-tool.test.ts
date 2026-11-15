@@ -72,6 +72,23 @@ describe("lock tool", () => {
     ]);
   });
 
+  it("marks the caller's own claims as yours, and nobody else's", async () => {
+    // Roll 55 on mai: a harness back from a gateway restart did not know its
+    // session key, and took the lock it held for a different session's.
+    const holder = createLockTool({ sessionKey: "agent:claude:acp:h1" });
+    const other = createLockTool({ sessionKey: "agent:main:b" });
+    await holder.execute("t1", { action: "claim", resource: "lc-r55", reason: "restart check" });
+    await other.execute("t2", { action: "wait", resource: "lc-r55", reason: "after it" });
+
+    const own = details(await holder.execute("t3", { action: "status", resource: "lc-r55" }));
+    expect(own.holders).toEqual([expect.objectContaining({ session: "agent:claude:acp:h1", yours: true })]);
+    expect(own.queue).toEqual([expect.not.objectContaining({ yours: true })]);
+
+    const theirs = details(await other.execute("t4", { action: "status", resource: "lc-r55" }));
+    expect(theirs.holders).toEqual([expect.not.objectContaining({ yours: true })]);
+    expect(theirs.queue).toEqual([expect.objectContaining({ session: "agent:main:b", yours: true })]);
+  });
+
   it("wait queues behind the holder, and release hands it on", async () => {
     const a = createLockTool({ sessionKey: "agent:main:a" });
     const b = createLockTool({ sessionKey: "agent:main:b" });

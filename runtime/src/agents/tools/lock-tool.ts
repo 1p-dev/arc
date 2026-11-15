@@ -101,13 +101,19 @@ function minutesLeft(at: number): number {
   return Math.max(0, Math.round((at - lockNow()) / 6_000) / 10);
 }
 
-function entryForModel(entry: LockBoardEntry): Record<string, unknown> {
+/**
+ * A board entry as the model reads it. Its own claims say `yours`: a coding
+ * harness does not know its own session key, and after a gateway restart one
+ * took its own held lock for "a different session's" (roll 55 on mai).
+ */
+function entryForModel(entry: LockBoardEntry, ownKey: string): Record<string, unknown> {
   return {
     claimId: entry.id,
     resource: entry.resource,
     kind: entry.kind,
     ...(entry.seats === undefined ? {} : { seats: entry.seats }),
     session: entry.sessionKey,
+    ...(entry.sessionKey === ownKey ? { yours: true } : {}),
     agent: entry.agentId,
     ...(entry.arcTeam ? { division: entry.arcTeam } : {}),
     reason: entry.reason,
@@ -118,10 +124,10 @@ function entryForModel(entry: LockBoardEntry): Record<string, unknown> {
   };
 }
 
-function boardForModel(board: readonly LockBoardEntry[]) {
+function boardForModel(board: readonly LockBoardEntry[], ownKey: string) {
   return {
-    holders: board.filter((entry) => entry.state === "held").map(entryForModel),
-    queue: board.filter((entry) => entry.state === "waiting").map(entryForModel),
+    holders: board.filter((entry) => entry.state === "held").map((entry) => entryForModel(entry, ownKey)),
+    queue: board.filter((entry) => entry.state === "waiting").map((entry) => entryForModel(entry, ownKey)),
   };
 }
 
@@ -156,22 +162,24 @@ export function createLockTool(ctx: LockToolContext) {
         return toolErrorResult("sandbox_forbidden", SANDBOXED);
       }
       const action = params.action;
+      const holder = holderOf(sessionKey);
+      const ownKey = holder.sessionKey;
       if (action === "status") {
         const resource = params.resource === undefined ? undefined : resourceOf(params);
-        return jsonResult({ status: "ok", ...boardForModel(await lockStatus(resource)) });
+        return jsonResult({ status: "ok", ...boardForModel(await lockStatus(resource), ownKey) });
       }
       if (action === "claim" || action === "wait") {
         const input = readLockClaim(params);
         if (isLockRefusal(input)) {
           throw new ToolInputError(input.error);
         }
-        const outcome = await claimLock(holderOf(sessionKey), input, { queue: action === "wait" });
+        const outcome = await claimLock(holder, input, { queue: action === "wait" });
         if (outcome.status === "busy") {
           return jsonResult({
             status: "busy",
             resource: input.resource,
             message: 'Someone holds it. Use action:"wait" to queue and be woken when it is yours.',
-            ...boardForModel(outcome.board),
+            ...boardForModel(outcome.board, ownKey),
           });
         }
         if (outcome.status === "kind-mismatch") {
@@ -193,13 +201,13 @@ export function createLockTool(ctx: LockToolContext) {
                 position: outcome.position,
                 message: "Queued. You will be woken when it is yours; do not poll.",
               }),
-          ...boardForModel(outcome.board),
+          ...boardForModel(outcome.board, ownKey),
         });
       }
       if (action === "release") {
         const resource = resourceOf(params);
-        const outcome = await releaseLock(holderOf(sessionKey).sessionKey, resource);
-        return jsonResult({ status: outcome.status, resource, ...boardForModel(outcome.board) });
+        const outcome = await releaseLock(ownKey, resource);
+        return jsonResult({ status: outcome.status, resource, ...boardForModel(outcome.board, ownKey) });
       }
       if (action === "break") {
         if (ctx.senderIsOwner !== true) {
@@ -216,8 +224,8 @@ export function createLockTool(ctx: LockToolContext) {
         return jsonResult({
           status: outcome.status,
           resource,
-          broken: outcome.broken.map(entryForModel),
-          ...boardForModel(outcome.board),
+          broken: outcome.broken.map((entry) => entryForModel(entry, ownKey)),
+          ...boardForModel(outcome.board, ownKey),
         });
       }
       throw new ToolInputError(`action must be one of ${ACTIONS.join(", ")}.`);

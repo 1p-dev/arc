@@ -1650,8 +1650,11 @@ export class AcpSessionManager {
         if (acpError.code !== "ACP_SESSION_INIT_FAILED") {
           throw acpError;
         }
-        logVerbose(
-          `acp-manager: resume init failed for ${params.sessionKey}; retrying without persisted ACP session id: ${acpError.message}`,
+        // The harness starts a fresh session without its conversation: said
+        // at warn, since only this line tells why (it was verbose-only when
+        // roll 55 on mai lost a harness's task this way).
+        log.warn(
+          `evt=acp-resume-failed session=${params.sessionKey} fallback=fresh-session error=${JSON.stringify(acpError.message.slice(0, 300))}`,
         );
         ensured = await ensureSession();
         failedResumeSessionId = persistedResumeSessionId;
