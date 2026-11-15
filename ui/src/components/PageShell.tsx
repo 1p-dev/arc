@@ -53,11 +53,13 @@ export default function PageShell({
       className={`page-backdrop h-full overflow-auto scrollbar-none bg-background ${className}`}
     >
       {stickyHeader && (
+        // No frost (private-repo/1p/plans/ui-shell/, the ruling against frost; mobile-shell section 03): once
+        // the page scrolls under it the header is the page's own colour, opaque, with its shadow; at rest nothing
+        // is under it, so it paints nothing and the page's wash runs on behind it, with no band.
         <div
           data-page-shell-sticky-header
-          className={`sticky top-0 z-20 bg-background/85 backdrop-blur-md transition-shadow ${
-            isStuck ? "shadow-sm" : ""
-          }`}
+          data-stuck={isStuck ? "" : undefined}
+          className={`sticky top-0 z-20 transition-shadow ${isStuck ? "bg-background shadow-sm" : ""}`}
         >
           {fullBleedHeader ? stickyHeader : (
             <div className={`${widthClass} px-[var(--page-gutter)]`}>

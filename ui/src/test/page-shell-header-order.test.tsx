@@ -2,7 +2,7 @@
 
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import PageShell from "@/components/PageShell";
@@ -49,5 +49,31 @@ describe("PageShell sticky header and the floating corner", () => {
     expect(Number(gutter?.[2]) * 16).toBeGreaterThanOrEqual(inset + 32 + 12);
     expect(read("components/ui/responsive-tab-header.tsx")).toContain('bg-card px-[var(--page-gutter)]"');
     expect(read("components/PageShell.tsx")).toContain("px-[var(--page-gutter)]");
+  });
+});
+
+// The ruling against frost (private-repo/1p/plans/ui-shell/), finished by the mobile shell (section 03, "the blur
+// at the top"): a page's sticky header was a translucent fill with a backdrop blur on 26 pages, which iOS smeared
+// under its own status-bar material on a phone. Text sits on opaque paint instead.
+describe("PageShell's sticky header", () => {
+  it("is never frosted: the page's own colour, opaque, with its shadow once the page scrolls under it", () => {
+    const { container } = render(
+      <PageShell stickyHeader={<div>Tabs</div>}>
+        <div style={{ height: 2000 }}>Page content</div>
+      </PageShell>,
+    );
+    const header = container.querySelector<HTMLElement>("[data-page-shell-sticky-header]")!;
+    expect(header.className).not.toMatch(/backdrop-blur|bg-background\//);
+    // At rest nothing is under it, so it paints nothing and the page's wash runs on behind it.
+    expect(header).not.toHaveClass("bg-background");
+    expect(header).not.toHaveAttribute("data-stuck");
+
+    const scroller = header.parentElement!;
+    scroller.scrollTop = 120;
+    act(() => {
+      scroller.dispatchEvent(new Event("scroll"));
+    });
+    expect(header).toHaveClass("bg-background", "shadow-sm");
+    expect(header).toHaveAttribute("data-stuck", "");
   });
 });

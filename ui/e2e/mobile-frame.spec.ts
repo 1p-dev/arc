@@ -90,6 +90,21 @@ for (const phone of PHONES) {
         expect(m.strip!.height, "the clock's room").toBeCloseTo(phone.top, 0);
       });
 
+      test(`${where}: nothing in the top 120px has a backdrop filter, with the page scrolled under its header`, async ({ page }) => {
+        await open(page, phone, `page=accounts&scrolled=1&${query}`);
+        const frosted = await page.evaluate(() =>
+          [...document.querySelectorAll("body *")]
+            .filter((el) => {
+              const r = el.getBoundingClientRect();
+              if (r.width === 0 || r.height === 0 || r.top >= 120 || r.bottom <= 0) return false;
+              const filter = getComputedStyle(el).backdropFilter;
+              return filter && filter !== "none";
+            })
+            .map((el) => `${el.tagName}.${String(el.className).slice(0, 60)}`),
+        );
+        expect(frosted).toEqual([]);
+      });
+
       test(`${where}: the frame, #root and the document cannot scroll`, async ({ page }) => {
         await open(page, phone, `page=accounts&scrolled=1&${query}`);
         const m = await measure(page);
