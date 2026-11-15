@@ -11,10 +11,11 @@ import { ErrorCodes, errorShape } from "../protocol/index.js";
 import type { GatewayRequestHandlers, RespondFn } from "./types.js";
 
 /**
- * "Search chats by meaning" on Admin > Embedding Models
+ * "Search chats by meaning", its own page under Admin > Memory (`/admin/chat-meaning`)
  * (private-repo/1p/plans/semantic-chat-search/sections/02-the-built-in-chat-provider.md#the-operators-switch):
  *
- * - `chatMeaning.status`: what the switch's card shows. Read scope.
+ * - `chatMeaning.status`: what the page shows, the back-fill's pace and last embedding included. Read scope, and
+ *   read-only: the page reads it again every few seconds while the back-fill runs.
  * - `chatMeaning.set` `{ on }`: the switch. Switching on binds the vectors to the first routable embedding model
  *   that can serve and starts the back-fill at once. Admin scope: it bills the operator's embedding account.
  * - `chatMeaning.rebuild` `{ to }`: the confirmed move onto the first model, `to` being the key the card showed.

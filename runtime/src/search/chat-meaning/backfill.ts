@@ -1,7 +1,9 @@
+import { embeddingModelKey } from "../../embeddings/model-key.js";
 import { TimeoutError, withTimeout } from "../../infra/timeout.js";
 import { safeFailureMessage } from "../../logging/safe-failure-message.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { ChatMeaningDeps } from "./deps.js";
+import { noteChatMeaningRound } from "./pace.js";
 import { noteChatMeaningProblem } from "./problem.js";
 
 /**
@@ -19,7 +21,8 @@ import { noteChatMeaningProblem } from "./problem.js";
  * pending the indexer sweeps the vectors of chats that have gone.
  *
  * A failure of the bound model ends the round and stands on the card until a
- * round works; the model is never changed to another.
+ * round works; the model is never changed to another. Every round on a bound
+ * model leaves its outcome for the page's pace and time left (pace.ts).
  */
 
 const log = createSubsystemLogger("chat-meaning");
@@ -37,12 +40,22 @@ export type BackfillOutcome =
 
 export async function runChatMeaningRound(deps: ChatMeaningDeps): Promise<BackfillOutcome> {
   const state = deps.store.read();
-  if (!state.on || !state.binding) {
+  if (!state.binding) {
+    return { ran: false, why: "off" };
+  }
+  const boundKey = embeddingModelKey(state.binding);
+  // A round that worked and stopped with more to do is followed on by the next one; any other ends a run of work.
+  const note = (embedded: number, outcome: { worked: boolean; more: boolean }) =>
+    noteChatMeaningRound(boundKey, { at: deps.now().getTime(), embedded, ...outcome });
+  const stopped = { worked: false, more: false };
+  if (!state.on) {
+    note(0, stopped);
     return { ran: false, why: "off" };
   }
   const opened = await deps.open(state.binding);
   if (!opened.ok) {
     noteChatMeaningProblem(opened.reason);
+    note(0, stopped);
     log.info(`evt=chat_meaning_backfill_held reason=${opened.unavailable?.reason ?? "unavailable"}`);
     return { ran: false, why: "cannot-serve" };
   }
@@ -61,6 +74,7 @@ export async function runChatMeaningRound(deps: ChatMeaningDeps): Promise<Backfi
       }
       const pending = await deps.vectors.pending(model, BACKFILL_BATCH);
       if (!pending) {
+        note(embedded, stopped);
         return { ran: false, why: "no-indexer" };
       }
       if (pending.units.length === 0) {
@@ -89,10 +103,12 @@ export async function runChatMeaningRound(deps: ChatMeaningDeps): Promise<Backfi
   } catch (error) {
     const message = safeFailureMessage(error instanceof Error ? error.message : String(error), { maxChars: 300 });
     noteChatMeaningProblem(`Embedding failed on ${embedder.binding.model}: ${message}`);
+    note(embedded, stopped);
     log.warn(`evt=chat_meaning_backfill_failed model=${model} embedded=${embedded} batches=${batches}`);
     throw new Error(`chat meaning back-fill failed on ${model}: ${message}`, { cause: error });
   }
   noteChatMeaningProblem(undefined);
+  note(embedded, { worked: true, more: !done });
   if (embedded > 0) {
     log.info(`evt=chat_meaning_backfill model=${model} embedded=${embedded} batches=${batches} done=${done}`);
   }

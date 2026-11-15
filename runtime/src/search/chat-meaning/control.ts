@@ -2,25 +2,27 @@ import { type EmbeddingBinding, sameEmbeddingModel } from "../../embeddings/bind
 import { embeddingCatalogueProvider } from "../../embeddings/catalogue.js";
 import { embeddingModelKey } from "../../embeddings/model-key.js";
 import type { ChatMeaningDeps } from "./deps.js";
+import { chatMeaningPace } from "./pace.js";
 import { chatMeaningProblem, noteChatMeaningProblem } from "./problem.js";
 import type { ChatMeaningState } from "./state.js";
 
 /**
- * The operator's side of "Search chats by meaning": what the switch's card
- * shows, the switch, and the rebuild onto another model
+ * The operator's side of "Search chats by meaning": what its page shows (the
+ * switch, the model, the back-fill's progress and pace), the switch, and the
+ * rebuild onto another model
  * (private-repo/1p/plans/semantic-chat-search/sections/02-the-built-in-chat-provider.md).
  *
  * The vectors are bound to the model that made them. Switching on binds them
  * to the first routable embedding model that can serve; reordering the list,
  * a provider switched off or an embedding error never moves them. When the
- * first model differs from the bound one, the card offers "Rebuild on <model>…",
- * which asks first (operator decision, 2026-11-15: the ask is on the card),
+ * first model differs from the bound one, the page offers "Rebuild on <model>…",
+ * which asks first (operator decision, 2026-11-15: the ask is beside the switch),
  * because it re-embeds every unit on the operator's account. The rebuild
  * replaces the vectors in place, newest chats first, and meaning search finds
  * only what is re-embedded until it finishes.
  */
 
-/** A model as the card names it: the provider as the Accounts page spells it, the model id and the vectors' key. */
+/** A model as the page names it: the provider as the Accounts page spells it, the model id and the vectors' key. */
 export type ChatMeaningModel = { provider: string; model: string; key: string };
 
 export type ChatMeaningStatus = {
@@ -29,7 +31,7 @@ export type ChatMeaningStatus = {
   bound: ChatMeaningModel | null;
   /** The first routable embedding model that can serve now: what switching on binds to, and a rebuild moves to. */
   first: ChatMeaningModel | null;
-  /** The first model, when the vectors are bound to another: the card offers to rebuild on it. */
+  /** The first model, when the vectors are bound to another: the page offers to rebuild on it. */
   rebuildTo: ChatMeaningModel | null;
   /** Whether the model in use (the bound one, else the first) can embed now. */
   serving: boolean;
@@ -42,6 +44,14 @@ export type ChatMeaningStatus = {
   embedded?: number;
   /** The last back-fill failure, while it stands. */
   problem?: string;
+  /**
+   * While it is on and working: the back-fill's measured pace on the bound model, in units a minute, from its last
+   * few minutes of rounds that had more to do; absent until it has measured one, and while it cannot serve or a
+   * failure stands (pace.ts). The page works the time left out of it.
+   */
+  ratePerMinute?: number;
+  /** When the back-fill last stored vectors on the bound model, ISO; absent until a round has since the gateway started. */
+  lastEmbeddedAt?: string;
 };
 
 export type ChatMeaningAnswer = { ok: true; status: ChatMeaningStatus } | { ok: false; error: string };
@@ -63,6 +73,8 @@ export async function chatMeaningStatus(deps: ChatMeaningDeps): Promise<ChatMean
   const boundModel = state.binding ? modelOf(state.binding) : null;
   const counts = boundModel ? await deps.vectors.status(boundModel.key).catch(() => null) : null;
   const differs = Boolean(state.binding && first.ok && !sameEmbeddingModel(state.binding, first.embedder.binding));
+  const pace = boundModel ? chatMeaningPace(boundModel.key, deps.now().getTime()) : {};
+  const problem = chatMeaningProblem();
   return {
     on: state.on,
     bound: boundModel,
@@ -72,7 +84,11 @@ export async function chatMeaningStatus(deps: ChatMeaningDeps): Promise<ChatMean
     ...(inUse.ok ? {} : { reason: inUse.reason }),
     ...(inUse.ok && inUse.embedder.account ? { account: inUse.embedder.account } : {}),
     ...(counts ? { units: counts.units, embedded: counts.embedded } : {}),
-    ...(state.on && chatMeaningProblem() ? { problem: chatMeaningProblem() } : {}),
+    ...(state.on && problem ? { problem } : {}),
+    ...(state.on && inUse.ok && !problem && pace.perMinute !== undefined
+      ? { ratePerMinute: Math.round(pace.perMinute * 10) / 10 }
+      : {}),
+    ...(pace.lastEmbeddedAt !== undefined ? { lastEmbeddedAt: new Date(pace.lastEmbeddedAt).toISOString() } : {}),
   };
 }
 
@@ -107,7 +123,7 @@ export function setChatMeaning(on: boolean, deps: ChatMeaningDeps): Promise<Chat
 }
 
 /**
- * The confirmed rebuild onto the first routable model. `to` is the key the card
+ * The confirmed rebuild onto the first routable model. `to` is the key the page
  * showed, so a confirmation never moves the vectors to a model the operator did
  * not see: when the first model has changed since, nothing moves and the answer
  * says so.

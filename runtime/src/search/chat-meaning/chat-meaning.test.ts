@@ -7,6 +7,7 @@ import { chatMeaningStatus, rebuildChatMeaning, setChatMeaning } from "./control
 import type { ChatMeaningDeps } from "./deps.js";
 import type { VectorUnit } from "./indexer-vectors.js";
 import { mergeKeywordAndMeaningHits } from "./merge.js";
+import { resetChatMeaningPaceForTests } from "./pace.js";
 import { noteChatMeaningProblem } from "./problem.js";
 import { chatMeaningQueryVector, resetChatMeaningQueryCacheForTests } from "./query.js";
 import { type ChatMeaningState, parseChatMeaningState } from "./state.js";
@@ -105,6 +106,7 @@ const units = (n: number): VectorUnit[] =>
 beforeEach(() => {
   noteChatMeaningProblem(undefined);
   resetChatMeaningQueryCacheForTests();
+  resetChatMeaningPaceForTests();
 });
 
 describe("the switch", () => {
@@ -274,6 +276,62 @@ describe("the back-fill", () => {
     await setChatMeaning(true, deps);
     w.indexer = false;
     expect(await runChatMeaningRound(deps)).toEqual({ ran: false, why: "no-indexer" });
+  });
+});
+
+describe("the page's progress", () => {
+  const PER_ROUND = BACKFILL_BATCH * BACKFILL_BATCHES_PER_ROUND;
+
+  it("gives the back-fill's measured pace while it runs, and when the last chat was embedded once it is done", async () => {
+    const { w, deps } = world();
+    let at = Date.UTC(2026, 10, 15, 12, 0, 0);
+    deps.now = () => new Date(at);
+    w.pending = units(PER_ROUND * 3 + 5);
+    await setChatMeaning(true, deps);
+    for (let round = 0; round < 3; round++) {
+      await runChatMeaningRound(deps);
+      at += 60_000;
+    }
+    expect(await chatMeaningStatus(deps)).toMatchObject({
+      units: PER_ROUND * 3 + 5,
+      embedded: PER_ROUND * 3,
+      ratePerMinute: PER_ROUND,
+      lastEmbeddedAt: "2026-11-15T12:02:00.000Z",
+    });
+
+    await runChatMeaningRound(deps);
+    at += 60_000;
+    await runChatMeaningRound(deps);
+    const done = await chatMeaningStatus(deps);
+    expect(done).toMatchObject({ embedded: PER_ROUND * 3 + 5, lastEmbeddedAt: "2026-11-15T12:03:00.000Z" });
+  });
+
+  it("has no pace while the bound model cannot serve, while a failure stands, nor while it is off", async () => {
+    const { w, deps } = world();
+    let at = Date.UTC(2026, 10, 15, 12, 0, 0);
+    deps.now = () => new Date(at);
+    w.pending = units(PER_ROUND * 6);
+    await setChatMeaning(true, deps);
+    for (let round = 0; round < 3; round++) {
+      await runChatMeaningRound(deps);
+      at += 60_000;
+    }
+    expect((await chatMeaningStatus(deps)).ratePerMinute).toBe(PER_ROUND);
+
+    w.down.add(`${OPENAI.provider}/${OPENAI.model}`);
+    await runChatMeaningRound(deps);
+    const paused = await chatMeaningStatus(deps);
+    expect(paused).toMatchObject({ serving: false, lastEmbeddedAt: "2026-11-15T12:02:00.000Z" });
+    expect(paused.ratePerMinute).toBeUndefined();
+
+    w.down.clear();
+    w.failEmbedding = true;
+    await runChatMeaningRound(deps).catch(() => undefined);
+    expect((await chatMeaningStatus(deps)).ratePerMinute).toBeUndefined();
+
+    w.failEmbedding = false;
+    await setChatMeaning(false, deps);
+    expect((await chatMeaningStatus(deps)).ratePerMinute).toBeUndefined();
   });
 });
 
