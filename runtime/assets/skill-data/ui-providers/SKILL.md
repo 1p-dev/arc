@@ -1,7 +1,7 @@
 ---
 name: ui-providers
 description: "The Accounts page (/admin/accounts): the connected AI accounts with their sign-in, plan and usage, what each account is used for kind by kind and what can add to a bill, the last step of adding an account, turning one off, and the account order. Load when the operator asks which AI services are connected, what an account is used for or why something billed, why an account is signed out, cooling or off, or wants to add or reorder one."
-tags: [providers, provider, accounts, account, used-for, billing, pay-per-use, last-step, add-provider, sign-in, signed-out, status, oauth, api-key, api, subscription, included, account-kind, plan, on-a-plan, region, add-account, provider-groups, data-terms, migrate, legacy-env-key, update-routing, links, pricing, usage, extra-usage, cooldown, cooling, off, failover, order, default-model, connect, disconnect, remove, claude, chatgpt, xai, account-actions, turn-off, turn-back-on, sign-in-again, clear-cooldown, rename, what-it-can-do, capabilities, refresh-usage, account-window]
+tags: [providers, provider, accounts, memory-accounts, fold, account, used-for, billing, pay-per-use, last-step, add-provider, sign-in, signed-out, status, oauth, api-key, api, subscription, included, account-kind, plan, on-a-plan, region, add-account, provider-groups, data-terms, migrate, legacy-env-key, update-routing, links, pricing, usage, extra-usage, cooldown, cooling, off, failover, order, default-model, connect, disconnect, remove, claude, chatgpt, xai, account-actions, turn-off, turn-back-on, sign-in-again, clear-cooldown, rename, what-it-can-do, capabilities, refresh-usage, account-window]
 parent: ui-admin
 metadata:
   player-one:
@@ -48,6 +48,10 @@ Everywhere a model or an account is shown or chosen (these cards, the model pick
 - **Included**: provided with Player One, at no cost to you (Player One Provider, the platform's own transcription on Voice Models).
 
 A provider that bills both ways reads **Subscription** once any of its accounts is signed in or on a plan, but a routing entry pinned to one account names that account's own kind, so an entry pinned to an Anthropic or OpenAI API key reads **API** beside a Claude or ChatGPT sign-in. A custom provider connected with a key reads **API**; a keyless local endpoint shows no tag. **Included** never describes a cost: the model card's Cost reads **In your plan** for a model a plan pays for.
+
+## Memory accounts
+
+Under the AI accounts, the **Memory** group: the instance's own chat index and its bundled Fold Community, listed without being added, then each Fold or Fold Community server account the operator added, with where its memories are kept, what leaves the instance and its one switch, Memory: used automatically, or only when picked. Fold bills per use, so it is added as "only when you pick it" and its last step asks; switching it on later asks once. Each added account has **Connect a memory**, **Remove**, and **Say what it is used for** while its last step is unanswered. The `memory-providers` skill has the rest.
 
 ## Acting on this tab
 

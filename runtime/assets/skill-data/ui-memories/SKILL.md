@@ -17,6 +17,8 @@ Memory Spaces are indexed by Fold, which embeds with its own models. The Admin *
 
 **Project scope.** When Projects is switched on and a project is picked from the project row at the top of the sidebar, this page shows only that project's memory systems, and the empty state offers **New Memory Space** and **Add existing...**: a list over the page of every Memory Space in every project, each with its projects on one line. Ticked ones join the selected project for use (Manage is set on the Project page or the space's **Projects** tab), and the project stays selected. An agent's own Memory Space reads "Follows its agent" and has no tick, because it goes where its agent goes. Which projects a system belongs to is set on its **Projects** tab, or with the `projects` skill.
 
+**From your memory accounts.** Under the Memory Spaces, a card for each memory connected from a memory account (a fold space at Fold, or a project on the operator's own Fold Community server): where it is kept, what leaves the instance, Use or Use and update, how its account bills and the projects it is used in, with **Where it is used** and **Disconnect**. Below them, **Connect a memory from <account>** for each account and **Add a memory provider**, which opens the Add an account dialog on its Memory group. The `memory-providers` skill has the rest.
+
 ## Acting on this page
 
 - **Save a memory.** When the operator wants the assistant to remember something, `save_memory` finds the appropriate writable Space and returns its guarded Workspace target. Write a new ordinary note only to its inbox, or put an intact retained source only in its library; Engram handles classification during sleep. Once written, the entry appears on the page without a refresh. This is the common action.

@@ -33,6 +33,9 @@ You auto-search your canonical primary Memory, shared Memories connected to the 
 - **`memory-building`** — fill a Space with the operator through guided inbox capture.
 - Engram is the reserved background agent that consolidates the inbox and evolves the Space's structure during sleep. There is no Engram skill to load.
 
+## Memory kept by another provider
+- **`memory-providers`** — Fold (fold spaces) and a Fold Community server the operator runs: memory accounts on the Accounts page, connecting their spaces to projects, why one was not searched ("only when you pick it"), and what leaves the instance.
+
 ## The Memories UI
 - **`ui-memories`** — the `/manage/memories` page: the operator browses Memory Spaces and entries, edits/deletes them, and sees global status. Project Knowledge manages shared project/global connections.
 
