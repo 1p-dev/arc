@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
@@ -83,11 +83,14 @@ function ConnectMemoryForm({
   const [error, setError] = useState<string | null>(null);
   const ids = { spaces: useId(), scope: useId(), access: useId() };
 
+  // The spaces are read once per account: a client object that changes identity between renders must not read them in a loop.
+  const gatewayRef = useRef(gateway);
+  gatewayRef.current = gateway;
   useEffect(() => {
     if (memory) return;
     let live = true;
     memoryAccountsApi
-      .spaces(gateway, account.id)
+      .spaces(gatewayRef.current, account.id)
       .then(({ spaces: found }) => live && setSpaces(found))
       .catch((err) => {
         if (!live) return;
@@ -97,7 +100,7 @@ function ConnectMemoryForm({
     return () => {
       live = false;
     };
-  }, [account.id, gateway, memory]);
+  }, [account.id, memory]);
 
   const ready = Boolean(space) && (everyProject || chosen.length > 0) && !busy;
   const submit = async () => {
