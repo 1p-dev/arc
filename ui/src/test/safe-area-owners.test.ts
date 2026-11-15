@@ -11,8 +11,11 @@ import { describe, expect, it } from "vitest";
  * composer and the bar each reserved the bottom inset on their own, which is how sums of one distance drift apart.
  */
 
-/** Where the phone's own value is read: the tokens, and the boot splash, which paints before index.css has loaded. */
-const READS_THE_PHONE = new Set(["src/index.css", "index.html"]);
+/**
+ * Where the phone's own value is read: the tokens; the boot splash, which paints before index.css has loaded; and the
+ * Viewport card's measure on Development Testing, which reads the insets only to print them.
+ */
+const READS_THE_PHONE = new Set(["src/index.css", "index.html", "src/lib/viewport-facts.ts"]);
 
 /** The three kinds of code that place things against the phone's room (section 02), and the token file. */
 const OWNERS: readonly RegExp[] = [
