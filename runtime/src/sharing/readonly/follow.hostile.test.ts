@@ -171,7 +171,12 @@ describe("Live", () => {
   it("a refresh that started first never puts back what an update made during it removed", async () => {
     messages.push(
       { role: "assistant", content: [{ type: "toolCall", id: "c1", name: "exec", arguments: { cmd: "ls" } }] },
-      { role: "toolResult", toolCallId: "c1", toolName: "exec", content: [{ type: "text", text: "tool output that must go" }] },
+      {
+        role: "toolResult",
+        toolCallId: "c1",
+        toolName: "exec",
+        content: [{ type: "text", text: "tool output that must go" }],
+      },
     );
     const copy = await made({ live: true, includeToolDetails: true });
     expect(await page(copy.path)).toContain("tool output that must go");
