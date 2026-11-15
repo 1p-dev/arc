@@ -86,5 +86,12 @@ describe("points in a shrunk capture", () => {
     });
     expect(capturePointsForSidekick("pc-2", "input.click", { x: 6, y: 7, capture: "cap-17" })).toMatchObject({ x: 6 });
     expect(capturePointsForSidekick("pc-1", "input.click", { x: 6, y: 7 })).toEqual({ x: 6, y: 7 });
+    // A capture under the same id shown as sent, as from a restarted Sidekick counting again, clears the shrink.
+    rememberCaptureShrink("pc-1", WINDOW_CAPTURE, { width: 1669, height: 893 });
+    expect(capturePointsForSidekick("pc-1", "input.click", { x: 601, y: 320, capture: "cap-17" })).toEqual({
+      x: 601,
+      y: 320,
+      capture: "cap-17",
+    });
   });
 });

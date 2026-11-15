@@ -37,10 +37,10 @@ export function browserScreenshotBody(
   if (!opts.shapes) {
     return {
       body: { ...request, type: shape.format === "jpeg" ? "jpeg" : "png" },
-      ...(shape.region || shape.maxLongEdge !== undefined
+      ...(shape.region || shape.maxLongEdge !== undefined || shape.quality !== undefined
         ? {
             unshaped:
-              "This browser takes only whole screenshots at its own size (region and maxLongEdge need the Sidekick extension 1.1.1 or later), so the whole view was captured.",
+              "This browser takes only whole screenshots at its own size and quality (region, maxLongEdge and quality need the Sidekick extension 1.1.1 or later), so the whole view was captured.",
           }
         : {}),
     };

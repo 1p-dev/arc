@@ -166,4 +166,23 @@ describe("tool images held to the model's limits", () => {
       text: `Player One shrank this image to fit this model: you see 1512 x ${meta.height} px, from 1669 x 893, so 1 px here is 1.104 px of the original across and ${down} down. Any size or point stated for the original scales by that.`,
     });
   });
+
+  it("measures a photo turned upright by its EXIF orientation from its upright size", async () => {
+    // Stored 400 x 300 with orientation 6, so it is 300 x 400 upright, and comes out 150 x 200.
+    const photo = await sharp({ create: { width: 400, height: 300, channels: 3, background: { r: 9, g: 9, b: 9 } } })
+      .jpeg()
+      .withMetadata({ orientation: 6 })
+      .toBuffer();
+
+    const out = await sanitizeContentBlocksImages(
+      [{ type: "image" as const, data: photo.toString("base64"), mimeType: "image/jpeg" }],
+      "test",
+      { maxDimensionPx: 200 },
+    );
+
+    expect(out[1]).toEqual({
+      type: "text",
+      text: "Player One shrank this image to fit this model: you see 150 x 200 px, from 300 x 400, so 1 px here is 2 px of the original across and 2 down. Any size or point stated for the original scales by that.",
+    });
+  });
 });

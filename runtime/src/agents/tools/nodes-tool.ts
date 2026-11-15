@@ -37,6 +37,7 @@ import {
   capturePointsForSidekick,
   captureScaleNote,
   captureShapeParams,
+  asksForShape,
   readCaptureShape,
   recordCaptureTransfer,
   rememberCaptureShrink,
@@ -486,7 +487,11 @@ async function screenCaptureResult(params: {
   if (!jpeg && format !== "png") {
     throw new Error(`unsupported screen.capture format: ${payload.format}`);
   }
-  recordCaptureTransfer(nodeId, { roundTripMs, tookMs: payload.tookMs, wireBytes: payload.base64.length });
+  // Only an answer that says how long the computer took can be read for the link: an older one's capture time
+  // and pacing would count as transfer.
+  if (payload.tookMs !== undefined) {
+    recordCaptureTransfer(nodeId, { roundTripMs, tookMs: payload.tookMs, wireBytes: payload.base64.length });
+  }
   // The file keeps what the computer sent, for the person; the model sees it held to its own limits.
   const filePath = screenCaptureTempPath({ ext: jpeg ? "jpg" : "png" });
   await writeScreenCapturePayloadToFile(filePath, payload.base64);
@@ -513,16 +518,24 @@ async function screenCaptureResult(params: {
       ) {
         shown = { width, height };
       }
-      rememberCaptureShrink(nodeId, payload, shown);
     } catch {
       // Left as sent: the sanitizer below replaces an image no size brings under the byte limit with its reason.
     }
   }
+  rememberCaptureShrink(nodeId, payload, shown);
   // The sentence and the scale land whatever the model is; the picture only when it can see.
   const content: AgentToolResult<unknown>["content"] = [
     { type: "text", text: describeScreenCapture(payload) },
     { type: "text", text: captureScaleNote(payload, shown) },
     ...(shaped?.slowNote ? [{ type: "text" as const, text: shaped.slowNote }] : []),
+    ...(!shapes && asksForShape(shape)
+      ? [
+          {
+            type: "text" as const,
+            text: "This Sidekick sends a PNG at its own size (maxLongEdge, format and quality need Sidekick 1.1.1 or later).",
+          },
+        ]
+      : []),
     { type: "text", text: `MEDIA:${filePath}` },
     ...(image ? [image] : []),
   ];

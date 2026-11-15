@@ -145,6 +145,11 @@ function inferImageFileName(params: {
   return undefined;
 }
 
+/** How many bytes `n` bytes take as base64: what a provider counts against its image limit. */
+function base64Length(n: number): number {
+  return Math.ceil(n / 3) * 4;
+}
+
 /** An image held to a model's limits: what it was, what it is now, and whether that changed anything. */
 export type FittedImage = {
   base64: string;
@@ -179,7 +184,7 @@ export async function fitImageBase64ToLimits(params: {
   const meta = await getImageMetadata(buf);
   const width = meta?.width;
   const height = meta?.height;
-  const overBytes = buf.byteLength > maxBytes;
+  const overBytes = base64Length(buf.byteLength) > maxBytes;
   const hasDimensions = typeof width === "number" && typeof height === "number";
   const overDimensions = hasDimensions && !imageSizeFits({ width, height }, geometry);
   if (hasDimensions && !overBytes && !overDimensions) {
@@ -211,12 +216,17 @@ export async function fitImageBase64ToLimits(params: {
       if (!smallest || out.byteLength < smallest.size) {
         smallest = { buffer: out, size: out.byteLength };
       }
-      if (out.byteLength <= maxBytes) {
+      if (base64Length(out.byteLength) <= maxBytes) {
         const sourcePixels = hasDimensions ? `${width}x${height}px` : "unknown";
         const sourceWithFile = params.fileName ? `${params.fileName} ${sourcePixels}` : sourcePixels;
         const byteReductionPct =
           buf.byteLength > 0 ? Number((((buf.byteLength - out.byteLength) / buf.byteLength) * 100).toFixed(1)) : 0;
         const outMeta = await getImageMetadata(out);
+        // A photo turned upright by its EXIF orientation comes out with its sides swapped; the size it was made
+        // from is then the turned one, or the note's scale would mix the two axes.
+        const turned =
+          hasDimensions && outMeta && width !== height && outMeta.width > outMeta.height !== width > height;
+        const source = hasDimensions ? (turned ? { width: height, height: width } : { width, height }) : undefined;
         log.info(
           `Image resized to fit limits: ${sourceWithFile} ${formatBytesShort(buf.byteLength)} -> ${formatBytesShort(out.byteLength)} (-${byteReductionPct}%)`,
           {
@@ -244,7 +254,7 @@ export async function fitImageBase64ToLimits(params: {
           base64: out.toString("base64"),
           mimeType: "image/jpeg",
           resized: true,
-          ...(hasDimensions ? { sourceWidth: width, sourceHeight: height } : {}),
+          ...(source ? { sourceWidth: source.width, sourceHeight: source.height } : {}),
           ...(outMeta ? { width: outMeta.width, height: outMeta.height } : {}),
         };
       }

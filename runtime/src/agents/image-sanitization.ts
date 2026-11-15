@@ -16,7 +16,10 @@ export type ImageSanitizationLimits = {
   maxPixels?: number;
   /** The square patch the model reads an image in (28 for Claude), for `maxPixels`. */
   patchPx?: number;
-  /** The most bytes an image may take, before base64. */
+  /**
+   * The most bytes an image may take once in base64, which is how providers count it (Bedrock refuses an image
+   * over 5 MB of base64; the Claude API takes 10).
+   */
   maxBytes?: number;
 };
 

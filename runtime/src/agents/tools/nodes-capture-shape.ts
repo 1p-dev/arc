@@ -246,12 +246,15 @@ const shrinkKey = (nodeId: string, captureId: string) => `${nodeId}\u0000${captu
 
 /** Remembers that the model saw this capture smaller than Sidekick sent it, so its points can be scaled back. */
 export function rememberCaptureShrink(nodeId: string, payload: ScreenCapturePayload, shown: ImageSize): void {
-  const unchanged = shown.width === payload.width && shown.height === payload.height;
-  if (!payload.captureId || targetNoun(payload) !== "window" || unchanged) {
+  if (!payload.captureId || targetNoun(payload) !== "window") {
     return;
   }
   const key = shrinkKey(nodeId, payload.captureId);
+  // A capture shown as sent clears what an earlier one under the same id left: a restarted Sidekick counts again.
   captureShrinks.delete(key);
+  if (shown.width === payload.width && shown.height === payload.height) {
+    return;
+  }
   captureShrinks.set(key, { x: payload.width / shown.width, y: payload.height / shown.height });
   if (captureShrinks.size > CAPTURE_SHRINKS_MAX) {
     const oldest = captureShrinks.keys().next().value;
