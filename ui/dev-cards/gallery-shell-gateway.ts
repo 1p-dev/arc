@@ -94,6 +94,56 @@ const ALL_CHATS: ChatRow[] = [
   chat(9, "Birthday ideas", 200),
 ];
 
+/** A line from each chat, for the sidebar's chat search to match and show as its snippet. */
+const CHAT_LINES: Record<number, string[]> = {
+  1: ["The studio has the wheel free on Wednesday evenings", "Booked the taster for two at the studio"],
+  2: ["Studio opening hours change in the winter term", "The studio closes at six on Fridays"],
+  3: ["A studio flat near the river, three nights", "Flights land at nine in the morning"],
+  4: ["Agreed to move the studio launch to next month"],
+  5: ["Revenue up on the studio classes this quarter"],
+  6: ["Two novels and the book on studio pottery"],
+  7: ["Raised beds by the studio wall"],
+  8: ["The plumber can come on Thursday"],
+  9: ["A pottery class at the studio as a present"],
+};
+
+/** Every case of `needle` in `text` wrapped in `<mark>`, as the search index highlights it. */
+function mark(text: string, needle: string): string {
+  if (!needle) return text;
+  return text.replace(new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), (found) => `<mark>${found}</mark>`);
+}
+
+/**
+ * `search.query` over the fixtures, as the index answers the sidebar's chat search: a chat's title hit and each of
+ * its matching lines as hits of their own, so one chat comes back more than once and the panel's fold shows; the
+ * agent clause of the filter narrows it as the index would.
+ */
+function searchAnswer(params: Record<string, unknown>, chats: ChatRow[]) {
+  const q = String(params.q ?? "").trim().toLowerCase();
+  const agent = /agent_id = "([^"]+)"/.exec(String(params.filter ?? ""))?.[1] ?? null;
+  const hits: unknown[] = [];
+  for (const row of chats) {
+    if (!q || (agent !== null && row.agentId !== agent)) continue;
+    const n = Number(row.sessionKey.split("-").at(-1));
+    const lines = (CHAT_LINES[n] ?? []).filter((line) => line.toLowerCase().includes(q));
+    lines.forEach((line, index) => hits.push({
+      id: `${row.sessionKey}#${index}`,
+      type: "session_message",
+      source_id: `${row.sessionKey}#${index}`,
+      session_key: row.sessionKey,
+      session_title: row.title,
+      agent_id: row.agentId,
+      title: row.title,
+      body: line,
+      _formatted: { body: mark(line, q), session_title: mark(row.title, q) },
+    }));
+    if (row.title.toLowerCase().includes(q)) {
+      hits.push({ id: row.sessionKey, type: "session", source_id: row.sessionKey, session_key: row.sessionKey, title: row.title, body: "", agent_id: row.agentId });
+    }
+  }
+  return { hits, query: q, processingTimeMs: 3 };
+}
+
 function resourceSnapshot() {
   return {
     v: 1,
@@ -206,6 +256,8 @@ function answer(
     }
     case "trash.count":
       return { count: 3 };
+    case "search.query":
+      return searchAnswer(params, CHATS);
     case "contacts.operator.get":
       return {
         identity: { contactId: "contact-ada", handle: "ada", displayName: "Ada Example", name: "Ada Example", description: "Operator" },

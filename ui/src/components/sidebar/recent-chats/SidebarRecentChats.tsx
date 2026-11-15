@@ -82,6 +82,7 @@ import { useChatSelectionGestures } from "./useChatSelectionGestures";
 import { useLiveTelephoneCallKeys } from "@/lib/telephony-call-store";
 import { renderChatRow as chatRow, type ChatRowContext } from "./ChatRow";
 import { PinnedChatsSection } from "./PinnedChatsSection";
+import { SidebarChatSearch } from "@/components/sidebar/chat-search/SidebarChatSearch";
 const PINS_DEFAULT = 6;
 
 /**
@@ -115,6 +116,11 @@ export interface SidebarRecentChatsProps {
   onPickerActivity?: () => void;
   topContent?: ReactNode;
   sidekick?: SidebarRecentChatsSidekickScope;
+  /**
+   * The chat search under the agent row opened or emptied, told in the same event, so the sidebar hides the
+   * person's card in the same render as the list (Frank, 2026-11-15).
+   */
+  onSearchOpenChange?: (open: boolean) => void;
 }
 
 /**
@@ -204,7 +210,7 @@ export function sidebarTeamAnchor(
   };
 }
 
-export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse, onPickerActivity, topContent, sidekick }: SidebarRecentChatsProps) {
+export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse, onPickerActivity, topContent, sidekick, onSearchOpenChange }: SidebarRecentChatsProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const { activeSession, continueSession, forkSession, resetChat, selectedAgentId, setSelectedAgentId } = useSession();
@@ -1146,6 +1152,13 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // is re-applied after every commit inside the window; a real scroll from
   // the person moves the lock rather than fighting it.
   const listScrollTopRef = useRef(0);
+  // While the chat search holds the list's place the scroller holds only the results, so its foot is no sign that
+  // the list wants its next page.
+  const searchOpenRef = useRef(false);
+  const handleSearchOpenChange = useCallback((open: boolean) => {
+    searchOpenRef.current = open;
+    onSearchOpenChange?.(open);
+  }, [onSearchOpenChange]);
   const scrollLockRef = useRef<{ top: number; until: number } | null>(null);
   const applyingLockRef = useRef(false);
   useLayoutEffect(() => {
@@ -1546,6 +1559,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
           }
           if (
             hasMore
+            && !searchOpenRef.current
             && !loading
             && !loadingMore
             && el.scrollHeight - el.scrollTop - el.clientHeight < 280
@@ -1563,6 +1577,28 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
           {filterMenu}
         </SidebarScopeRow>
       )}
+      {/* The chat search, under the agent row: while it holds text its results take the place of everything below
+          it, the selection bar, the switcher's list aside, and the person's card (Sidebar.tsx). */}
+      <SidebarChatSearch
+        enabled={!sidekick}
+        disabled={!agentsReady || selectionMode}
+        pickingAgent={pickingAgent}
+        onOpenChange={handleSearchOpenChange}
+        scope={{ agentId: projectSelectedAgentId ?? null, projectId: sidebarAllProjects ? undefined : lastProjectId }}
+        scopeReady={projectScopeReady && agentScope.ready}
+        activeKey={activeKey}
+        knownTitle={(sessionKey) => {
+          const session = availableSessionsByKey.get(sessionKey);
+          return session ? displayTitle(sessionTitle(session)) : undefined;
+        }}
+        // The open chat's result is already on screen: a press only closes the phone's drawer, and never folds
+        // the hidden list's helpers as a press on the open lead's own row does.
+        onOpen={(sessionKey, target) => {
+          if (sessionKey.toLowerCase() === activeKey) onNavigate?.();
+          else openSession(sessionKey, target);
+        }}
+        scrollRef={scrollRef}
+      >
       {selectionMode && (
         <SidebarChatSelectionControls
           selectedCount={selectedKeys.size}
@@ -1787,6 +1823,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       </>
       )}
       </div>
+      </SidebarChatSearch>
       </div>
 
       <OverlayScrollbar scrollRef={scrollRef} />

@@ -98,6 +98,9 @@ export default function Sidebar({
   const [emptyingTrash, setEmptyingTrash] = useState(false);
   // The desktop column's project picker, open in place, fills the column.
   const [projectPickerOpen, setProjectPickerOpen] = useState(false);
+  // The chat search under the agent row holds text: its results run to the foot of the column, so the person's
+  // card steps aside too (Frank, 2026-11-15), set in the same event as the list's swap.
+  const [chatSearchOpen, setChatSearchOpen] = useState(false);
   const { devMode } = useDevMode();
   const { developmentMode } = useDevelopmentMode();
   const showDevelopmentMenu = DEVELOPMENT_ENABLED && developmentMode;
@@ -595,10 +598,12 @@ export default function Sidebar({
         {/* Recent chats -- fills the remaining space. Mounted once, in every
             state (B29): hiding, peeking and pinning never remount it, so the
             list never refetches and never jerks. */}
-        <SidebarRecentChats agents={navAgents} agentsReady={navAgentsReady} onNavigate={handleSidebarNavigate} menuPulse={menuPulse} onPickerActivity={collapseNavSections} topContent={navSection} />
+        <SidebarRecentChats agents={navAgents} agentsReady={navAgentsReady} onNavigate={handleSidebarNavigate} menuPulse={menuPulse} onPickerActivity={collapseNavSections} topContent={navSection} onSearchOpenChange={setChatSearchOpen} />
 
         {/* The person's card and Trash (rulings 12 and 13): `mt-auto` pins the
-            row to the bottom of the column when the chat list above is short. */}
+            row to the bottom of the column when the chat list above is short.
+            Hidden, not unmounted, while the chat search shows its results. */}
+        <div data-sidebar-user-card-slot className={chatSearchOpen ? "hidden" : "contents"}>
         <SidebarUserCard
           drawer={drawer}
           userAvatar={userAvatar}
@@ -611,6 +616,7 @@ export default function Sidebar({
           navigateAfterSidebarReveal={navigateAfterSidebarReveal}
           onNavigate={onNavigate}
         />
+        </div>
       </div>
     </>
   );

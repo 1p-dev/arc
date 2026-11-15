@@ -94,11 +94,18 @@ vi.mock("@/pages/admin/hub/tile-hints", () => ({
 vi.mock("@/components/sidebar/recent-chats/SidebarRecentChats", async () => {
   const { useEffect } = await import("react");
   return {
-    SidebarRecentChats: ({ topContent }: { topContent?: ReactNode }) => {
+    SidebarRecentChats: ({ topContent, onSearchOpenChange }: { topContent?: ReactNode; onSearchOpenChange?: (open: boolean) => void }) => {
       useEffect(() => {
         chatList.mounts += 1;
       }, []);
-      return <div data-testid="chat-list" data-sidebar-chat-list>{topContent}</div>;
+      // The chat search lives in the list (its own tests); here it is the event it raises.
+      return (
+        <div data-testid="chat-list" data-sidebar-chat-list>
+          {topContent}
+          <button type="button" onClick={() => onSearchOpenChange?.(true)}>type in the chat search</button>
+          <button type="button" onClick={() => onSearchOpenChange?.(false)}>empty the chat search</button>
+        </div>
+      );
     },
   };
 });
@@ -788,6 +795,34 @@ describe("the project row", () => {
     expect(commits.at(-1)).toBe("no picker, rows drawn");
     expect(commits).not.toContain("picker, rows drawn");
     expect(commits).not.toContain("no picker, rows hidden");
+  });
+
+  it("puts the person's card aside in the same render as the chat search takes the list, and back when it empties (Frank, 2026-11-15)", () => {
+    // "the user sticky bar at the bottom also goes during search": the results run to the column's foot.
+    const commits: string[] = [];
+    const onCommit = () => {
+      const slot = document.querySelector("[data-sidebar-user-card-slot]");
+      commits.push(slot?.classList.contains("hidden") ? "card hidden" : "card drawn");
+    };
+    render(
+      <Profiler id="shell" onRender={onCommit}>
+        <Harness />
+      </Profiler>,
+    );
+    const slot = () => document.querySelector("[data-sidebar-user-card-slot]")!;
+    expect(slot().contains(screen.getByRole("button", { name: /Ada Example/ }))).toBe(true);
+    expect(slot()).toHaveClass("contents");
+    const before = commits.length;
+    fireEvent.click(screen.getByRole("button", { name: "type in the chat search" }));
+    expect(commits.length).toBeGreaterThan(before);
+    expect(new Set(commits.slice(before))).toEqual(new Set(["card hidden"]));
+    expect(slot()).toHaveClass("hidden");
+    // Hidden, not unmounted: it keeps its place and its menu's state.
+    expect(screen.getByRole("button", { name: /Ada Example/, hidden: true })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "empty the chat search" }));
+    expect(commits.at(-1)).toBe("card drawn");
+    expect(slot()).toHaveClass("contents");
+    expect(chatList.mounts).toBe(1);
   });
 
   it("reads red under All projects, with no line", () => {
