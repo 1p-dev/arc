@@ -312,33 +312,6 @@ const SQLITE_CONNECTIONS: Record<string, ConnectionEntry[]> = {
       note: "No busy_timeout: a contended write throws at once. Fail-open by design (a dropped sample, a warning), so it cannot block the loop.",
     },
   ],
-  "memory/embedding-binding.ts": [
-    {
-      file: "<memory store>.sqlite",
-      busyTimeoutMs: 2_000,
-      writable: false,
-      contention: "none",
-      note: "readOnly. Reads the one meta row to learn which embedding model an index is bound to, before the manager opens the file (the bound kinds, routable model lists phase 7); it writes nothing and takes no lock a writer waits on.",
-    },
-  ],
-  "memory/manager-sync-ops.ts": [
-    {
-      file: "<memory store>.sqlite",
-      busyTimeoutMs: 5_000,
-      writable: true,
-      contention: "cross-process-observed",
-      note: "Traced: `1p memory search` opens this read-write from the CLI and executes sixteen write statements including a whole-index rebuild through a tmp file -- a genuinely long lock hold, and agents run `1p memory` from sandboxes. This is the ninth store of the class; the 0.3.193 record listed `qmd` in its place, which is opened readOnly and never writes. Its writes all sit inside `async` methods, so converting them is local -- named for a lane of its own.",
-    },
-  ],
-  "memory/qmd-manager.ts": [
-    {
-      file: "<qmd index>",
-      busyTimeoutMs: 1_000,
-      writable: false,
-      contention: "none",
-      note: "readOnly. Counted as a member of the class by the 0.3.193 record; it is not one.",
-    },
-  ],
   "vault/store.ts": [
     {
       file: "vault.db",
@@ -660,11 +633,6 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
 
   // ---- history.db (1) ----
   "infra/resource-store.ts": { store: "history.db", route: "sync" },
-
-  // ---- memory-store.db (3) ----
-  "memory/manager-embedding-ops.ts": { store: "memory-store.db", route: "sync" },
-  "memory/manager-sync-ops.ts": { store: "memory-store.db", route: "sync" },
-  "memory/memory-schema.ts": { store: "memory-store.db", route: "sync" },
 
   // ---- orchestration.db (53) ----
   "conversions/easy-instance/steps.ts": {

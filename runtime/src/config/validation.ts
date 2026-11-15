@@ -23,7 +23,9 @@ import { legacyIssuesForValidation } from "./legacy.js";
 import type { PlayerOneConfig, ConfigValidationIssue } from "./types.js";
 import { PlayerOneSchema } from "./zod-schema.js";
 
-const LEGACY_REMOVED_PLUGIN_IDS = new Set(["google-antigravity-auth", "google-gemini-cli-auth"]);
+// A plugin this build no longer ships: a config that still names it warns, never refuses. memory-core went with the
+// per-agent memory index (2026-11-15); an older `plugins uninstall` could leave `plugins.slots.memory: "memory-core"`.
+const LEGACY_REMOVED_PLUGIN_IDS = new Set(["google-antigravity-auth", "google-gemini-cli-auth", "memory-core"]);
 
 type UnknownIssueRecord = Record<string, unknown>;
 type AllowedValuesCollection = {

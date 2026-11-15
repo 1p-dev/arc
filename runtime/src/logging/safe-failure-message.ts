@@ -2,7 +2,7 @@ import { redactSensitiveText } from "./redact.js";
 
 /**
  * A provider's failure message made safe to show in a browser, for the Test
- * buttons on the admin model pages (judge/probe.ts, memory/embedding-probe.ts).
+ * buttons on the admin model pages (judge/probe.ts, embeddings/probe.ts).
  * A provider's own error text can echo the key it refused, or carry it in the
  * address it was called at, and the result of a probe goes to the UI.
  *

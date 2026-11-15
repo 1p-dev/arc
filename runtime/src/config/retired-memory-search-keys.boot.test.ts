@@ -121,6 +121,20 @@ describe("booting on a config that still holds the per-agent memory index's sett
   });
 });
 
+describe("the embedding model a retired memorySearch named", () => {
+  it("is read from agents.defaults first, then the top-level block and the legacy agent block an older build moved", () => {
+    const named = { memorySearch: { provider: "openai", model: "m" } };
+    expect(retiredMemorySearchPickOf({ agents: { defaults: named } })).toEqual({ provider: "openai", model: "m" });
+    expect(retiredMemorySearchPickOf(named)).toEqual({ provider: "openai", model: "m" });
+    expect(retiredMemorySearchPickOf({ agent: named })).toEqual({ provider: "openai", model: "m" });
+    expect(
+      retiredMemorySearchPickOf({ ...named, agents: { defaults: { memorySearch: { provider: "voyage" } } } }),
+    ).toEqual({ provider: "voyage", model: "" });
+    expect(retiredMemorySearchPickOf({ memorySearch: { provider: "auto" } })).toBeUndefined();
+    expect(retiredMemorySearchPickOf({ agents: { defaults: { memorySearch: { enabled: true } } } })).toBeUndefined();
+  });
+});
+
 describe("an agent's own file that still holds memorySearch", () => {
   it("is read without it, and the entry handed in is never changed", () => {
     const entry = { id: "main", memorySearch: { provider: "openai" }, skills: ["a"] };

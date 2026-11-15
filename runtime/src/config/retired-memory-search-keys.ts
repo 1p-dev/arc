@@ -69,20 +69,31 @@ export function stripRetiredMemoryBackendKeys(memory: unknown): string[] {
 }
 
 /**
- * The embedding model the retired `agents.defaults.memorySearch` named, read
- * from a config as stored: what the boot seed carries into the embeddings list.
- * Undefined when it named none, or `auto`.
+ * The embedding model the retired `memorySearch` named, read from a config as
+ * stored: what the boot seed carries into the embeddings list. The first block
+ * that names a provider wins: `agents.defaults.memorySearch`, then the
+ * top-level `memorySearch` and the legacy `agent.memorySearch` that an older
+ * build moved there. Undefined when none names one, or names `auto`.
  */
 export function retiredMemorySearchPickOf(root: unknown): { provider: string; model: string } | undefined {
-  const agents = isRecord(root) ? root.agents : undefined;
-  const defaults = isRecord(agents) ? agents.defaults : undefined;
-  const memorySearch = isRecord(defaults) ? defaults.memorySearch : undefined;
-  if (!isRecord(memorySearch)) {
+  if (!isRecord(root)) {
     return undefined;
   }
-  const provider = typeof memorySearch.provider === "string" ? memorySearch.provider.trim() : "";
-  const model = typeof memorySearch.model === "string" ? memorySearch.model.trim() : "";
-  return provider && provider !== "auto" ? { provider, model } : undefined;
+  const agents = isRecord(root.agents) ? root.agents : undefined;
+  const defaults = isRecord(agents?.defaults) ? agents.defaults : undefined;
+  const legacyAgent = isRecord(root.agent) ? root.agent : undefined;
+  for (const memorySearch of [defaults?.memorySearch, root.memorySearch, legacyAgent?.memorySearch]) {
+    if (!isRecord(memorySearch)) {
+      continue;
+    }
+    const provider = typeof memorySearch.provider === "string" ? memorySearch.provider.trim() : "";
+    if (!provider) {
+      continue;
+    }
+    const model = typeof memorySearch.model === "string" ? memorySearch.model.trim() : "";
+    return provider === "auto" ? undefined : { provider, model };
+  }
+  return undefined;
 }
 
 /**
