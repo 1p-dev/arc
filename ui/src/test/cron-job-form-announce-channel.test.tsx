@@ -157,7 +157,7 @@ describe("a template or a job that is not asking for a channel", () => {
     expect(note()).not.toBeInTheDocument();
   });
 
-  it("does not focus the channel when a saved job is edited, even one that announces with no channel", () => {
+  it("does not focus the channel when a saved job is edited, and says where an announce with no channel keeps its results", () => {
     const saved: CronJob = {
       id: "job-1",
       name: "Morning briefing",
@@ -177,7 +177,8 @@ describe("a template or a job that is not asking for a channel", () => {
       </TooltipProvider>,
     );
     expect(channelField()).not.toHaveFocus();
-    expect(note()).not.toBeInTheDocument();
+    // It says where the results go, as it does for any announce with no channel.
+    expect(note()).toBeInTheDocument();
   });
 });
 
