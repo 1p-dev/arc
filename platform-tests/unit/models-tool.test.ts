@@ -29,7 +29,7 @@ const withFakeGateway = async (fn: (client: unknown) => Promise<unknown>) =>
               modelRefused: {
                 candidate: "anthropic/claude-off-5",
                 message:
-                  'Provider "anthropic" is switched off. Re-enable it under Settings → Accounts to use "anthropic/claude-off-5".',
+                  'Provider "anthropic" is switched off. Re-enable it under Admin → Accounts to use "anthropic/claude-off-5".',
               },
             };
           }
@@ -289,7 +289,7 @@ describe("models tool switching", () => {
     expect(result.status).toBe("error");
     expect(result.error).toBe("switch_refused");
     expect(result.message).toBe(
-      'Provider "anthropic" is switched off. Re-enable it under Settings → Accounts to use "anthropic/claude-off-5".',
+      'Provider "anthropic" is switched off. Re-enable it under Admin → Accounts to use "anthropic/claude-off-5".',
     );
     expect(result.switched).toBeNull();
   });
