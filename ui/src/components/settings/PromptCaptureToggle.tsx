@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import { toast } from "sonner";
-import { Loader2, ScanText } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { useDevMode } from "@/contexts/DevModeContext";
 import { useGateway } from "@/gateway/hooks";
 import {
@@ -8,9 +8,12 @@ import {
   usePromptCaptureEnabled,
 } from "@/hooks/usePromptCaptureEnabled";
 import { Switch } from "@/components/ui/switch";
+import { LOADER_DELAY_MS, useDelayedTrue } from "@/hooks/useDelayedTrue";
+import { AdminSettingRow, SWITCH_REACH_CLASS } from "./AdminSettingRow";
 
 /**
- * The prompt-capture debug switch, on Admin > Installation > Runtime.
+ * The prompt-capture debug switch, a row of the Advanced group on Admin >
+ * Installation > Runtime.
  *
  * `diagnostics.promptCapture` (#730) makes the runtime keep the exact input it
  * sent to the model. It is off by default and it is expensive to leave on --
@@ -37,6 +40,8 @@ export function PromptCaptureToggle() {
   const gw = useGateway();
   const { enabled, loading } = usePromptCaptureEnabled();
   const [saving, setSaving] = useState(false);
+  // The spinner beside the switch waits 300 ms, so a quick read or write shows none (ui-design).
+  const busy = useDelayedTrue(loading || saving, LOADER_DELAY_MS);
 
   const apply = useCallback(
     async (next: boolean) => {
@@ -77,34 +82,30 @@ export function PromptCaptureToggle() {
   if (!devMode) return null;
 
   return (
-    <div className="rounded-xl bg-card shadow-surface p-4 space-y-3 sm:p-5">
-      <div className="flex items-start gap-3">
-        <ScanText className="w-4 h-4 shrink-0 mt-0.5 text-brand-icon" />
-        <div className="flex-1 min-w-0">
-          <h3 className="text-sm font-semibold">Prompt capture</h3>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            Writes every model call's full input -- the whole system prompt, every tool schema and
-            the message that triggered it, around 150 to 200 KB a turn -- into Player One's state
-            directory for debugging. Off by default. Leave it off unless you are looking at
-            something: it costs disk on every turn, and the newest 20 captures per agent are kept.
-          </p>
-          <p className="text-xs text-muted-foreground mt-1.5">
-            Takes effect immediately -- no restart. While it is on, the Observe page and the
-            capture panels on an agent's Prompt tab come back.
-          </p>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          {(loading || saving) && (
-            <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />
-          )}
+    <AdminSettingRow
+      title="Prompt capture"
+      data-prompt-capture
+      help={
+        <>
+          Writes every model call's full input (the whole system prompt, every tool schema and the message that
+          triggered it, around 150 to 200 KB a turn) into Player One's state directory for debugging, keeping the
+          newest 20 captures per agent. Off by default: leave it off unless you are looking at something, since it
+          costs disk on every turn. It takes effect at once, with no restart, and while it is on the Observe page and
+          the capture panels on an agent's Prompt tab come back.
+        </>
+      }
+      control={() => (
+        <>
+          {busy ? <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-hidden="true" /> : null}
           <Switch
             aria-label="Prompt capture"
+            className={SWITCH_REACH_CLASS}
             checked={enabled}
             disabled={loading || saving}
             onCheckedChange={(checked) => void apply(checked)}
           />
-        </div>
-      </div>
-    </div>
+        </>
+      )}
+    />
   );
 }

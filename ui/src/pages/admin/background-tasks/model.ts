@@ -33,8 +33,10 @@ export const STATUS_WORDS: Record<MaintenanceTaskStatus, string> = {
 const STATUS_CLASSES: Record<MaintenanceTaskStatus, string> = {
   paused: availabilityToneClasses("intent"),
   "running-long": availabilityToneClasses("automatic"),
-  running: "bg-[hsl(var(--status-running)/0.12)] text-[hsl(var(--status-running))]",
-  waiting: "bg-muted text-muted-foreground",
+  // Opaque tints on the card, so the words never sit on a translucent fill (ui-tokens): the running tone, and a
+  // neutral one for Waiting, which `--muted` would lose against the dark card.
+  running: "bg-[color-mix(in_srgb,hsl(var(--tone-info))_14%,hsl(var(--card)))] text-[hsl(var(--tone-info-fg))]",
+  waiting: "bg-[color-mix(in_srgb,hsl(var(--muted-foreground))_14%,hsl(var(--card)))] text-muted-foreground",
 };
 
 export function statusClasses(status: MaintenanceTaskStatus): string {

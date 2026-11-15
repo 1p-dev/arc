@@ -165,7 +165,7 @@ The Done screen shows the counts restored against the counts in the backup, then
 | `reissueApiKey` | API keys did not come across, or came across revoked ("Issue a new key in place of ...") | New keys on Admin > API keys (`/admin/api-keys`), then update the apps and coding harnesses that use them |
 | `rePairA2a` | Connections to agents on other instances belong to the old address, so they stayed behind | Connect again on Admin > Sharing, under Pairing (`/admin/agent-sharing/pairing`) |
 | `installedTools` | Programs installed on the old instance are listed, not copied | Install again what is still needed; you may help with that |
-| `restartForPlugins` | Restored plugins load after one more restart | **Restart Runtime** on Admin > Runtime (`/admin/gateway`) |
+| `restartForPlugins` | Restored plugins load after one more restart | **Restart runtime** on Admin > Runtime (`/admin/gateway`) |
 | `reindexing` | Search is being rebuilt, with progress in the detail | Nothing; see below |
 | `customDomain` | The custom domain, or a hosted app's public address ("Give the hosted app at ... a public address here"), still points at the old instance | Moving a domain is the provider's job: the operator asks them. A hosted app gets a new address when it is hosted again |
 

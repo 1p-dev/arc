@@ -53,7 +53,7 @@ const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/admin": { title: "Admin", subtitle: "Installation configuration and supervision" },
   "/admin/branding": { title: "Branding", subtitle: "How this installation looks to everyone" },
   "/admin/user": { title: "User", subtitle: "Your contact card and theme" },
-  "/admin/gateway": { title: "Runtime", subtitle: "Connection, restart and session settings" },
+  "/admin/gateway": { title: "Runtime", subtitle: "Connection, versions, restart and caches" },
   "/admin/background-tasks": { title: "Background Tasks", subtitle: "Scheduled maintenance, with Pause, Resume and Run now" },
   "/admin/accounts": { title: "Accounts", subtitle: "Your accounts with AI providers" },
   "/admin/models": { title: "Agent Models", subtitle: "Model chain, effort and routing rules" },

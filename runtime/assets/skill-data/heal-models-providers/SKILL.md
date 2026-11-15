@@ -191,6 +191,6 @@ The operator-facing UI gauge in the composer divides a turn's prompt tokens by t
 
 ## Guardrails
 
-- Flushing is cheap and safe — no restart, no dropped connections. Prefer it over "Restart Runtime" for any model/provider staleness.
+- Flushing is cheap and safe — no restart, no dropped connections. Prefer it over "Restart runtime" for any model/provider staleness.
 - Never hand-edit `1p.json`, `auth-profiles.json` or vault state to repair or remove a provider. Use the auth action or `providers`: `connect` creates the encrypted item, native reference and store row; `disconnect` removes the binding, store row and provider-owned vault item. Then flush.
 - A flush is not a fix for a missing credential or a genuinely-absent model. If the picker is empty for a provider, that provider is not connected — that's an auth task, not a cache task.

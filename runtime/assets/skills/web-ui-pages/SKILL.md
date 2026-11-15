@@ -158,12 +158,12 @@ Everything the operator configures or supervises about their installation lives 
 | `/admin/accounts` | Accounts | Connect an account with each AI provider (OAuth or API key) and manage it. Drag to set the order, which decides which is tried first. |
 | `/admin/models` | Agent Models | The models agents use when no rule matches: the first answers, the rest are fallbacks. Sub-tabs `effort`, `routing`, `simulate` and `web-search` are their own routes. |
 | `/admin/images` | Image Models | Generation: the model that creates new images. Its Vision tab, the models that describe the images, videos and PDFs agents are sent, is its own route, `/admin/images/vision`. |
-| `/admin/gateway` | Runtime | Connection details, live status, the Advanced and Development toggles, Flush Caches, Restart Runtime, and component versions. |
+| `/admin/gateway` | Runtime | Connection and live status, component versions, Flush caches and Restart runtime, and the Advanced and Development switches. |
 | `/admin/background-tasks` | Background Tasks | The runtime's scheduled maintenance tasks: when each last ran, how long it took and whether it failed, with Pause, Resume and Run now on each. Where to look when something in the background seems slow or keeps failing. |
 | `/admin/resources` | Resources | Live machine health: memory, CPU, storage, pressure, browser and top processes. Where to look when something feels slow or full. |
 | `/admin/usage` | Usage | Where the spend is going: totals and breakdowns by model and agent on Overview, and the individual external API calls on its API calls tab. |
 | `/admin/branding` | Branding | The installation name, logo and app icon: what everyone sees. |
-| `/admin/user` | User | A link to the operator's contact card (their name, line, picture, timezone and notes for agents), plus the browser-local theme. |
+| `/admin/user` | User | The operator as their contact card shows them, with Open your contact card (their name, line, picture, timezone and notes for agents live there), plus the browser-local theme. |
 | `/admin/vault` | Vault | Encrypted keys, passwords and secure notes. Stored values are never displayed. |
 | `/admin/skills` | Skills | The catalogue of skills agents can use: browse, search and preview, and install a missing dependency. Creating, importing and editing skills happens through the assistant and on a project's Skills tab. |
 | `/admin/fold` | Fold Community | The open-source Fold this instance runs or connects to: its server, and search indexing across its items: health, contents, usage and controls. `?project=<canonical-id>` focuses one item. |

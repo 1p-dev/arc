@@ -171,11 +171,15 @@ describe("the operator's identity comes from their contact card", () => {
 });
 
 describe("Admin no longer edits the operator's profile", () => {
-  for (const [label, Page] of [["Admin > User", AdminUser], ["Admin > Branding", AdminSite]] as const) {
+  // User shows the card itself with a button to it; Branding keeps the line.
+  for (const [label, Page, linkName] of [
+    ["Admin > User", AdminUser, "Open your contact card"],
+    ["Admin > Branding", AdminSite, "Your name, picture and timezone are on your contact card"],
+  ] as const) {
     it(`${label} has no profile fields and links to the operator's card`, async () => {
       const client = gateway([{ contactId: "contact_card", displayName: "Ada Example" }]);
       render(<Tree client={client}><Page /></Tree>);
-      const link = await screen.findByRole("link", { name: "Your name, picture and timezone are on your contact card" });
+      const link = await screen.findByRole("link", { name: linkName });
       await waitFor(() =>
         expect(link).toHaveAttribute("href", "/manage/contacts?list=list_main&contact=contact_card"),
       );

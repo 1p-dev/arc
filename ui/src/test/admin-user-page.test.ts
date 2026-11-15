@@ -22,9 +22,9 @@ describe("Admin > User", () => {
     expect(app).toContain('<Route path="/admin/user" element={<AdminUser />} />');
   });
 
-  it("links to the operator's contact card, and holds the theme", () => {
-    expect(user).toContain("<UserSection />");
-    expect(user).toContain("<AppearanceSection />");
+  it("shows the operator's contact card, and holds the theme", () => {
+    expect(user).toContain("<UserCardSection />");
+    expect(user).toContain("<UserThemeSection />");
     // Branding keeps only what the whole instance shows, and a line to the card.
     expect(branding).toContain("<BrandingSection />");
     expect(branding).not.toContain("AppearanceSection");
