@@ -10,7 +10,13 @@
  *   - `full-menu`: the full menu on the Communications hub, its heading the current row;
  *   - `overview-quiet`, `overview-error`, `overview-loading`, `overview-offline`: nothing waiting, every read failing,
  *     no read answering, and the runtime not connected;
- * - phone, 390 wide with touch, the whole page: `overview`, every `hub-<section>` and `overview-error`.
+ *   - `overview-search`: "account" typed in the Admin search and the down arrow pressed once, the second result current;
+ *   - `hub-search`: "machine" typed on the Communications hub, results from other sections, the first current;
+ *   - `hub-search-none`: a word nothing matches, on the Security hub;
+ * - phone, 390 wide with touch, the whole page: `overview`, every `hub-<section>`, `overview-error`, `overview-search`
+ *   and `hub-search`.
+ *
+ * `SHOT_ONLY=<regex>` shoots only the shots whose `<layout>-<state>` it matches (`SHOT_ONLY=search`).
  *
  * Each shot also reads into `result.json`: sideways overflow, the smallest press target inside the page body, the
  * tiles and their hints, and which rail icon is marked current. Console errors and uncaught exceptions are listed at
@@ -33,8 +39,8 @@ const THEMES = ["light", "dark"];
 const HUBS = ["installation", "ai-providers", "communications", "security", "memory", "developer"];
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** [layout, state, query] */
-const SHOTS = [
+/** [layout, state, query, typed into the Admin search] */
+const ALL_SHOTS = [
   ["desktop", "overview", "path=/admin"],
   ...HUBS.map((hub) => ["desktop", `hub-${hub}`, `path=/admin/${hub}`]),
   ["desktop", "hub-developer-advanced", "path=/admin/developer&advanced=1"],
@@ -48,7 +54,14 @@ const SHOTS = [
   ["phone", "overview", "path=/admin"],
   ...HUBS.map((hub) => ["phone", `hub-${hub}`, `path=/admin/${hub}`]),
   ["phone", "overview-error", "path=/admin&state=error"],
+  ["desktop", "overview-search", "path=/admin", "account"],
+  ["desktop", "hub-search", "path=/admin/communications", "machine"],
+  ["desktop", "hub-search-none", "path=/admin/security", "zzqxv"],
+  ["phone", "overview-search", "path=/admin", "account"],
+  ["phone", "hub-search", "path=/admin/communications", "machine"],
 ];
+const ONLY = process.env.SHOT_ONLY ? new RegExp(process.env.SHOT_ONLY) : null;
+const SHOTS = ALL_SHOTS.filter(([layout, state]) => !ONLY || ONLY.test(`${layout}-${state}`));
 const VIEWPORT = { desktop: [1280, 900], phone: [390, 844] };
 /** States whose point is the menu, shot at the viewport rather than the whole page. */
 const VIEWPORT_ONLY = new Set(["rail-hover", "rail-keyboard", "full-menu"]);
@@ -92,6 +105,11 @@ function read() {
     menu: [...document.querySelectorAll('[role="menuitem"]')].map((item) => `${(item.textContent ?? "").trim()}${item.getAttribute("aria-current") ? " (current)" : ""}`),
     focus: document.activeElement?.getAttribute("aria-label") || (document.activeElement?.textContent ?? "").trim().slice(0, 30),
     menuCurrent: [...document.querySelectorAll('[data-nav-variant="admin"] [aria-current="page"]')].map((el) => (el.textContent ?? "").trim() || el.getAttribute("aria-label")),
+    search: {
+      results: [...document.querySelectorAll("[data-admin-search-result]")].map((el) => el.getAttribute("data-admin-search-result")),
+      current: document.querySelector('[data-admin-search-result][aria-selected="true"]')?.getAttribute("data-admin-search-result") ?? null,
+      none: document.querySelector("[data-admin-search-none]")?.textContent ?? null,
+    },
   };
 }
 
@@ -102,7 +120,7 @@ async function shoot(base, out) {
   const results = {};
   try {
     for (const theme of THEMES) {
-      for (const [layout, state, query] of SHOTS) {
+      for (const [layout, state, query, typed] of SHOTS) {
         const name = `${layout}-${theme}-${state}`;
         const [width, height] = VIEWPORT[layout];
         const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 2, hasTouch: layout === "phone" });
@@ -118,6 +136,11 @@ async function shoot(base, out) {
         await sleep(900);
         await page.mouse.move(width - 1, height - 1);
         const menu = page.locator('[data-nav-variant="admin"]');
+        if (typed) {
+          await page.locator("[data-admin-search] input").fill(typed);
+          if (state === "overview-search") await page.keyboard.press("ArrowDown");
+          await sleep(300);
+        }
         if (state === "rail-hover") {
           await menu.getByRole("link", { name: "Security" }).hover();
           await sleep(600);

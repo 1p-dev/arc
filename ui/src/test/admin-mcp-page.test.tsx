@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ADMIN_NAV } from "@/components/nav/nav-tree";
+import { ADMIN_NAV, filterNavTree } from "@/components/nav/nav-tree";
 import { searchAdminPages } from "@/lib/admin-search";
 import {
   DEFAULT_HARNESS,
@@ -196,8 +196,9 @@ describe("where the MCP page sits", () => {
     expect(readFileSync("src/App.tsx", "utf8")).toContain('<Route path="/admin/mcp" element={<Mcp />} />');
     expect(readFileSync("src/components/Layout.tsx", "utf8")).toContain('"/admin/mcp": { title: "MCP"');
     const gates = { projects: true, concreteProject: true, advanced: false, development: false, promptCapture: false };
-    expect(searchAdminPages("mcp", gates)[0]?.to).toBe(MCP_PAGE_PATH);
-    expect(searchAdminPages("harness", gates).map((row) => row.to)).toContain(MCP_PAGE_PATH);
+    const tree = filterNavTree(ADMIN_NAV, gates);
+    expect(searchAdminPages("mcp", tree)[0]?.to).toBe(MCP_PAGE_PATH);
+    expect(searchAdminPages("harness", tree).map((row) => row.to)).toContain(MCP_PAGE_PATH);
   });
 });
 

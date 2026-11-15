@@ -97,6 +97,12 @@ export interface NavNode {
   common?: true;
   /** The tile's line: shorter than `description`, which a tile has no room for. */
   tileLine?: string;
+  /**
+   * Words people type for this page that its name and description lack
+   * ("machine" for Runtime, "account" for User). The Admin search matches them
+   * as it matches the name; nothing shows them.
+   */
+  keywords?: readonly string[];
   /** Named live count rendered as a pill; resolved by the sidebar, not here. */
   badge?: "activeFlowRuns";
   /** Desktop-only rows. The mobile drawer drops these (the bottom bar has them). */
@@ -159,15 +165,16 @@ export const ADMIN_NAV: NavNode[] = [
     to: "/admin/installation",
     label: "Installation",
     summary: "This installation itself: its health, runtime, look, spend and backups.",
+    keywords: ["machine", "host", "server", "system"],
     icon: Server,
     children: [
-      { key: "admin-resources", to: "/admin/resources", label: "Resources", description: "Live machine health: memory, CPU, disk, pressure, browser processes and top processes", icon: Cpu, common: true, tileLine: "Live machine health: memory, CPU and disk" },
-      { key: "admin-maintenance", to: "/admin/gateway", label: "Runtime", icon: Wrench, description: "The connection and its live status, each part's version, Flush caches and Restart runtime, and the Advanced and Development switches", common: true, tileLine: "Status, versions, Flush caches and Restart runtime" },
+      { key: "admin-resources", to: "/admin/resources", label: "Resources", description: "Live machine health: memory, CPU, disk, pressure, browser processes and top processes", keywords: ["machine", "host", "performance"], icon: Cpu, common: true, tileLine: "Live machine health: memory, CPU and disk" },
+      { key: "admin-maintenance", to: "/admin/gateway", label: "Runtime", icon: Wrench, description: "The connection and its live status, each part's version, Flush caches and Restart runtime, and the Advanced and Development switches", keywords: ["machine", "host", "server", "gateway", "update"], common: true, tileLine: "Status, versions, Flush caches and Restart runtime" },
       { key: "admin-background-tasks", to: "/admin/background-tasks", label: "Tasks", icon: Timer, description: "The maintenance the runtime does on its own schedule: when each task last ran and how it went, with Pause, Resume and Run now" },
       { key: "admin-site", to: "/admin/branding", label: "Branding", icon: Globe, description: "How this installation looks to everyone: its name, logo and app icon" },
-      { key: "admin-user", to: "/admin/user", label: "User", icon: UserRound, description: "Your name and picture as your contact card has them, with the way to the card, and the light or dark theme for this browser" },
-      { key: "admin-usage", to: "/admin/usage", label: "Usage", description: "Token and cost usage across providers, agents and sessions: where the spend is going", icon: BarChart3, common: true, tileLine: "Where the token and cost spend is going" },
-      { key: "admin-backups", to: "/admin/backups", label: "Backups", description: "Back up everything, restore a backup, move to another Player One, or export chosen items", icon: Archive },
+      { key: "admin-user", to: "/admin/user", label: "User", icon: UserRound, description: "Your name and picture as your contact card has them, with the way to the card, and the light or dark theme for this browser", keywords: ["account", "profile", "avatar"] },
+      { key: "admin-usage", to: "/admin/usage", label: "Usage", description: "Token and cost usage across providers, agents and sessions: where the spend is going", keywords: ["billing", "money"], icon: BarChart3, common: true, tileLine: "Where the token and cost spend is going" },
+      { key: "admin-backups", to: "/admin/backups", label: "Backups", description: "Back up everything, restore a backup, move to another Player One, or export chosen items", keywords: ["migrate", "transfer"], icon: Archive },
     ],
   },
   {
@@ -177,13 +184,13 @@ export const ADMIN_NAV: NavNode[] = [
     summary: "The AI accounts this installation uses, and which model does each job.",
     icon: Layers,
     children: [
-      { key: "admin-providers", to: "/admin/accounts", label: "Accounts", description: "Connected AI services, what each account is used for and what can add to a bill", icon: Plug, common: true, tileLine: "Connected AI services and what can add to a bill" },
+      { key: "admin-providers", to: "/admin/accounts", label: "Accounts", description: "Connected AI services, what each account is used for and what can add to a bill", keywords: ["API key", "sign in", "subscription"], icon: Plug, common: true, tileLine: "Connected AI services and what can add to a bill" },
       { key: "admin-agent-models", to: "/admin/models", label: "Agent Models", description: "Model routing for agents: default chain, effort defaults, rules and simulate", icon: Bot, common: true, tileLine: "The default chain, effort and routing rules" },
       { key: "admin-decision-models", to: "/admin/decision-models", label: "Decision Models", description: "The model the decide tool asks typed questions with, answered with probabilities, when a call names none", icon: Scale },
       { key: "admin-image-models", to: "/admin/images", label: "Image Models", description: "Generation, the model that creates new images, and Vision, the model that describes images agents are sent", icon: ImageIcon },
-      { key: "admin-memory-models", to: "/admin/embedding-models", label: "Embedding Models", description: "The model that turns text into embeddings, so text can be compared by meaning", icon: Binary },
+      { key: "admin-memory-models", to: "/admin/embedding-models", label: "Embedding Models", description: "The model that turns text into embeddings, so text can be compared by meaning", keywords: ["memory", "semantic search", "vectors"], icon: Binary },
       { key: "admin-voice", to: "/admin/voice", label: "Voice Models", description: "Speech, Transcription and Live calls, each in the order it is tried; voice health and each agent's voice", icon: Mic, common: true, tileLine: "Speech, transcription and live calls" },
-      { key: "admin-endpoints", to: "/admin/endpoints", label: "LLM Endpoints", description: "The addresses other apps use to call your models directly, in OpenAI or Anthropic format", icon: PlugZap },
+      { key: "admin-endpoints", to: "/admin/endpoints", label: "LLM Endpoints", description: "The addresses other apps use to call your models directly, in OpenAI or Anthropic format", keywords: ["API", "base URL"], icon: PlugZap },
     ],
   },
   {
@@ -194,11 +201,11 @@ export const ADMIN_NAV: NavNode[] = [
     icon: PlugZap,
     children: [
       { key: "admin-agent-connections", to: "/admin/agent-sharing", label: CONNECTIONS_PAGE_LABEL, description: "Everything you share: files shared from a chat, public links to a sandboxed agent, chat invites, join requests to answer, and agents paired with other installations", icon: Share, common: true, tileLine: "What you share, and the requests to answer" },
-      { key: "admin-mcp", to: "/admin/mcp", label: "MCP", description: "Connect coding harnesses such as Claude Code to this instance, and let its agents sign in to outside services and their MCP servers", icon: TerminalSquare },
-      { key: "admin-channels", to: "/admin/channels", label: "Messaging", description: "Messaging and email connections: connect, disconnect, test and inspect status", icon: MessageCircle, common: true, tileLine: "Messaging and email connections" },
-      { key: "admin-phone-lines", to: "/admin/phone-lines", label: "Phone lines", description: "Telephone lines your agents answer and call from, and the calls they have taken", icon: Phone, common: true, tileLine: "Lines your agents answer and call from" },
+      { key: "admin-mcp", to: "/admin/mcp", label: "MCP", description: "Connect coding harnesses such as Claude Code to this instance, and let its agents sign in to outside services and their MCP servers", keywords: ["accounts", "connectors"], icon: TerminalSquare },
+      { key: "admin-channels", to: "/admin/channels", label: "Messaging", description: "Messaging and email connections: connect, disconnect, test and inspect status", keywords: ["accounts", "chat apps", "WhatsApp", "Slack"], icon: MessageCircle, common: true, tileLine: "Messaging and email connections" },
+      { key: "admin-phone-lines", to: "/admin/phone-lines", label: "Phone lines", description: "Telephone lines your agents answer and call from, and the calls they have taken", keywords: ["voice", "phone numbers"], icon: Phone, common: true, tileLine: "Lines your agents answer and call from" },
       { key: "admin-webhooks", to: "/admin/webhooks", label: "Webhooks", description: "Inbound webhook endpoints that trigger flows and agents", icon: Webhook },
-      { key: "admin-alerts", to: "/admin/alerts", label: "Alerts", description: "Operator alert rules: how and where the platform reaches you", icon: Bell },
+      { key: "admin-alerts", to: "/admin/alerts", label: "Alerts", description: "Operator alert rules: how and where the platform reaches you", keywords: ["notifications"], icon: Bell },
     ],
   },
   {
@@ -208,9 +215,9 @@ export const ADMIN_NAV: NavNode[] = [
     summary: "Secrets, the keys outside apps use, and the devices allowed in.",
     icon: ShieldCheck,
     children: [
-      { key: "admin-vault", to: "/admin/vault", label: "Vault", description: "Encrypted API keys, private keys, passwords, bundles and secure notes", icon: FileKey2, common: true, tileLine: "Encrypted keys, passwords and secure notes" },
-      { key: "admin-api-keys", to: "/admin/api-keys", label: "API keys", description: "The keys external apps use to reach this installation: for its LLM endpoints, and for coding harnesses over MCP", icon: KeyRound },
-      { key: "admin-devices", to: "/admin/devices", label: "Devices", description: "Paired devices: pair a new one or revoke access", icon: MonitorSmartphone, common: true, tileLine: "Pair a new device or revoke access" },
+      { key: "admin-vault", to: "/admin/vault", label: "Vault", description: "Encrypted API keys, private keys, passwords, bundles and secure notes", keywords: ["secrets", "credentials"], icon: FileKey2, common: true, tileLine: "Encrypted keys, passwords and secure notes" },
+      { key: "admin-api-keys", to: "/admin/api-keys", label: "API keys", description: "The keys external apps use to reach this installation: for its LLM endpoints, and for coding harnesses over MCP", keywords: ["tokens", "access"], icon: KeyRound },
+      { key: "admin-devices", to: "/admin/devices", label: "Devices", description: "Paired devices: pair a new one or revoke access", keywords: ["phones", "computers", "browsers"], icon: MonitorSmartphone, common: true, tileLine: "Pair a new device or revoke access" },
     ],
   },
   {

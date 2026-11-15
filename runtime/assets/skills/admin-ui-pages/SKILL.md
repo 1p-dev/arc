@@ -21,7 +21,7 @@ Every page below is its own route, and so is every sub-tab, so a link opens exac
 
 | Route | Page | What the operator does here |
 |-------|------|------------------------------|
-| `/admin` | Overview | The Admin landing page: the installation's name, whether the runtime is connected and its version, then every section as a panel with its most-used pages and the rest, each panel's title linking to its section's hub. |
+| `/admin` | Overview | The Admin landing page: **Search Admin…** at the top (also on every hub), which finds any Admin page by name, section, everyday words or what it does; then the installation's name, whether the runtime is connected and its version, then every section as a panel with its most-used pages and the rest, each panel's title linking to its section's hub. |
 | `/admin/installation` | Installation (hub) | The section's own page: Resources, Runtime and Usage as big tiles (Resources says whether the machine is healthy), then the other Installation pages under More in Installation. |
 | `/admin/resources` | Resources | Live machine health: memory against the limit, CPU, a storage breakdown per disk, pressure state and history, managed browser processes and the heaviest processes. Read-only. |
 | `/admin/resources#memory` | Resources: Memory | The memory reading and its history graph. |

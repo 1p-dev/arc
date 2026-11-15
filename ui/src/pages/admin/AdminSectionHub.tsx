@@ -10,6 +10,7 @@ import { ADMIN_NAV, type NavNode } from "@/components/nav/nav-tree";
 import { useAdminNavTree } from "@/components/nav/use-admin-nav-tree";
 import { defineAssist, type SiteAssistDefinition } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
+import { AdminMenuSearch } from "./hub/AdminMenuSearch";
 import { HUB_LABEL } from "./hub/hub-classes";
 import { HubPageList } from "./hub/HubPageList";
 import { HubTile } from "./hub/HubTile";
@@ -31,6 +32,8 @@ function hubAssist(section: NavNode, common: readonly NavNode[], rest: readonly 
     summary:
       `Admin > ${section.label}: the ${section.label} section's own page, which its icon on the Admin rail and its ` +
       `heading in the Admin menu open. ${section.summary ?? ""} ` +
+      `At the top a search field ("Search Admin…", Ctrl K) finds any Admin page in any section by its name, section ` +
+      `or what it is for, the results replacing the page while a query is typed. ` +
       (tiles
         ? `Its most-used pages are big tiles at the top (${tiles}), some with a live state such as requests waiting` +
           (others ? `; under them, headed "More in ${section.label}", the rest of its pages (${others}), each with a line on what it is for.` : ".")
@@ -49,7 +52,8 @@ function hubAssist(section: NavNode, common: readonly NavNode[], rest: readonly 
  * A section's hub page (operator, 2026-11-15, option A): /admin/communications
  * and its siblings, one for each group of the Admin tree, opened by the
  * section's rail icon and its heading in the full menu. The section's icon,
- * name and summary; its most-used pages as big tiles, a live hint on those
+ * name and summary; the Admin search over every section
+ * (`hub/AdminMenuSearch.tsx`); its most-used pages as big tiles, a live hint on those
  * that have one (`hub/tile-hints.tsx`); then the section's other pages with
  * their lines under "More in <section>", as the Overview lists them. All of it is read from the Admin tree, so the hub, the menu and the
  * Overview cannot drift apart.
@@ -96,39 +100,41 @@ export default function AdminSectionHub({ route }: { route: string }) {
         data-admin-hub={section.key}
         data-assist-surface={`Admin › ${section.label}`}
       >
-        {common.length + rest.length === 0 ? (
-          <EmptyState
-            icon={section.icon}
-            size="lg"
-            title={`No ${section.label} pages here yet`}
-            description={`The ${section.label} pages appear in this browser once Advanced is switched on, on the Runtime page.`}
-            action={(
-              <Button asChild size={EMPTY_STATE_BUTTON_SIZE} variant="outline">
-                <Link to={RUNTIME_PAGE}>Open Runtime</Link>
-              </Button>
-            )}
-          />
-        ) : null}
-        {common.length > 0 ? (
-          <section aria-labelledby={tilesId} className="flex flex-col gap-3">
-            <h2 id={tilesId} className={HUB_LABEL}>Most used</h2>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-[repeat(auto-fit,minmax(min(15rem,100%),1fr))] sm:gap-4">
-              {common.map((page) => <HubTile key={page.key} page={page} size="hub" />)}
-            </div>
-          </section>
-        ) : null}
-        {/* Only the pages that are not tiles, as the Overview lists them (Frank,
-            2026-11-15: not "all pages"); a section whose pages are all tiles
-            has no list, and one with no tiles (Developer) lists every page. */}
-        {rest.length > 0 ? (
-          <section aria-labelledby={pagesId} className="flex flex-col gap-3">
-            <div className="flex items-baseline gap-2">
-              <h2 id={pagesId} className={HUB_LABEL}>{common.length > 0 ? `More in ${section.label}` : "Pages"}</h2>
-              <span className="text-xs tabular-nums text-muted-foreground">{rest.length}</span>
-            </div>
-            <HubPageList pages={rest} labelledBy={pagesId} />
-          </section>
-        ) : null}
+        <AdminMenuSearch>
+          {common.length + rest.length === 0 ? (
+            <EmptyState
+              icon={section.icon}
+              size="lg"
+              title={`No ${section.label} pages here yet`}
+              description={`The ${section.label} pages appear in this browser once Advanced is switched on, on the Runtime page.`}
+              action={(
+                <Button asChild size={EMPTY_STATE_BUTTON_SIZE} variant="outline">
+                  <Link to={RUNTIME_PAGE}>Open Runtime</Link>
+                </Button>
+              )}
+            />
+          ) : null}
+          {common.length > 0 ? (
+            <section aria-labelledby={tilesId} className="flex flex-col gap-3">
+              <h2 id={tilesId} className={HUB_LABEL}>Most used</h2>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-[repeat(auto-fit,minmax(min(15rem,100%),1fr))] sm:gap-4">
+                {common.map((page) => <HubTile key={page.key} page={page} size="hub" />)}
+              </div>
+            </section>
+          ) : null}
+          {/* Only the pages that are not tiles, as the Overview lists them (Frank,
+              2026-11-15: not "all pages"); a section whose pages are all tiles
+              has no list, and one with no tiles (Developer) lists every page. */}
+          {rest.length > 0 ? (
+            <section aria-labelledby={pagesId} className="flex flex-col gap-3">
+              <div className="flex items-baseline gap-2">
+                <h2 id={pagesId} className={HUB_LABEL}>{common.length > 0 ? `More in ${section.label}` : "Pages"}</h2>
+                <span className="text-xs tabular-nums text-muted-foreground">{rest.length}</span>
+              </div>
+              <HubPageList pages={rest} labelledBy={pagesId} />
+            </section>
+          ) : null}
+        </AdminMenuSearch>
       </div>
     </PageShell>
   );

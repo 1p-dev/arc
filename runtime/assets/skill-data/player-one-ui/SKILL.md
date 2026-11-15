@@ -47,6 +47,8 @@ Admin owns everything you configure or supervise about the installation. It is a
 
 Each section below has its own hub page at the route beside its name: the section's line, its most-used pages as big tiles (some with a live state in words, such as **2 requests to answer** on Sharing, **1 account signed out** on Accounts, **1 pairing request** on Devices, or **Healthy** on Resources), then the section's other pages under **More in <section>**, each with a line on what it is for (a tile's page is not listed again).
 
+The Overview and every hub have **Search Admin…** at the top: it finds any Admin page in any section by its name, section, the words people use for it ("machine", "account") or its line, forgiving partial words, plurals, word order and small typos, and shows the results in place of the page as you type, each with its section and line. The arrow keys and Enter or a click open one, Escape clears it, Ctrl K (Cmd K) puts the caret in it. Pages hidden behind Advanced or Development are not found until the switch is on; tabs inside a page are not results.
+
 **Installation** (`/admin/installation`)
 
 | Entry | Route | What the user does here |

@@ -61,30 +61,39 @@ function stem(word: string): string {
 }
 
 /**
- * Levenshtein edit distance between two strings, bounded by `max`.
- * Returns the distance or `max + 1` if it exceeds the threshold (early exit).
+ * Edit distance between two strings, bounded by `max`, counting a swap of two
+ * neighbouring letters as one edit ("vioce" is one typo from "voice"), as
+ * people mistype (optimal string alignment). Returns the distance or `max + 1`
+ * once it cannot come in under the threshold (early exit).
  */
 function editDistance(a: string, b: string, max: number): number {
   const la = a.length;
   const lb = b.length;
   if (Math.abs(la - lb) > max) return max + 1;
 
-  // Single-row DP
-  const row = Array.from({ length: lb + 1 }, (_, i) => i);
+  // Three rows: a swap reaches back two letters.
+  let before: number[] = [];
+  let prev = Array.from({ length: lb + 1 }, (_, j) => j);
+  let prevMin = 0;
   for (let i = 1; i <= la; i++) {
-    let prev = i;
-    let rowMin = prev;
+    const row = [i];
+    let rowMin = i;
     for (let j = 1; j <= lb; j++) {
       const cost = a[i - 1] === b[j - 1] ? 0 : 1;
-      const val = Math.min(row[j] + 1, prev + 1, row[j - 1] + cost);
-      row[j - 1] = prev;
-      prev = val;
+      let val = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        val = Math.min(val, before[j - 2] + 1);
+      }
+      row.push(val);
       if (val < rowMin) rowMin = val;
     }
-    row[lb] = prev;
-    if (rowMin > max) return max + 1;
+    // A later cell grows from this row, or from the one before it by a swap (+1).
+    if (rowMin > max && prevMin >= max) return max + 1;
+    before = prev;
+    prev = row;
+    prevMin = rowMin;
   }
-  return row[lb];
+  return prev[lb];
 }
 
 /**
@@ -94,7 +103,7 @@ function editDistance(a: string, b: string, max: number): number {
  *   2. Prefix match on any word in text
  *   3. Fuzzy match (edit distance ≤ threshold) against each word in text
  */
-function tokenMatchesText(token: string, stemmedToken: string, textWords: string[], textLower: string): boolean {
+function tokenMatchesText(token: string, stemmedToken: string, textWords: string[], textLower: string, typos: boolean): boolean {
   // 1. Substring includes -- fast path
   if (textLower.includes(token) || textLower.includes(stemmedToken)) return true;
 
@@ -107,7 +116,7 @@ function tokenMatchesText(token: string, stemmedToken: string, textWords: string
 
   // 3. Fuzzy match per word (typo tolerance)
   // Threshold: 1 edit for tokens 3-5 chars, 2 for 6+ chars
-  if (token.length >= 3) {
+  if (typos && token.length >= 3) {
     const maxDist = token.length >= 6 ? 2 : 1;
     for (const w of textWords) {
       // Compare both raw and stemmed forms
@@ -140,6 +149,15 @@ function textToWords(text: string): string[] {
 // Public API
 // ---------------------------------------------------------------------------
 
+export interface FuzzyMatchOptions {
+  /**
+   * Forgive small typos (edit distance against each word). On by default; a
+   * caller that ranks words as typed above typo matches asks twice, first with
+   * this off.
+   */
+  typos?: boolean;
+}
+
 /**
  * Test whether `query` fuzzy-matches against one or more `fields`.
  * All query tokens must match at least one field (AND across tokens, OR across fields).
@@ -149,7 +167,8 @@ function textToWords(text: string): string[] {
  *   fuzzyMatch("rsearch", ["researcher agent"])                // true (typo-tolerant)
  *   fuzzyMatch("deploy prod", ["staging deployment"])          // false ("prod" unmatched)
  */
-export function fuzzyMatch(query: string, fields: string[]): boolean {
+export function fuzzyMatch(query: string, fields: readonly string[], options: FuzzyMatchOptions = {}): boolean {
+  const typos = options.typos ?? true;
   if (!query) return true;
 
   const tokens = tokenise(query);
@@ -168,7 +187,7 @@ export function fuzzyMatch(query: string, fields: string[]): boolean {
   for (let i = 0; i < tokens.length; i++) {
     let matched = false;
     for (const { lower, words } of fieldData) {
-      if (tokenMatchesText(tokens[i], stemmed[i], words, lower)) {
+      if (tokenMatchesText(tokens[i], stemmed[i], words, lower, typos)) {
         matched = true;
         break;
       }
