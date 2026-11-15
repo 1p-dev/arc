@@ -12,6 +12,7 @@
 import { sessionIndexGet } from "../../chat-catalog/session-index.js";
 import { emitSessionIndexUpdated } from "../../infra/domain-events/publishers.js";
 import { refreshAuthoritativeSessionTitleCache } from "../../sessions/session-title-authority.js";
+import { freeTrashedChatLabels, restoreTrashedChatLabels } from "../../trash/chat-trash-label.js";
 import {
   CHAT_TRASH_TYPE,
   trashChatCount,
@@ -26,7 +27,6 @@ import {
   type TrashChatTreeItem,
   type TrashedChatListOptions,
 } from "../../trash/chat-trash.js";
-import { freeTrashedChatLabels, restoreTrashedChatLabels } from "../../trash/chat-trash-label.js";
 import { markUiCardsSessionStale } from "../../ui-cards/index.js";
 import { loadSessionGroup } from "../session-utils.js";
 import { readSessionKeyParam } from "./session-key-param.js";

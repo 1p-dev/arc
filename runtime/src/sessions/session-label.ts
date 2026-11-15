@@ -11,7 +11,9 @@ export function labelWithSuffix(label: string, suffix: string): string {
  * Trash. The id is the session's generation, else its key's last part.
  */
 export function movedLabel(label: string, sessionKey: string, sessionId?: string): string {
-  const id = (sessionId?.trim() || sessionKey.split(":").at(-1) || sessionKey).replace(/[^0-9A-Za-z-]/g, "").slice(0, 8);
+  const id = (sessionId?.trim() || sessionKey.split(":").at(-1) || sessionKey)
+    .replace(/[^0-9A-Za-z-]/g, "")
+    .slice(0, 8);
   return labelWithSuffix(label, `~${id || "ended"}`);
 }
 

@@ -38,11 +38,7 @@ import { isChatGenerationTrashed } from "./store.js";
 
 const log = createSubsystemLogger("trash");
 
-type LabelChange = (params: {
-  storePath: string;
-  sessionKey: string;
-  entry: SessionEntry;
-}) => SessionEntry | undefined;
+type LabelChange = (params: { storePath: string; sessionKey: string; entry: SessionEntry }) => SessionEntry | undefined;
 
 /** The keys grouped by the agent store they live in. */
 function keysByStore(sessionKeys: readonly string[]): Map<string, string[]> {

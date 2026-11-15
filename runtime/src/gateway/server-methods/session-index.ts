@@ -46,12 +46,8 @@ import {
   changeSessionProjects,
 } from "../../sessions/session-project-change.js";
 import { refreshAuthoritativeSessionTitleCache } from "../../sessions/session-title-authority.js";
-import {
-  CHAT_TRASH_TYPE,
-  trashChatFinalizeAlreadyAbsentTree,
-  trashChatSubtreeKeys,
-} from "../../trash/chat-trash.js";
 import { restoreTrashedChatLabels } from "../../trash/chat-trash-label.js";
+import { CHAT_TRASH_TYPE, trashChatFinalizeAlreadyAbsentTree, trashChatSubtreeKeys } from "../../trash/chat-trash.js";
 import { getTrashItem } from "../../trash/store.js";
 import { startSessionIndexRebuild } from "../session-index-rebuild.js";
 import { loadSessionGroup, readChatDescriptions } from "../session-utils.js";

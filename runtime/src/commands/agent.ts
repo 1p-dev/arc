@@ -195,11 +195,7 @@ import { applyModelOverrideToSessionEntry } from "../sessions/model-overrides.js
 import { reconcileSessionModelPin } from "../sessions/reconcile-model-pin.js";
 import { resolveSendPolicy } from "../sessions/send-policy.js";
 import { emitSessionLifecycleEvent } from "../sessions/session-lifecycle-events.js";
-import {
-  buildSystemEntryMessage,
-  type InboundSystemEntry,
-  type InputSystemEntry,
-} from "../sessions/system-entry.js";
+import { buildSystemEntryMessage, type InboundSystemEntry, type InputSystemEntry } from "../sessions/system-entry.js";
 import { buildTeamChatModelText } from "../sessions/team-chat.js";
 import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { sanitizeForLog } from "../terminal/ansi.js";
