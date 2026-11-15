@@ -4,6 +4,7 @@ import type {
   SessionHistoryItem,
 } from "./gateway-client.js";
 import { sha256 } from "./hash.js";
+import { stripProgressNoteLines } from "./progress-notes.js";
 import type { SearchDocument } from "./types.js";
 
 const CHUNK_SIZE_CHARS = 4_000;
@@ -69,7 +70,11 @@ export function buildSessionMessageDocuments(params: {
 
   const role = optionalText(params.item.role) ?? "unknown";
   if (SKIP_MESSAGE_ROLES.has(role.toLowerCase())) return [];
-  const text = extractMessageText(params.item);
+  // An agent's progress notes ("[*] Checking whether...") are its working,
+  // which the chat keeps out of the answer; indexed, they came up as results.
+  // A reply that was only notes is no row. Anyone else's words are kept whole.
+  const extracted = extractMessageText(params.item);
+  const text = role === "assistant" ? stripProgressNoteLines(extracted) : extracted;
   if (!text) return [];
 
   const title = sessionTitle(params.catalog);

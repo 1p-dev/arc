@@ -60,8 +60,9 @@ export function openDatabase(dbPath: string): Database {
  *       only stopped building the unsearchable rows, and its rebuild left the
  *       ones already stored (same lineage, inside the seq range): on mai
  *       23,093 of 23,182 stayed. A tenant that recorded 6 rebuilds once more.
+ *   8 - no progress-note line ("[*] ...") in an agent reply's indexed text
  */
-export const CURRENT_INDEX_VERSION = 7;
+export const CURRENT_INDEX_VERSION = 8;
 
 /** Read the stored index schema version (0 on a fresh DB). */
 export function readIndexVersion(db: Database): number {

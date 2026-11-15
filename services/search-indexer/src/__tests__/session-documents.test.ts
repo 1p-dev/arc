@@ -161,6 +161,40 @@ describe("gateway session document mapping", () => {
     }
   });
 
+  it("leaves an agent's progress notes out of its reply's indexed text, and a reply of only notes out of the index", () => {
+    // Frank saw "[*] Checking whether..." lines as search results of their own.
+    const [reply] = buildSessionMessageDocuments({
+      catalog: catalog(),
+      lineage: "lineage-a",
+      item: {
+        role: "assistant",
+        content: "[*] Checking whether the studio is free\nThe studio is free on Tuesday.\n\n[*] Looking at Wednesday\n\nWednesday is full.",
+        __playerOne: { id: "r", seq: 9, ts: 9 },
+      },
+    });
+    expect(reply?.body).toBe("The studio is free on Tuesday.\n\nWednesday is full.");
+    expect(
+      buildSessionMessageDocuments({
+        catalog: catalog(),
+        lineage: "lineage-a",
+        item: { role: "assistant", content: "[*] Reading the file", __playerOne: { id: "n", seq: 10, ts: 10 } },
+      }),
+    ).toEqual([]);
+    // The marker inside a sentence, a fenced block, and anyone else's words are kept as written.
+    const [code] = buildSessionMessageDocuments({
+      catalog: catalog(),
+      lineage: "lineage-a",
+      item: { role: "assistant", content: "The marker is [*] in a sentence.\n```\n[*] in code\n```", __playerOne: { id: "c", seq: 11, ts: 11 } },
+    });
+    expect(code?.body).toBe("The marker is [*] in a sentence.\n```\n[*] in code\n```");
+    const [operator] = buildSessionMessageDocuments({
+      catalog: catalog(),
+      lineage: "lineage-a",
+      item: { role: "user", content: "[*] my own list item", __playerOne: { id: "u", seq: 12, ts: 12 } },
+    });
+    expect(operator?.body).toBe("[*] my own list item");
+  });
+
   it("strips injected untrusted-metadata blocks but preserves the message", () => {
     const raw = [
       "Conversation info (untrusted metadata):",
