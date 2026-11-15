@@ -52,6 +52,7 @@ import { stampEntryLineage } from "../sessions/session-lineage-stamp.js";
 import type { SessionLineage } from "../sessions/session-lineage.js";
 import { diffSessionSettings, type SessionSettingsDelta } from "../sessions/settings-change.js";
 import { spawnChatDescription } from "../sessions/spawn-chat-identity.js";
+import { trashedLabelHolderNote } from "../trash/chat-trash-label.js";
 import { ErrorCodes, type ErrorShape, errorShape, type SessionsPatchParams } from "./protocol/index.js";
 import { sessionExistsRefusal } from "./session-create-only.js";
 
@@ -421,7 +422,13 @@ export async function applySessionsPatchToStore(params: {
       // map scan stays for callers that hand over a map and no path.
       if (params.storePath) {
         if (isSessionLabelTaken(params.storePath, parsed.label, storeKey)) {
-          return invalid(`label already in use: ${parsed.label}`);
+          const inTrash = trashedLabelHolderNote({
+            storePath: params.storePath,
+            agentId: sessionAgentId,
+            label: parsed.label,
+            exceptKey: storeKey,
+          });
+          return invalid(`label already in use: ${parsed.label}${inTrash ? `. ${inTrash}` : ""}`);
         }
       } else {
         for (const [key, entry] of Object.entries(store)) {

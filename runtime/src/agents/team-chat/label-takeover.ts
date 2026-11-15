@@ -37,7 +37,7 @@ import { resolveGatewaySessionStoreTarget } from "../../gateway/session-utils.js
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
-import { SESSION_LABEL_MAX_LENGTH } from "../../sessions/session-label.js";
+import { labelWithSuffix, movedLabel } from "../../sessions/session-label.js";
 import { leadKeyOf } from "../../sessions/session-lineage.js";
 import { isSessionAncestor, listEverySessionBelow, MAX_SUBTREE_DEPTH } from "../../sessions/session-subtree.js";
 import { isEmbeddedPiRunActive } from "../pi-embedded-runner/runs.js";
@@ -120,17 +120,6 @@ export function holderHasEnded(entry: SessionEntry, runActive: boolean): boolean
   return entry.abortedLastRun === true || STOPPED_STATUSES.has(entry.status) || typeof entry.haltedAt === "number";
 }
 
-/** `<label><suffix>`, cut from the label's end when it would pass the label limit. */
-function withSuffix(label: string, suffix: string): string {
-  return `${label.slice(0, SESSION_LABEL_MAX_LENGTH - suffix.length)}${suffix}`;
-}
-
-/** `<label>~<short id>`, the label an ended holder keeps. */
-export function movedLabel(label: string, holderKey: string, sessionId?: string): string {
-  const id = (sessionId?.trim() || holderKey.split(":").at(-1) || holderKey).replace(/[^0-9A-Za-z-]/g, "").slice(0, 8);
-  return withSuffix(label, `~${id || "ended"}`);
-}
-
 const stillRunning = (label: string) =>
   `label already in use: ${label}. The session holding it is below you and still running: stop it first (oc_subagents action=kill), or choose another label.`;
 
@@ -195,7 +184,7 @@ export async function planLabelTakeover(params: {
     holderKey: holder.sessionKey,
     agentId,
     movedTo: movedLabel(label, holder.sessionKey, holder.entry.sessionId),
-    claimLabel: withSuffix(label, `~new-${randomUUID().slice(0, 8)}`),
+    claimLabel: labelWithSuffix(label, `~new-${randomUUID().slice(0, 8)}`),
     parentKey: leadKeyOf(holder.entry) ?? callerSessionKey,
     position: {
       arcTeam: holder.entry.arcTeam,

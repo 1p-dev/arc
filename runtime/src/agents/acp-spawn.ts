@@ -38,6 +38,7 @@ import { originToRecord } from "../sessions/message-origin.js";
 import { resolveRootSessionKey } from "../sessions/root-session-key.js";
 import { parseSessionLabel } from "../sessions/session-label.js";
 import { spawnChatDescription, spawnChatTitle, writeSpawnChatTitle } from "../sessions/spawn-chat-identity.js";
+import { trashedLabelHolderNote } from "../trash/chat-trash-label.js";
 import {
   deliveryContextFromSession,
   formatConversationTarget,
@@ -909,9 +910,14 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
       agentId: targetAgentId,
     });
     if (SessionStore.isLabelTaken(labelStorePath, parsedLabel.label)) {
+      const inTrash = trashedLabelHolderNote({
+        storePath: labelStorePath,
+        agentId: targetAgentId,
+        label: parsedLabel.label,
+      });
       return {
         status: "error",
-        error: `label already in use: ${parsedLabel.label}`,
+        error: `label already in use: ${parsedLabel.label}${inTrash ? `. ${inTrash}` : ""}`,
       };
     }
   }

@@ -451,6 +451,12 @@ export type SessionEntry = {
   /** Independent title-write timestamp. Title changes never alter `updatedAt`. */
   titleUpdatedAt?: string | null;
   label?: string;
+  /**
+   * The label this chat had when it was moved to the Trash, which gave the
+   * label up for another chat to take (`trash/chat-trash-label.ts`); restored
+   * with the chat when no other chat has taken it since.
+   */
+  trashedLabel?: string;
   displayName?: string;
   /**
    * One sentence saying what this chat is for, written by the agent that

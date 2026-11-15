@@ -46,7 +46,12 @@ import {
   changeSessionProjects,
 } from "../../sessions/session-project-change.js";
 import { refreshAuthoritativeSessionTitleCache } from "../../sessions/session-title-authority.js";
-import { CHAT_TRASH_TYPE, trashChatFinalizeAlreadyAbsentTree } from "../../trash/chat-trash.js";
+import {
+  CHAT_TRASH_TYPE,
+  trashChatFinalizeAlreadyAbsentTree,
+  trashChatSubtreeKeys,
+} from "../../trash/chat-trash.js";
+import { restoreTrashedChatLabels } from "../../trash/chat-trash-label.js";
 import { getTrashItem } from "../../trash/store.js";
 import { startSessionIndexRebuild } from "../session-index-rebuild.js";
 import { loadSessionGroup, readChatDescriptions } from "../session-utils.js";
@@ -525,8 +530,10 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
       return;
     }
     try {
+      const trashedKeys = trashChatSubtreeKeys(sessionKey);
       const restored = sessionIndexRestore(sessionKey);
       if (restored) {
+        await restoreTrashedChatLabels(trashedKeys);
         const indexed = sessionIndexGet(sessionKey);
         await refreshAuthoritativeSessionTitleCache(sessionKey, indexed?.agentId);
       }

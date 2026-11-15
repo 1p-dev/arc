@@ -1,5 +1,20 @@
 export const SESSION_LABEL_MAX_LENGTH = 512;
 
+/** `<label><suffix>`, cut from the label's end when it would pass the label limit. */
+export function labelWithSuffix(label: string, suffix: string): string {
+  return `${label.slice(0, SESSION_LABEL_MAX_LENGTH - suffix.length)}${suffix}`;
+}
+
+/**
+ * `<label>~<short id>`: the label a session keeps when it gives its own up to
+ * another, an ended holder replaced in its position or a chat moved to the
+ * Trash. The id is the session's generation, else its key's last part.
+ */
+export function movedLabel(label: string, sessionKey: string, sessionId?: string): string {
+  const id = (sessionId?.trim() || sessionKey.split(":").at(-1) || sessionKey).replace(/[^0-9A-Za-z-]/g, "").slice(0, 8);
+  return labelWithSuffix(label, `~${id || "ended"}`);
+}
+
 export type ParsedSessionLabel = { ok: true; label: string } | { ok: false; error: string };
 
 export function parseSessionLabel(raw: unknown): ParsedSessionLabel {

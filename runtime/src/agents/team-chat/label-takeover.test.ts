@@ -6,14 +6,13 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../../config/sessions/sessions-db.js";
 import { findSessionEntriesByLabel, getSessionEntry, updateSessionStoreKeys } from "../../config/sessions/store.js";
-import { SESSION_LABEL_MAX_LENGTH } from "../../sessions/session-label.js";
+import { movedLabel, SESSION_LABEL_MAX_LENGTH } from "../../sessions/session-label.js";
 import type { LineageEntryFields } from "../../sessions/session-lineage-stamp.js";
 import { isSessionAncestor } from "../../sessions/session-subtree.js";
 import {
   claimLabelFromHolder,
   holderHasEnded,
   type LabelTakeoverDeps,
-  movedLabel,
   type PlannedLabelTakeover,
   planLabelTakeover,
 } from "./label-takeover.js";

@@ -26,6 +26,7 @@ import {
   type TrashChatTreeItem,
   type TrashedChatListOptions,
 } from "../../trash/chat-trash.js";
+import { freeTrashedChatLabels, restoreTrashedChatLabels } from "../../trash/chat-trash-label.js";
 import { markUiCardsSessionStale } from "../../ui-cards/index.js";
 import { loadSessionGroup } from "../session-utils.js";
 import { readSessionKeyParam } from "./session-key-param.js";
@@ -307,6 +308,8 @@ export const trashHandlers: GatewayRequestHandlers = {
       const items = move.items;
       const sessionKeys = items.map((item) => item.sessionKey);
       if (sessionKeys.length > 0) {
+        // A chat in the Trash gives its label up, so a new chat can take it.
+        await freeTrashedChatLabels(sessionKeys);
         emitSessionIndexUpdated("*", {
           action: "trash_bulk",
           trashType: CHAT_TRASH_TYPE,
@@ -379,6 +382,8 @@ export const trashHandlers: GatewayRequestHandlers = {
       }
       const sessionKeys = trashChatRestoreTree(sessionKey);
       if (sessionKeys.length > 0) {
+        // Its label back, or `<label>~<id>` when another chat took it meanwhile.
+        await restoreTrashedChatLabels(sessionKeys);
         for (const restoredKey of sessionKeys) {
           const indexed = sessionIndexGet(restoredKey);
           await refreshAuthoritativeSessionTitleCache(restoredKey, indexed?.agentId);
