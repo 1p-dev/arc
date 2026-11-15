@@ -2,7 +2,6 @@ import { canonicalModelKey } from "../../agents/model-key.js";
 import { emitRouteEvent } from "../../agents/routing/events.js";
 import { isListedKind } from "../../agents/routing/kind-resolver.js";
 import {
-  readKindLists,
   readModelSwitches,
   resetKindLists,
   setModelSwitch,
@@ -80,7 +79,7 @@ export const routingKindListsHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "routing.kind.order.set": async ({ params, respond, client }) => {
+  "routing.kind.order.set": async ({ params, respond }) => {
     if (!validateRoutingKindOrderSetParams(params)) {
       respond(
         false,
