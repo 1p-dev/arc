@@ -3,7 +3,12 @@
  * for one project, with its hits put into the seam's shape.
  */
 
-import type { SourceBackend, SourceHit, SourceHitSection, SourceSearchParams } from "../../context-sources/source-backend.js";
+import type {
+  SourceBackend,
+  SourceHit,
+  SourceHitSection,
+  SourceSearchParams,
+} from "../../context-sources/source-backend.js";
 import type { GateRunOptions } from "../../infra/request-gate.js";
 import type { FoldClient, FoldSearchResult } from "../../knowledge/fold-client.js";
 

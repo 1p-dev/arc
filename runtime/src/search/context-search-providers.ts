@@ -26,12 +26,12 @@ import { searchTools, type ToolEntry } from "../agents/tools/registry/catalog.js
 import { toolSchemaBytes, toolsetSchemaBytes } from "../agents/tools/registry/tool-size.js";
 import { searchToolsets } from "../agents/tools/registry/toolsets.js";
 import { type ContextSource } from "../context-sources/service.js";
-import { foldSourceProjectRef } from "../memory-providers/fold-community/index.js";
-import { providerFor } from "../memory-providers/registry.js";
 import { type SourceHit } from "../context-sources/source-backend.js";
 import { searchFlowRuntime, type FlowRuntimeHit } from "../flowdown/runtime-search.js";
 import { searchFlows, type SearchableFlow } from "../flowdown/search.js";
 import { type GateRunOptions } from "../infra/request-gate.js";
+import { foldSourceProjectRef } from "../memory-providers/fold-community/index.js";
+import { providerFor } from "../memory-providers/registry.js";
 import { toChatReference } from "../sessions/chat-reference.js";
 import { type ChatRowSpeaker } from "../sessions/chat-row-speaker.js";
 import { getAgentWorkspaceIdSync, workspaceGet, workspaceGetDefault } from "../workspaces/manager.js";

@@ -20,7 +20,8 @@ export const INSTANCE_SAVE_SYSTEM: SaveSystem = {
 };
 
 /** Why a source can be neither searched nor read when no client can be built for it. */
-export const NO_FOLD_CLIENT = "no Fold client could be built for this source -- its endpoint credential is missing or unreadable";
+export const NO_FOLD_CLIENT =
+  "no Fold client could be built for this source -- its endpoint credential is missing or unreadable";
 
 /**
  * The Fold project this source is searched against: the durable UUID when the

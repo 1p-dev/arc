@@ -25,8 +25,8 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { isWithin, relativeWithin } from "../canon/paths.js";
-import { providerFor } from "../memory-providers/registry.js";
 import { truncateForModel } from "../infra/truncate-for-model.js";
+import { providerFor } from "../memory-providers/registry.js";
 import { chatSearchableFoldSources, resolveReadableFoldSource } from "./context-search-fanout.js";
 import { formatError } from "./context-search-format.js";
 import type { FoldRootLocation } from "./context-search-shared.js";

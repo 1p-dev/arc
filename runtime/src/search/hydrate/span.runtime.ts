@@ -11,12 +11,12 @@
  */
 
 import { getMemorySystemProvenanceByFoldSlug } from "../../context-sources/service.js";
-import { providerFor } from "../../memory-providers/registry.js";
 import {
   AgentProtectedPathError,
   dropKeptAgentProtectedPathPolicy,
   keptAgentProtectedPathPolicy,
 } from "../../infra/agent-protected-path.js";
+import { providerFor } from "../../memory-providers/registry.js";
 import { getSessionProjectId } from "../../projects/store.js";
 import type { Candidate } from "../context-search-candidates.js";
 import { chatSearchableFoldSources, resolveReadableFoldSource } from "../context-search-fanout.js";
