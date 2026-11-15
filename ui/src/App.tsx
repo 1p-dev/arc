@@ -1,4 +1,4 @@
-import { Suspense } from "react";
+import { Suspense, useEffect } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider } from "next-themes";
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
@@ -48,6 +48,7 @@ import { SiteAssistMobileTabs } from "@/site-assist/SiteAssistMobileTabs";
 import { DeferredSiteAssistPanel } from "@/site-assist/DeferredSiteAssistPanel";
 import { lazyWithRetry } from "./lib/lazyWithRetry";
 import { preloadRouteChunks } from "./lib/route-preload";
+import { startRoutePrefetch } from "./lib/route-prefetch";
 import { PROJECT_ROUTE } from "./lib/project-routes";
 import { adminRouteForLegacyPath, LEGACY_ROUTE_MAP } from "./lib/legacy-routes";
 import { ADMIN_NAV } from "./components/nav/nav-tree";
@@ -365,7 +366,11 @@ export const appRoutes = (
 // load (route-preload.ts).
 preloadRouteChunks(appRoutes.props.children, window.location.pathname);
 
-const App = () => (
+const App = () => {
+  // Then the pages likely next: a link's page as it is reached, and the chat and Admin once the page has gone quiet
+  // (route-prefetch.ts).
+  useEffect(() => startRoutePrefetch(appRoutes.props.children), []);
+  return (
   <ThemeProvider attribute="class" defaultTheme="light" storageKey="aa-theme">
   <VoiceSettingsProvider>
   <DevModeProvider>
@@ -470,6 +475,7 @@ const App = () => (
   </DevModeProvider>
   </VoiceSettingsProvider>
   </ThemeProvider>
-);
+  );
+};
 
 export default App;

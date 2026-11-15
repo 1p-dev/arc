@@ -9,6 +9,7 @@ import { jsonSchemaStub } from "./src/components/ui-cards/host/gates/json-schema
 import { pureSchemas } from "./src/components/ui-cards/host/gates/pure-schemas-plugin";
 import { o3dvLocalLibs } from "./src/components/workspace/viewers/model/o3dv-libs-plugin";
 import { bundleReport } from "./scripts/bundle-report";
+import { vendorChunks } from "./scripts/vendor-chunks";
 
 // Emit pre-compressed .gz and .br alongside each JS/CSS/HTML/SVG/JSON/wasm
 // asset Vite produces. nginx serves them via gzip_static/brotli_static so the
@@ -220,6 +221,19 @@ export default defineConfig(({ mode }) => ({
     // (scripts/bundle-report.ts).
     process.env.BUNDLE_REPORT ? bundleReport(process.env.BUNDLE_REPORT, process.env.BUNDLE_REPORT_BASE) : null,
   ].filter(Boolean),
+  build: {
+    rollupOptions: {
+      output: {
+        // The third-party code the entry loads, in three chunks that stay cached across deploys of the app's own
+        // code (scripts/vendor-chunks.ts). Libraries only lazy pages use stay with those pages.
+        manualChunks: vendorChunks(),
+        // Folds the smallest shared chunks into their neighbours, so a page's first load is fewer files. Rollup merges
+        // what has nowhere else to go into the entry, so a higher threshold grows every first load; the thresholds
+        // measured are in engram 2026-11-15-bundle-chunks.
+        experimentalMinChunkSize: 4_000,
+      },
+    },
+  },
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
