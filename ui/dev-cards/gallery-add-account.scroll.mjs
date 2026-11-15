@@ -3,8 +3,8 @@
  * For each case it opens the chooser on All providers, reads how the card list is composited (its layers and why, the
  * scroll listeners on the document), then scrolls the list down and back up while tracing, and prints one JSON line:
  *
- * - `frames`: the compositor's frames in the scroll (`PipelineReporter`, those that count for smoothness): presented,
- *   dropped and the share dropped, and the DevTools frame track's drawn and dropped frames.
+ * - `frames`: the DevTools frame track's drawn and dropped frames in the scroll (`devtools`, the Performance panel's
+ *   count), and the pipeline's own reports (`PipelineReporter`): presented, dropped and the share dropped.
  * - `raf`: the page's own frames (requestAnimationFrame): intervals over 20, 33 and 50 ms, the 95th centile and the
  *   longest, and frames in which the list did not move while the scroll was still going.
  * - `scrollLatency`: from each scroll update's input to the frame that showed it (`EventLatency`).
@@ -243,12 +243,12 @@ function summarise(trace, samples) {
   const threadOf = (event) => (threads.get(`${event.pid}:${event.tid}`) ?? "?").replace(/\d+$/, "");
 
   // The compositor's frames: PipelineReporter's slices, each ending presented or dropped (the state is on the end).
-  // Chrome's smoothness count takes the frames that affect smoothness, forks aside.
+  // The pipeline's own reports, forks aside (headless marks few frames as affecting smoothness, so all are kept).
   const states = {};
   const scrollStates = {};
   for (const frame of slices(events, "PipelineReporter", inWindow)) {
     const reporter = frame.args.frame_reporter ?? frame.args.chrome_frame_reporter ?? {};
-    if (reporter.frame_type === "FORKED" || reporter.affects_smoothness === false) continue;
+    if (reporter.frame_type === "FORKED") continue;
     tally(states, reporter.state ?? "unknown");
     if (reporter.scroll_state) tally(scrollStates, reporter.scroll_state);
   }
