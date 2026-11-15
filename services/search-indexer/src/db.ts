@@ -56,8 +56,12 @@ export function openDatabase(dbPath: string): Database {
  *       on every row of a public sandboxed agent's chat (review of audit item A3)
  *   6 - no row the gateway marks unsearchable: a system entry no memory keeps,
  *       such as the per-turn context block or the save-your-learning reminder
+ *   7 - a session read deletes the rows of its window it no longer builds. v6
+ *       only stopped building the unsearchable rows, and its rebuild left the
+ *       ones already stored (same lineage, inside the seq range): on mai
+ *       23,093 of 23,182 stayed. A tenant that recorded 6 rebuilds once more.
  */
-export const CURRENT_INDEX_VERSION = 6;
+export const CURRENT_INDEX_VERSION = 7;
 
 /** Read the stored index schema version (0 on a fresh DB). */
 export function readIndexVersion(db: Database): number {

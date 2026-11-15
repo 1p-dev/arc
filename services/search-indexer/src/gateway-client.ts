@@ -49,8 +49,8 @@ export type SessionCatalogPage = {
   nextCursor?: string;
   /**
    * The gateway marks the rows search leaves out (`__playerOne.searchable`).
-   * An older gateway sends no such field, and the index-version 6 rebuild
-   * waits for one that does (`streamGatewaySessions`).
+   * An older gateway sends no such field, and a rebuild owed by an old index
+   * version waits for one that does (`streamGatewaySessions`).
    */
   searchableMarks?: true;
 };

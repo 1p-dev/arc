@@ -20,6 +20,7 @@ import {
   clearIndexFailures,
   deleteScopeRows,
   deleteScopeRowsByType,
+  deleteSessionMessageRowsNotEmitted,
   deleteSessionMessageRowsOutsideLineage,
   deleteStaleDocumentRows,
   deleteSyncCursor,
@@ -223,9 +224,9 @@ export async function streamGatewaySessions(params: {
       !page.searchableMarks &&
       readIndexVersion(params.db) < CURRENT_INDEX_VERSION
     ) {
-      // Version 6 leaves out the rows the gateway marks unsearchable. Against a
-      // gateway too old to mark them, this rebuild would record 6 and keep every
-      // row, and nothing would rebuild again. So it stops before reading a
+      // Versions 6 and 7 leave out the rows the gateway marks unsearchable.
+      // Against a gateway too old to mark them, this rebuild would record the
+      // version and keep every row, and nothing would rebuild again. So it stops before reading a
       // session; the index stays on its old version and still serves, and the
       // retry and the hourly tick try again until the gateway has rolled.
       // Gateway and indexer roll in no fixed order on a tenant.
@@ -729,6 +730,10 @@ async function syncCatalogSession(params: {
   let latestSeq = after;
   let finalRev = params.catalog.rev;
   let restarts = 0;
+  // The window this read goes through whole, and every row it builds there,
+  // so the rows it no longer builds can go once it has finished.
+  let windowStart = after;
+  const emitted = new Set<string>();
   for (;;) {
     const page = await params.reader.readHistoryPage(params.catalog.sessionKey, after);
     const pageLineage = page.lineage ?? params.catalog.lineage;
@@ -742,6 +747,8 @@ async function syncCatalogSession(params: {
       restarts += 1;
       after = 0;
       latestSeq = 0;
+      windowStart = 0;
+      emitted.clear();
       lineage = pageLineage;
       continue;
     }
@@ -771,6 +778,7 @@ async function syncCatalogSession(params: {
     if (documents.length > 0) {
       await upsertDocumentRows({ db: params.db, documents });
     }
+    for (const document of documents) emitted.add(document.id);
     params.counters.processed += page.items.length;
     params.counters.upserted += documents.length;
 
@@ -808,6 +816,14 @@ async function syncCatalogSession(params: {
       scopeKey: sessionScope,
       lineage,
       latestSeq,
+    });
+    params.counters.deleted += await deleteSessionMessageRowsNotEmitted({
+      db: params.db,
+      scopeKey: sessionScope,
+      lineage,
+      afterSeq: windowStart,
+      throughSeq: latestSeq,
+      emitted,
     });
   } else {
     params.counters.deleted += await deleteScopeRowsByType({

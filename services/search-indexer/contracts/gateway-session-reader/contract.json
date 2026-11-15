@@ -7,7 +7,7 @@
   "endpoints": {
     "catalog": {
       "request": "GET /sessions/catalog?limit=<n>[&cursor=<c>][&sessionKey=<k>] (Authorization: Bearer <history.read key>)",
-      "notes": "nextCursor is present only while more pages remain. An exact sessionKey lookup returns zero or one row and never a cursor. searchableMarks is always true: it tells the indexer this gateway marks the rows search leaves out, and the index-version 6 rebuild waits for it.",
+      "notes": "nextCursor is present only while more pages remain. An exact sessionKey lookup returns zero or one row and never a cursor. searchableMarks is always true: it tells the indexer this gateway marks the rows search leaves out, and a rebuild owed by an old index version waits for it.",
       "shape": {
         "$": {
           "mode": "exact",

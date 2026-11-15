@@ -36,7 +36,7 @@ afterEach(() => {
 });
 
 describe("gateway-backed streaming reindex", () => {
-  it("rebuilds at index version 6 only against a gateway that marks unsearchable rows, whichever rolled first", async () => {
+  it("rebuilds for an old index version only against a gateway that marks unsearchable rows, whichever rolled first", async () => {
     // On a tenant the gateway and the indexer roll in no fixed order. A v6
     // rebuild that read an older gateway would record 6 and keep the per-turn
     // context rows it exists to drop, with nothing left to rebuild them.
@@ -65,6 +65,57 @@ describe("gateway-backed streaming reindex", () => {
       fixture.reader.searchableMarks = false;
       await fixture.server.runFullReindex();
       expect(readIndexVersion(fixture.db)).toBe(CURRENT_INDEX_VERSION);
+    } finally {
+      await closeServer(fixture.server);
+      fixture.close();
+    }
+  });
+
+  it("deletes a stored row the read no longer builds, in the chat's own lineage (mai: v6 kept 23,093 of them)", async () => {
+    const fixture = createFixture();
+    fixture.reader.addSession("agent:main:alpha", [
+      historyItem(1, "entry-1", "user", "find the lighthouse"),
+      historyItem(2, "ctx-2", "user", "[system] ## Component versions"),
+      historyItem(3, "entry-3", "assistant", "the lighthouse is here"),
+    ]);
+    try {
+      // Indexed before the gateway marked anything: all three rows stored.
+      await fixture.server.runFullReindex();
+      expect(messageCount(fixture.db, "agent:main:alpha")).toBe(3);
+
+      // The gateway now marks the context block, and the index says 6, as on
+      // mai after roll 66: the owed rebuild must drop the row, not only stop
+      // building it. Same session, same lineage, seq inside the range.
+      fixture.reader.servedItems.set("agent:main:alpha", (item) =>
+        item.__playerOne && (item.__playerOne as { id?: string }).id === "ctx-2"
+          ? { ...item, __playerOne: { ...(item.__playerOne as object), speaker: "system", searchable: false } }
+          : item,
+      );
+      fixture.db.pragma("user_version = 6");
+      await fixture.server.runDeltaReindex();
+
+      expect(readIndexVersion(fixture.db)).toBe(CURRENT_INDEX_VERSION);
+      const seqs = fixture.db.prepare(
+        `SELECT seq FROM search_documents
+          WHERE type = 'session_message' AND session_key = 'agent:main:alpha'
+          ORDER BY seq`,
+      ).all().map((row) => (row as { seq: number }).seq);
+      expect(seqs).toEqual([1, 3]);
+
+      // An ordinary read later, past the stored cursor, leaves the rows it did not read alone.
+      fixture.reader.addSession("agent:main:alpha", [
+        historyItem(1, "entry-1", "user", "find the lighthouse"),
+        historyItem(2, "ctx-2", "user", "[system] ## Component versions"),
+        historyItem(3, "entry-3", "assistant", "the lighthouse is here"),
+        historyItem(4, "entry-4", "user", "thanks"),
+      ], { rev: "rev-2" });
+      await fixture.server.runDeltaReindex();
+      const after = fixture.db.prepare(
+        `SELECT seq FROM search_documents
+          WHERE type = 'session_message' AND session_key = 'agent:main:alpha'
+          ORDER BY seq`,
+      ).all().map((row) => (row as { seq: number }).seq);
+      expect(after).toEqual([1, 3, 4]);
     } finally {
       await closeServer(fixture.server);
       fixture.close();
