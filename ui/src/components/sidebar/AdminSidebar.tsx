@@ -169,7 +169,7 @@ export default function AdminSidebar({
       {/* The title lines up with the rows' icons: the nav's 12px and a row's 10px. */}
       {railed ? null : (
         <>
-          <div aria-hidden="true" data-admin-menu-divider className="mx-[22px] mt-3 h-px shrink-0 bg-border" />
+          <div aria-hidden="true" data-admin-menu-divider className="mx-[22px] mt-3 h-px shrink-0 bg-muted-foreground/25" />
           <p
             id={titleId}
             className="shrink-0 px-[22px] pb-2 pt-4 text-[15px] font-semibold tracking-[-0.01em] text-sidebar-foreground"

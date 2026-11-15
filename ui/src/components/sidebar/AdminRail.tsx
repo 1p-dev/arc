@@ -49,7 +49,7 @@ export function AdminRail({ tree, pathname, backTo, backLabel }: AdminRailProps)
       {/* A row's height of room and a hairline as wide as the icons, so the way back
           and the collapse toggle above it part from the sections (operator, 2026-11-15). */}
       <div aria-hidden="true" data-admin-rail-divider className="flex h-11 items-center justify-center">
-        <div className="h-px w-5 bg-border" />
+        <div className="h-px w-5 bg-muted-foreground/25" />
       </div>
       {tree.map((node) => {
         const pages = node.children ?? [];

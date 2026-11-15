@@ -129,7 +129,7 @@ describe("Admin menu head", () => {
     expect(back.compareDocumentPosition(divider!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(divider!.compareDocumentPosition(first!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(divider).toHaveClass("h-11");
-    expect(divider!.firstElementChild).toHaveClass("h-px", "w-5", "bg-border");
+    expect(divider!.firstElementChild).toHaveClass("h-px", "w-5", "bg-muted-foreground/25");
     // The way back is quieter than a section's icon.
     expect(back).toHaveClass("text-muted-foreground");
     expect(first).not.toHaveClass("text-muted-foreground");
@@ -143,7 +143,7 @@ describe("Admin menu head", () => {
       </MemoryRouter>,
     );
 
-    expect(container.querySelector("[data-admin-menu-divider]")).toHaveClass("h-px", "bg-border");
+    expect(container.querySelector("[data-admin-menu-divider]")).toHaveClass("h-px", "bg-muted-foreground/25");
     expect(screen.getByRole("link", { name: "Return to app" })).toHaveClass("text-muted-foreground");
   });
 });
