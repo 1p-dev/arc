@@ -26,11 +26,12 @@ const SIZES = [
   ["desktop", 1280, 900, false],
   ["phone", 390, 844, true],
 ];
-const PAGES = ["endpoints", "keys", "keys-mcp"];
+const PAGES = ["endpoints", "keys", "keys-mcp", "mcp"];
 const STATES = {
   endpoints: ["edge", "empty", "error", "old", "loading"],
   keys: ["empty", "error", "loading"],
   "keys-mcp": ["empty"],
+  mcp: ["empty"],
 };
 const failures = [];
 const browser = await chromium.launch({ args: ["--no-first-run", "--disable-gpu"] });
@@ -79,7 +80,7 @@ async function checks(tab, tag, phone) {
     // The page body's buttons take a 44 px press on a phone and its links 24 px (WCAG 2.5.8). The page's own body is
     // marked; the tab strip and the header's explain button are shared components, checked on their own pages. A
     // switch is pressed through its label as well, which the row gives its whole height.
-    const body = document.querySelector("[data-endpoints-page], [data-api-keys-page]") ?? document.querySelector("[data-assist-surface]");
+    const body = document.querySelector("[data-endpoints-page], [data-api-keys-page], [data-mcp-page]") ?? document.querySelector("[data-assist-surface]");
     const floor = (el) => (el.tagName === "A" ? 23.5 : 43.5);
     const small = isPhone && body
       ? [...body.querySelectorAll('button:not([role="switch"]), a[href]')]
@@ -206,7 +207,45 @@ const writes = (tab) => tab.evaluate(() => window.__writes.map((w) => ({ method:
   await tab.close();
 }
 
+{
+  // The MCP page's detail panels open, and the phone's harness choice, where five harnesses must fit.
+  const { tab } = await open(context, "page=mcp&state=full");
+  for (const name of ["What a harness can do", "The Player One skill", "Stdio-only clients"]) {
+    await tab.getByRole("button", { name }).click();
+  }
+  await tab.waitForTimeout(400);
+  await shootWhole(tab, 1280, "mcp-panels-desktop.png");
+  await tab.close();
+}
+
+{
+  // A new harness key made on the MCP page: the key step holds it, masked, and every step below carries it.
+  const { tab } = await open(context, "page=mcp&state=empty");
+  await tab.getByPlaceholder("Claude Code (laptop)").fill("Claude Code (laptop)");
+  await tab.getByRole("button", { name: "Create key" }).click();
+  await tab.getByText(/New key, filled into everything below/).waitFor();
+  await tab.waitForTimeout(300);
+  await checks(tab, "mcp-key-held-desktop", false);
+  await shootWhole(tab, 1280, "mcp-key-held-desktop.png");
+  await tab.close();
+}
+
 await context.close();
+
+{
+  // The same on a phone, dark.
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  const { tab } = await open(phone, "page=mcp&state=empty&theme=dark");
+  await tab.getByPlaceholder("Claude Code (laptop)").fill("Claude Code (laptop)");
+  await tab.getByRole("button", { name: "Create key" }).click();
+  await tab.getByText(/New key, filled into everything below/).waitFor();
+  await tab.waitForTimeout(300);
+  await checks(tab, "mcp-key-held-phone-dark", true);
+  await shootWhole(tab, 390, "mcp-key-held-phone-dark.png");
+  await tab.close();
+  await phone.close();
+}
+
 await browser.close();
 console.log(JSON.stringify({ failures }));
 process.exit(failures.length > 0 ? 1 : 0);

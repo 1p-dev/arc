@@ -6,8 +6,9 @@
  * endpoints, model keys in every state (spending, idle, history only, expiring, expired, revoked), two seat keys
  * agents made (one live, one ended) and three harness keys.
  *
- * `?page=endpoints|keys|keys-mcp`, `&state=full|edge|empty|error|old|loading`, `&theme=dark`. `edge` gives
- * Endpoints one endpoint turned off and one with no models. `window.__writes` lists the writes, for the shooter.
+ * `?page=endpoints|keys|keys-mcp|mcp`, `&state=full|edge|empty|error|old|loading`, `&theme=dark`. `edge` gives
+ * Endpoints one endpoint turned off and one with no models. `mcp` is Admin › Communications › MCP (`/admin/mcp`),
+ * whose key step lists the same harness keys and whose foot answers `signedRequests.status` with one service. `window.__writes` lists the writes, for the shooter.
  * Served by `vite` from `ui/` at `/dev-cards/gallery-endpoints-pages.html`; `gallery-endpoints-pages.shoot.mjs`
  * shoots it on a runner. Every key here is made up. Nothing here ships.
  */
@@ -21,6 +22,7 @@ import { HeaderSearchProvider } from "../src/contexts/HeaderSearchContext";
 import { GatewayContext } from "../src/gateway/store";
 import ApiKeys from "../src/pages/ApiKeys";
 import Endpoints from "../src/pages/Endpoints";
+import Mcp from "../src/pages/Mcp";
 import { SiteAssistProvider } from "../src/site-assist/SiteAssistContext";
 
 const params = new URLSearchParams(window.location.search);
@@ -254,6 +256,27 @@ const gateway = {
       // The show-once value sits beside the record, as apikeys.create answers it.
       return ok(Object.fromEntries([["record", record], [SHOW_ONCE_FIELD, fakeSecret()]]));
     }
+    if (method === "signedRequests.status") {
+      // Made-up identity values in the runtime's shapes; neither is a secret.
+      return ok({
+        instance: { keyId: "7c41e0d2".repeat(8), publicKey: `MCowBQYDK2VwAyEA${"q7Zr2wXkPm9TfL4c".repeat(2)}` },
+        destinations:
+          state === "empty"
+            ? []
+            : [
+                {
+                  id: "meme",
+                  label: "Meme",
+                  origin: "https://us.meme.1p.dev",
+                  pathPrefixes: ["/owner/", "/v1/"],
+                  profile: "meme-owner-v1",
+                  enabled: true,
+                  mcpServers: [{ name: "meme", url: "https://us.meme.1p.dev/owner/mcp" }],
+                },
+              ],
+        profiles: ["meme-owner-v1"],
+      });
+    }
     if (method === "apikeys.setSeatKeys") {
       writes.push({ method, params: p });
       seatKeysOn = p.enabled === true;
@@ -267,6 +290,7 @@ const ROUTES: Record<string, string> = {
   endpoints: "/admin/endpoints",
   keys: "/admin/api-keys",
   "keys-mcp": "/admin/api-keys/mcp",
+  mcp: "/admin/mcp",
 };
 
 function Gallery() {
@@ -283,7 +307,7 @@ function Gallery() {
           <HeaderSearchProvider>
             <MemoryRouter initialEntries={[ROUTES[page] ?? ROUTES.keys]}>
               <div data-gallery-state={state} className="h-[100dvh] bg-background text-foreground">
-                {page === "endpoints" ? <Endpoints /> : <ApiKeys />}
+                {page === "endpoints" ? <Endpoints /> : page === "mcp" ? <Mcp /> : <ApiKeys />}
               </div>
             </MemoryRouter>
           </HeaderSearchProvider>
