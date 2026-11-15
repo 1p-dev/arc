@@ -57,7 +57,7 @@ The operator already sees the cards, so lead with what they do not show: a plan 
 
 ## Providers with no chat model
 
-**TypeSafe (decision models)** gives agents the `decide` tool: fast, scored answers to narrow questions about a piece of text. It has no chat model, so it never takes chat traffic or appears in a model picker. Anyone can sign up for a key; its connect screen says the service is new and its API may still change. The key is checked before it is saved; a wrong one is refused ("TypeSafe did not accept this key ..."), while "Could not verify the TypeSafe key" means TypeSafe could not be reached, not that the key is bad. Its card's test line reads "Key verified when it was connected: ask an agent to decide something to try it". The `judge-typesafe` skill has the detail.
+**TypeSafe** gives agents the `decide` tool: fast, scored answers to narrow questions about a piece of text. It has no chat model, so it never takes chat traffic or appears in a model picker. Anyone can sign up for a key; its connect screen says the service is new and its API may still change. The key is checked before it is saved; a wrong one is refused ("TypeSafe did not accept this key ..."), while "Could not verify the TypeSafe key" means TypeSafe could not be reached, not that the key is bad. Its card's test line reads "Key verified when it was connected: ask an agent to decide something to try it". The `judge-typesafe` skill has the detail.
 
 ## The Add an account dialog
 

@@ -25,7 +25,7 @@ const PROVIDER_NAMES: Readonly<Record<string, string>> = {
   xai: "xAI",
   "cloud-ollama": "Ollama Cloud",
   fal: "fal (image generation)",
-  typesafe: "TypeSafe (decision models)",
+  typesafe: "TypeSafe",
   voyage: "Voyage AI (embedding models)",
   kimi: "Kimi Code",
   "kimi-code": "Kimi Code",

@@ -277,7 +277,7 @@ export const API_KEY_PROVIDERS: ProviderDef[] = [
     // so a wrong key is refused in this modal rather than sitting "configured"
     // until the first judge call fails.
     id: "typesafe",
-    name: "TypeSafe (decision models)",
+    name: "TypeSafe",
     judgement: true,
     description: "Fast typed decisions for flows, watchers and triage",
     color: "bg-emerald-500/10 text-emerald-600",
