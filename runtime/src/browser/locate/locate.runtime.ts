@@ -15,8 +15,10 @@ import { BROWSER_LOCATE_ROUTING_SCOPE } from "../../agents/routing/needs.js";
 import { curatedTokenizerFamily } from "../../catalog/curated-models.js";
 import { judge } from "../../judge/service.js";
 import { getTaggedLogger } from "../../logging/tagged-log.js";
+import { structuralValues } from "../goal/view.js";
 import { buildLocateCandidates, fitsKind, type LocateCandidate } from "./candidates.js";
 import { decideStep, type LocateClearWinner, type LocateDecision } from "./decide.js";
+import { pageTextForCheck } from "./expect.js";
 import {
   buildLocateChatPrompt,
   type LocateAnswer,
@@ -89,6 +91,31 @@ async function askJudgement(
 export type LocateParams = { steps: readonly LocateStep[]; snapshot: string; page: LocatePage };
 
 /**
+ * The most of the page's text a lone option is judged by: a page with one element to act on is small, and the
+ * request must still fit one call.
+ */
+export const LOCATE_LONE_PAGE_MAX_CHARS = 4000;
+
+/**
+ * The page a judgement request describes: with the page's text when every step it asks has a single option.
+ * Jev weighs options against each other and against none, and a lone option has nothing else to be weighed by:
+ * a bare lone button named as the agent asked got 0.30 against none (live, mai, 2026-11-15) and 0.31 to 0.37
+ * on Jev 1.13 and 1.14 when probed, and 1.0 with the page's text, which still said none at 0.98 to 1.0 for an
+ * element the page did not have or a button the phrase qualified away. Several options are left as they are:
+ * with the page's text Jev chose the first of two identical buttons at 0.7 rather than decline.
+ */
+export function judgedPage(
+  page: LocatePage,
+  optionsPerStep: ReadonlyArray<readonly LocateCandidate[]>,
+  pageText: (() => string) | undefined,
+): LocatePage {
+  const lone = optionsPerStep.length > 0 && optionsPerStep.every((options) => options.length === 1);
+  return lone && pageText && !page.content
+    ? { ...page, content: pageText().slice(0, LOCATE_LONE_PAGE_MAX_CHARS) }
+    : page;
+}
+
+/**
  * Who is locating: the name the model chooser and the chat route give the job, the log line's `evt`, which
  * elements can take which action, and, for a caller that wants it, a stricter bar than the route's own
  * threshold (`decide.ts`). The browser's is the default; Sidekick's desktop steps bring their own
@@ -112,13 +139,26 @@ const BROWSER_LOCATE_JOB: LocateJob = { label: "browser locate", evt: "browser-l
 export async function locateSteps(ctx: LocateContext | null, params: LocateParams): Promise<LocateOutcome> {
   const started = (ctx?.now ?? Date.now)();
   const candidates = buildLocateCandidates(params.snapshot);
-  return await locateAmong(ctx, { steps: params.steps, candidates, page: params.page }, BROWSER_LOCATE_JOB, started);
+  // What fields hold stays out, as the goal loop's page text leaves it out (`structuralValues`).
+  const pageText = () => pageTextForCheck(structuralValues(params.snapshot));
+  return await locateAmong(
+    ctx,
+    { steps: params.steps, candidates, page: params.page, pageText },
+    BROWSER_LOCATE_JOB,
+    started,
+  );
 }
 
 /** `locateSteps` for elements the caller has already read, from a page or from anywhere else. */
 export async function locateAmong(
   ctx: LocateContext | null,
-  params: { steps: readonly LocateStep[]; candidates: readonly LocateCandidate[]; page: LocatePage },
+  params: {
+    steps: readonly LocateStep[];
+    candidates: readonly LocateCandidate[];
+    page: LocatePage;
+    /** The page's text, read only when a lone option needs it to be judged (`judgedPage`). */
+    pageText?: () => string;
+  },
   job: LocateJob,
   started: number = (ctx?.now ?? Date.now)(),
 ): Promise<LocateOutcome> {
@@ -188,7 +228,7 @@ export async function locateAmong(
       model = `${choice.provider}/${choice.model}`;
       try {
         const options = open.map((index) => shortlist(fitting[index], steps[index].find));
-        const judged = await askJudgement(ctx, choice, openSteps, options, page);
+        const judged = await askJudgement(ctx, choice, openSteps, options, judgedPage(page, options, params.pageText));
         calls = judged.calls;
         open.forEach((index, position) => {
           answers[index] = judged.answers[position] ?? null;

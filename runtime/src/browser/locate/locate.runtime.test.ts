@@ -165,6 +165,57 @@ describe("locateSteps", () => {
     });
   });
 
+  describe("a lone option (live, mai, 2026-11-15: the only button on the page, at 0.30 against none)", () => {
+    const LONE = [
+      '- heading "Desk lamp, £24" [level=1] [ref=e1]',
+      '- button "Add to basket" [ref=e2]',
+      '- paragraph [ref=e3]: "Basket: empty"',
+      '- textbox "Gift message" [ref=e4]: To Ada, PRIVATE-TYPED-WORDS',
+    ].join("\n");
+    const judgement = { kind: "judgement", provider: "typesafe", model: "jev-1.13.0", step: "judgement" };
+    const answer = (ref: string, p: number) => ({
+      answers: { step0: { type: "choice", choice: ref, probabilities: { [ref]: p, none: 1 - p }, confidence: p } },
+    });
+
+    it("is judged with the page's text in the state, without what its fields hold", async () => {
+      doubles.choice = judgement;
+      doubles.judge.mockResolvedValue(answer("e4", 0.95));
+      // A click fits the button and the field; typing fits only the field, which is the step's one option.
+      const typing = await locateSteps(CTX, {
+        steps: [{ kind: "type", find: "the gift message box" }],
+        snapshot: LONE,
+        page: { url: "https://shop.example/lamp" },
+      });
+      const state = doubles.judge.mock.calls[0]?.[0]?.state as { content?: string };
+      expect(state.content).toContain('heading "Desk lamp, £24"');
+      expect(state.content).toContain('textbox "Gift message": (filled)');
+      expect(state.content).not.toContain("PRIVATE-TYPED-WORDS");
+      expect(state.content).not.toContain("[ref=");
+      expect(typing.decisions[0]).toMatchObject({ kind: "act", candidate: { ref: "e4" } });
+    });
+
+    it("acts on the only element a find can mean when the model is sure of it with the page in view", async () => {
+      doubles.choice = judgement;
+      doubles.judge.mockResolvedValue(answer("e2", 1));
+      const outcome = await locateSteps(CTX, {
+        steps: [{ kind: "click", find: "the Add to basket button" }],
+        snapshot: LONE.split("\n").slice(0, 3).join("\n"),
+        page: { url: "https://shop.example/lamp" },
+      });
+      expect(doubles.judge.mock.calls[0]?.[0]?.state).toMatchObject({
+        content: expect.stringContaining("Basket: empty"),
+      });
+      expect(outcome.decisions[0]).toMatchObject({ kind: "act", candidate: { ref: "e2" }, via: "judgement" });
+    });
+
+    it("leaves the page's text out when a step has several options, so a find that fits two stays a question between them", async () => {
+      doubles.choice = judgement;
+      doubles.judge.mockResolvedValue(answer("e23", 0.9));
+      await locateSteps(CTX, PARAMS);
+      expect(doubles.judge.mock.calls[0]?.[0]?.state).not.toHaveProperty("content");
+    });
+  });
+
   it("asks no model for a step whose label matches exactly", async () => {
     doubles.choice = { kind: "judgement", provider: "typesafe", model: "jev-1.13.0", step: "judgement" };
     const outcome = await locateSteps(CTX, { ...PARAMS, steps: [{ kind: "click", find: "Save for later" }] });

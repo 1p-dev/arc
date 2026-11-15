@@ -1,5 +1,6 @@
 /**
- * Whether the page changed under a sequence of steps. Pure.
+ * Whether the page changed under a sequence of steps, and whether an element a
+ * step was located to is still there after it did. Pure.
  *
  * `steps` locates every step against one snapshot, so a step that changes the
  * page (a submit that adds a to-do, a click, a select) makes the rest stale. A
@@ -10,7 +11,9 @@
  * one.
  */
 
+import { refSignatures } from "../goal/view.js";
 import { parseSnapshotValueLine } from "../secret-fields.js";
+import { buildLocateCandidates } from "./candidates.js";
 
 const hash = (text: string): number => {
   let h = 0;
@@ -30,4 +33,29 @@ function structureOf(line: string, index: number): string {
 /** The address and a hash of the snapshot's structure. */
 export function pageStructureFingerprint(url: string, snapshot: string): string {
   return `${url}#${hash(snapshot.split("\n").map(structureOf).join("\n"))}`;
+}
+
+/** Where an element sits: its landmark, the row above it and the text near it. */
+function surroundings(snapshot: string, ref: string): string | null {
+  const found = buildLocateCandidates(snapshot).find((candidate) => candidate.ref === ref);
+  return found ? `${found.section}\n${found.after}\n${found.near}` : null;
+}
+
+/**
+ * Whether `after` still shows the element `ref` named in `before`: the same ref on the same line, its role and
+ * name (`refSignatures`). The managed browser keeps an element's ref while its role and name hold, but the
+ * Sidekick extension can number refs anew, so where `after` has several elements on that line, the element's
+ * surroundings must be unchanged too, or the ref may now name a look-alike.
+ */
+export function stillShows(before: string, after: string, ref: string): boolean {
+  const was = refSignatures(before).get(ref);
+  const now = refSignatures(after);
+  if (!was || now.get(ref) !== was) {
+    return false;
+  }
+  if ([...now.values()].filter((line) => line === was).length === 1) {
+    return true;
+  }
+  const around = surroundings(before, ref);
+  return around !== null && around === surroundings(after, ref);
 }

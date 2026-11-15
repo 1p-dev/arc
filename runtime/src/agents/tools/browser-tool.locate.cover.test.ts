@@ -118,7 +118,8 @@ describe("a click covered by a prompt", () => {
     expect(s.pressed).toEqual(["e92"]);
     expect(got.retry).toBe(true);
     expect(got.pressed).toBe('button "Not now"');
-    expect(got.lines.join(" ")).toContain('pressed button "Not now" to get past it, then clicked again');
+    // Only what was pressed: what the click then did is the caller's to say, after this.
+    expect(got.lines).toEqual(['The element was covered: pressed button "Not now" to get past it.']);
     expect(got.page?.url).toBe("https://shop.example/inventory");
     // The page read before the hit test and the page read after the press.
     expect(s.looks()).toBe(2);

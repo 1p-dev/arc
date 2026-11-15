@@ -19,7 +19,8 @@ export type LocateStep = { kind: LocateKind; find: string };
 /**
  * Where the elements are. `content` is what the place shows, for one whose options carry little context of their
  * own: a desktop window's elements have no landmarks or nearby text, and without the window's text in the state
- * Jev put "Save" at 0.16 against none (Sidekick's desk bench, 2026-11-14). A web page leaves it out.
+ * Jev put "Save" at 0.16 against none (Sidekick's desk bench, 2026-11-14). A web page carries it only when every
+ * step asked has a lone option, for the same reason (`judgedPage` in locate.runtime.ts).
  */
 export type LocatePage = { title?: string; url?: string; content?: string };
 

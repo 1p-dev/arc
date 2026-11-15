@@ -24,7 +24,10 @@ export type DismissalPlace = Parameters<typeof createGoalBrowser>[0];
 export type Dismissal = {
   /** The caller clicks again: something was pressed, or nothing covered the element by the time it was asked. */
   retry: boolean;
-  /** What to tell the agent: what was pressed, or why nothing was. */
+  /**
+   * What to tell the agent: what was pressed, which the caller says before the click's outcome when it retries,
+   * or why nothing was, or why the click is not made again, which it says after.
+   */
   lines: string[];
   /** What was pressed, by its label, for the step's report. */
   pressed?: string;
@@ -119,13 +122,14 @@ export async function dismissCover(
     } catch (error) {
       return none(`${labelOf(chosen)} could not be pressed: ${message(error)}`);
     }
+    // Told before what the click then does, which is the caller's to say: clicked, failed, or not made again.
     const line = `The element was covered: pressed ${labelOf(chosen)} to get past it`;
     try {
       await browser.settle();
       const after = await browser.look();
       return {
         retry: true,
-        lines: [`${line}, then clicked again.`],
+        lines: [`${line}.`],
         pressed: labelOf(chosen),
         page: after,
         targetId: browser.targetId(),
@@ -133,7 +137,7 @@ export async function dismissCover(
     } catch (error) {
       return {
         retry: false,
-        lines: [`${line}, but the page could not be read after: ${message(error)}.`],
+        lines: [`${line}, but the page could not be read after (${message(error)}), so it was not clicked again.`],
         pressed: labelOf(chosen),
         targetId: browser.targetId(),
       };

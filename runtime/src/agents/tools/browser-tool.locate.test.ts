@@ -889,6 +889,10 @@ describe("a click covered by something (live, 2026-11-14)", () => {
     cover?: Error;
     /** The act fails with this instead of a covered click. */
     actError?: string;
+    /** What the page shows once the prompt is pressed; the same page when unset. */
+    after?: string;
+    /** A scripted locator in place of the real one with no model. */
+    locateSteps?: (ctx: unknown, params: LocateParams) => Promise<LocateOutcome>;
   };
 
   function set(options: Setup = {}) {
@@ -901,8 +905,9 @@ describe("a click covered by something (live, 2026-11-14)", () => {
         format: "ai" as const,
         targetId: "tab-1",
         url: "https://shop.example/inventory",
-        snapshot: PAGE,
+        snapshot: dismissed && options.after !== undefined ? options.after : PAGE,
       })),
+      ...(options.locateSteps ? { locateSteps: options.locateSteps } : {}),
       browserCover: vi.fn(async (_base: unknown, opts: unknown) => {
         coverCalls.push(opts);
         if (options.cover instanceof Error) {
@@ -967,6 +972,71 @@ describe("a click covered by something (live, 2026-11-14)", () => {
     expect(text).toContain("clicked");
     expect(text).toContain('The element was covered: pressed button "Not now"');
     expect(result.details).toMatchObject({ ok: true, steps: [{ outcome: "acted", dismissed: 'button "Not now"' }] });
+  });
+
+  /**
+   * The locator as it answered live on mai (2026-11-15): sure of the button among the banner's controls, then,
+   * asked again once the banner was gone, 0.30 for the same button on its own, with none ahead of it.
+   */
+  function liveLocator() {
+    const asked: string[] = [];
+    const button = candidate("e48", "Add to cart");
+    const locateSteps = async (_ctx: unknown, params: LocateParams): Promise<LocateOutcome> => {
+      asked.push(params.snapshot);
+      return {
+        decisions: [
+          asked.length === 1
+            ? { kind: "act", candidate: button, p: 0.97, via: "judgement" }
+            : { kind: "none", options: [{ candidate: button, p: 0.3 }] },
+        ],
+        route: "judgement",
+        model: "typesafe/jev-1.13.0",
+        candidateCount: 2,
+        calls: 1,
+      };
+    };
+    return { asked, locateSteps };
+  }
+
+  it("clicks the element it chose again after the dismissal, with no new judgement, telling it in order", async () => {
+    const locator = liveLocator();
+    const s = set({ locateSteps: locator.locateSteps });
+    const result = await runWith({ kind: "click", find: "the Add to cart button" });
+    expect(locator.asked, "the page after the press still shows e48 as it was: not asked again").toHaveLength(1);
+    expect(s.clicks).toEqual(["e48", "e92", "e48"]);
+    const text = textOf(result);
+    const pressed = text.indexOf('The element was covered: pressed button "Not now" to get past it.');
+    const clicked = text.indexOf(
+      'clicked e48 button "Add to cart" for "the Add to cart button" (typesafe/jev-1.13.0, 0.97)',
+    );
+    expect(pressed).toBeGreaterThanOrEqual(0);
+    expect(clicked).toBeGreaterThan(pressed);
+    expect(text).not.toMatch(/nothing was clicked|then clicked again/i);
+    expect(result.details).toMatchObject({
+      ok: true,
+      steps: [{ outcome: "acted", ref: "e48", p: 0.97, dismissed: 'button "Not now"' }],
+    });
+  });
+
+  it("finds the element again only when the press changed it, and says plainly it was not clicked again", async () => {
+    const locator = liveLocator();
+    const s = set({
+      locateSteps: locator.locateSteps,
+      after: ["- main [ref=e8]:", '  - button "Remove" [ref=e49]'].join("\n"),
+    });
+    const result = await runWith({ kind: "click", find: "the Add to cart button" });
+    expect(locator.asked, "e48 is gone after the press: asked again").toHaveLength(2);
+    expect(s.clicks).toEqual(["e48", "e92"]);
+    const text = textOf(result);
+    const pressed = text.indexOf('The element was covered: pressed button "Not now" to get past it.');
+    const notAgain = text.indexOf(
+      '"the Add to cart button" was not clicked again: nothing on the page as it is now matches it. Closest: e48 button "Add to cart" (0.30). Pass one as ref, or take a snapshot.',
+    );
+    expect(pressed).toBeGreaterThanOrEqual(0);
+    expect(notAgain).toBeGreaterThan(pressed);
+    // A press landed, so the reply never says nothing was clicked.
+    expect(text).not.toMatch(/nothing was clicked|then clicked again/i);
+    expect(result.details).toMatchObject({ ok: false, steps: [{ outcome: "none", dismissed: 'button "Not now"' }] });
   });
 
   it("dismisses once a step, and reports the covered error when the click is covered again", async () => {

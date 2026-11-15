@@ -25,11 +25,17 @@ import {
 import { browserSnapshot } from "../../browser/client.js";
 import { refSignatures } from "../../browser/goal/view.js";
 import type { LocateKind } from "../../browser/locate/candidates.js";
-import { actedLine, describeTarget, type LocateDecision, stoppedLine } from "../../browser/locate/decide.js";
+import {
+  actedLine,
+  describeTarget,
+  type LocateDecision,
+  notAgainLine,
+  stoppedLine,
+} from "../../browser/locate/decide.js";
 import { EXPECT_MAX_CHARS, expectLine } from "../../browser/locate/expect.js";
 import type { ExpectOutcome, ExpectParams } from "../../browser/locate/expect.runtime.js";
 import type { LocateContext, LocateOutcome, LocateParams } from "../../browser/locate/locate.runtime.js";
-import { pageStructureFingerprint } from "../../browser/locate/page-change.js";
+import { pageStructureFingerprint, stillShows } from "../../browser/locate/page-change.js";
 import { LOCATE_FIND_MAX_CHARS, type LocateStep } from "../../browser/locate/questions.js";
 import { timingLine } from "../../browser/locate/timing.js";
 import { isCoveredRefusal } from "../../browser/pw-tools-core.shared.js";
@@ -643,7 +649,9 @@ export async function executeLocateAct(params: LocateActParams): Promise<AgentTo
       let failure: string | undefined;
       let dismissed: string | undefined;
       let retriedCutOff = false;
-      /** What the dismissal did or why it did nothing, said after the step's own line. */
+      /** What happened before the step's outcome, told first: the press that got past what covered its element. */
+      const before: string[] = [];
+      /** Why a dismissal or a second run did nothing, or what it did, said after the step's own line. */
       const notes: string[] = [];
       // One fresh look when Sidekick says its refs went stale: it checks the ref
       // before it acts, so nothing happened, and the extension re-attaching to
@@ -728,24 +736,32 @@ export async function executeLocateAct(params: LocateActParams): Promise<AgentTo
             secretProbe: params.secretProbe,
             typed,
           });
-          notes.push(...got.lines);
           targetId = got.targetId ?? targetId;
+          dismissed = got.pressed;
           if (!got.retry) {
+            // Nothing was pressed, or the page could not be read after the press: said after the click's failure.
+            notes.push(...got.lines);
             break;
           }
-          dismissed = got.pressed;
-          if (!hasRef(step)) {
-            // The page moved on: the element is located again, in the page as it is now.
+          before.push(...got.lines);
+          // The dismissal did not change what the agent asked for: an element the page still shows after the
+          // press is clicked again with no new judgement. Asking again put the same lone button at 0.30 and
+          // stopped the click (live, mai, 2026-11-15). Only an element that has gone or changed is found again,
+          // in the page as it is now; when nothing was pressed (the cover had gone by itself), the click is
+          // simply made again.
+          if (!hasRef(step) && got.page && !stillShows(locatedSnapshot(), got.page.snapshot, decision.candidate.ref)) {
             current = await locate(index, got.page);
             decision = current.outcome?.decisions[0];
           }
           // The overlay is gone: a cut-off after this compares against the page as it is now.
-          locatedFor = locatedNow();
+          locatedFor = got.page ?? locatedFor;
         }
       }
       if (!decision || decision.kind !== "act") {
         const stopped: Exclude<LocateDecision, { kind: "act" }> = decision ?? { kind: "unsure", options: [] };
-        lines.push(stoppedLine({ kind: step.kind, find: step.find ?? "" }, stopped));
+        const asked = { kind: step.kind, find: step.find ?? "" };
+        // After a press that landed, the step is told as not made again, never as nothing done.
+        lines.push(...before, dismissed ? notAgainLine(asked, stopped) : stoppedLine(asked, stopped));
         if (current.outcome?.candidateCount === 0) {
           lines.push("The page showed no elements to act on; it may still have been loading.");
         }
@@ -753,11 +769,12 @@ export async function executeLocateAct(params: LocateActParams): Promise<AgentTo
           lines.push(`The locator could not answer: ${current.outcome.reason}.`);
         }
         lines.push(...notes);
-        reports[index].outcome = stopped.kind;
+        reports[index] = { ...reports[index], outcome: stopped.kind, ...(dismissed ? { dismissed } : {}) };
         break;
       }
       if (failure !== undefined) {
         lines.push(
+          ...before,
           `${step.kind} on ${describeTarget(decision.candidate)} for "${step.find ?? step.ref}" failed: ${failure}`,
           ...notes,
         );
@@ -771,6 +788,7 @@ export async function executeLocateAct(params: LocateActParams): Promise<AgentTo
         break;
       }
       lines.push(
+        ...before,
         hasRef(step)
           ? `${PAST_TENSE[step.kind]} ${step.ref} (by ref)`
           : actedLine({ kind: step.kind, find: step.find ?? "" }, decision, current.outcome?.model),
