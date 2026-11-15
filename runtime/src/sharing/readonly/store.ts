@@ -9,12 +9,7 @@
 
 import { db, type Row } from "../../a2a/store/rows.js";
 import { runPlayerOneDbWrite } from "../../player-one-db/database.js";
-import {
-  READONLY_OPERATOR_LABELS,
-  READONLY_STATES,
-  type ReadonlyOperatorLabel,
-  type ReadonlyState,
-} from "./types.js";
+import { READONLY_OPERATOR_LABELS, READONLY_STATES, type ReadonlyOperatorLabel, type ReadonlyState } from "./types.js";
 
 export type ReadonlyCopyRecord = {
   localId: string;
@@ -97,9 +92,7 @@ export function findReadonlyCopyByDigest(digest: string): ReadonlyCopyRecord | n
 /** One chat's copies, newest first. */
 export function listReadonlyCopiesForSession(sessionKey: string): ReadonlyCopyRecord[] {
   return rows(
-    db()
-      .prepare("SELECT * FROM share_readonly_copies WHERE session_key = ? ORDER BY created_at DESC")
-      .all(sessionKey),
+    db().prepare("SELECT * FROM share_readonly_copies WHERE session_key = ? ORDER BY created_at DESC").all(sessionKey),
   );
 }
 

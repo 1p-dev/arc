@@ -9,7 +9,12 @@
 
 import MarkdownIt from "markdown-it";
 import { READONLY_PAGE_CSS } from "./page-style.js";
-import { READONLY_INLINE_IMAGE_TYPES, READONLY_ROUTE_PREFIX, type ReadonlyFile, type ReadonlySnapshot } from "./types.js";
+import {
+  READONLY_INLINE_IMAGE_TYPES,
+  READONLY_ROUTE_PREFIX,
+  type ReadonlyFile,
+  type ReadonlySnapshot,
+} from "./types.js";
 
 const SAFE_LINK = /^(https?:|mailto:)/i;
 

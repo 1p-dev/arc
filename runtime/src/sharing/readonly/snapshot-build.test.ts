@@ -21,7 +21,12 @@ function options(overrides: Partial<ReadonlyBuildOptions> = {}): ReadonlyBuildOp
   return { includeToolDetails: false, agentMessages: "show", agentName: "Mai", ...overrides };
 }
 
-const operator = (text: string, extra: Record<string, unknown> = {}) => ({ role: "user", content: text, timestamp: 1, ...extra });
+const operator = (text: string, extra: Record<string, unknown> = {}) => ({
+  role: "user",
+  content: text,
+  timestamp: 1,
+  ...extra,
+});
 
 const agentTurn = [
   operator("Run the report"),
@@ -80,7 +85,13 @@ describe("tool steps", () => {
   it("mark a failed step", () => {
     const failed = [
       agentTurn[1],
-      { role: "toolResult", toolCallId: "call-1", toolName: "exec", isError: true, content: [{ type: "text", text: "no" }] },
+      {
+        role: "toolResult",
+        toolCallId: "call-1",
+        toolName: "exec",
+        isError: true,
+        content: [{ type: "text", text: "no" }],
+      },
     ];
     const { items } = buildReadonlyItems(failed, options(), deps);
     expect(texts(items)).toContain('"failed":true');
@@ -110,10 +121,20 @@ describe("what never goes in a copy", () => {
       [
         operator("hello"),
         { role: "user", content: "[system] a rate limit", playerOneSystem: { type: "rate-limit" } },
-        { role: "system", content: [{ type: "text", text: "Effort → high" }], __playerOne: { kind: "thinking_level_change", seq: 3 } },
+        {
+          role: "system",
+          content: [{ type: "text", text: "Effort → high" }],
+          __playerOne: { kind: "thinking_level_change", seq: 3 },
+        },
         { role: "assistant", content: [{ type: "text", text: "internal" }], playerOneDisplay: { hidden: true } },
         { role: "assistant", content: [{ type: "text", text: "NO_REPLY" }] },
-        { role: "assistant", content: [{ type: "thinking", thinking: "secret plan" }, { type: "text", text: "Hi." }] },
+        {
+          role: "assistant",
+          content: [
+            { type: "thinking", thinking: "secret plan" },
+            { type: "text", text: "Hi." },
+          ],
+        },
       ],
       options(),
       deps,
@@ -134,7 +155,11 @@ describe("what never goes in a copy", () => {
     const built = buildReadonlyItems([operator(`See this <!-- clientId:abc -->\n\n${manifest}`)], options(), deps);
     expect(built.items).toEqual([{ kind: "operator", at: 1, text: "See this", files: [0] }]);
     expect(built.files).toEqual([
-      expect.objectContaining({ kind: "ref", name: "plan.pdf", ref: expect.objectContaining({ path: "uploads/plan.pdf" }) }),
+      expect.objectContaining({
+        kind: "ref",
+        name: "plan.pdf",
+        ref: expect.objectContaining({ path: "uploads/plan.pdf" }),
+      }),
     ]);
   });
 });
@@ -152,7 +177,7 @@ describe("attachments", () => {
 
 describe("a secret is masked before it is written as JSON or cut", () => {
   it("masks a multi-line secret in a tool's arguments", () => {
-    const pem = "-----BEGIN KEY-----\nabc\"def\n-----END KEY-----";
+    const pem = '-----BEGIN KEY-----\nabc"def\n-----END KEY-----';
     const { items } = buildReadonlyItems(
       [{ role: "assistant", content: [{ type: "toolCall", id: "c", name: "write", arguments: { body: pem } }] }],
       options({ includeToolDetails: true }),

@@ -299,7 +299,9 @@ export function normalizeShareRequestChange(raw: Record<string, unknown>): Norma
         const name = line(raw.name, 200);
         const days = expiresInDays(raw.expiresInDays);
         if (!name || days === undefined || typeof raw.includeToolDetails !== "boolean") {
-          return refuse("a read-only copy has a one-line name, tool details on or off and an expiry of 1 to 365 days, or none");
+          return refuse(
+            "a read-only copy has a one-line name, tool details on or off and an expiry of 1 to 365 days, or none",
+          );
         }
         if (raw.operatorLabel !== "name" && raw.operatorLabel !== "operator") {
           return refuse("a read-only copy names the operator by name or as Operator");

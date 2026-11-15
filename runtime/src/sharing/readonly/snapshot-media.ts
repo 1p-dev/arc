@@ -19,7 +19,7 @@
 
 import { constants as fsConstants } from "node:fs";
 import fs, { type FileHandle } from "node:fs/promises";
-import path from "node:path";
+import { relativeWithin } from "../../canon/paths.js";
 import { containedPath } from "../../sessions/chat-attachment-files.js";
 import { requireWorkspaceFileAccess } from "../../workspaces/access.js";
 import { workspaceGet } from "../../workspaces/manager.js";
@@ -110,8 +110,9 @@ export async function readUploadBytes(
   let handle: FileHandle | null = null;
   try {
     const [realRoot, real] = await Promise.all([fs.realpath(root), fs.realpath(absolute)]);
-    const relative = path.relative(realRoot, real);
-    if (!relative || relative.startsWith("..") || path.isAbsolute(relative) || hasHiddenSegment(relative)) {
+    // Both real paths: the file itself, inside the workspace, and no hidden folder on the way.
+    const relative = relativeWithin(realRoot, real, { realpath: false });
+    if (!relative || hasHiddenSegment(relative)) {
       return missing;
     }
     // No link followed at the last step, and the checks made on what was opened.

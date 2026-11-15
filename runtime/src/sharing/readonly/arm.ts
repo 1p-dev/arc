@@ -118,7 +118,11 @@ export async function createReadonlyShare(
     return { ok: false, code: "share_not_found", message: "No such chat." };
   }
   if (!resolveA2aExpectedOrigin()) {
-    return { ok: false, code: "no_public_address", message: "This instance has no public address a reader could open." };
+    return {
+      ok: false,
+      code: "no_public_address",
+      message: "This instance has no public address a reader could open.",
+    };
   }
   const localId = randomUUID();
   const linkDigest = mintReadonlyDigest(localId, 0);

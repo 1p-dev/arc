@@ -92,7 +92,10 @@ function maskValue(value: unknown, mask: (text: string) => string, depth = 0): u
     return value.map((item) => maskValue(item, mask, depth + 1));
   }
   return Object.fromEntries(
-    Object.entries(value as Record<string, unknown>).map(([key, item]) => [mask(key), maskValue(item, mask, depth + 1)]),
+    Object.entries(value as Record<string, unknown>).map(([key, item]) => [
+      mask(key),
+      maskValue(item, mask, depth + 1),
+    ]),
   );
 }
 
@@ -142,7 +145,11 @@ function inlineImage(block: Record<string, unknown>, fallbackName: string): Read
 }
 
 /** Who wrote a message between agents, as the copy names them. */
-function otherSpeaker(message: Record<string, unknown>, options: ReadonlyBuildOptions, deps: ReadonlyBuildDeps): string {
+function otherSpeaker(
+  message: Record<string, unknown>,
+  options: ReadonlyBuildOptions,
+  deps: ReadonlyBuildDeps,
+): string {
   const kind = messageSpeakerKind(message);
   const teamChat = normalizeTeamChatRecord(message.teamChat);
   if (kind === "teammate" && teamChat) {
@@ -263,7 +270,12 @@ export function buildReadonlyItems(
       }
       const shown = text.replace(COMMENT, "").trim();
       if (shown || fileIds.length > 0) {
-        items.push({ kind: "operator", at: timeOf(message), text: cut(mask(shown), READONLY_TEXT_MAX_CHARS), files: fileIds });
+        items.push({
+          kind: "operator",
+          at: timeOf(message),
+          text: cut(mask(shown), READONLY_TEXT_MAX_CHARS),
+          files: fileIds,
+        });
       }
       continue;
     }
@@ -292,4 +304,3 @@ export function buildReadonlyItems(
   closeAgent();
   return { items, files };
 }
-

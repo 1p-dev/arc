@@ -33,7 +33,8 @@ const CHAT = "agent:general:dashboard:copied-chat";
 const SECRET = "sk-live-route-test-0123456789SECRET"; // secret-scan-ok: a made-up value the mask must catch
 const PERSON: ShareAuthority = { kind: "operator", connection: { personDriven: true } };
 // A 1x1 PNG.
-const PNG = /* secret-scan-ok: a 1x1 PNG */ "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+const PNG =
+  /* secret-scan-ok: a 1x1 PNG */ "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
 
 let env: A2aTestEnvironment;
 let server: Server;
@@ -68,7 +69,10 @@ beforeEach(async () => {
   resetReadonlyReadLimitForTests();
   workspace = fs.mkdtempSync(path.join(os.tmpdir(), "readonly-ws-"));
   fs.mkdirSync(path.join(workspace, "uploads"));
-  fs.writeFileSync(path.join(workspace, "uploads", "chart.svg"), '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+  fs.writeFileSync(
+    path.join(workspace, "uploads", "chart.svg"),
+    '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
+  );
   fs.writeFileSync(path.join(workspace, "uploads", "notes.txt"), `remember ${SECRET}`);
   fs.writeFileSync(path.join(workspace, "uploads", "fake.png"), "<html><script>alert(3)</script></html>");
   fs.writeFileSync(path.join(workspace, "uploads", "refused.txt"), "the agent may not use this");
@@ -96,7 +100,11 @@ beforeEach(async () => {
         { type: "image", data: PNG, mimeType: "image/png", fileName: "dot.png" },
       ],
     },
-    { role: "assistant", timestamp: 2, content: [{ type: "text", text: "Read it. **Looks good.** <script>alert(2)</script>" }] },
+    {
+      role: "assistant",
+      timestamp: 2,
+      content: [{ type: "text", text: "Read it. **Looks good.** <script>alert(2)</script>" }],
+    },
   ];
   server = createServer((req, res) => {
     void readonlyHttpHandler(req, res).then((handled) => {
@@ -320,7 +328,12 @@ describe("who may do what", () => {
         code: "authority_refused",
       });
     }
-    const card = await createReadonlyShare({ kind: "decision", requestId: "r-1" }, { sessionKey: CHAT }, Date.now(), deps);
+    const card = await createReadonlyShare(
+      { kind: "decision", requestId: "r-1" },
+      { sessionKey: CHAT },
+      Date.now(),
+      deps,
+    );
     expect(card.ok).toBe(true);
     if (card.ok) {
       expect(await updateReadonlyShare(agent, { shareId: card.view.shareId }, Date.now(), deps)).toMatchObject({
@@ -333,7 +346,10 @@ describe("who may do what", () => {
   it("the copied chat's own agent may end or rotate it; another chat's agent may not, and gets no link", async () => {
     const copy = await made();
     const stranger: ShareAuthority = { kind: "agent", agentId: "general", sessionKey: "agent:general:dashboard:other" };
-    expect(await endReadonlyShare(stranger, { shareId: copy.id })).toMatchObject({ ok: false, code: "authority_refused" });
+    expect(await endReadonlyShare(stranger, { shareId: copy.id })).toMatchObject({
+      ok: false,
+      code: "authority_refused",
+    });
     const own: ShareAuthority = { kind: "agent", agentId: "general", sessionKey: CHAT };
     const moved = await rotateReadonlyShare(own, { shareId: copy.id });
     expect(moved).toMatchObject({ ok: true, link: null });

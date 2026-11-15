@@ -485,6 +485,7 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "sharing/store-documents.ts": { store: "1p.db", route: "slot" },
   "sharing/store-requests.ts": { store: "1p.db", route: "slot" },
   "sharing/store-roster.ts": { store: "1p.db", route: "slot" },
+  "sharing/readonly/store.ts": { store: "1p.db", route: "slot" },
   "sharing/sends.ts": { store: "1p.db", route: "slot" },
   "sharing/files/budget-store.ts": { store: "1p.db", route: "slot" },
   "sharing/files/wake-cards.ts": { store: "1p.db", route: "slot" },
@@ -493,6 +494,7 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "player-one-db/schema.ts": { store: "1p.db", route: "sync" },
   "player-one-db/share-schema.ts": { store: "1p.db", route: "sync" },
   "player-one-db/share-kinds-schema.ts": { store: "1p.db", route: "sync" },
+  "player-one-db/share-readonly-schema.ts": { store: "1p.db", route: "sync" },
   "player-one-db/project-parents-schema.ts": {
     store: "1p.db",
     route: "sync",

@@ -1228,7 +1228,8 @@ export const ShareInput = {
     operatorLabel: {
       type: "string",
       enum: ["name", "operator"],
-      description: "create with kind readonly: name shows the operator's display name, operator shows them as Operator.",
+      description:
+        "create with kind readonly: name shows the operator's display name, operator shows them as Operator.",
     },
     agent: { type: "string", description: "create with kind agent: the id of the sandboxed agent to open." },
     terms: {

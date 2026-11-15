@@ -5,6 +5,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { sessionIndexEnsureRow } from "../../chat-catalog/session-index.js";
 import { writePanels } from "../../panels/store.js";
 import { createShare, updateShareSettings } from "../service.js";
 import { listShareDocuments } from "../store-documents.js";
@@ -51,6 +52,7 @@ describe("a share with no files yet", () => {
     if (!made.ok) {
       throw new Error(made.message);
     }
+    sessionIndexEnsureRow(world.sessionKey);
     writePanels(world.sessionKey, {
       v: 1,
       tabs: [

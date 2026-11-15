@@ -24,10 +24,6 @@ import { isWellFormedSessionKey, normalizeSessionKey } from "../sessions/session
 import { shareFilesHooks } from "./files-hooks.js";
 import { deriveShareLink, parseShareLink } from "./link.js";
 import { classifyOwnedShareUpdate } from "./owner-update.js";
-import { SHARES_RPC_PARAMS as PARAMS } from "./rpc-schema.js";
-import * as service from "./service.js";
-import { listShareRequests } from "./store-requests.js";
-import type { ShareRecord } from "./store-rows.js";
 import {
   createReadonlyShare,
   endReadonlyShare,
@@ -37,6 +33,10 @@ import {
   updateReadonlyShare,
 } from "./readonly/arm.js";
 import { getReadonlyCopy, listReadonlyCopies, listReadonlyCopiesForSession } from "./readonly/store.js";
+import { SHARES_RPC_PARAMS as PARAMS } from "./rpc-schema.js";
+import * as service from "./service.js";
+import { listShareRequests } from "./store-requests.js";
+import type { ShareRecord } from "./store-rows.js";
 import { getShareByLocalId, listShares, listSharesForSession } from "./store.js";
 import {
   SHARES_HUMAN_ONLY_RPC_METHODS,
@@ -214,7 +214,9 @@ export function createSharesHandlers(): GatewayRequestHandlers {
         }
         const updated = await updateReadonlyShare(authority, {
           shareId: p.shareId,
-          ...(p.readonly?.includeToolDetails !== undefined ? { includeToolDetails: p.readonly.includeToolDetails } : {}),
+          ...(p.readonly?.includeToolDetails !== undefined
+            ? { includeToolDetails: p.readonly.includeToolDetails }
+            : {}),
           ...(p.readonly?.operatorLabel !== undefined ? { operatorLabel: p.readonly.operatorLabel } : {}),
           ...(p.expiresInDays !== undefined ? { expiresInDays: p.expiresInDays } : {}),
         });
