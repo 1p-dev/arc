@@ -65,7 +65,8 @@ describe("where the list goes", () => {
     const list = card.querySelector("[data-provider-capabilities]") as HTMLElement;
     expect(chips(list)).toEqual(["Chat", "Decisions", "Voice", "Web search"]);
     expect(list.parentElement?.lastElementChild).toBe(list);
-    expect(card).toHaveAccessibleDescription(/What it can do: Chat, Decisions, Voice, Web search$/);
+    // Last in the description, the words apart (jsdom puts a space before each spoken comma).
+    expect(card).toHaveAccessibleDescription(/Pay per use What it can do: Chat ?, Decisions ?, Voice ?, Web search$/);
     // The kinds behind a group are in its title.
     expect(list.querySelector('[data-capability="voice"]')).toHaveAttribute("title", "Transcription and spoken replies");
     expect(list.querySelector('[data-capability="chat"]')).not.toHaveAttribute("title");
