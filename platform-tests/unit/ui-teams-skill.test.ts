@@ -72,7 +72,7 @@ describe("the pages that lead to the ui-teams skill", () => {
     expect(router).toMatch(/\| Agents \(`\/agents`\)[^\n]*\n\| Teams \(`\/manage\/teams`\) \| the `ui-teams` skill \|/);
     const sitemap = read("runtime/assets/skills/ui-assistant-sitemap/SKILL.md");
     expect(sitemap).toMatch(/\| Agents \(`\/agents`\)[^\n]*\n\| Teams \(`\/manage\/teams`[^\n]*`ui-teams` \|/);
-    expect(read("runtime/assets/skill-data/ui-layout/SKILL.md")).toContain("**Manage** -- Agents, Teams, Project,");
+    expect(read("runtime/assets/skill-data/ui-layout/SKILL.md")).toContain("**Manage** -- Agents, Teams, Project");
     const tour = read("runtime/assets/skill-data/player-one-ui/SKILL.md");
     expect(tour).toMatch(/\| \*\*Agents\*\* \|[^\n]*\n\| \*\*Teams\*\* \| `\/manage\/teams` \|/);
     const pages = read("runtime/assets/skills/web-ui-pages/SKILL.md");
