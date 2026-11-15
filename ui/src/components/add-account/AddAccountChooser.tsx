@@ -83,8 +83,17 @@ export function AddAccountChooser({
   // dialog opens on a kind's group further along.
   const stripRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (wide) return;
-    stripRef.current?.querySelector<HTMLElement>('[data-state="active"]')?.scrollIntoView?.({ block: "nearest", inline: "center" });
+    const strip = stripRef.current;
+    if (wide || !strip) return;
+    // Measured against the strip itself, so the sheet's rising transform cannot throw it off.
+    const frame = requestAnimationFrame(() => {
+      const tab = strip.querySelector<HTMLElement>('[data-state="active"]');
+      if (!tab) return;
+      const from = strip.getBoundingClientRect();
+      const at = tab.getBoundingClientRect();
+      strip.scrollLeft += at.left - from.left - (from.width - at.width) / 2;
+    });
+    return () => cancelAnimationFrame(frame);
   }, [wide, group]);
 
   const search = (

@@ -129,7 +129,12 @@ export function AddAccountDialog({ open, opensOn, onClose, onConnected, onAdded,
         showCloseButton={false}
         data-add-account-dialog
         data-add-account-layout={wide ? "rail" : "sheet"}
-        className={cn(wide ? FRAME_DESKTOP : FRAME_PHONE, wide ? "[--add-account-gutter:2rem]" : "[--add-account-gutter:1rem]")}
+        // The frame itself takes focus where no control should (a phone's chooser, the last step): it draws no ring.
+        className={cn(
+          wide ? FRAME_DESKTOP : FRAME_PHONE,
+          wide ? "[--add-account-gutter:2rem]" : "[--add-account-gutter:1rem]",
+          "outline-none focus:outline-none focus-visible:outline-none",
+        )}
         onInteractOutside={(event) => {
           if (busyRef.current) event.preventDefault();
         }}
