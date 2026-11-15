@@ -270,7 +270,8 @@ describe("the lines", () => {
   it("lists each line's facts, never a secret, and copies its URLs", async () => {
     renderPage();
     const list = await screen.findByRole("list", { name: "Phone lines" });
-    const items = within(list).getAllByRole("listitem");
+    // The rows are the list's own items; a line's number rules are a list inside its row.
+    const items = within(list).getAllByRole("listitem").filter((item) => item.parentElement === list);
     expect(items).toHaveLength(2);
 
     const front = items[0];

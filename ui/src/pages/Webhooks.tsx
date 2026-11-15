@@ -275,7 +275,9 @@ export default function Webhooks() {
         {kindOptions.length > 2 && data !== null ? (
           // Wider than a phone when every kind is present, so the track scrolls inside its own row.
           <div className="-mx-1 overflow-x-auto px-1 py-0.5 scrollbar-none">
-            <SegmentedFilter label="Show webhooks of one kind" value={shownKind} onChange={setKind} options={kindOptions} />
+            <div className="w-max">
+              <SegmentedFilter<"all" | WebhookKind> label="Show webhooks of one kind" value={shownKind} onChange={setKind} options={kindOptions} />
+            </div>
           </div>
         ) : null}
 

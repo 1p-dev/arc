@@ -24,7 +24,7 @@ import {
 
 function Fact({ term, children }: { term: string; children: ReactNode }) {
   return (
-    <div className="grid gap-x-4 gap-y-0.5 sm:grid-cols-[9rem_minmax(0,1fr)]">
+    <div className="grid gap-x-4 gap-y-0.5 sm:grid-cols-[9rem_minmax(0,1fr)] sm:items-baseline">
       <dt className="text-muted-foreground">{term}</dt>
       <dd className="min-w-0 break-words text-foreground">{children}</dd>
     </div>

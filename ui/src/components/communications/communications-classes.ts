@@ -13,7 +13,7 @@ export const COMMS_ROW_CLASS =
   "grid gap-3 px-4 py-4 first:rounded-t-xl last:rounded-b-xl sm:px-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:gap-6";
 
 /** A row's actions: under the row until `lg`, then at its right. */
-export const COMMS_ROW_ACTIONS_CLASS = "flex flex-wrap items-center gap-2 lg:items-start lg:justify-end";
+export const COMMS_ROW_ACTIONS_CLASS = "flex flex-wrap items-center gap-2 lg:flex-nowrap lg:items-start lg:justify-end";
 
 /** A button among a row's actions: the buttons share a phone's row evenly, and keep their own widths from 640px. */
 export const COMMS_ROW_BUTTON_CLASS = `${COMMS_ACTION_BUTTON_CLASS} flex-1 sm:flex-none`;

@@ -302,11 +302,6 @@ export default function AdminPhoneLines() {
       }
     >
       <div className="space-y-10" data-communications-page="phone-lines" data-assist-surface="Admin › Phone lines">
-        {/* Always mounted, so a test's verdict is announced rather than a region appearing. */}
-        <p role="status" aria-live="polite" className="sr-only">
-          {announcement}
-        </p>
-
         {unavailable ? (
           <EmptyState icon={Unplug} title="Phone lines are not available here" description={PHONE_LINES_UNAVAILABLE_MESSAGE} />
         ) : (
@@ -348,6 +343,12 @@ export default function AdminPhoneLines() {
             Messaging
           </Link>
           .
+        </p>
+
+        {/* Always mounted, so a test's verdict is announced rather than a region appearing. Last, so its
+            hidden box takes no gap above the first section. */}
+        <p role="status" aria-live="polite" className="sr-only">
+          {announcement}
         </p>
       </div>
 

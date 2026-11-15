@@ -64,7 +64,7 @@ export function PhoneLinesSection({
   if (lines === null && error) {
     body = <ReadFailed title="Couldn’t load the phone lines" message={error} refreshing={refreshing} onRetry={onRetry} />;
   } else if (lines === null) {
-    body = showSkeleton ? <SectionSkeleton label="Loading the phone lines" rows={2} /> : null;
+    body = showSkeleton ? <SectionSkeleton label="Loading the phone lines" rows={2} heading={false} /> : null;
   } else if (lines.length === 0) {
     body = <EmptyState icon={Phone} title={NO_PHONE_LINES_MESSAGE} description={NO_PHONE_LINES_HINT} />;
   } else {
@@ -142,7 +142,7 @@ export function PhoneCallsSection({
   if (error) {
     body = <ReadFailed title="Couldn’t load the calls" message={error} refreshing={refreshing} onRetry={onRetry} />;
   } else if (!loaded) {
-    body = showSkeleton ? <SectionSkeleton label="Loading the calls" rows={3} /> : null;
+    body = showSkeleton ? <SectionSkeleton label="Loading the calls" rows={3} heading={false} /> : null;
   } else if (calls.length === 0) {
     body = <EmptyState icon={PhoneCall} title={NO_PHONE_CALLS_MESSAGE} description={NO_PHONE_CALLS_HINT} />;
   } else {
