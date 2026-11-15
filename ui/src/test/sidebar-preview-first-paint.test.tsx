@@ -195,10 +195,12 @@ describe("a reload on a chat with a preview", () => {
 
 describe("moving from chat to chat", () => {
   function chatShell(sessionKey: string, renders: boolean[], commits: boolean[]) {
-    // Index keys the chat on its session, so every move remounts it.
+    // As Layout and Index do: the shell reads the hint from the chat's path, and Index keys the chat on its session,
+    // so every move remounts it. The chat writes panels-seen itself once its tabs have loaded.
+    const path = `/chat/${sessionKey.split(":").join("/")}`;
     return (
       <MemoryRouter>
-        <SidebarCollapseProvider>
+        <SidebarCollapseProvider previewExpected={chatShowsTabsAtFirstPaint(path)}>
           <SidebarProbe renders={renders} commits={commits} />
           <ChatArtifactWorkspace key={sessionKey} agentName="main" sessionKey={sessionKey} />
         </SidebarCollapseProvider>
@@ -232,7 +234,11 @@ describe("moving from chat to chat", () => {
     let before = commits.length;
     view.rerender(chatShell(PLAIN_CHAT, renders, commits));
     await act(async () => {});
-    expect(commits.slice(before).some(Boolean)).toBe(false);
+    // The commit that swaps the chats still carries the hold: the leaving chat's reset runs in that commit's layout
+    // phase and its re-render lands before the browser paints. From then on the sidebar is the operator's, and stays.
+    const toPlain = commits.slice(before);
+    expect(toPlain.at(-1)).toBe(false);
+    expect(toPlain.slice(toPlain.indexOf(false)).some(Boolean)).toBe(false);
 
     before = commits.length;
     view.rerender(chatShell(PREVIEW_CHAT, renders, commits));
