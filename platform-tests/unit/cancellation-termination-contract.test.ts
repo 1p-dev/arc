@@ -216,7 +216,8 @@ describe("cancellation reports termination honestly", () => {
     expect(payload.termination).toBe(termination);
     expect(payload.controlMode).toBe("hard_abort");
     expect(payload.workerNotice).toBe("recorded");
-    expect(Object.hasOwn(payload, "stopError")).toBe(termination === "failed");
+    // A stop that returned carries no stopError; the stop that throws is the case below.
+    expect(Object.hasOwn(payload, "stopError")).toBe(false);
     // The worker is told either way, and told the same outcome the caller is.
     expect(told).toEqual([
       expect.objectContaining({
