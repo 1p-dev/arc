@@ -6,7 +6,7 @@ export interface TopRowProps {
   toggle: ReactNode;
   /** Where the lane's middle stands; an open chat portals its own controls into it (shell/phone-lane). */
   onLaneSlot: (slot: HTMLDivElement | null) => void;
-  /** The assistant's strip in the lane's middle, on a page that has one. */
+  /** The page's assistant's button (AssistButton), at the right before the bell; it renders nothing where a page has none. */
   assist?: ReactNode;
   /** The status corner at the right (ShellCorner), or null where there is none. */
   corner: ReactNode | null;
@@ -35,7 +35,13 @@ export function TopRow({ toggle, onLaneSlot, assist = null, corner, cornerAnchor
         className="pointer-events-none absolute z-50 flex h-8 items-center"
         style={{ left: `${SHELL_PHONE_ROW_CLEAR_PX}px`, top: SHELL_PHONE_ROW_INSET_PX }}
       />
-      {assist}
+      {assist ? (
+        // Before the bell, or at the right edge where there is no corner (Admin): 12px in, then the bell's 32px and the
+        // row's 8px gap.
+        <div data-phone-assist-slot className="absolute z-50" style={{ top: SHELL_PHONE_ROW_INSET_PX, right: corner ? 52 : 12 }}>
+          {assist}
+        </div>
+      ) : null}
       {corner ? (
         <div data-shell-corner-layer className="pointer-events-none absolute inset-x-0 top-0 z-30 h-0">
           <div data-shell-corner-anchor={cornerAnchor} className="absolute right-3" style={{ top: SHELL_PHONE_ROW_INSET_PX }}>

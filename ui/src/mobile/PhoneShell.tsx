@@ -8,11 +8,8 @@ import { useMobilePreviewActive } from "@/lib/mobile-preview-store";
 import { SidebarToggle } from "@/components/sidebar/SidebarToggle";
 import { PhoneLaneSlotContext } from "@/components/shell/phone-lane";
 import { SHELL_PHONE_ROW_PX, usePhoneShellRow } from "@/components/shell/usePhoneShellRow";
-import {
-  MOBILE_ASSIST_TABS_HEIGHT_PX,
-  SiteAssistMobileTabs,
-  useMobileAssistTabsVisible,
-} from "@/site-assist/SiteAssistMobileTabs";
+import { usePhoneAssistAvailable } from "@/site-assist/phone-assist";
+import { AssistButton } from "./AssistButton";
 import BottomBar from "./BottomBar";
 import { PhoneFrame } from "./PhoneFrame";
 import PhoneMenu from "./PhoneMenu";
@@ -33,8 +30,8 @@ export interface PhoneShellProps {
  * The app shell on a phone (private-repo/1p/plans/mobile-shell/): the phone's frame with the top row, the page and
  * the bottom bar as its rows, and the Menu. Layout renders it below the tablet breakpoint and the desktop's shell
  * above it; the page inside is the same either way. The top row holds the Menu's icon on every page, Admin included,
- * the chat's controls and the corner (none on Admin); the assistant's strip stands in the row's lane; and the bar
- * holds Chat, Home and Admin, which never change.
+ * the chat's controls, the page's assistant (a button that opens its sheet) and the bell (none on Admin); and the
+ * bar holds Chat, Home and Admin, which never change.
  */
 export default function PhoneShell({ corner, cornerAnchor, banner = null, children }: PhoneShellProps) {
   const location = useLocation();
@@ -50,7 +47,7 @@ export default function PhoneShell({ corner, cornerAnchor, banner = null, childr
   // The top row: every phone page, Admin included, outside offline reading mode and the full-screen Preview
   // (usePhoneShellRow).
   const topRow = usePhoneShellRow();
-  const assistTabs = useMobileAssistTabsVisible();
+  const assistAvailable = usePhoneAssistAvailable();
   const [laneSlot, setLaneSlot] = useState<HTMLDivElement | null>(null);
 
   // The Menu is tied to the route it was opened on. Navigation closes it in the same render, including browser
@@ -71,7 +68,7 @@ export default function PhoneShell({ corner, cornerAnchor, banner = null, childr
     setMenuOpen(true);
   }, [haptic, setMenuOpen]);
 
-  const headRowsPx = (topRow ? SHELL_PHONE_ROW_PX : 0) + (assistTabs && !topRow ? MOBILE_ASSIST_TABS_HEIGHT_PX : 0);
+  const headRowsPx = topRow ? SHELL_PHONE_ROW_PX : 0;
 
   return (
     <PhoneLaneSlotContext.Provider value={topRow ? laneSlot : null}>
@@ -82,12 +79,11 @@ export default function PhoneShell({ corner, cornerAnchor, banner = null, childr
           <TopRow
             toggle={<SidebarToggle ref={menuButtonRef} drawer={{ open: menuOpen, onOpen: openMenu }} />}
             onLaneSlot={setLaneSlot}
-            assist={assistTabs ? <SiteAssistMobileTabs placement="lane" /> : null}
+            assist={assistAvailable ? <AssistButton /> : null}
             corner={corner}
             cornerAnchor={cornerAnchor}
           />
         ) : null}
-        subRow={assistTabs && !topRow ? <SiteAssistMobileTabs placement="row" /> : null}
         edge={offlineReadingMode ? null : (
           <PhoneMenu open={menuOpen} onOpenChange={setMenuOpen} triggerRef={menuButtonRef} />
         )}

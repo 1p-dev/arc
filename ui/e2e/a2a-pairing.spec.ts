@@ -121,15 +121,18 @@ const PHONE = { width: 430, height: 932 };
 /**
  * The page at phone size, with the PAGE showing.
  *
- * On a phone the assist panel does not sit beside the page, it takes its place
- * behind a "Page or chat" switch, and a panel that was open at desktop width
- * stays open through the resize. A shot taken then is a picture of the chat.
+ * On a phone the assist panel does not sit beside the page, it is a full-height
+ * sheet over it, and a panel that was open at desktop width stays open through
+ * the resize. A shot taken then is a picture of the chat, so the sheet is closed.
  */
 async function capturePhone(page: Page, name: string): Promise<void> {
   const desktop = page.viewportSize() ?? { width: 1280, height: 720 };
   await page.setViewportSize(PHONE);
-  const pageSide = page.getByRole("tablist", { name: "Page or chat" }).getByRole("tab").first();
-  if (await pageSide.isVisible()) await pageSide.click();
+  const assistSheet = page.locator("[data-site-assist-sheet]");
+  if (await assistSheet.isVisible()) {
+    await page.keyboard.press("Escape");
+    await expect(assistSheet).toBeHidden();
+  }
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await capture(page, name);
   await page.setViewportSize(desktop);

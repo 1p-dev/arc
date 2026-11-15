@@ -19,6 +19,18 @@ import {
   useHorizontalSwipeGesture,
 } from "@/hooks/useHorizontalSwipeGesture";
 
+/**
+ * Escape in the sidebar's chat search clears the search first (SidebarChatSearchField), and only an Escape with the
+ * field empty, or anywhere else in the Menu, closes it. The Menu's dialog hears Escape on the document before the
+ * field does, so it lets this one by while the field holds text; the field then empties itself and keeps the caret.
+ */
+function keepEscapeForTheSearch(event: KeyboardEvent): void {
+  const target = event.target;
+  if (target instanceof HTMLInputElement && target.value !== "" && target.closest("[data-sidebar-chat-search]")) {
+    event.preventDefault();
+  }
+}
+
 export interface PhoneMenuProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -85,6 +97,7 @@ export default function PhoneMenu({
           // the foot itself (ui/sheet.tsx).
           className="top-0 flex h-dvh w-[90vw] max-w-none flex-col gap-0 overflow-hidden overscroll-contain border-r-0 bg-sidebar p-0 pl-safe-left pt-safe-top text-sidebar-foreground shadow-[6px_0_18px_-10px_hsl(var(--gray-900)/0.18)] sm:max-w-none [&>button]:hidden"
           style={closeSwipe.style}
+          onEscapeKeyDown={keepEscapeForTheSearch}
           onCloseAutoFocus={(event) => {
             if (!triggerRef?.current) return;
             event.preventDefault();

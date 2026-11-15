@@ -28,10 +28,11 @@ vi.mock("@/components/shell/usePhoneShellRow", async (actual) => ({
   ...(await actual<typeof import("@/components/shell/usePhoneShellRow")>()),
   usePhoneShellRow: () => state.topRow,
 }));
-vi.mock("@/site-assist/SiteAssistMobileTabs", () => ({
-  MOBILE_ASSIST_TABS_HEIGHT_PX: 40,
-  useMobileAssistTabsVisible: () => state.assistTabs,
-  SiteAssistMobileTabs: ({ placement }: { placement: string }) => <div data-testid={`assist-${placement}`} />,
+vi.mock("@/site-assist/phone-assist", () => ({
+  usePhoneAssistAvailable: () => state.assistTabs,
+}));
+vi.mock("@/mobile/AssistButton", () => ({
+  AssistButton: () => <button type="button" data-testid="assist-button">Ask</button>,
 }));
 // The bar and the Menu read the session, the projects and the sidebar; their own tests cover them
 // (mobile-sidebar-drawer.test.tsx). Here they stand in, reporting what the frame asks of them.
@@ -131,16 +132,13 @@ describe("the phone's frame", () => {
     expect(html.style.getPropertyValue("--phone-frame-head")).toBe("calc(var(--safe-top) + 0px)");
   });
 
-  it("puts the assistant's strip in the lane beside the top row, or in a row of its own where there is no top row", () => {
+  // Frank, 2026-11-15: the page's assistant is a button and a sheet on a phone, not a strip of two tabs.
+  it("puts the page's assistant in the top row as a button, adding no row of its own", () => {
     state.assistTabs = true;
-    const { unmount } = renderShell();
-    expect(screen.getByTestId("assist-lane").closest("[data-phone-top-row]")).not.toBeNull();
-    expect(screen.queryByTestId("assist-row")).toBeNull();
-    unmount();
-    state.topRow = false;
     renderShell();
-    expect(screen.getByTestId("assist-row").closest("[data-phone-top-row]")).toBeNull();
-    expect(html.style.getPropertyValue("--phone-frame-head")).toBe("calc(var(--safe-top) + 40px)");
+    expect(screen.getByTestId("assist-button").closest("[data-phone-top-row]")).not.toBeNull();
+    expect(screen.queryByRole("tablist", { name: "Page or chat" })).toBeNull();
+    expect(html.style.getPropertyValue("--phone-frame-head")).toBe("calc(var(--safe-top) + 44px)");
   });
 
   it("has no bar or Menu in offline reading mode, and keeps the home indicator's room", () => {

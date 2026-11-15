@@ -1,6 +1,6 @@
 /**
  * The shell-frame gallery (private-repo/1p/plans/mobile-shell/, phase 2): the app's real `Layout` (the phone's
- * frame with its top strip, top row, page and bottom bar, the Menu, the assistant's strip, the toasts; on a desktop the
+ * frame with its top strip, top row, page and bottom bar, the Menu, the assistant's button, the toasts; on a desktop the
  * sidebar, the Admin rail and the floating corner) around stand-in pages, over the shell galleries' stand-in gateway
  * (gallery-shell-gateway.ts). The pages are stand-ins built from the real `PageShell`, `PageHeader`, the tab strip and
  * the chat `Thread`, because the real pages read far more of the runtime than the stand-in gateway answers. Nothing
@@ -10,7 +10,7 @@
  *
  * Query parameters:
  * - `page=new|chat|home|accounts`: the new chat page (the default), an open chat with a long thread, Home (the
- *   Dashboard), or Admin's Accounts page, the page of Frank's screenshot: its assistant's strip, its own tabs in the
+ *   Dashboard), or Admin's Accounts page, the page of Frank's screenshot: its assistant's button, its own tabs in the
  *   sticky header and a list long enough to scroll under it.
  * - `theme=dark`.
  * - `app=installed`: `<html>` carries the installed app's class, as main.tsx sets it (lib/installed-app.ts).
@@ -163,7 +163,7 @@ const ACCOUNTS = [
   ["ElevenLabs", "API key, voices"],
 ] as const;
 
-/** Admin's Accounts page, Frank's screenshot: the assistant's strip, the page's tabs in the sticky header, a list. */
+/** Admin's Accounts page, Frank's screenshot: the assistant's button, the page's tabs in the sticky header, a list. */
 function AccountsStandIn() {
   useAssistDefinition(ACCOUNTS_ASSIST);
   const scrollRef = useRef<HTMLDivElement | null>(null);

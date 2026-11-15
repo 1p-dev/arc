@@ -10,6 +10,7 @@
 // across pages and reloads, and the same session is visible in the normal
 // chat list.
 
+import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
 import { ArrowUp, Maximize2, PanelRight } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
@@ -232,7 +233,7 @@ export default function SiteAssistPanel() {
   // left the key unpersisted so every visit started a fresh session). The
   // greeter deliberately mints nothing.
   // The !isMobile guard here was a leftover from when the panel refused to
-  // render on a phone: with it, tapping Chat on mobile opened a panel whose
+  // render on a phone: with it, opening the assistant on a phone showed a panel whose
   // chat body waits on a session key that nothing was ever going to mint, so
   // it drew nothing at all.
   useEffect(() => {
@@ -298,51 +299,14 @@ export default function SiteAssistPanel() {
   // overlay: same geometry as squeeze but floats above the page (shadow,
   //          no reflow).
   // There is no top bar at any width (private-repo/1p/plans/ui-shell/, B1 as overturned),
-  // so every presentation starts at the top.
-  // On a phone the chat takes the page's box in the phone's frame, from below
-  // the tab strip that switches back to the page (otherwise it would cover the
-  // only way out of itself) and the top row, which the strip shares where the
-  // row is on screen, down to the bottom bar: the frame publishes the page's
-  // edges (--phone-frame-head and --phone-frame-foot, mobile/PhoneFrame).
-  const top = isMobile
-    ? "calc(var(--debug-panel-h, 0px) + var(--phone-frame-head, 0px))"
-    : "var(--debug-panel-h, 0px)";
+  // so every presentation starts at the top. A phone has the sheet below instead.
+  const top = "var(--debug-panel-h, 0px)";
 
-  return (
-    <aside
-      // z-40: above page content (z-10) and the header (z-30), but BELOW every
-      // full-screen modal -- dialogs (z-50), the model picker (z-[70]), the
-      // settings rule editors (z-[200]/z-[210]) and the reconnecting overlay
-      // (GatewayModal, top of the stack) all sit over the chat. The only
-      // chrome above the chat is the topbar usage dropdowns (z-[600], they
-      // can't coexist with a modal). Stacking policy reversed 2026-06-14 per
-      // operator: modals take precedence over the assistant panel.
-      // No entrance animation: the frame is put in place and the chat loads
-      // inside it. Sliding or fading it in only drew attention to the fact
-      // that the transcript was not there yet.
-      className={`fixed z-40 flex flex-col bg-card ${
-        // A phone has no room for a column beside the page, so the chat takes
-        // the content area instead and the tab strip above it swaps back. On
-        // desktop it stays the resizable right-hand column it has always been.
-        isMobile
-          // Stops above the bottom bar, at the page's foot, so the app's own
-          // navigation stays reachable while the chat is up.
-          ? "left-0 right-0 bottom-[var(--phone-frame-foot,0px)] border-t border-border"
-          : `right-0 bottom-0 border-l border-border ${presentation === "overlay" ? "shadow-2xl" : ""}`
-      }`}
-      style={{ width: isMobile ? undefined : widthPx, top }}
-      data-site-assist-panel
-    >
-      {/* Drag handle: the panel's left border, draggable left/right. The
-          chosen width persists (player-one.siteAssist.v1). */}
-      <div
-        onPointerDown={onResizePointerDown}
-        onPointerMove={onResizePointerMove}
-        onPointerUp={onResizePointerUp}
-        onPointerCancel={onResizePointerUp}
-        className="absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize z-20 hover:bg-primary/25 active:bg-primary/40 transition-colors touch-none"
-        title="Drag to resize"
-      />
+  // The panel's own content: its title bar, the transcript and the composer. On a phone it is the full-height sheet
+  // (private-repo/1p/plans/mobile-shell/, section 04: the page's assistant is a button and a sheet, Frank
+  // 2026-11-15), opened from its button in the top row; on a desktop it is the column beside the page.
+  const content = (
+    <>
       {/* relative z-10: the title bar's shadow has to paint OVER the message
           list below it, and the list is a positioned sibling (it anchors the
           fade). Without a stacking order the shadow lands underneath.
@@ -439,6 +403,47 @@ export default function SiteAssistPanel() {
           </div>
         )}
       </div>
+    </>
+  );
+
+  if (isMobile) {
+    return (
+      <Drawer open onOpenChange={(next) => { if (!next) close(); }} shouldScaleBackground={false}>
+        <DrawerContent height="full" data-site-assist-panel data-site-assist-sheet className="overflow-hidden bg-card" aria-describedby={undefined}>
+          <DrawerTitle className="sr-only">{def.title}</DrawerTitle>
+          {content}
+        </DrawerContent>
+      </Drawer>
+    );
+  }
+
+  return (
+    <aside
+      // z-40: above page content (z-10) and the header (z-30), but BELOW every
+      // full-screen modal -- dialogs (z-50), the model picker (z-[70]), the
+      // settings rule editors (z-[200]/z-[210]) and the reconnecting overlay
+      // (GatewayModal, top of the stack) all sit over the chat. The only
+      // chrome above the chat is the topbar usage dropdowns (z-[600], they
+      // can't coexist with a modal). Stacking policy reversed 2026-06-14 per
+      // operator: modals take precedence over the assistant panel.
+      // No entrance animation: the frame is put in place and the chat loads
+      // inside it. Sliding or fading it in only drew attention to the fact
+      // that the transcript was not there yet.
+      className={`fixed z-40 flex flex-col bg-card right-0 bottom-0 border-l border-border ${presentation === "overlay" ? "shadow-2xl" : ""}`}
+      style={{ width: widthPx, top }}
+      data-site-assist-panel
+    >
+      {/* Drag handle: the panel's left border, draggable left/right. The
+          chosen width persists (player-one.siteAssist.v1). */}
+      <div
+        onPointerDown={onResizePointerDown}
+        onPointerMove={onResizePointerMove}
+        onPointerUp={onResizePointerUp}
+        onPointerCancel={onResizePointerUp}
+        className="absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize z-20 hover:bg-primary/25 active:bg-primary/40 transition-colors touch-none"
+        title="Drag to resize"
+      />
+      {content}
     </aside>
   );
 }

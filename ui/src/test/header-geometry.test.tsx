@@ -44,7 +44,6 @@ describe("there is no top bar", () => {
       "mobile/PhoneMenu.tsx",
       "mobile/PhoneFrame.tsx",
       "site-assist/SiteAssistPanel.tsx",
-      "site-assist/SiteAssistMobileTabs.tsx",
       "site-assist/DeferredSiteAssistPanel.tsx",
     ]) {
       expect(read(file), file).not.toContain("--topbar-height");

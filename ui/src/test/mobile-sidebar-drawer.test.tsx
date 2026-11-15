@@ -21,11 +21,12 @@ vi.mock("@/contexts/SessionContext", () => ({
 
 // The Chat tab reads the project scope so it does not drop the operator out of
 // All projects; this harness renders the bar without the provider.
+const projectScope = vi.hoisted(() => ({ allProjects: false }));
 vi.mock("@/contexts/ProjectContext", () => ({
   useProject: () => ({
     enabled: true,
     ready: true,
-    allProjects: false,
+    allProjects: projectScope.allProjects,
     scope: { kind: "project", projectId: "project-a" },
     scopeProjectId: "project-a",
     requireProjectId: () => "project-a",
@@ -69,6 +70,10 @@ vi.mock("@/components/sidebar/Sidebar", () => ({
       <button type="button" onClick={onNavigate}>
         Agents
       </button>
+      {/* The sidebar's chat search field (SidebarChatSearchField), by the mark the Menu reads. */}
+      <label data-sidebar-chat-search>
+        <input aria-label="Search chats" defaultValue="" />
+      </label>
     </nav>
   ),
 }));
@@ -368,6 +373,25 @@ describe("mobile sidebar drawer", () => {
     }
   });
 
+  // The coordinator, 2026-11-16: under All projects a chat still needs a project, so the Chat tab opens the page that
+  // asks which, as the desktop's New chat does, rather than the Dashboard.
+  it("sends the Chat tab to the project chooser under All projects, and lights it there", () => {
+    projectScope.allProjects = true;
+    try {
+      render(
+        <MemoryRouter initialEntries={["/dashboard"]}>
+          <BottomBar />
+          <LocationProbe />
+        </MemoryRouter>,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Chat" }));
+      expect(screen.getByTestId("location")).toHaveTextContent("/new-chat");
+      expect(screen.getByRole("button", { current: "page" })).toHaveAttribute("aria-label", "Chat");
+    } finally {
+      projectScope.allProjects = false;
+    }
+  });
+
   it("does not mark Chat active on routes outside the three bottom tabs", () => {
     render(<UnmatchedBottomRouteHarness />);
 
@@ -410,6 +434,20 @@ describe("mobile sidebar drawer", () => {
       expect(screen.queryByRole("dialog", { name: "Navigation menu" })).not.toBeInTheDocument();
       expect(menuButton).toHaveFocus();
     });
+  });
+
+  // The coordinator, 2026-11-16: Escape in the Menu's chat search took the Menu, and the search with it.
+  it("lets Escape in the chat search clear the search first, and closes on an Escape with the field empty", async () => {
+    render(<MobileNavigationHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Menu" }));
+    await screen.findByRole("dialog", { name: "Navigation menu" });
+    const field = screen.getByLabelText("Search chats") as HTMLInputElement;
+    fireEvent.change(field, { target: { value: "pottery" } });
+    fireEvent.keyDown(field, { key: "Escape" });
+    expect(screen.getByRole("dialog", { name: "Navigation menu" })).toBeInTheDocument();
+    fireEvent.change(field, { target: { value: "" } });
+    fireEvent.keyDown(field, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Navigation menu" })).not.toBeInTheDocument());
   });
 
   it("closes when the backdrop is pressed", async () => {

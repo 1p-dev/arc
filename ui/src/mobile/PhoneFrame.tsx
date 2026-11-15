@@ -6,9 +6,7 @@ import "./phone-shell.css";
 export interface PhoneFrameProps {
   /** The top row (TopRow), or null where it steps aside: offline reading, the chat's Preview. */
   topRow: ReactNode | null;
-  /** A row of its own under the top row's place: the assistant's strip where there is no top row. */
-  subRow?: ReactNode | null;
-  /** How tall the rows above the page are together (the top row and the sub-row), for what floats over the page. */
+  /** How tall the rows above the page are (the top row), for what floats over the page. */
   headRowsPx: number;
   /** Above everything in the frame but the clock's room: the safe-mode warning. */
   banner?: ReactNode;
@@ -31,14 +29,13 @@ export interface PhoneFrameProps {
  * padding or arithmetic for either, and the bar ends where the frame ends. The frame clips and never scrolls; each
  * page scrolls inside itself.
  *
- * Two things outside it float over the page and need the page's edges, the assistant's phone panel and the toasts;
+ * One thing outside it floats over the page and needs the page's edges, the toasts;
  * the frame publishes them on <html> while it is up: `--phone-frame-head`, from the screen's top to the page's top,
  * and `--phone-frame-foot`, from the screen's foot to the page's foot. It also marks <html> with `data-phone-shell`,
  * which hands the phone's room to the frame (phone-shell.css).
  */
 export function PhoneFrame({
   topRow,
-  subRow = null,
   headRowsPx,
   banner = null,
   edge = null,
@@ -62,7 +59,6 @@ export function PhoneFrame({
       {/* data-shell-page-column: the corner writes --shell-corner-w here, as it does on the desktop's column. */}
       <div data-shell-page-column className="phone-frame__column">
         {topRow}
-        {subRow}
         <div data-phone-page className="phone-frame__page">
           {children}
         </div>

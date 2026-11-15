@@ -26,6 +26,7 @@ import { useCallback, useMemo } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Home, MessageSquare, Settings } from "lucide-react";
 import { isAdminPath } from "@/lib/admin-routes";
+import { NEW_CHAT_PROJECT_ROUTE } from "@/lib/project-routes";
 import { MAIN_NAV, openGroupForPath } from "@/components/nav/nav-tree";
 import { useHaptic } from "@/hooks/use-haptic";
 import { useProject } from "@/contexts/ProjectContext";
@@ -49,7 +50,7 @@ const TABS: TabDef[] = [
     label: "Chat",
     icon: MessageSquare,
     route: "/",
-    matches: (p) => p === "/" || p.startsWith("/chat/"),
+    matches: (p) => p === "/" || p.startsWith("/chat/") || p === NEW_CHAT_PROJECT_ROUTE,
   },
   {
     key: "dashboard",
@@ -93,11 +94,11 @@ export default function BottomBar({ collapsed = false }: BottomBarProps) {
       haptic("light");
       if (tab.route === "/") {
         // A blank chat route restores a concrete project, so in All projects
-        // this tab would quietly drop the operator out of the mode. The desktop
-        // hides New chat there and sends project-bound routes to the dashboard;
-        // this is the same rule for the one mobile entry point.
+        // this tab would quietly drop the operator out of the mode. There a
+        // chat still needs a project, so it opens the page that asks which,
+        // as the desktop's New chat does (Frank, 2026-11-16).
         if (projectsEnabled && allProjects) {
-          navigate("/dashboard");
+          navigate(NEW_CHAT_PROJECT_ROUTE);
           return;
         }
         // "Chat" tab resets the active session so tapping it from inside a
