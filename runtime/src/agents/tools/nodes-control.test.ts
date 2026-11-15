@@ -223,6 +223,16 @@ describe("describeUiSnapshot", () => {
     );
   });
 
+  it("tells the agent to take a new capture when the window changed size since the one its points are in", () => {
+    const text = sidekickControlFailureText({
+      code: "SIDEKICK_ACTION_FAILED",
+      message: "capture_stale: window 6699 is 1200 x 700 now and was 1432 x 786",
+    });
+    expect(text).toBe(
+      "the window has changed size since that capture, so its pixels no longer map onto it and nothing was sent (capture_stale: window 6699 is 1200 x 700 now and was 1432 x 786); take a new screen_capture of the window and act with its new capture id",
+    );
+  });
+
   it("shows as many rows as maxElements asks for, up to 300, and offers maxElements only below that", () => {
     const many = (count: number) => ({
       ...SNAPSHOT_PAYLOAD,

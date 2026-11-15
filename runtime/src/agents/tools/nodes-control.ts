@@ -1159,10 +1159,11 @@ export function sidekickControlFailureText(params: {
 
 /**
  * `SIDEKICK_ACTION_FAILED` with nothing delivered, worded for what the driver said. Since the Cua upgrade
- * (Sidekick, 2026-11-14) the companion puts the driver's own code first in the message, and three of them have a
+ * (Sidekick, 2026-11-14) the companion puts the driver's own code first in the message, and four of them have a
  * next move of their own: a disabled element waits on something else in the window, a drag whose start Windows
- * could not bring forward or found covered needs what covers it moved, and a drop-down with no such option lists
- * the ones it has. The codes are the driver's machine words, not prose.
+ * could not bring forward or found covered needs what covers it moved, a window resized since the capture whose
+ * pixels the call used (`capture_stale`, Sidekick 1.1.1) needs a new capture, and a drop-down with no such option
+ * lists the ones it has. The codes are the driver's machine words, not prose.
  */
 function actionFailedText(said: string | undefined, detail: string): string {
   if (/\belement_disabled\b/.test(said ?? "")) {
@@ -1170,6 +1171,9 @@ function actionFailedText(said: string | undefined, detail: string): string {
   }
   if (/\bforeground_unavailable\b/.test(said ?? "")) {
     return `the window could not be brought to the front, or another window covers where the drag starts, so nothing was drawn${detail}; take a screen_capture to see what is in the way, close or move it (or ask the user to), then drag again`;
+  }
+  if (/\bcapture_stale\b/.test(said ?? "")) {
+    return `the window has changed size since that capture, so its pixels no longer map onto it and nothing was sent${detail}; take a new screen_capture of the window and act with its new capture id`;
   }
   if (/\boption_not_found\b/.test(said ?? "")) {
     return `no option in that list has that text, so nothing was chosen${detail}; replace with one of the options named there`;

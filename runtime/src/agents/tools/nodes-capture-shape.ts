@@ -131,8 +131,12 @@ type LinkRate = { bytesPerSec: number; at: number };
 
 const LINK_RATE_TTL_MS = 10 * 60_000;
 const LINK_RATE_MAX_NODES = 64;
-/** Too few bytes or too short a transfer says more about latency than about the link. */
-const LINK_RATE_MIN_BYTES = 32 * 1024;
+/**
+ * Too few bytes or too short a transfer says more about latency than about the link, so only a large transfer is
+ * measured. The desktop's `tookMs` includes any wait for its 500 ms pacing slot, and the round trip less `tookMs`
+ * takes that wait out with the rest of the computer's own time, so a paced capture does not read as a slow link.
+ */
+const LINK_RATE_MIN_BYTES = 96 * 1024;
 const LINK_RATE_MIN_TRANSFER_MS = 100;
 
 const linkRates = new Map<string, LinkRate>();
@@ -223,10 +227,12 @@ export function captureScaleNote(payload: ScreenCapturePayload, shown: ImageSize
   const shrunk = shrank
     ? ` Player One shrank Sidekick's ${payload.width} x ${payload.height} image to fit this model.`
     : "";
-  const formula = `${noun} x = ${region.x} + image x * ${round3(across)} and ${noun} y = ${region.y} + image y * ${round3(down)}`;
-  const act = payload.captureId
-    ? ` To act on a point in this image pass capture: "${payload.captureId}" with the image's x and y${shrank ? " (Player One scales them back to Sidekick's image)" : ""}; otherwise ${formula}.`
-    : ` So ${formula}.`;
+  const formula = `${noun} x = ${region.x} + image x × ${round3(across)} and ${noun} y = ${region.y} + image y × ${round3(down)}`;
+  // Points in a capture are for window captures only: a display's line gives the formula and no capture to act by.
+  const act =
+    payload.captureId && noun === "window"
+      ? ` To act on a point in this image pass capture: "${payload.captureId}" with the image's x and y${shrank ? " (Player One scales them back to Sidekick's image)" : ""}; otherwise ${formula}.`
+      : ` So ${formula}.`;
   return `Image ${shown.width} x ${shown.height} of ${noun}${id} (${covers}); 1 image px = ${round3(across)} ${noun} px across and ${round3(down)} down.${shrunk}${act}`;
 }
 
@@ -240,7 +246,8 @@ const shrinkKey = (nodeId: string, captureId: string) => `${nodeId}\u0000${captu
 
 /** Remembers that the model saw this capture smaller than Sidekick sent it, so its points can be scaled back. */
 export function rememberCaptureShrink(nodeId: string, payload: ScreenCapturePayload, shown: ImageSize): void {
-  if (!payload.captureId || (shown.width === payload.width && shown.height === payload.height)) {
+  const unchanged = shown.width === payload.width && shown.height === payload.height;
+  if (!payload.captureId || targetNoun(payload) !== "window" || unchanged) {
     return;
   }
   const key = shrinkKey(nodeId, payload.captureId);

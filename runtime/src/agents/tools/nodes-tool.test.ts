@@ -327,7 +327,7 @@ const CAPTURE_PAYLOAD = {
 
 /** The line an older Sidekick's display capture gets, written by the tool from `downscaledFrom`. */
 const DISPLAY_SCALE_NOTE =
-  "Image 1920 x 1080 of display 1 (the whole display, 3840 x 2160 px); 1 image px = 2 display px across and 2 down. So display x = 0 + image x * 2 and display y = 0 + image y * 2.";
+  "Image 1920 x 1080 of display 1 (the whole display, 3840 x 2160 px); 1 image px = 2 display px across and 2 down. So display x = 0 + image x × 2 and display y = 0 + image y × 2.";
 
 function sidekickPc(mode = "observe") {
   return {

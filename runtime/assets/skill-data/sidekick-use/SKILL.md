@@ -108,7 +108,7 @@ Captured window 921452 "Untitled - Paint" at 1669x893, JPEG 80, 178 KB.
 Image pixels are window pixels: use them as they are.
 ```
 
-The picture itself comes back too when you can see pictures, and it is written to a file rather than held in the conversation. The second line says how the image maps onto the window. When the image is smaller than the window it gives the scale and a `capture` id: pass that id with the image's own x and y to `input_click`, `input_drag` or a step, and Sidekick maps them onto the window, so you never do the sum. An older Sidekick answers "update Sidekick (1.1.1 or later)" to `capture` and `region`; until then use the line's formula.
+The picture itself comes back too when you can see pictures, and it is written to a file rather than held in the conversation. The second line says how the image maps onto the window. When the image is smaller than the window it gives the scale and a `capture` id: pass that id with the image's own x and y to `input_click`, `input_drag` or a step, and Sidekick maps them onto the window, so you never do the sum. Only a window's capture works this way, not a display's, whose line gives the formula instead. Sidekick keeps the last 32 captures; an id it no longer holds, or a window resized since its capture (`capture_stale`), is refused with nothing sent: take a new capture and use its id. An older Sidekick answers "update Sidekick (1.1.1 or later)" to `capture` and `region`; until then use the line's formula.
 
 Choose the picture by what you need from it, since every one crosses the person's connection:
 
