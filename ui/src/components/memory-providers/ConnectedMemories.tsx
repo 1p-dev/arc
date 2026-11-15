@@ -84,7 +84,8 @@ export function ConnectedMemories({ search = "" }: { search?: string }) {
             type="button"
             size="sm"
             variant="secondary"
-            className="[@media(pointer:coarse)]:min-h-11"
+            // A long account name wraps rather than running off a phone's edge.
+            className="h-auto min-h-9 max-w-full whitespace-normal py-1.5 text-left [@media(pointer:coarse)]:min-h-11"
             onClick={() => setConnectingFrom(account)}
           >
             Connect a memory from {account.name}
