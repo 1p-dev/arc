@@ -571,6 +571,28 @@ describe("the provider panel", () => {
     }
     expect(screen.getByRole("link", { name: /Service status/ })).toHaveAttribute("href", linkedPages.status);
   });
+
+  it("ends the About card with the status row under the pages, each page's icon bound to its last word", () => {
+    render(
+      <ProviderDetailModal
+        open
+        onOpenChange={() => {}}
+        providerId={linked}
+        title="Fixture Links"
+        catalogueLinks={parseProviderLinks(linkedPages)}
+      />,
+    );
+    const links = document.querySelector("[data-provider-links]") as HTMLElement;
+    const status = screen.getByRole("link", { name: /Service status/ });
+    // The status row spans the card under the grid of pages, its last row.
+    expect(links.nextElementSibling).toBe(status);
+    expect(links.parentElement?.lastElementChild).toBe(status);
+    // A long label wraps in its column, but the icon never starts a line alone.
+    const lastWord = screen.getByRole("link", { name: "How your data is used" }).querySelector("[data-link-last-word]");
+    expect(lastWord?.textContent).toBe("used");
+    expect(lastWord?.querySelector("svg")).not.toBeNull();
+    expect(screen.getByRole("link", { name: "Models" }).querySelector("[data-link-last-word]")?.textContent).toBe("Models");
+  });
 });
 
 describe("a provider's status page", () => {
