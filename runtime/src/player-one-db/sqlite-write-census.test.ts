@@ -538,6 +538,16 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
     route: "slot",
     note: "seat keys (seat_keys): every write is one statement through the slot, when an agent has a key made for a seat it holds, the key ends (its seat ended, its holder was halted, the switch went off, the operator revoked it, it lapsed) or its vault item is removed. Agent- and operator-paced; a model call only reads it.",
   },
+  "player-one-db/memory-accounts-schema.ts": {
+    store: "1p.db",
+    route: "sync",
+    note: "schema step for memory accounts: creates memory_accounts and its index (IF NOT EXISTS), once from migratePlayerOneDb when 1p.db opens, before any handler or run exists.",
+  },
+  "memory-providers/accounts/store.ts": {
+    store: "1p.db",
+    route: "slot",
+    note: "memory accounts (memory_accounts): every write is one statement, or a read and one statement, through the slot, when the operator adds a Fold Community server or Fold, answers its last step, switches its place or removes it. Operator-paced; nothing on a turn writes.",
+  },
   "teams/store.ts": {
     store: "1p.db",
     route: "slot",
