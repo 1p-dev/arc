@@ -518,7 +518,12 @@ export async function runCronIsolatedAgentTurn(params: {
     "Scheduled-task rule: do not defer shell-command completion to exec's interactive callback. Keep this run active until every command has finished, using a bounded process poll when needed, and return the final result through this scheduled run.",
     `Scheduled-task outcome rule: if any required outcome remains incomplete when you finish, begin the first line of your final response with "${CRON_TASK_FAILURE_PREFIX} " followed by a brief reason. Do not use this marker for an intermediate error that you fully recovered from.`,
   ].join("\n\n");
-  commandBody = appendCronDeliveryInstruction({ commandBody, deliveryRequested });
+  // A chat delivery posts the final answer too (`service/chat-post.ts`), so the
+  // run is told the same as one whose answer goes to a channel.
+  commandBody = appendCronDeliveryInstruction({
+    commandBody,
+    deliveryRequested: deliveryRequested || params.job.delivery?.mode === "chat",
+  });
 
   const existingSkillsSnapshot = cronSession.sessionEntry.skillsSnapshot;
   const skillsSnapshot = resolveCronSkillsSnapshot({

@@ -10,6 +10,7 @@ import { validateScheduleTimestamp } from "../../cron/validate-timestamp.js";
 import { writtenByAfterEdit, writtenByOnCreate } from "../../cron/written-by.js";
 import { projectMembershipSet, reconcileProjectEntityIds } from "../../projects/store.js";
 import { INTERNAL_MESSAGE_CHANNEL, isChatUiClient, normalizeGatewayClientName } from "../../utils/message-channel.js";
+import { readCronDeliveryChat } from "../cron-chat-delivery.js";
 import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "../protocol/client-info.js";
 import {
   ErrorCodes,
@@ -356,12 +357,14 @@ export const cronHandlers: GatewayRequestHandlers = {
     // Refuse a task that cannot reach the destination it named, while the
     // person who asked for it is still here to hear why (#482). A task that
     // named none is created: it delivers to its own conversation when that can
-    // receive a delivery, and otherwise keeps its answers in its run history.
+    // receive a delivery, posts back into the person's web chat it was made in,
+    // and otherwise keeps its answers in its run history.
     const cfg = loadConfig();
     const deliveryPreflight = await checkCronDeliveryResolvable({
       cfg,
       agentId: jobCreate.agentId?.trim() || resolveDefaultAgentId(cfg),
       job: jobCreate,
+      readChat: readCronDeliveryChat,
     });
     if (!deliveryPreflight.ok) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, deliveryPreflight.reason));
@@ -463,6 +466,7 @@ export const cronHandlers: GatewayRequestHandlers = {
           cfg,
           agentId: merged.agentId?.trim() || resolveDefaultAgentId(cfg),
           job: merged,
+          readChat: readCronDeliveryChat,
         });
         if (!deliveryPreflight.ok) {
           respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, deliveryPreflight.reason));

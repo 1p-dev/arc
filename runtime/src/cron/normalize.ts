@@ -223,7 +223,7 @@ function coerceDelivery(delivery: UnknownRecord) {
     const mode = delivery.mode.trim().toLowerCase();
     if (mode === "deliver") {
       next.mode = "announce";
-    } else if (mode === "announce" || mode === "none" || mode === "webhook") {
+    } else if (mode === "announce" || mode === "none" || mode === "webhook" || mode === "chat") {
       next.mode = mode;
     } else {
       delete next.mode;
@@ -256,6 +256,16 @@ function coerceDelivery(delivery: UnknownRecord) {
     }
   } else if ("accountId" in next && typeof next.accountId !== "string") {
     delete next.accountId;
+  }
+  if (typeof delivery.sessionKey === "string") {
+    const trimmed = delivery.sessionKey.trim();
+    if (trimmed) {
+      next.sessionKey = trimmed;
+    } else {
+      delete next.sessionKey;
+    }
+  } else if ("sessionKey" in next) {
+    delete next.sessionKey;
   }
   return next;
 }

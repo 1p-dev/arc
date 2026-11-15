@@ -36,6 +36,7 @@ import { createPluginRuntime } from "../plugins/runtime/index.js";
 import { normalizeAgentId, toAgentStoreSessionKey } from "../routing/session-key.js";
 import { defaultRuntime } from "../runtime.js";
 import type { GatewayMessageChannel } from "../utils/message-channel.js";
+import { postCronResultToChat } from "./cron-chat-delivery.js";
 import { FALLBACK_AGENT_ID } from "./http-utils.js";
 
 export type GatewayCronState = {
@@ -371,6 +372,8 @@ export function buildGatewayCronService(params: {
         lane: "cron",
       });
     },
+    // A task that posts into its chat: the chat it recorded, and no other.
+    postCronResultToChat: ({ sessionKey, post }) => postCronResultToChat({ sessionKey, post }),
     notifyCronJobOwner: async ({ job, notice }) => {
       // The owner's chat, resolved the way every other cron wake resolves it:
       // the chat the task is bound to, else the agent's main session. It is

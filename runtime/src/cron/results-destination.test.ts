@@ -39,6 +39,14 @@ describe("describeCronResultsDestination", () => {
     );
   });
 
+  it("says a chat delivery's answers come back into this chat", () => {
+    const words = describeCronResultsDestination(
+      job({ delivery: { mode: "chat", sessionKey: "agent:main:aa:chat-1" } }),
+    );
+    expect(words).toContain("back into this chat");
+    expect(words).toContain("starts no turn");
+  });
+
   it("names the webhook URL", () => {
     expect(
       describeCronResultsDestination(job({ delivery: { mode: "webhook", to: "https://example.invalid/hook" } })),

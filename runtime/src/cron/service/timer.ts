@@ -21,6 +21,7 @@ import type {
   CronRunTelemetry,
 } from "../types.js";
 import { abortedRunOutcome, isCancelledRunReason, registerActiveRun, releaseActiveRun } from "./active-runs.js";
+import { postRunToChat } from "./chat-post.js";
 import {
   computeJobPreviousRunAtMs,
   computeJobNextRunAtMs,
@@ -72,7 +73,28 @@ type StartupCatchupPlan = {
   deferredJobIds: string[];
 };
 
+/**
+ * Run a job under its ceiling, then, for a task that posts into its chat, post
+ * the answer or the failure there (`chat-post.ts`). Every execution path (the
+ * timer, a manual run, the startup catch-up) comes through here, so a run's
+ * post is made once, whichever started it. A run that throws posts its failure
+ * and still throws, for its caller to record as it always has.
+ */
 export async function executeJobCoreWithTimeout(
+  state: CronServiceState,
+  job: CronJob,
+): Promise<Awaited<ReturnType<typeof executeJobCore>>> {
+  let result: Awaited<ReturnType<typeof executeJobCore>>;
+  try {
+    result = await runJobCoreWithTimeout(state, job);
+  } catch (err) {
+    postRunToChat(state, job, { status: "error", error: String(err) });
+    throw err;
+  }
+  return postRunToChat(state, job, result);
+}
+
+async function runJobCoreWithTimeout(
   state: CronServiceState,
   job: CronJob,
 ): Promise<Awaited<ReturnType<typeof executeJobCore>>> {
@@ -436,6 +458,8 @@ export function applyJobResult(
      * never reached the delivery step says `not-requested` rather than nothing.
      */
     deliveryOutcome: CronRunDeliveryOutcome;
+    /** Why the delivery was not made, when the step that decided it said. */
+    deliveryError?: string;
     startedAt: number;
     endedAt: number;
   },
@@ -480,7 +504,8 @@ export function applyJobResult(
   job.state.lastDelivered = result.delivered;
   const deliveryStatus = resolveDeliveryStatus({ job, delivered: result.delivered });
   job.state.lastDeliveryStatus = deliveryStatus;
-  job.state.lastDeliveryError = deliveryStatus === "not-delivered" && result.error ? result.error : undefined;
+  job.state.lastDeliveryError =
+    deliveryStatus === "not-delivered" ? (result.deliveryError ?? result.error ?? undefined) : undefined;
   job.updatedAtMs = result.endedAt;
 
   // Track consecutive errors for backoff / auto-disable.
@@ -685,6 +710,7 @@ function applyOutcomeToStoredJob(state: CronServiceState, result: TimedCronRunOu
     delivered: result.delivered,
     deliveryAttempted: result.deliveryAttempted,
     deliveryOutcome: result.deliveryOutcome ?? "not-requested",
+    deliveryError: result.deliveryError,
     startedAt: result.startedAt,
     endedAt: result.endedAt,
   });
@@ -1244,6 +1270,7 @@ async function runStartupCatchupCandidate(
       summary: result.summary,
       deliveryAttempted: result.deliveryAttempted,
       deliveryOutcome: result.deliveryOutcome,
+      deliveryError: result.deliveryError,
       delivered: result.delivered,
       sessionId: result.sessionId,
       sessionKey: result.sessionKey,
@@ -1318,7 +1345,15 @@ export async function executeJobCore(
   state: CronServiceState,
   job: CronJob,
   abortSignal?: AbortSignal,
-): Promise<CronRunOutcome & CronRunTelemetry & { delivered?: boolean; deliveryAttempted?: boolean }> {
+): Promise<
+  CronRunOutcome &
+    CronRunTelemetry & {
+      delivered?: boolean;
+      deliveryAttempted?: boolean;
+      /** The isolated run's last answer, not truncated: what a chat delivery posts. */
+      outputText?: string;
+    }
+> {
   // Reports a cancellation as `skipped` and a timeout as `error`, off the
   // abort reason -- the run must not be recorded as a failure just because an
   // operator stopped it (#195).
@@ -1513,6 +1548,7 @@ export async function executeJobCore(
     error: res.error,
     errorKind: res.errorKind,
     summary: res.summary,
+    outputText: res.outputText,
     delivered: res.delivered,
     deliveryAttempted: res.deliveryAttempted,
     deliveryOutcome: res.deliveryOutcome,
@@ -1549,6 +1585,7 @@ export async function executeJob(state: CronServiceState, job: CronJob, _nowMs: 
   } catch (err) {
     coreResult = { status: "error", error: String(err) };
   }
+  coreResult = postRunToChat(state, job, coreResult);
 
   const endedAt = state.deps.nowMs();
   const shouldDelete = applyJobResult(state, job, {
@@ -1559,6 +1596,7 @@ export async function executeJob(state: CronServiceState, job: CronJob, _nowMs: 
     delivered: coreResult.delivered,
     deliveryAttempted: coreResult.deliveryAttempted,
     deliveryOutcome: coreResult.deliveryOutcome ?? "not-requested",
+    deliveryError: coreResult.deliveryError,
     startedAt,
     endedAt,
   });

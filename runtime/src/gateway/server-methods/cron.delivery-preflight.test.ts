@@ -4,18 +4,24 @@
  * with only the dispatch resolver stubbed:
  *
  * - a task that named no destination is created, never refused: it delivers to
- *   its own conversation when that resolves, and otherwise keeps its answers in
- *   its run history (delivery "none");
+ *   its own conversation when that resolves, posts back into the person's web
+ *   chat it was made in (delivery "chat", that chat's key recorded), and
+ *   otherwise keeps its answers in its run history (delivery "none");
  * - a task that named a destination keeps it exactly, and is refused when it
  *   cannot resolve (#482).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const resolveDeliveryTargetMock = vi.fn();
+const readChatMock = vi.fn();
 const addMock = vi.fn();
 
 vi.mock("../../cron/isolated-agent/delivery-target.js", () => ({
   resolveDeliveryTarget: (...args: unknown[]) => resolveDeliveryTargetMock(...args),
+}));
+
+vi.mock("../cron-chat-delivery.js", () => ({
+  readCronDeliveryChat: (sessionKey: string) => readChatMock(sessionKey),
 }));
 
 vi.mock("../../config/config.js", async (importOriginal) => ({
@@ -119,18 +125,24 @@ function addedJob(): { delivery?: Record<string, unknown> } {
   return addMock.mock.calls[0]?.[0] as { delivery?: Record<string, unknown> };
 }
 
+/** The catalogue's answer for a person's own web chat, by its canonical key. */
+function aPersonsWebChat(sessionKey: string) {
+  return { state: "ok", sessionKey: sessionKey.toLowerCase() };
+}
+
 describe("cron.add delivery", () => {
   beforeEach(() => {
     resolveDeliveryTargetMock.mockReset().mockResolvedValue(RESOLVES);
+    readChatMock.mockReset().mockImplementation(aPersonsWebChat);
     addMock.mockReset().mockImplementation(async (job: Record<string, unknown>) => ({ id: "job-1", ...job }));
     listMock.mockReset().mockResolvedValue([STORED_JOB]);
     updateMock.mockReset().mockResolvedValue({ ...STORED_JOB });
   });
 
-  it("creates an isolated task that named no destination, keeping its answers in its run history", async () => {
-    // The 4.0.30 finding: an agent asked for a recurring job from the web chat
-    // was refused and told jobs need a delivery. The chat cannot receive a
-    // channel delivery, so the task is created with nothing sent.
+  it("posts an unnamed isolated task's answers back into the web chat it was made in", async () => {
+    // The 4.0.30 finding, then Frank's yes: an agent asked for a recurring job
+    // in the web chat names no channel, the chat cannot receive a channel
+    // delivery, and each answer comes back into that chat by its recorded key.
     resolveDeliveryTargetMock.mockResolvedValue(CHAT_CANNOT_RECEIVE);
 
     const { respond, run } = addJob(WEEKLY_SUMMARY);
@@ -140,7 +152,49 @@ describe("cron.add delivery", () => {
     expect(ok).toBe(true);
     expect((payload as { id?: string }).id).toBe("job-1");
     expect(addMock).toHaveBeenCalledTimes(1);
+    expect(readChatMock).toHaveBeenCalledWith(WEB_CHAT_KEY);
+    expect(addedJob().delivery).toEqual({ mode: "chat", sessionKey: WEB_CHAT_KEY });
+  });
+
+  it("keeps an unnamed task's answers in its run history when it was not made in a person's web chat", async () => {
+    // A helper's chat, a scheduled run, a flow: no chat a person reads.
+    resolveDeliveryTargetMock.mockResolvedValue(CHAT_CANNOT_RECEIVE);
+    readChatMock.mockImplementation((sessionKey: string) => ({ state: "not-a-chat", sessionKey }));
+
+    await addJob({ ...WEEKLY_SUMMARY, sessionKey: "agent:main:subagent:abc" }).run();
+
     expect(addedJob().delivery).toEqual({ mode: "none" });
+  });
+
+  it("keeps the answers of a task made with no chat (the CLI) in its run history", async () => {
+    resolveDeliveryTargetMock.mockResolvedValue(CHAT_CANNOT_RECEIVE);
+    const { sessionKey: _none, ...fromTheCli } = WEEKLY_SUMMARY;
+
+    await addJob(fromTheCli).run();
+
+    expect(readChatMock).not.toHaveBeenCalled();
+    expect(addedJob().delivery).toEqual({ mode: "none" });
+  });
+
+  it("records a chat delivery asked for by name against the task's own chat", async () => {
+    // The Scheduled Tasks form switching a task to "This chat" sends no key.
+    await addJob({ ...WEEKLY_SUMMARY, delivery: { mode: "chat" } }).run();
+
+    expect(resolveDeliveryTargetMock).not.toHaveBeenCalled();
+    expect(addedJob().delivery).toEqual({ mode: "chat", sessionKey: WEB_CHAT_KEY });
+  });
+
+  it("refuses a chat delivery into any chat but the one the task was made in (#532)", async () => {
+    const { respond, run } = addJob({
+      ...WEEKLY_SUMMARY,
+      delivery: { mode: "chat", sessionKey: "agent:main:aa:someone-elses-chat" },
+    });
+    await run();
+
+    const [ok, , error] = respond.mock.calls[0] as RespondCall;
+    expect(ok).toBe(false);
+    expect(error?.message).toContain("only into the chat it was made in");
+    expect(addMock).not.toHaveBeenCalled();
   });
 
   it("delivers an unnamed task to its own conversation when that conversation can receive it", async () => {
@@ -203,6 +257,7 @@ describe("cron.add delivery", () => {
 describe("cron.update delivery", () => {
   beforeEach(() => {
     resolveDeliveryTargetMock.mockReset().mockResolvedValue(RESOLVES);
+    readChatMock.mockReset().mockImplementation(aPersonsWebChat);
     addMock.mockReset();
     listMock.mockReset().mockResolvedValue([STORED_JOB]);
     updateMock.mockReset().mockResolvedValue({ ...STORED_JOB });
@@ -254,6 +309,24 @@ describe("cron.update delivery", () => {
         implicitTargetScope: "bound-session",
       }),
     );
+  });
+
+  it("switches a task made in a web chat to posting into it, and refuses when that chat is in the Trash", async () => {
+    const madeInAChat = { ...STORED_JOB, delivery: { mode: "none" }, sessionKey: WEB_CHAT_KEY };
+    listMock.mockResolvedValue([madeInAChat]);
+
+    await updateJob({ delivery: { mode: "chat" } }).run();
+    expect(updateMock).toHaveBeenCalledWith(
+      "job-1",
+      expect.objectContaining({ delivery: { mode: "chat", sessionKey: WEB_CHAT_KEY } }),
+    );
+
+    readChatMock.mockImplementation((sessionKey: string) => ({ state: "trashed", sessionKey }));
+    const { respond, run } = updateJob({ delivery: { mode: "chat" } });
+    await run();
+    const [ok, , error] = respond.mock.calls[0] as RespondCall;
+    expect(ok).toBe(false);
+    expect(error?.message).toContain("in the Trash");
   });
 
   it("refuses an edit to a named destination that cannot resolve", async () => {

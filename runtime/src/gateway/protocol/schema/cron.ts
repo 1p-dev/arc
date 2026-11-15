@@ -302,17 +302,36 @@ const CronDeliveryWebhookSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/**
+ * Each run's answer posted into the chat that created the task. `sessionKey`
+ * may be left out: the gateway records the task's own chat
+ * (`cron/delivery-preflight.ts`), and refuses any other.
+ */
+const CronDeliveryChatSchema = Type.Object(
+  {
+    mode: Type.Literal("chat"),
+    ...CronDeliverySharedProperties,
+    to: Type.Optional(Type.String()),
+    sessionKey: Type.Optional(NonEmptyString),
+  },
+  { additionalProperties: false },
+);
+
 export const CronDeliverySchema = Type.Union([
   CronDeliveryNoopSchema,
   CronDeliveryAnnounceSchema,
   CronDeliveryWebhookSchema,
+  CronDeliveryChatSchema,
 ]);
 
 export const CronDeliveryPatchSchema = Type.Object(
   {
-    mode: Type.Optional(Type.Union([Type.Literal("none"), Type.Literal("announce"), Type.Literal("webhook")])),
+    mode: Type.Optional(
+      Type.Union([Type.Literal("none"), Type.Literal("announce"), Type.Literal("webhook"), Type.Literal("chat")]),
+    ),
     ...CronDeliverySharedProperties,
     to: Type.Optional(Type.String()),
+    sessionKey: Type.Optional(NonEmptyString),
   },
   { additionalProperties: false },
 );

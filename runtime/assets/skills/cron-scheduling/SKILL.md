@@ -71,6 +71,7 @@ A `times` schedule holds up to 24 **rules**, and each rule has its own weekdays 
 | `none` | Agent runs, no output is sent anywhere | Health checks, state updates, main-session nudges |
 | `announce` | Agent output is delivered to a messaging channel | Briefings, reports, digests -- anything the user should see |
 | `webhook` | Agent output is POSTed to a URL | External integrations, pipelines |
+| `chat` | Each answer is posted back into the web chat the task was made in, as your message marked with the task's name; it starts no turn there | A recurring isolated task asked for in the web chat, where the person will read it |
 
 **A scheduled delivery fires on every run, quiet ones included.** A run that turns up nothing notable still arrives, as `Nothing to report. (Morning briefing, job 1667be77)`. The label names the schedule, which is what lets a reader or an agent attribute the message when several quiet jobs share a channel. Where the agent wrote its own narration around the Sentry ack token, that narration is delivered instead, unlabelled, since it already identifies itself. The token is stripped either way and only ever reaches the agent's own lane. This is deliberate: a report that silently fails to arrive is indistinguishable from a dead schedule or a broken channel, and the heartbeat is half the value of scheduling one. Set `delivery.deliverWhenQuiet: false` when the operator explicitly wants to hear from a task only when it has something to say. A run that **failed** never gets a quiet notice -- failures stay failures and go through `failureAlert` / the run's error.
 
@@ -82,7 +83,9 @@ A `times` schedule holds up to 24 **rules**, and each rule has its own weekdays 
 
 ## Where a task that names no channel delivers
 
-A task that names no `delivery.channel` and no `delivery.to` delivers to the conversation it belongs to: the chat it was made in. When that chat is on a messaging channel (a Telegram or WhatsApp direct chat, say), each run's answer is sent there. When it cannot receive a channel delivery (the web chat, or no chat at all), the task is still created, with delivery `none`: each run's answer is kept in its run history (`oc_cron action:"runs"` with its `jobId`, and the task's runs on the Scheduled Tasks page) and nothing is sent. The `add` and `update` answers carry `resultsGoTo`, one sentence saying where the answers go: tell the operator, and offer a channel when they will want the answers sent to them.
+A task that names no `delivery.channel` and no `delivery.to` delivers to the conversation it belongs to: the chat it was made in. When that chat is on a messaging channel (a Telegram or WhatsApp direct chat, say), each run's answer is sent there. When it is a person's web chat, an isolated task gets delivery `chat`: each run's final answer is posted back into that chat as your message, marked with the task's name, and a failed run posts one short line; it starts no turn, so nobody is woken and you are not asked to reply. When there is no chat to post into (the CLI, a helper's or worker's chat, a task bound to its chat with `current`), the task is created with delivery `none`: each run's answer is kept in its run history (`oc_cron action:"runs"` with its `jobId`, and the task's runs on the Scheduled Tasks page) and nothing is sent. The `add` and `update` answers carry `resultsGoTo`, one sentence saying where the answers go: tell the operator, and offer a channel when they will want to be pinged.
+
+A `chat` delivery posts only into the chat the task was made in: you cannot point it at another chat (that is refused), and it never falls back to the chat you spoke in last. If that chat is deleted or moved to the Trash, runs carry on and their answers stay in the run history, marked not delivered with the reason. To switch a task, update its delivery: `{ mode: "none" }` to keep answers in the run history only, a channel and recipient to send them, or `{ mode: "chat" }` to post them back into the task's own web chat. Tasks saved with `none` before `chat` existed keep `none` until changed.
 
 A destination you **name** is checked when you create or edit the task, and one that cannot resolve is refused with the resolver's own message, for example when several channels are configured and `delivery.to` came without `delivery.channel`:
 
@@ -101,7 +104,7 @@ What to do:
 { "delivery": { "mode": "announce", "channel": "discord", "to": "general" } }
 ```
 
-**The web UI is not a reminder destination.** A reminder only works if it reaches the operator where they will notice it, and the web chat does not notify them: there is no web push. A reminder asked for in the web chat with no channel named keeps its answers in its run history, where nobody is pinged. So when the operator asks for a reminder *from* the web UI and names no channel, **ask which messaging channel to ping them on** (telegram, email, …).
+**The web UI is not a reminder destination.** A reminder only works if it reaches the operator where they will notice it, and the web chat does not notify them: there is no web push. A task asked for in the web chat with no channel named posts its answers back into that chat, where they wait until the operator opens it; nobody is pinged. So when the operator asks for a reminder *from* the web UI and names no channel, **ask which messaging channel to ping them on** (telegram, email, …). For a report they will read when they next look, the chat is fine.
 
 **`"last"` also drifts when it does resolve.** On a multi-channel runtime it re-resolves every run to whatever channel and recipient last touched the bound session, so an unrelated inbound message on another channel between runs silently redirects the task (a Telegram job starts posting to Discord, or to a stale recipient) with no error: `status: ok`, delivered, wrong chat. For any recurring `announce` on a multi-channel runtime, pin `delivery.channel` **and** `delivery.to` explicitly; reserve `"last"` for single-channel runtimes.
 
@@ -133,7 +136,8 @@ Once `delivery.channel` is pinned, `delivery.to` is the recipient on that channe
 | Session target | Delivery mode | Result |
 |---------------|--------------|--------|
 | `isolated` | `announce` | Runs in isolation, result delivered to channel. Standard pattern. |
-| `isolated` | `none` | Runs; each answer is kept in the run history and nothing is sent. What an isolated task made in the web chat gets when it names no channel. |
+| `isolated` | `chat` | Runs; each answer is posted back into the web chat the task was made in, with no turn started. What an isolated task made in the web chat gets when it names no channel. |
+| `isolated` | `none` | Runs; each answer is kept in the run history and nothing is sent. What an isolated task made with no chat to post into gets when it names no channel. |
 | `current` / `session:<id>` | `none` (the default) | Runs in that conversation; the answer is in its transcript, waiting to be read. This is what a task asked for inside a chat should normally be. |
 | `main` | `announce` | Runs in main session AND delivers to channel. Usually redundant. |
 | `main` | `none` | Runs in main session. Output visible only in chat. |

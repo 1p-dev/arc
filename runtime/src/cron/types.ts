@@ -26,7 +26,11 @@ export type CronWakeMode = "next-sentry" | "now";
 
 export type CronMessageChannel = ChannelId | "last";
 
-export type CronDeliveryMode = "none" | "announce" | "webhook";
+/**
+ * `chat` posts each run's final answer into the chat that created the task, as
+ * the agent's message, without starting a turn there (`gateway/cron-chat-delivery.ts`).
+ */
+export type CronDeliveryMode = "none" | "announce" | "webhook" | "chat";
 
 export type CronDelivery = {
   mode: CronDeliveryMode;
@@ -48,6 +52,12 @@ export type CronDelivery = {
   deliverWhenQuiet?: boolean;
   /** Separate destination for failure notifications. */
   failureDestination?: CronFailureDestination;
+  /**
+   * The chat a `chat` delivery posts into: the canonical key of the chat that
+   * created the task, recorded at creation (`delivery-preflight.ts`). Only that
+   * chat, by this key; never the agent's last conversation (#532).
+   */
+  sessionKey?: string;
 };
 
 export type CronFailureDestination = {
@@ -123,6 +133,8 @@ export type CronRunOutcome = {
   timeoutMs?: number;
   /** What became of the delivery, said by the step that decided it. */
   deliveryOutcome?: CronRunDeliveryOutcome;
+  /** Why the delivery was not made, when the step that decided it knows (a chat in the Trash, say). */
+  deliveryError?: string;
   summary?: string;
   sessionId?: string;
   sessionKey?: string;

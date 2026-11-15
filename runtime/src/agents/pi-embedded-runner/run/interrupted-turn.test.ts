@@ -5,6 +5,7 @@ import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-man
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildGatewayInterruptionInput, type GatewayInterruptionFacts } from "../../../gateway/active-runs.js";
 import { APPENDED_WITHOUT_RUN_FIELD } from "../../../sessions/appended-without-run.js";
+import { SCHEDULED_TASK_POST_FIELD } from "../../../sessions/scheduled-task-post.js";
 import { buildSystemEntryMessage } from "../../../sessions/system-entry.js";
 import { makeAgentAssistantMessage } from "../../test-helpers/agent-message-fixtures.js";
 import { closeInterruptedTurnIfNeeded } from "./interrupted-turn.js";
@@ -242,6 +243,21 @@ describe("closeInterruptedTurnIfNeeded", () => {
       JSON.stringify(m.content).includes(CLOSER_HEAD),
     );
     expect(closers).toHaveLength(1);
+  });
+
+  it("still closes a dangling turn when a scheduled task's post landed after it: the post answers nobody", async () => {
+    // After a restart the catch-up runs a missed task, which posts into the
+    // chat before the person writes again (`cron/chat-delivery.ts`).
+    const sm = await createCompletedTurnSession();
+    sm.appendMessage({ role: "user", content: "do it", timestamp: 3 });
+    appendSystemEntryMessage(sm, "The gateway restarted.", 4);
+    sm.appendMessage({
+      ...makeAssistant("Three things need you today.", 5),
+      [SCHEDULED_TASK_POST_FIELD]: { jobId: "job-1", jobName: "Morning triage", runAtMs: 5, status: "ok" },
+    } as unknown as Parameters<SessionManager["appendMessage"]>[0]);
+
+    expect(closeInterruptedTurnIfNeeded(sm)).toBe(true);
+    expect(leafText(sm).startsWith(CLOSER_HEAD)).toBe(true);
   });
 
   it("is a no-op when the previous turn has an assistant reply, and never asks for the zone", async () => {

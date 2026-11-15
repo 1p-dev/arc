@@ -2,8 +2,9 @@
 // answer so the agent that set the task up can tell the operator. It reads the
 // job as stored, after the gateway settled its delivery
 // (`delivery-preflight.ts`): a task that named no destination and whose chat
-// cannot receive one is stored with delivery "none", and its answers are kept
-// in its run history.
+// cannot receive a channel delivery is stored with delivery "chat" when it was
+// made in a person's web chat (each answer is posted back into that chat), and
+// with "none" otherwise (its answers are kept in its run history).
 
 import { resolveCronDeliveryPlan } from "./delivery-plan.js";
 import type { CronJob } from "./types.js";
@@ -28,6 +29,13 @@ export function describeCronResultsDestination(job: CronResultsDestinationJob): 
   const target = job.sessionTarget;
   if (job.delivery?.mode === "webhook") {
     return `Each run's answer is POSTed to ${job.delivery.to ?? "the webhook URL"}.`;
+  }
+  if (job.delivery?.mode === "chat") {
+    return (
+      "Each run's answer is posted back into this chat, the one the task was made in, as your message " +
+      "marked with the task's name; it starts no turn here. To have it sent somewhere else instead, update " +
+      'the task\'s delivery with a channel and a recipient, or to mode "none" to keep it in the run history only.'
+    );
   }
   const plan = resolveCronDeliveryPlan(job as CronJob);
   if (plan.mode === "announce" && plan.requested) {

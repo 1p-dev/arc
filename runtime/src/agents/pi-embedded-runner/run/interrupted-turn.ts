@@ -32,6 +32,7 @@ import { LEGACY_TRANSCRIPT_KEYS } from "../../../canon/legacy-names.js";
 import type { GatewayInterruptionFacts } from "../../../gateway/active-runs.js";
 import { buildGatewayInjectedAssistantMessage } from "../../../gateway/server-methods/chat-transcript-inject.js";
 import { isAppendedWithoutRunMessage } from "../../../sessions/appended-without-run.js";
+import { isScheduledTaskPost } from "../../../sessions/scheduled-task-post.js";
 import { normalizeSystemEntryMeta } from "../../../sessions/system-entry.js";
 import { buildAbortNoticeSystemMeta, INTERRUPTED_TURN_ROLLUP_KEY } from "../../abort-notice.js";
 import { formatAgentRequestTime } from "../../current-time.js";
@@ -86,9 +87,10 @@ export function buildInterruptedTurnCloserText(params: {
 
 /**
  * Append an assistant-role closer when the session leaf is an unanswered real
- * user message. Walks past the user-role rows that legitimately sit on the
- * chain between turns -- forwarded system entries, and messages appended
- * without starting a run -- to find out whether a real user turn is dangling.
+ * user message. Walks past the rows that legitimately sit on the chain between
+ * turns -- forwarded system entries, messages appended without starting a run,
+ * and a scheduled task's post, which answers nobody -- to find out whether a
+ * real user turn is dangling.
  * Returns true when a closer was appended -- the caller must rebuild its
  * in-memory context from the session manager.
  *
@@ -104,8 +106,12 @@ export function closeInterruptedTurnIfNeeded(
   let restarted = false;
   let interruptedAt: number | undefined;
   let cursor = sessionManager.getLeafEntry();
-  while (cursor?.type === "message" && cursor.message.role === "user") {
+  while (cursor?.type === "message" && (cursor.message.role === "user" || isScheduledTaskPost(cursor.message))) {
     const message = cursor.message as unknown as Record<string, unknown>;
+    if (cursor.message.role !== "user") {
+      cursor = cursor.parentId ? sessionManager.getEntry(cursor.parentId) : undefined;
+      continue;
+    }
     // An older build's row carries the metadata under the old key.
     const systemMeta = normalizeSystemEntryMeta(message.playerOneSystem ?? message[LEGACY_TRANSCRIPT_KEYS.system]);
     if (!systemMeta && !isAppendedWithoutRunMessage(message)) {

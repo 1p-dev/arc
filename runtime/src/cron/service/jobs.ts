@@ -247,6 +247,14 @@ function assertDeliverySupport(job: Pick<CronJob, "sessionTarget" | "delivery">)
     job.delivery.to = target;
     return;
   }
+  // A run bound to a chat already answers in it; only an isolated run has an
+  // answer to post into one.
+  if (job.delivery.mode === "chat") {
+    if (job.sessionTarget !== "isolated") {
+      throw new CronJobParamError('cron chat delivery is only supported for sessionTarget="isolated"');
+    }
+    return;
+  }
   const isIsolatedLike =
     job.sessionTarget === "isolated" || job.sessionTarget === "current" || job.sessionTarget.startsWith("session:");
   if (!isIsolatedLike) {
@@ -970,6 +978,10 @@ function mergeCronDelivery(existing: CronDelivery | undefined, patch: CronDelive
     to: existing?.to,
     accountId: existing?.accountId,
     bestEffort: existing?.bestEffort,
+    // Carried like the rest: an edit to any other field of the delivery used
+    // to drop it, so a task told to stay quiet started reporting quiet runs.
+    deliverWhenQuiet: existing?.deliverWhenQuiet,
+    sessionKey: existing?.sessionKey,
     failureDestination: existing?.failureDestination,
   };
 
@@ -987,6 +999,17 @@ function mergeCronDelivery(existing: CronDelivery | undefined, patch: CronDelive
   }
   if (typeof patch.bestEffort === "boolean") {
     next.bestEffort = patch.bestEffort;
+  }
+  if (typeof patch.deliverWhenQuiet === "boolean") {
+    next.deliverWhenQuiet = patch.deliverWhenQuiet;
+  }
+  if ("sessionKey" in patch) {
+    next.sessionKey = normalizeOptionalTrimmedString(patch.sessionKey);
+  }
+  // Only a chat delivery records a chat. Switched to another mode, the task
+  // forgets it; switched back, the gateway records the task's own chat again.
+  if (next.mode !== "chat") {
+    next.sessionKey = undefined;
   }
   if ("failureDestination" in patch) {
     if (patch.failureDestination === undefined) {

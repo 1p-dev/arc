@@ -11,7 +11,10 @@ export type CronDeliveryPlan = {
   to?: string;
   /** Explicit channel account id from the delivery config, if set. */
   accountId?: string;
+  /** The chat a `chat` delivery posts into, as recorded on the job. */
+  sessionKey?: string;
   source: "delivery" | "payload";
+  /** A channel delivery was asked for. A `chat` delivery is not one: it posts into a chat, never a channel. */
   requested: boolean;
 };
 
@@ -55,9 +58,11 @@ export function resolveCronDeliveryPlan(job: CronJob): CronDeliveryPlan {
         ? "webhook"
         : normalizedMode === "none"
           ? "none"
-          : normalizedMode === "deliver"
-            ? "announce"
-            : undefined;
+          : normalizedMode === "chat"
+            ? "chat"
+            : normalizedMode === "deliver"
+              ? "announce"
+              : undefined;
 
   const payloadChannel = normalizeChannel(payload?.channel);
   const payloadTo = normalizeTo(payload?.to);
@@ -68,11 +73,14 @@ export function resolveCronDeliveryPlan(job: CronJob): CronDeliveryPlan {
   const deliveryAccountId = normalizeAccountId((delivery as { accountId?: unknown } | undefined)?.accountId);
   if (hasDelivery) {
     const resolvedMode = mode ?? "announce";
+    const chatSessionKey =
+      resolvedMode === "chat" ? normalizeTo((delivery as { sessionKey?: unknown }).sessionKey) : undefined;
     return {
       mode: resolvedMode,
       channel: resolvedMode === "announce" ? channel : undefined,
       to,
       accountId: deliveryAccountId,
+      ...(chatSessionKey ? { sessionKey: chatSessionKey } : {}),
       source: "delivery",
       requested: resolvedMode === "announce",
     };
