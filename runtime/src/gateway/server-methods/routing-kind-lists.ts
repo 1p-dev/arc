@@ -30,7 +30,9 @@ import type { GatewayRequestHandlers } from "./types.js";
  * - `routing.model.setSwitch` writes ONE model's switch for a kind: "always"
  *   (allowed), "never" (blocked), "off" (turned off for the kind: it serves
  *   nothing there, named or not), or null (it follows its account again).
- *   Chat has no off: a chat model the operator never wants is ignored.
+ *   Chat has no off: a chat model the operator never wants is ignored. Turning
+ *   one off keeps the switch it had, which `models.purposes` sends as the off
+ *   row's `offFrom`, and the page's Turn back on writes exactly that.
  * - `routing.kind.set` is the older write of both lists whole: `routable`
  *   becomes the order and `notRoutable` the blocked models. It sets no "always".
  * - `routing.kind.reset` returns the kind to its default order and clears its

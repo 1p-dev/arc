@@ -223,7 +223,8 @@ const writes = (tab) => tab.evaluate(() => window.__writes.map((w) => ({ method:
 
 {
   // Turn off for making images: one "off" switch and no order, no question; the row leaves both lists and joins
-  // Turned off. Turn back on writes "never", so it comes back below the line.
+  // Turned off. Turn back on puts back the switch it had, none here, so it comes back below the line where its
+  // account kept it.
   const { tab } = await open(context, "images", "light");
   await tab.getByRole("button", { name: "Options: gpt-image-1" }).click();
   await tab.getByRole("group", { name: "Options: gpt-image-1" }).getByRole("button", { name: "Turn off for making images" }).click();
@@ -241,7 +242,7 @@ const writes = (tab) => tab.evaluate(() => window.__writes.map((w) => ({ method:
   await tab.locator('[data-routing-row="openai/gpt-image-1"]').waitFor();
   const back = (await writes(tab)).slice(1);
   console.log(JSON.stringify({ move: "turn-back-on", wrote: back }));
-  if (!(back.length === 1 && back[0].switch === "never" && back[0].modelKey === "openai/gpt-image-1")) {
+  if (!(back.length === 1 && back[0].switch === null && back[0].modelKey === "openai/gpt-image-1")) {
     failures.push(`turn back on wrote ${JSON.stringify(back)}`);
   }
   const place = await tab.locator('[data-routing-row="openai/gpt-image-1"]').getAttribute("data-place");

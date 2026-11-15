@@ -16,7 +16,7 @@ export const ROUTING_COPY = {
   stopAutomatically: "Only when I pick it",
   /** A kind page's row options (`KindRowOptions`): the move across the line as an action. */
   stopUsingAutomatically: "Stop using automatically",
-  /** A model turned off for one kind (`KindRowOptions`, `TurnedOffRows`): off this page, and back on into the lower list. */
+  /** A model turned off for one kind (`KindRowOptions`, `TurnedOffRows`): off this page, and back on where it was. */
   turnedOffHeading: "Turned off",
   turnBackOn: "Turn back on",
 } as const;

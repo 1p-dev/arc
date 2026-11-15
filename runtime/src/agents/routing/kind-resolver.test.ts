@@ -304,7 +304,7 @@ describe("a model's own switch: allowed, the account, blocked (canon order)", ()
     const order = resolveKindOrder({
       kind: "judgement",
       rows,
-      stored: { routable: [], notRoutable: ["b/1"], allowed: ["a/1"], off: ["o/1"] },
+      stored: { routable: [], notRoutable: ["b/1"], allowed: ["a/1"], off: ["o/1"], offFrom: { "o/1": "always" } },
       facts: facts({
         ...accountOut(["b/1"]),
         providerBlock: (candidate) => (candidate.key === "a/1" ? "not-connected" : undefined),
@@ -313,8 +313,10 @@ describe("a model's own switch: allowed, the account, blocked (canon order)", ()
     const of = (key: string) => [...order.routable, ...order.notRoutable, ...order.off].find((s) => s.row.key === key);
     expect(of("a/1")).toMatchObject({ decidedBy: "off", switch: "always" });
     expect(of("b/1")).toMatchObject({ decidedBy: "account", switch: "never" });
-    expect(of("o/1")).toMatchObject({ decidedBy: "off", switch: "off" });
+    // A row turned off also carries the switch it had before, which Turn back on puts back.
+    expect(of("o/1")).toMatchObject({ decidedBy: "off", switch: "off", offFrom: "always" });
     expect(of("c/1")?.switch).toBeUndefined();
+    expect(of("a/1")?.offFrom).toBeUndefined();
   });
 });
 

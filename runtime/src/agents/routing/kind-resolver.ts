@@ -124,6 +124,11 @@ export type KindRowState = {
    * blocked row on a kept-out account "account". A page that undoes a change puts this back.
    */
   switch?: ModelSwitch;
+  /**
+   * A row turned off: the switch it had when it was turned off, which Turn back on puts back. Absent when it had none
+   * (or was turned off before this was kept): turned back on, it follows its account again.
+   */
+  offFrom?: Exclude<ModelSwitch, "off">;
 };
 
 export type KindOrder = {
@@ -156,6 +161,8 @@ export type KindStoredLists = {
   notRoutable: readonly string[];
   allowed?: readonly string[];
   off?: readonly string[];
+  /** Of the keys turned off, the switch each had when it was turned off; a key absent had none. */
+  offFrom?: Readonly<Record<string, Exclude<ModelSwitch, "off">>>;
 };
 
 /** The operator turned this row off for the kind. Keys compare as the stores keep them, case aside. */
@@ -172,8 +179,8 @@ export function turnedOffRefusal(kind: ListedKind, key: string): string {
   const use = ROUTING_KIND_LABELS[kind];
   return (
     `${key} is turned off for ${use.charAt(0).toLowerCase()}${use.slice(1)}, so it serves nothing there, even when named. ` +
-    `The operator turns it back on under "Turned off" at the foot of ${LISTED_KIND_PAGES[kind]} (Admin), which puts it ` +
-    "in the list used only when picked. Its other uses are not affected."
+    `The operator turns it back on under "Turned off" at the foot of ${LISTED_KIND_PAGES[kind]} (Admin), which puts ` +
+    "back the place it had there. Its other uses are not affected."
   );
 }
 
@@ -289,13 +296,17 @@ export function resolveKindOrder(params: {
   const accountKept = upperStates.filter((entry) => entry.accountOut).map((entry) => entry.state);
   const routable = upperStates.filter((entry) => !entry.accountOut).map((entry) => entry.state);
   const notRoutable = [...lowerStates, ...accountKept];
-  const off: KindRowState[] = offRows.map((row) => ({
-    row,
-    placed: true,
-    switch: "off",
-    decidedBy: "off",
-    kept: { drop: "model_off" },
-  }));
+  const off: KindRowState[] = offRows.map((row) => {
+    const offFrom = stored.offFrom?.[row.key];
+    return {
+      row,
+      placed: true,
+      switch: "off",
+      ...(offFrom ? { offFrom } : {}),
+      decidedBy: "off",
+      kept: { drop: "model_off" },
+    };
+  });
 
   const candidates = routable.filter((state) => !state.kept).map((state) => state.row);
   const passedOver = [...routable, ...notRoutable, ...off].flatMap((state) =>

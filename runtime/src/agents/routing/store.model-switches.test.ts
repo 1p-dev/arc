@@ -1,4 +1,9 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { requireNodeSqlite } from "../../infra/node-sqlite.js";
+import { resolveKindOrder } from "./kind-resolver.js";
 import {
   clearAllowedModelsOfProvider,
   closeRoutingStore,
@@ -156,6 +161,44 @@ describe("a model's switch and a kind's order, stored apart (routing experience)
       expect(readModelSwitches("judgement")).toEqual({ allowed: ["a/1"], blocked: ["b/2"], off: [] });
     });
 
+    // Roll 60 on mai, 2026-11-15: Turn back on wrote "never", so a row with no switch came back blocked and stopped
+    // following its account. The switch it had is kept beside the off, and Turn back on puts back exactly that.
+    it("keeps the switch it had beside the off, until any other switch replaces the off", () => {
+      setModelSwitch("judgement", "a/1", "always");
+      setModelSwitch("judgement", "b/2", "never");
+      for (const key of ["a/1", "b/2", "c/3"]) {
+        setModelSwitch("judgement", key, "off");
+      }
+      expect(readKindLists("judgement")).toEqual({
+        routable: [],
+        notRoutable: [],
+        off: ["a/1", "b/2", "c/3"],
+        offFrom: { "a/1": "always", "b/2": "never" },
+      });
+      // Back on, with the switch it had or none, and the kept switch goes with the off.
+      setModelSwitch("judgement", "a/1", "always");
+      setModelSwitch("judgement", "b/2", null);
+      setModelSwitch("judgement", "c/3", null);
+      expect(readKindLists("judgement")).toEqual({ routable: [], notRoutable: [], allowed: ["a/1"] });
+      setModelSwitch("judgement", "b/2", "off");
+      expect(readKindLists("judgement").offFrom).toBeUndefined();
+    });
+
+    it("keeps its place in the order while it is off, so turned back on it is where it was", async () => {
+      await writeKindOrder("judgement", ["a/1", "b/2", "c/3"]);
+      const rows = ["a/1", "b/2", "c/3"].map((key) => ({ key, provider: key.split("/")[0] }));
+      const upper = (): string[] => {
+        const stored = readKindLists("judgement");
+        const order = resolveKindOrder({ kind: "judgement", rows, stored, facts: { providerOrder: [] } });
+        return order.routable.map((state) => state.row.key);
+      };
+      setModelSwitch("judgement", "b/2", "off");
+      expect(upper()).toEqual(["a/1", "c/3"]);
+      expect(readKindOrder("judgement")).toEqual(["a/1", "b/2", "c/3"]);
+      setModelSwitch("judgement", "b/2", null);
+      expect(upper()).toEqual(["a/1", "b/2", "c/3"]);
+    });
+
     it("names a provider's models turned off for a kind, by their row keys", () => {
       setModelSwitch("image-generation", "openai/dall-e-3", "off");
       setModelSwitch("image-generation", "openai-codex/gpt-image-2", "off");
@@ -164,5 +207,39 @@ describe("a model's switch and a kind's order, stored apart (routing experience)
       expect(readTurnedOffModelsOfProvider("live-voice", "openai")).toEqual(["openai"]);
       expect(readTurnedOffModelsOfProvider("judgement", "openai")).toEqual([]);
     });
+  });
+});
+
+// A store a build before the kept switch wrote: its table has no off_from, and an off there kept nothing. It opens,
+// gains the column, and its off reads as having had no switch, so Turn back on leaves the model following its account.
+describe("a routing store from before the switch was kept beside an off", () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "routing-off-from-"));
+    const file = path.join(dir, "routing.db");
+    const db = new (requireNodeSqlite().DatabaseSync)(file);
+    db.exec(`
+      CREATE TABLE routing_settings (key TEXT PRIMARY KEY, value_json TEXT NOT NULL);
+      INSERT INTO routing_settings (key, value_json) VALUES ('schema_version', '2');
+      CREATE TABLE routing_model_switches (
+        kind TEXT NOT NULL, row_key TEXT NOT NULL, model_switch TEXT NOT NULL, created_at INTEGER NOT NULL,
+        PRIMARY KEY (kind, row_key)
+      );
+      INSERT INTO routing_model_switches (kind, row_key, model_switch, created_at) VALUES ('judgement', 'a/1', 'off', 1);
+    `);
+    db.close();
+    setRoutingDbPathForTests(file);
+  });
+  afterEach(() => {
+    closeRoutingStore();
+    setRoutingDbPathForTests(null);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("reads an old off as having had no switch, and keeps the next one's", () => {
+    expect(readKindLists("judgement")).toEqual({ routable: [], notRoutable: [], off: ["a/1"] });
+    setModelSwitch("judgement", "b/2", "always");
+    setModelSwitch("judgement", "b/2", "off");
+    expect(readKindLists("judgement").offFrom).toEqual({ "b/2": "always" });
   });
 });

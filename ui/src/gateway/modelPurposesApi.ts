@@ -127,6 +127,8 @@ export type PurposeListRow = {
    * the level that won (an allowed row whose provider cannot serve is decided "off"): Undo puts this back.
    */
   switch?: Exclude<ModelSwitch, null>;
+  /** A row turned off: the switch it had before, which Turn back on puts back. Absent: none, it follows its account again. */
+  offFrom?: Exclude<ModelSwitch, null | "off">;
 };
 
 /** The levels of the routing rule, in the order they are asked (the runtime's canon `model-routability.ts`). */

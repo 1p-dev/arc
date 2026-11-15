@@ -182,6 +182,18 @@ function collapseDoubledModelKeys(db: DatabaseSync): void {
   }
 }
 
+/**
+ * An additive column, for a store made before it: ALTER TABLE ... ADD COLUMN is not idempotent, and a fresh store
+ * already has the column from CREATE TABLE. No schema version is needed: the previous image names its columns and
+ * never reads the new one.
+ */
+function addColumnIfMissing(db: DatabaseSync, table: string, column: string, decl: string): void {
+  const columns = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+  if (!columns.some((entry) => entry.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${decl}`);
+  }
+}
+
 function migrate(db: DatabaseSync): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS routing_settings (
@@ -236,11 +248,14 @@ function migrate(db: DatabaseSync): void {
     -- A model's own switch for one kind (routing experience, section 05): "always" (the operator allowed it), "never"
     -- (blocked) or "off" (turned off for the kind, 2026-11-15). Apart from the kind's order, so a drag sets no switch. The two tables above are what the 4.0.29
     -- upgrade read these from; nothing writes them now, and the previous image still reads them after a rollback.
+    -- off_from: on an "off" row, the switch the model had when it was turned off ("always" or "never"; NULL: none),
+    -- which Turn back on puts back. Added after the table (addColumnIfMissing below); the previous image ignores it.
     CREATE TABLE IF NOT EXISTS routing_model_switches (
       kind TEXT NOT NULL,
       row_key TEXT NOT NULL,
       model_switch TEXT NOT NULL,
       created_at INTEGER NOT NULL,
+      off_from TEXT,
       PRIMARY KEY (kind, row_key)
     );
     CREATE TABLE IF NOT EXISTS routing_kind_order (
@@ -254,6 +269,7 @@ function migrate(db: DatabaseSync): void {
       expires_at INTEGER NOT NULL
     );
   `);
+  addColumnIfMissing(db, "routing_model_switches", "off_from", "TEXT");
   const row = db.prepare(`SELECT value_json FROM routing_settings WHERE key = 'schema_version'`).get() as
     | { value_json: string }
     | undefined;
@@ -1131,8 +1147,10 @@ export function setModelIgnored(modelKey: string, ignored: boolean): boolean {
  * the kind (it serves nothing there, picked or not), null takes the switch away
  * so the model follows its account again. One switch per model and kind, kept
  * apart from the kind's order (`writeKindOrder`): a drag writes the order and
- * never a switch. Returns whether anything changed. Throws when the store is
- * unavailable: a write must never silently do nothing.
+ * never a switch. Turning a model off keeps the switch it had beside the off
+ * (`readSwitchesBeforeOff`), so Turn back on can put exactly that back; any
+ * other switch clears it. Returns whether anything changed. Throws when the
+ * store is unavailable: a write must never silently do nothing.
  */
 export function setModelSwitch(kind: RoutingKind, rowKey: string, modelSwitch: ModelSwitch | null): boolean {
   const s = open();
@@ -1148,15 +1166,43 @@ export function setModelSwitch(kind: RoutingKind, rowKey: string, modelSwitch: M
   if (modelSwitch === null) {
     s.db.prepare(`DELETE FROM routing_model_switches WHERE kind = ? AND row_key = ?`).run(kind, rowKey);
   } else {
+    const before = existing?.model_switch;
+    const offFrom = modelSwitch === "off" && (before === "always" || before === "never") ? before : null;
     s.db
       .prepare(
-        `INSERT INTO routing_model_switches (kind, row_key, model_switch, created_at) VALUES (?, ?, ?, ?)
-         ON CONFLICT(kind, row_key) DO UPDATE SET model_switch = excluded.model_switch, created_at = excluded.created_at`,
+        `INSERT INTO routing_model_switches (kind, row_key, model_switch, created_at, off_from) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(kind, row_key) DO UPDATE SET model_switch = excluded.model_switch, created_at = excluded.created_at,
+           off_from = excluded.off_from`,
       )
-      .run(kind, rowKey, modelSwitch, Date.now());
+      .run(kind, rowKey, modelSwitch, Date.now(), offFrom);
   }
   bump(s);
   return true;
+}
+
+/**
+ * The switch each model turned off for a kind had when it was turned off, by
+ * row key: "always" or "never". A model turned off with no switch, or turned
+ * off by a build before this was kept, has none here, and Turn back on leaves it
+ * following its account. Empty when the store cannot be read.
+ */
+export function readSwitchesBeforeOff(kind: RoutingKind): Record<string, Exclude<ModelSwitch, "off">> {
+  const s = open();
+  if (!s) {
+    return {};
+  }
+  const rows = s.db
+    .prepare(
+      `SELECT row_key, off_from FROM routing_model_switches WHERE kind = ? AND model_switch = 'off' AND off_from IS NOT NULL`,
+    )
+    .all(kind) as Array<{ row_key: string; off_from: string }>;
+  const before: Record<string, Exclude<ModelSwitch, "off">> = {};
+  for (const row of rows) {
+    if (row.off_from === "always" || row.off_from === "never") {
+      before[row.row_key] = row.off_from;
+    }
+  }
+  return before;
 }
 
 /**
@@ -1320,7 +1366,14 @@ export async function writeKindOrder(kind: string, keys: readonly string[]): Pro
  * names are the older two lists': a caller that reads only `routable` and
  * `notRoutable` still gets the operator's order and blocks.
  */
-export type KindListsValue = { routable: string[]; notRoutable: string[]; allowed?: string[]; off?: string[] };
+export type KindListsValue = {
+  routable: string[];
+  notRoutable: string[];
+  allowed?: string[];
+  off?: string[];
+  /** Of the keys turned off, the switch each had before ("always" or "never"); a key absent had none. */
+  offFrom?: Record<string, Exclude<ModelSwitch, "off">>;
+};
 
 /**
  * What the operator set for a kind (routable model lists plan, phase 4; the
@@ -1334,11 +1387,13 @@ export function readKindLists(kind: string): KindListsValue {
     return { routable: [], notRoutable: [] };
   }
   const { allowed, blocked, off } = readModelSwitches(kind);
+  const offFrom = off.length > 0 ? readSwitchesBeforeOff(kind) : {};
   return {
     routable: readKindOrder(kind),
     notRoutable: blocked,
     ...(allowed.length > 0 ? { allowed } : {}),
     ...(off.length > 0 ? { off } : {}),
+    ...(Object.keys(offFrom).length > 0 ? { offFrom } : {}),
   };
 }
 

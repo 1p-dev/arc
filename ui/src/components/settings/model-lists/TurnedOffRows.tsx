@@ -12,9 +12,10 @@ import { listRowProviderTitle } from "./purposes";
  * The foot of a kind's page: the models turned off for this kind (the row
  * options' Turn off, `KindRowOptions`), in neither list, so they no longer
  * crowd "Only when you pick it". Collapsed until opened, and drawn only when
- * there is one. **Turn back on** returns a model to "Only when you pick it":
- * the runtime's "never" switch, so turning one back on never makes it used
- * automatically and never asks about a bill.
+ * there is one. **Turn back on** returns a model to where it was before it
+ * was turned off: the switch it had then (the row's `offFrom`), or none, so it
+ * follows its account again. It asks nothing: it returns to a place the
+ * operator had already chosen.
  */
 export function TurnedOffRows({
   rows,
@@ -47,7 +48,7 @@ export function TurnedOffRows({
       </CollapsibleTrigger>
       <CollapsibleContent className="space-y-2">
         <p className="text-xs text-muted-foreground">
-          Never used for {inSentence}, even when picked. Turning one back on puts it in “{ROUTING_COPY.pickedHeading}”.
+          Never used for {inSentence}, even when picked. Turning one back on puts it back where it was.
         </p>
         <div role="list" aria-label={`${ROUTING_COPY.turnedOffHeading} for ${inSentence}`} className={MODEL_LIST_CONTAINER}>
           {rows.map((row) => {

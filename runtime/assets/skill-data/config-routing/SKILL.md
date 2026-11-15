@@ -602,7 +602,9 @@ for that kind: never by itself, and a call, an agent, an agent's own voice or
 the operator's own pick that names it for that kind is refused with a line
 saying how it comes back. Its other kinds are untouched. It sits under
 **Turned off** at the foot of the page, where the operator's **Turn back on**
-puts it in the list used only when picked. Turning one back on, or resetting
+puts back the switch it had before (allowed, blocked, or none, so it follows its
+account), and its place in the order while the order still holds it. Turning
+one back on, or resetting
 a kind that holds one, is the operator's alone; no tool of yours does either.
 `models(action=list, kind=...)` lists them as `turnedOff`, and
 `providers(action=used_for)` names a provider's on each kind's row as

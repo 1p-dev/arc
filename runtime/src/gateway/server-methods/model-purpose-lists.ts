@@ -32,6 +32,8 @@ export type PurposeListRow = {
   decidedBy: DecidingLevel;
   /** The row's own switch for the kind, absent when it has none: what a page's Undo puts back, never read from `decidedBy`. */
   switch?: ModelSwitch;
+  /** A row turned off: the switch it had before, which Turn back on puts back. Absent: none, it follows its account. */
+  offFrom?: Exclude<ModelSwitch, "off">;
   /** The provider can serve it now, and its model is neither ignored nor turned off for the kind. A row that cannot is still in its list, marked. */
   usable: boolean;
   /** Why not, when its provider cannot serve. */
@@ -80,6 +82,7 @@ function rowOf(
     billing: billingPhraseOfRow({ accountKind: entry.accountKind, keyless: entry.accountKind === undefined }),
     decidedBy: state.decidedBy,
     ...(state.switch ? { switch: state.switch } : {}),
+    ...(state.offFrom ? { offFrom: state.offFrom } : {}),
     usable:
       state.kept?.drop !== "provider_unavailable" &&
       state.kept?.drop !== "model_ignored" &&

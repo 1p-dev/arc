@@ -116,7 +116,8 @@ export function KindLists(props: Props) {
 
   // Turning a row off asks nothing (it can only stop a use, never start a bill) and says so, with an Undo that puts
   // back the row's own switch, as the runtime sent it (none: it follows its account again). Turning one back on puts
-  // it below the line ("never"), so it is never used by itself.
+  // back the switch it had when it was turned off (`offFrom`; none: it follows its account), so it returns to the
+  // place it had, its place in the order too while the order still holds it.
   const turnOff = (row: PurposeListRow) =>
     void write(async () => {
       await setModelSwitch(gateway, kind, row.key, "off");
@@ -124,7 +125,7 @@ export function KindLists(props: Props) {
         action: { label: "Undo", onClick: () => void write(() => setModelSwitch(gateway, kind, row.key, row.switch ?? null)) },
       });
     });
-  const turnBackOn = (row: PurposeListRow) => void write(() => setModelSwitch(gateway, kind, row.key, "never"));
+  const turnBackOn = (row: PurposeListRow) => void write(() => setModelSwitch(gateway, kind, row.key, row.offFrom ?? null));
 
   const resetAction = lists?.customised ? (
     <Button

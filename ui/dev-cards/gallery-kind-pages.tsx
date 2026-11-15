@@ -151,6 +151,9 @@ const SPEECH_MODELS = [
 ];
 
 const writes: Array<{ method: string; params: Record<string, unknown> }> = [];
+// A row as it was when it was turned off, as the runtime keeps its switch from before: Turn back on with none puts it
+// back as it was.
+const beforeOff = new Map<string, { place: "routable" | "notRoutable"; row: PurposeListRow }>();
 (window as unknown as { __writes: typeof writes }).__writes = writes;
 
 function applyWrite(method: string, p: Record<string, unknown>) {
@@ -176,10 +179,17 @@ function applyWrite(method: string, p: Record<string, unknown>) {
     const routable = state.routable.filter((r) => r.key !== key);
     const notRoutable = state.notRoutable.filter((r) => r.key !== key);
     const off = state.off.filter((r) => r.key !== key);
+    if (p.switch === "off") {
+      beforeOff.set(key, { place: state.routable.includes(moved) ? "routable" : "notRoutable", row: moved });
+    }
+    const offFrom = moved.switch === "always" || moved.switch === "never" ? { offFrom: moved.switch } : {};
+    const back = p.switch === null && state.off.includes(moved) ? beforeOff.get(key) : undefined;
     KINDS[kind] =
       p.switch === "off"
-        ? { routable, notRoutable, off: [...off, { ...moved, decidedBy: "off", usable: false }], customised: true }
-        : p.switch === "never"
+        ? { routable, notRoutable, off: [...off, { ...moved, ...offFrom, decidedBy: "off", usable: false }], customised: true }
+        : back?.place === "notRoutable"
+          ? { routable, notRoutable: [...notRoutable, back.row], off, customised: true }
+          : p.switch === "never"
           ? { routable, notRoutable: [...notRoutable, { ...moved, decidedBy: "blocked", usable: true }], off, customised: true }
           : { routable: [...routable, { ...moved, decidedBy: p.switch === "always" ? "allowed" : "nothing" }], notRoutable, off, customised: true };
   }

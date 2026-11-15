@@ -379,14 +379,20 @@ describe("Admin > Decision Models", () => {
       expect(within(list).getByText("Judge D")).toBeTruthy();
     });
 
-    it("Turn back on writes never, so the model returns to Only when you pick it and is not used by itself", async () => {
-      setLists(kindLists([LEAD, SECOND], [LIMITED], true, [OFF]));
+    // Roll 60 on mai, 2026-11-15: Turn back on wrote "never" over a row that had no switch, so it came back blocked,
+    // ninth to third below the line, and no longer followed its account. It puts back the switch the row had.
+    it.each([
+      ["no switch, so it follows its account again", undefined, null],
+      ["an allow", "always", "always"],
+      ["a block", "never", "never"],
+    ] as const)("Turn back on puts back the switch the row had before: %s", async (_what, offFrom, written) => {
+      setLists(kindLists([LEAD, SECOND], [LIMITED], true, [listRow({ ...OFF, ...(offFrom ? { offFrom } : {}) })]));
       renderPage();
       await waitFor(() => routable());
       const list = openTurnedOff("decisions");
       fireEvent.click(within(list).getByRole("button", { name: "Turn back on: Judge D" }));
       await waitFor(() =>
-        expect(calls("routing.model.setSwitch")).toEqual([{ kind: "judgement", modelKey: OFF.key, switch: "never" }]),
+        expect(calls("routing.model.setSwitch")).toEqual([{ kind: "judgement", modelKey: OFF.key, switch: written }]),
       );
       expect(calls("routing.kind.order.set")).toEqual([]);
       expect(screen.queryByRole("alertdialog")).toBeNull();
