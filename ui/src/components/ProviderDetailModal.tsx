@@ -41,8 +41,10 @@ export function providerStatusUrl(providerId: string, links?: ProviderPageLinks)
  * The two-column body and the dialog's width. The columns are decided by the
  * room the dialog has, through a size container, not by the viewport
  * (ui-responsive): under 44rem of it the two columns stack, usage and billing
- * first. The dialog takes 54rem when it has both columns to fill and 34rem when
- * it has only facts, so a key with nothing to meter is not a wide empty frame.
+ * first. What the provider publishes about itself is one row across both, under
+ * them, with the sync time last. The dialog takes 54rem when it has both
+ * columns to fill and 34rem when it has only facts, so a key with nothing to
+ * meter is not a wide empty frame.
  */
 const DIALOG_FRAME =
   "flex max-h-[min(52rem,calc(100dvh-6rem))] max-w-none flex-col gap-0 overflow-hidden rounded-[20px] border-0 bg-background p-0 shadow-floating sm:rounded-[20px]";
@@ -151,26 +153,34 @@ export function ProviderDetailModal({
   const titleIsName = Boolean(resolvedCustomName);
   const titleIsEmail = !titleIsName && Boolean(account?.email);
   const identity = titleIsName ? (account?.email ?? (credential?.keyPreview || undefined)) : titleIsEmail ? undefined : credential?.keyPreview || undefined;
-  const nothingToSay = facts.groups.length === 0 && !statusUrl && pageLinks.length === 0 && !catalogueAccount?.termsNote;
+  const hasAbout = Boolean(statusUrl) || pageLinks.length > 0 || Boolean(catalogueAccount?.termsNote);
+  const nothingToSay = facts.groups.length === 0 && !hasAbout;
   const subtitle = [titleIsName || titleIsEmail ? title : undefined, identity].filter((part): part is string => Boolean(part));
 
   const body = (usage: ProviderUsageSnapshot | undefined, refresh?: UsageRefresh): ReactNode => {
     const twoColumns = Boolean(usage) || hasBilling;
-    const factsColumn = (
-      <div className={COLUMN} data-provider-detail-column="facts">
-        {facts.groups.map((group) => (
-          <FactSection key={group.title} title={group.title} description={group.description} facts={group.facts} />
-        ))}
-        <ProviderAbout
-          providerName={title}
-          termsNote={catalogueAccount?.termsNote}
-          statusUrl={statusUrl}
-          links={pageLinks}
-        />
-        {nothingToSay && !twoColumns ? <p className="text-sm text-muted-foreground">No more details available.</p> : null}
-        {synced ? <p className="text-xs text-muted-foreground">Account details last synced {synced}</p> : null}
-      </div>
-    );
+    const noDetails = nothingToSay && !twoColumns;
+    const factsColumn =
+      facts.groups.length > 0 || noDetails ? (
+        <div className={COLUMN} data-provider-detail-column="facts">
+          {facts.groups.map((group) => (
+            <FactSection key={group.title} title={group.title} description={group.description} facts={group.facts} />
+          ))}
+          {noDetails ? <p className="text-sm text-muted-foreground">No more details available.</p> : null}
+        </div>
+      ) : null;
+    const aboutRow =
+      hasAbout || synced ? (
+        <div className={cn(COLUMN, "col-span-full")} data-provider-detail-row="about">
+          <ProviderAbout
+            providerName={title}
+            termsNote={catalogueAccount?.termsNote}
+            statusUrl={statusUrl}
+            links={pageLinks}
+          />
+          {synced ? <p className="text-xs text-muted-foreground">Account details last synced {synced}</p> : null}
+        </div>
+      ) : null;
     return (
       <DialogContent
         showCloseButton={false}
@@ -225,6 +235,7 @@ export function ProviderDetailModal({
               </div>
             ) : null}
             {factsColumn}
+            {aboutRow}
           </div>
         </div>
       </DialogContent>

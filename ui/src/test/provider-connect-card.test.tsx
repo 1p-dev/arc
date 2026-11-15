@@ -595,6 +595,32 @@ describe("the provider panel", () => {
     expect(lastWord?.querySelector("svg")).not.toBeNull();
     expect(screen.getByRole("link", { name: "Models" }).querySelector("[data-link-last-word]")?.textContent).toBe("Models");
   });
+
+  it("puts the About card in one row across both columns, under them, with the sync time last", () => {
+    render(
+      <ProviderDetailModal
+        open
+        onOpenChange={() => {}}
+        providerId={linked}
+        title="Fixture Links"
+        catalogueLinks={parseProviderLinks(linkedPages)}
+        account={{ provider: linked, profileId: `${linked}:default`, profileSource: "oauth", email: "owner@example.com", fetchedAt: 1 }}
+        uses={[{ kind: "chat", phrase: "in_your_plan" }]}
+      />,
+    );
+    const [use, facts] = Array.from(document.querySelectorAll<HTMLElement>("[data-provider-detail-column]"));
+    const row = document.querySelector('[data-provider-detail-row="about"]') as HTMLElement;
+    // The grid's last child, spanning it, after both columns: neither column holds the provider's pages.
+    expect(row.parentElement).toBe(use.parentElement);
+    expect(row.parentElement?.lastElementChild).toBe(row);
+    expect(row).toHaveClass("col-span-full");
+    expect(row.querySelector("[data-provider-links]")).not.toBeNull();
+    expect(use.querySelector("[data-provider-links]")).toBeNull();
+    expect(facts.querySelector("[data-provider-links]")).toBeNull();
+    expect(row.lastElementChild).toHaveTextContent(/^Account details last synced/);
+    // What it can do still closes the left column.
+    expect(use.lastElementChild).toHaveTextContent(/^What it can do/);
+  });
 });
 
 describe("a provider's status page", () => {

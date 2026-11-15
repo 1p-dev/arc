@@ -2,10 +2,10 @@
  * Screenshots of the provider account detail modal (`gallery-provider-detail.html`), light and dark, at a desktop
  * width and at 390 px on a touch device: each account's details opened from its Providers row (a Claude Max sign-in
  * with its own name, a ChatGPT Plus sign-in, an OpenAI API key, a SuperGrok sign-in and a keyless Ollama endpoint),
- * the Claude one again with its name being renamed, and on the phone the Claude one scrolled to its end. The Claude
- * and ChatGPT ones are also scrolled to their About card and shot on their own (`-about`), with the card's link grid
- * measured: how many columns the links start in, which links span both columns, whether any label wraps or any
- * link's icon left its last word, and whether the service status row is the card's last. Each shot logs what a person would notice: the dialog's width and column count,
+ * the Claude one again with its name being renamed, and the Claude and ChatGPT ones scrolled to their end (`-end`). Those
+ * two are also scrolled to their About card and shot on their own (`-about`), with the card measured: whether it is one
+ * row under both columns and as wide as them, how many columns its links start in, which links span and over how many,
+ * whether any label wraps or any link's icon left its last word, and whether the service status row is the card's last. Each shot logs what a person would notice: the dialog's width and column count,
  * sideways scroll, page errors, and touch targets under 44 px. Run vite from `ui/` on a free port, then:
  *
  *   node dev-cards/gallery-provider-detail.shoot.mjs http://127.0.0.1:3434 /path/to/out
@@ -81,9 +81,12 @@ async function measure(page, touch) {
 /** The About card: where its links start, and what sits where. */
 async function measureAbout(page) {
   return page.evaluate(() => {
-    const links = document.querySelector("[data-provider-detail] [data-provider-links]");
+    const dialog = document.querySelector("[data-provider-detail]");
+    const links = dialog?.querySelector("[data-provider-links]");
     if (!links) return { about: null };
     const card = links.parentElement;
+    const row = dialog.querySelector('[data-provider-detail-row="about"]');
+    const columns = Array.from(dialog.querySelectorAll("[data-provider-detail-column]"));
     const anchors = Array.from(links.querySelectorAll("a"));
     const box = (el) => el.getBoundingClientRect();
     // A link's icon is kept with its last word when both sit on the same line.
@@ -114,9 +117,13 @@ async function measureAbout(page) {
     return {
       about: {
         cardWidth: Math.round(box(card).width),
+        // One row across the columns: as wide as the grid they sit in, and below the bottom of each.
+        rowWidth: row ? Math.round(box(row).width) : null,
+        gridWidth: row ? Math.round(box(row.parentElement).width) : null,
+        belowColumns: row ? columns.every((column) => box(row).top >= box(column).bottom) : false,
         columnStarts: [...new Set(anchors.map((a) => Math.round(box(a).left)))].sort((x, y) => x - y),
         rows: new Set(anchors.map((a) => Math.round(box(a).top))).size,
-        spans: anchors.filter((a) => a.hasAttribute("data-link-span")).map((a) => a.textContent.trim()),
+        spans: anchors.filter((a) => a.hasAttribute("data-link-span")).map((a) => `${a.textContent.trim()}: ${a.dataset.linkSpan}`),
         wrapped,
         iconApart,
         sideways: links.scrollWidth - links.clientWidth,
@@ -178,15 +185,17 @@ for (const theme of ["light", "dark"]) {
       if (label === "claude" || label === "chatgpt") {
         await shootAbout(page, path.join(out, `${tag}-${label}-about.png`));
         console.log(JSON.stringify({ shot: `${tag}-${label}-about`, ...(await measureAbout(page)) }));
-      }
-      if (label === "claude" && touch) {
-        // The phone stacks the columns: the facts follow usage and billing, down to the provider's own pages.
+        // Down to the About row under both columns (on a phone, after the stacked columns) and the sync time.
         await page.evaluate(() => {
           const body = document.querySelector("[data-provider-detail-column]")?.parentElement?.parentElement;
           if (body) body.scrollTop = body.scrollHeight;
         });
         await page.waitForTimeout(200);
         await page.screenshot({ path: path.join(out, `${tag}-${label}-end.png`) });
+        await page.evaluate(() => {
+          const body = document.querySelector("[data-provider-detail-column]")?.parentElement?.parentElement;
+          if (body) body.scrollTop = 0;
+        });
       }
       if (label === "claude") {
         // Renamed in place: a press on the name opens the field over the title.

@@ -16,16 +16,17 @@ const CLAUDE: Array<[key: string, width: number]> = [
 ];
 const links = CLAUDE.map(([key]) => ({ key }));
 const widths = new Map(CLAUDE);
+const GAP = 16;
 
-/** The arranged keys, a spanning one marked with a trailing "*". */
-function rows(tracks: number[]) {
-  return arrangeLinks(links, measureLinkGrid(tracks, widths)).map(({ link, span }) => (span ? `${link.key}*` : link.key));
+/** The arranged keys, each spanning one marked with the columns it spans ("key*2"). */
+function rows(tracks: number[], from = widths) {
+  return arrangeLinks(links, measureLinkGrid(tracks, GAP, from)).map(({ link, span }) => (span > 1 ? `${link.key}*${span}` : link.key));
 }
 
 describe("the About card's grid of pages", () => {
-  it("spans a link too wide for its column under the even rows, so its label stays on one line", () => {
-    // The desktop facts column: two 174px columns. Nine fit, so the odd one left over spans as well.
-    expect(rows([174, 174])).toEqual([
+  it("spans a link too wide for its column over as few columns as hold it, after the links that fit", () => {
+    // Across the desktop modal: four 184px columns. Only the longest label needs two of them.
+    expect(rows([184, 184, 184, 184])).toEqual([
       "models",
       "pricing",
       "deprecations",
@@ -34,12 +35,12 @@ describe("the About card's grid of pages", () => {
       "keys",
       "terms",
       "dataUse",
-      "subscriptionTerms*",
-      "subscriptionDataUse*",
+      "subscriptionTerms",
+      "subscriptionDataUse*2",
     ]);
   });
 
-  it("decides by the measured column, so a phone's narrower columns span more", () => {
+  it("decides by the measured column, so a phone's two narrower columns span more", () => {
     expect(rows([135, 135])).toEqual([
       "models",
       "pricing",
@@ -47,21 +48,26 @@ describe("the About card's grid of pages", () => {
       "changelog",
       "docs",
       "keys",
-      "terms*",
-      "dataUse*",
-      "subscriptionTerms*",
-      "subscriptionDataUse*",
+      "terms",
+      "dataUse*2",
+      "subscriptionTerms*2",
+      "subscriptionDataUse*2",
     ]);
   });
 
-  it("keeps the catalogue's order and spans nothing when every link fits and the rows are even", () => {
-    const fits = arrangeLinks(links.slice(0, 8), measureLinkGrid([174, 174], widths));
-    expect(fits.map(({ link }) => link.key)).toEqual(CLAUDE.slice(0, 8).map(([key]) => key));
-    expect(fits.some(({ span }) => span)).toBe(false);
+  it("never spans more columns than the grid has", () => {
+    const long = new Map([...widths, ["models", 700]]);
+    const models = (tracks: number[]) => rows(tracks, long).filter((key) => key.startsWith("models"));
+    expect(models([150, 150, 150])).toEqual(["models*3"]);
+    expect(models([150, 150])).toEqual(["models*2"]);
+  });
+
+  it("keeps the catalogue's order and spans nothing when every link fits", () => {
+    expect(rows([210, 210, 210])).toEqual(CLAUDE.map(([key]) => key));
   });
 
   it("spans nothing before the grid is measured, or in a single column", () => {
-    expect(rows([]).some((key) => key.endsWith("*"))).toBe(false);
-    expect(rows([300]).filter((key) => key.endsWith("*"))).toEqual([]);
+    expect(rows([]).some((key) => key.includes("*"))).toBe(false);
+    expect(rows([300]).some((key) => key.includes("*"))).toBe(false);
   });
 });

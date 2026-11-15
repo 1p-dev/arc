@@ -12,20 +12,27 @@ const LINK_TOUCH = "[@media(pointer:coarse)]:min-h-11";
 
 /**
  * The provider's pages in equal columns, so each link starts on the line of
- * the one above it: two where the card has room for two 8rem columns and the
- * 1rem gap between them (the modal's facts column, most phones), one where it
- * has not. The `max()` holds the count at two on a wider card, the way the
- * cards' tile grid holds its own count (ui-cards `Grid`). A link too wide
- * for a column, and an odd one left over, spans both as a row of its own
- * under the even rows (`link-grid.ts`), so no label wraps in a column.
+ * the one above it: as many 8rem columns as the card has room for with a 1rem
+ * gap between them, up to four (four across the modal's width on a desktop,
+ * two on most phones). The `max()` holds the count at four on a wider card,
+ * the way the cards' tile grid holds its own count (ui-cards `Grid`). A link
+ * too wide for a column spans as many as its label needs, after the links that
+ * fit (`link-grid.ts`), so no label wraps in a column.
  */
-const LINK_GRID = "grid grid-cols-[repeat(auto-fill,minmax(max(8rem,calc((100%_-_1rem)/2)),1fr))] gap-x-4 gap-y-1 px-4 py-2.5";
+const LINK_GRID = "grid grid-cols-[repeat(auto-fill,minmax(max(8rem,calc((100%_-_3rem)/4)),1fr))] gap-x-4 gap-y-1 px-4 py-2.5";
+
+/** The class spanning a link over `span` of the grid's `columns`; with four at most, a part-row span is two or three. */
+function spanClass(span: number, columns: number): string | undefined {
+  if (span <= 1) return undefined;
+  if (span >= columns) return "col-span-full";
+  return span === 2 ? "col-span-2" : "col-span-3";
+}
 
 /**
- * What the provider says about itself, closing the modal's facts column: its
- * terms note from the catalogue, its own pages (models, pricing, keys, terms)
- * and, as the card's last row under them, its service status page. Nothing
- * renders when the catalogue has none of them.
+ * What the provider says about itself, the modal's last row across both its
+ * columns: its terms note from the catalogue, its own pages (models, pricing,
+ * keys, terms) and, as the card's last row under them, its service status
+ * page. Nothing renders when the catalogue has none of them.
  */
 export function ProviderAbout({
   providerName,
@@ -60,13 +67,13 @@ export function ProviderAbout({
                 target="_blank"
                 rel="noopener noreferrer"
                 data-link-key={link.key}
-                data-link-span={span ? "" : undefined}
+                data-link-span={span > 1 ? span : undefined}
                 className={cn(
                   "inline-flex items-center justify-self-start rounded py-0.5 text-sm text-muted-foreground transition-colors hover:text-foreground",
                   LINK_TOUCH,
-                  span && "col-span-full",
-                  // One line while it fits a column, so its width is its label's; a wide link wraps only past the card's width.
-                  !layout.wide.has(link.key) && "whitespace-nowrap",
+                  spanClass(span, layout.columns),
+                  // One line, so its width is its label's; only a link across the whole row wraps, past the card's width.
+                  !(layout.columns > 0 && span >= layout.columns) && "whitespace-nowrap",
                 )}
               >
                 <LinkLabel label={link.label} />
