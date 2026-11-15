@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import type { ReactNode } from "react";
+import { Profiler, type ReactNode } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -762,6 +762,32 @@ describe("the project row", () => {
     expect(trigger).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByTestId("project-picker-inline")).toBeNull();
     expect(below).toHaveClass("contents");
+  });
+
+  it("opens and closes in the same render as the rows it hides, so no frame draws the picker above New chat (operator, 2026-11-15)", async () => {
+    // Every commit the browser could paint: the picker and the rows below it
+    // (New chat, the nav, the chat list, the card) must never both be drawn
+    // (the picker squeezed above New chat) nor both be gone (an empty column).
+    const commits: string[] = [];
+    const onCommit = () => {
+      const picker = document.getElementById("project-picker-inline") ? "picker" : "no picker";
+      const rows = document.querySelector("[data-sidebar-below-project]")?.classList.contains("hidden") ? "rows hidden" : "rows drawn";
+      commits.push(`${picker}, ${rows}`);
+    };
+    render(
+      <Profiler id="shell" onRender={onCommit}>
+        <Harness />
+      </Profiler>,
+    );
+    fireEvent.click(screen.getByLabelText("Choose project. Current project: Client Launch"));
+    await screen.findByRole("option", { name: "All projects" });
+    expect(commits).toContain("picker, rows hidden");
+
+    fireEvent.click(screen.getByRole("button", { name: "New project" }));
+    expect(await screen.findByRole("dialog", { name: "Create Project" })).toBeInTheDocument();
+    expect(commits.at(-1)).toBe("no picker, rows drawn");
+    expect(commits).not.toContain("picker, rows drawn");
+    expect(commits).not.toContain("no picker, rows hidden");
   });
 
   it("reads red under All projects, with no line", () => {

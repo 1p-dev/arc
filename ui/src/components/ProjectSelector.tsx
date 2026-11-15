@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import {
   ChevronDown,
   Globe2,
@@ -150,9 +150,11 @@ function nextSearchStop(
  * row and fills the column to its foot, as the agent switcher's list takes the
  * chat list's place, with the chevron turning up while it is open.
  * `onInlineOpenChange` tells the sidebar, which hides everything below the
- * row meanwhile, the person's card included (operator, 2026-11-15). It closes
- * on a second press of the row, on a press anywhere outside it and the row
- * (operator, 2026-11-15), on Escape, on a choice and on any route change.
+ * row meanwhile, the person's card included (operator, 2026-11-15), in the
+ * same event that opens or closes the picker, so both change in one render.
+ * It closes on a second press of the row, on a press anywhere outside it and
+ * the row (operator, 2026-11-15), on Escape, on a choice and on any route
+ * change.
  */
 export function ProjectSelector({
   onInlineOpenChange,
@@ -234,18 +236,33 @@ export function ProjectSelector({
     (searchInputRef.current ?? commandRef.current)?.focus();
   }, [open, inline]);
 
+  // Every open and close of the inline picker tells the sidebar in the same
+  // event, so the picker and the rows it hides change in one render and one
+  // frame. An effect told it a render late, and the browser drew the frame
+  // between: the picker squeezed above New chat on opening, an empty column on
+  // New project (operator, 2026-11-15). The callback is read through a ref so
+  // close stays one function and the route effect below runs only on a move.
+  const inlineOpenChange = useRef(onInlineOpenChange);
+  useLayoutEffect(() => {
+    inlineOpenChange.current = onInlineOpenChange;
+  });
+  const setInlineOpen = useCallback(
+    (next: boolean) => {
+      setOpen(next);
+      inlineOpenChange.current?.(inline && next);
+    },
+    [inline],
+  );
+
   const close = useCallback(() => {
-    setOpen(false);
+    setInlineOpen(false);
     setQuery("");
     setVisibleCount(PROJECT_INITIAL_ROWS);
     setHighlightedProjectId("");
     setListScrolled(false);
-  }, []);
+  }, [setInlineOpen]);
 
   const inlineOpen = inline && open;
-  useEffect(() => {
-    onInlineOpenChange?.(inlineOpen);
-  }, [inlineOpen, onInlineOpenChange]);
   useEffect(() => () => onInlineOpenChange?.(false), [onInlineOpenChange]);
 
   // Going anywhere closes the inline picker, as a nav press closes the agent
@@ -687,7 +704,7 @@ export function ProjectSelector({
       aria-expanded={open}
       aria-controls={inline && open ? "project-picker-inline" : undefined}
       // The drawer's PopoverTrigger owns the press there.
-      onClick={inline ? () => (open ? close() : setOpen(true)) : undefined}
+      onClick={inline ? () => (open ? close() : setInlineOpen(true)) : undefined}
     >
       <span className="min-w-0 flex-1 leading-[1.2]">
         <span
