@@ -10,6 +10,7 @@ import {
   PHONE_SECTIONS,
   PHONE_STRIP,
   PHONE_STRIP_TAB,
+  RAIL_SECTION_PAGES,
   RAIL_SECTION_TITLE,
 } from "./frame-layout";
 
@@ -28,7 +29,8 @@ const MOVES: Record<"vertical" | "horizontal", Record<string, "next" | "previous
  * and an area of one section has its pages directly under the area (`chat-settings-address.ts`).
  *
  * On a desktop the sections run down the rail, the titles in the sidebar chat list's heading type over the sidebar's
- * rows; on a phone each section is a row of underline tabs with its title as the row's label at the left.
+ * rows, a titled section's rows set 12px in under its title as its sub-list (`RAIL_SECTION_PAGES`); on a phone each
+ * section is a row of underline tabs with its title as the row's label at the left.
  *
  * For assistive technology a title is a heading (h3, under the dialog's title) and each section's pages a tab list
  * named by it, so the pages are the only things chosen. The keyboard moves through the pages of every section as one
@@ -107,7 +109,9 @@ export function ChatSettingsNav({
               tabIndex={-1}
               aria-labelledby={titled ? titleId : undefined}
               aria-label={titled ? undefined : section.label}
-              className={wide ? undefined : PHONE_STRIP}
+              // On the rail a titled section's pages sit in under its title, its sub-list; on a phone the title is
+              // already the row's label at the left, with the pages beside it.
+              className={wide ? (titled ? RAIL_SECTION_PAGES : undefined) : PHONE_STRIP}
             >
               {section.pages.map((page) => {
                 const address = pageAddress(section, page);

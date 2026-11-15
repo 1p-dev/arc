@@ -8,10 +8,11 @@ import { ChatWideSettingRow } from "./ChatWideSettingRow";
 
 /**
  * All chats › Security, the third of Display, Messages and Security (Frank, 2026-11-15: "Display/Messages/Security").
- * What the chat's agent may run without asking (`ChatAgentPermissions`, which moved here from the notifications
- * panel's foot: "remove it from notifications panel"), and the warning before sending something that looks like a key
- * (from Messages, where it stood until Security existed; kept in this browser, turned off from the warning's "Don't
- * warn me again", which still does).
+ * What the chat's agent may run without asking, then the Global settings line and the default for all agents
+ * (`ChatAgentPermissions`, which moved here from the notifications panel's foot: "remove it from notifications
+ * panel"), and under the line too the warning before sending something that looks like a key (from Messages, where it
+ * stood until Security existed; kept in this browser, turned off from the warning's "Don't warn me again", which
+ * still does).
  */
 export default function AllChatsSecurityPage({ sessionKey, agentId }: ChatSettingsPageProps) {
   const sendingHeading = useId();

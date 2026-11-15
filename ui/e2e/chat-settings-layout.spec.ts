@@ -130,12 +130,13 @@ test.describe("on a desktop", () => {
     });
     expect(tones.rail, "the rail wears the sidebar's tone, apart from the pane's").not.toBe(tones.pane);
 
-    // The choice of area spans the rail's rows, over them.
+    // The choice of area spans the rail, over the rows; a titled section's rows sit 12px in from it, their sub-list
+    // (Frank, 2026-11-15: "move right a little so it's known it's a sub list").
     const areas = await box(dialog.getByRole("group", { name: "Settings for" }));
     const tabs = await boxes(dialog.getByRole("tab"));
     expect(areas.y + areas.height).toBeLessThan(tabs[0].y);
-    near(areas.x, tabs[0].x, "area choice's left edge");
-    near(areas.width, tabs[0].width, "area choice's width");
+    near(tabs[0].x - areas.x, 12, "pages' inset from the area choice");
+    near(areas.x + areas.width, tabs[0].x + tabs[0].width, "area choice's and pages' right edge");
 
     // This chat's four pages under their two titles: the sidebar's 34px rows, one left edge, one width, 2px apart in
     // a section, a title between the sections, and the titles on the rows' text inset, never pressed.
@@ -146,6 +147,7 @@ test.describe("on a desktop", () => {
     near(tabs[1].y - (tabs[0].y + tabs[0].height), 2, "gap between pages of a section");
     const titles = dialog.locator("[data-chat-settings-section-title]");
     expect(await titles.allTextContents()).toEqual(["Compaction", "Pinned items"]);
+    near(tabs[0].x - (await box(titles.first())).x, 12, "pages' inset under their title");
     const second = await box(titles.nth(1));
     expect(second.y).toBeGreaterThan(tabs[1].y + tabs[1].height);
     expect(second.y + second.height).toBeLessThanOrEqual(tabs[2].y + 1);

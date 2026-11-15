@@ -1,0 +1,216 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
+import { useGateway } from "@/gateway/hooks";
+import { useVoiceModels } from "@/gateway/voiceGatewayApi";
+import { isLiveCallRefused, type VoiceConnectionStatus, type VoiceProviderVoiceRecord } from "@/gateway/voiceSettingsApi";
+import { useVoiceConnections } from "@/hooks/useVoiceConnections";
+import { voiceProviderIds, voiceProviderLabel } from "@/lib/voice-providers";
+
+/** An agent's voice as `voice.config.get` answers it (mirrors runtime/src/voice/config.ts AgentVoiceConfig). */
+export interface AgentVoiceConfig {
+  ttsProvider?: string;
+  ttsModel?: string;
+  ttsVoiceId?: string;
+  ttsVoiceName?: string;
+  ttsInstructions?: string;
+  ttsSpeed?: number;
+  sttProvider?: string;
+  sttModel?: string;
+  sttLanguage?: string;
+  /** Fast voice (OpenAI Realtime), beta. */
+  realtimeMode?: boolean;
+  updatedAt?: string;
+}
+
+/** Whether the account's plan lets the saved voice speak (`voice.config.get` with `checkPlan`). */
+export type AgentVoicePlan = { refused: boolean; voiceId?: string; message?: string };
+
+export type AgentVoice = {
+  loading: boolean;
+  config: AgentVoiceConfig;
+  voicePlan: AgentVoicePlan | undefined;
+  /** False when the runtime has no voice bot to reach (`VOICE_BOT_URL` unset). */
+  voiceEnabled: boolean;
+  /** The provider the agent speaks with: its own, else the first connected one in the runtime's order. */
+  provider: string | undefined;
+  providerLabel: string | undefined;
+  /** That provider's connection, connected or why not (`voice.connections`). */
+  connection: VoiceConnectionStatus | undefined;
+  providerConnected: boolean;
+  /** The connections this agent's calls run on, for the notice that names any taking no live call. */
+  callConnections: VoiceConnectionStatus[];
+  voices: VoiceProviderVoiceRecord[];
+  voicesLoading: boolean;
+  refreshVoices: () => Promise<void>;
+  saving: boolean;
+  /** Saves the voice (and, for an agent with none, the provider it is from); the saved config, or null on failure. */
+  saveVoice: (voiceId: string) => Promise<AgentVoiceConfig | null>;
+  fastVoice: {
+    on: boolean;
+    saving: boolean;
+    /** OpenAI's connection serves voice. */
+    openAiConnected: boolean;
+    /** And takes live calls, so Fast voice can be turned on. */
+    available: boolean;
+    set: (enabled: boolean) => Promise<void>;
+  };
+};
+
+/**
+ * One agent's voice, read and written through `voice.config.get` and `voice.config.set` (the agent's
+ * `voice-config.json`), with its provider's voices (`voice.provider.listVoices` through `useVoiceConnections`). The one
+ * source for both of its homes: the agent page's Voice section (`AgentVoiceEditor`, `/agents/<id>/settings/voice`)
+ * and Chat settings › All chats › Messages › Voice for <agent> (`ChatAgentVoice`). Each draws its own layout; what
+ * is read, what is saved and what a save says are here once.
+ *
+ * The voices are the agent's own voice provider's. An agent with none set gets the first voice provider (in the
+ * runtime's order, voice.models) with a connection that can serve voice, and a saved voice then sets that provider
+ * too. Follow-up: switching an agent to another provider needs voice.config.set to drop the old provider's model
+ * pins, which it cannot yet.
+ */
+export function useAgentVoice(agentId: string): AgentVoice {
+  const gw = useGateway();
+  const { api, connections, connected } = useVoiceConnections();
+
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [config, setConfig] = useState<AgentVoiceConfig>({});
+  const [voicePlan, setVoicePlan] = useState<AgentVoicePlan | undefined>();
+  const [voiceEnabled, setVoiceEnabled] = useState(true);
+  const [voices, setVoices] = useState<VoiceProviderVoiceRecord[]>([]);
+  const [voicesLoading, setVoicesLoading] = useState(false);
+  const [fastVoiceSaving, setFastVoiceSaving] = useState(false);
+
+  const voiceModels = useVoiceModels();
+  const agentProvider = config.ttsProvider?.trim().toLowerCase() || undefined;
+  const provider = useMemo(() => {
+    if (agentProvider) return agentProvider;
+    const order = voiceProviderIds(voiceModels, ...connected);
+    return order.find((id) => connected.includes(id));
+  }, [agentProvider, connected, voiceModels]);
+  const connection = useMemo(
+    () => (provider ? connections.find((entry) => entry.provider === provider) : undefined),
+    [connections, provider],
+  );
+  const providerConnected = connection?.connected === true;
+
+  // Fast voice runs a call on OpenAI Realtime (the runtime's realtime mode is OpenAI's alone for now), so it needs
+  // OpenAI's connection able to serve voice and to take live calls: one with an endpoint of its own takes none.
+  const openAiConnected = connected.includes("openai");
+  const openAiLiveCalls = openAiConnected && !connections.some((entry) => entry.provider === "openai" && isLiveCallRefused(entry));
+  // The provider it speaks with, the one it listens with, and OpenAI while fast voice is on.
+  const callConnections = useMemo(() => {
+    const listen = config.sttProvider?.trim().toLowerCase() || undefined;
+    const ids = new Set([provider, listen, config.realtimeMode === true ? "openai" : undefined].filter(Boolean));
+    return connections.filter((entry) => ids.has(entry.provider));
+  }, [connections, provider, config.realtimeMode, config.sttProvider]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    gw.request("voice.config.get", { agentId, checkPlan: true })
+      .then((res) => {
+        if (cancelled) return;
+        if (res.ok && res.payload) {
+          const payload = res.payload as { config: AgentVoiceConfig; voiceEnabled?: boolean; voicePlan?: AgentVoicePlan };
+          setConfig(payload.config ?? {});
+          setVoicePlan(payload.voicePlan);
+          setVoiceEnabled(payload.voiceEnabled !== false);
+        }
+        setLoading(false);
+      })
+      .catch(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [agentId, gw]);
+
+  const refreshVoices = useCallback(async () => {
+    if (!provider || !providerConnected) {
+      setVoices([]);
+      return;
+    }
+    setVoicesLoading(true);
+    try {
+      setVoices(await api.listProviderVoices({ provider }));
+    } catch {
+      setVoices([]);
+    } finally {
+      setVoicesLoading(false);
+    }
+  }, [api, provider, providerConnected]);
+
+  useEffect(() => {
+    void refreshVoices();
+  }, [refreshVoices]);
+
+  const saveVoice = useCallback(
+    async (voiceId: string): Promise<AgentVoiceConfig | null> => {
+      setSaving(true);
+      try {
+        const voiceName = voices.find((entry) => entry.voiceId === voiceId)?.name;
+        const patch: Partial<AgentVoiceConfig> = {
+          // A voice belongs to its provider: an agent with no provider set gets the one these voices are from.
+          ...(agentProvider || !provider || !voiceId ? {} : { ttsProvider: provider }),
+          ttsVoiceId: voiceId || undefined,
+          ttsVoiceName: voiceName || undefined,
+        };
+        const res = await gw.request("voice.config.set", { agentId, config: patch });
+        if (!res.ok) throw new Error((res.error as { message?: string })?.message ?? "Failed to save");
+        const updated = (res.payload as { config: AgentVoiceConfig }).config ?? {};
+        setConfig(updated);
+        toast.success(`Voice updated${voiceName ? ` to ${voiceName}` : ""}`);
+        return updated;
+      } catch (err) {
+        toast.error(`Failed to save voice: ${err instanceof Error ? err.message : String(err)}`);
+        return null;
+      } finally {
+        setSaving(false);
+      }
+    },
+    [agentId, agentProvider, gw, provider, voices],
+  );
+
+  const setFastVoice = useCallback(
+    async (enabled: boolean) => {
+      setFastVoiceSaving(true);
+      try {
+        const res = await gw.request("voice.config.set", { agentId, config: { realtimeMode: enabled } });
+        if (!res.ok) throw new Error((res.error as { message?: string })?.message ?? "Failed to save");
+        setConfig((res.payload as { config: AgentVoiceConfig }).config ?? {});
+        toast.success(enabled ? "Fast voice is on for calls with this agent" : "Fast voice is off");
+      } catch (err) {
+        toast.error(`Failed to change fast voice: ${err instanceof Error ? err.message : String(err)}`);
+      } finally {
+        setFastVoiceSaving(false);
+      }
+    },
+    [agentId, gw],
+  );
+
+  return {
+    loading,
+    config,
+    voicePlan,
+    voiceEnabled,
+    provider,
+    providerLabel: provider ? voiceProviderLabel(provider) : undefined,
+    connection,
+    providerConnected,
+    callConnections,
+    voices,
+    voicesLoading,
+    refreshVoices,
+    saving,
+    saveVoice,
+    fastVoice: {
+      on: config.realtimeMode === true,
+      saving: fastVoiceSaving,
+      openAiConnected,
+      available: openAiLiveCalls,
+      set: setFastVoice,
+    },
+  };
+}

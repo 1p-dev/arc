@@ -44,6 +44,14 @@ export const RAIL = "flex w-56 shrink-0 flex-col gap-5 overflow-y-auto bg-sideba
 export const RAIL_SECTION_TITLE =
   "px-[9px] pb-1 pt-2.5 text-xs font-medium leading-4 tracking-[0.01em] text-muted-foreground";
 
+/**
+ * A titled section's pages in the rail: 12px in from the title, so they read as its sub-list (Frank, 2026-11-15:
+ * "make settings, history, pinned, add move right a little so it's known it's a sub list"). A step of the spacing
+ * scale with no guide line, as the sidebar draws nothing between a heading and its rows. Pages with no title over
+ * them (an area of one section, a lone page) stay on the rail's edge.
+ */
+export const RAIL_SECTION_PAGES = "pl-3";
+
 /** The phone's header: the title row, then the strip. */
 export const PHONE_HEADER = "shrink-0 bg-background pt-4";
 

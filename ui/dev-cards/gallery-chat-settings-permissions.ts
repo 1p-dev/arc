@@ -3,8 +3,8 @@
  * file (`exec.approvals.get`, `exec.approvals.set`, kept so a choice reads back) and a roster of five agents in place
  * of the shell gallery's two, each saying where it runs (`agents.list`, `agent.sandbox.list`): Mai on the site default,
  * Nova on its own Conservative, Rex on its own Everything with a program blocked, Scout sandboxed and Far shared from
- * another instance, so Set for all agents has agents to change, one to keep blocked and two to leave out.
- * Nothing here ships; it sits outside the app's entry graph.
+ * another instance, so the default for all agents has an agent that follows it, two that keep their own and two to
+ * leave out. Nothing here ships; it sits outside the app's entry graph.
  */
 import type { GatewayClient } from "../src/gateway/client";
 import type { ResponseFrame } from "../src/gateway/types";

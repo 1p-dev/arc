@@ -1,8 +1,10 @@
 /**
- * Shots of Chat settings › All chats › Security (gallery-chat-settings.tsx with gallery-chat-settings-permissions.ts):
- * Permissions for Mai with its three levels and Set for all agents, the confirmation for a level and the stronger one
- * for Everything, and All chats › Messages as it stands without the key warning. Run vite from `ui/` on a free port
- * first (`VITE_NO_HTTPS=1 npx vite --port 3431 --strictPort`), then, from `ui/`:
+ * Shots of Chat settings › All chats › Security and Messages (gallery-chat-settings.tsx with
+ * gallery-chat-settings-permissions.ts and gallery-chat-settings-voice.ts): Permissions for Mai with Use global default
+ * over its three levels, the Global settings line and the Default for all agents under it, the confirmation for a
+ * default and the stronger one for Everything; Messages with Voice for Mai over the playback speed, and its voice
+ * picker open; and This chat's side menu, its pages set in under their titles. Run vite from `ui/` on a free port first
+ * (`VITE_NO_HTTPS=1 npx vite --port 3431 --strictPort`), then, from `ui/`:
  *
  *   node dev-cards/gallery-chat-settings-security.shoot.mjs http://127.0.0.1:3431 ../.local/chat-perms-shots
  *
@@ -38,7 +40,8 @@ async function openModal(context, query) {
   }
   const dialog = page.locator("[data-chat-settings-dialog]");
   await dialog.locator("h3").first().waitFor({ timeout: 60_000 });
-  if (query.settings === "all/security") await dialog.getByRole("radiogroup").waitFor({ timeout: 30_000 });
+  if (query.settings === "all/security") await dialog.getByRole("radiogroup").first().waitFor({ timeout: 30_000 });
+  if (query.settings === "all/messages") await dialog.locator("[data-voice-picker]").waitFor({ timeout: 30_000 });
   await sleep(500);
   // As a person opens it, with a press: no keyboard ring on the open tab.
   await dialog.locator("h2").first().click();
@@ -47,11 +50,11 @@ async function openModal(context, query) {
   return { page, dialog };
 }
 
-async function confirmFor(dialog, page, level) {
-  await dialog.getByRole("switch", { name: "Set for all agents" }).click();
-  await sleep(300);
-  await dialog.getByRole("radio", { name: new RegExp(`^${level}`) }).click();
-  await page.locator("[data-all-agents-confirm]").waitFor({ timeout: 10_000 });
+async function confirmDefault(dialog, page, level) {
+  const group = dialog.getByRole("radiogroup", { name: "Default for all agents" });
+  await group.scrollIntoViewIfNeeded();
+  await group.getByRole("radio", { name: new RegExp(`^${level}`) }).click();
+  await page.locator("[data-default-mode-confirm]").waitFor({ timeout: 10_000 });
   await sleep(400);
 }
 
@@ -60,19 +63,30 @@ const shoot = (page, name) => page.screenshot({ path: path.join(out, `${name}.pn
 try {
   for (const theme of ["light", "dark"]) {
     const desktop = await browser.newContext({ viewport: { width: 1280, height: 860 }, colorScheme: theme });
-    let { page, dialog } = await openModal(desktop, { theme, settings: "all/security" });
+    let { page, dialog } = await openModal(desktop, { theme, settings: "all/messages" });
+    await shoot(page, `messages-${theme}`);
+    await dialog.locator("[data-voice-picker]").click();
+    await sleep(400);
+    await shoot(page, `messages-picker-${theme}`);
+    await page.keyboard.press("Escape");
+    await page.close();
+
+    ({ page, dialog } = await openModal(desktop, { theme, settings: "all/security" }));
     await shoot(page, `security-${theme}`);
-    await confirmFor(dialog, page, "Everything");
+    await dialog.getByRole("separator", { name: "Global settings" }).scrollIntoViewIfNeeded();
+    await sleep(250);
+    await shoot(page, `security-scrolled-${theme}`);
+    await confirmDefault(dialog, page, "Everything");
     await shoot(page, `security-confirm-everything-${theme}`);
     await page.close();
 
     ({ page, dialog } = await openModal(desktop, { theme, settings: "all/security" }));
-    await confirmFor(dialog, page, "Conservative");
+    await confirmDefault(dialog, page, "Conservative");
     await shoot(page, `security-confirm-conservative-${theme}`);
     await page.close();
 
-    ({ page } = await openModal(desktop, { theme, settings: "all/messages" }));
-    await shoot(page, `messages-${theme}`);
+    ({ page } = await openModal(desktop, { theme, settings: "compaction" }));
+    await shoot(page, `this-chat-nav-${theme}`);
     await page.close();
     await desktop.close();
 
@@ -83,13 +97,24 @@ try {
       hasTouch: true,
       colorScheme: theme,
     });
+    ({ page, dialog } = await openModal(phone, { theme, settings: "all/messages" }));
+    await shoot(page, `phone-messages-${theme}`);
+    await dialog.getByRole("region", { name: "Playback speed" }).scrollIntoViewIfNeeded();
+    await sleep(250);
+    await shoot(page, `phone-messages-scrolled-${theme}`);
+    await page.close();
+
     ({ page, dialog } = await openModal(phone, { theme, settings: "all/security" }));
     await shoot(page, `phone-security-${theme}`);
-    await dialog.getByRole("switch", { name: "Warn about keys" }).scrollIntoViewIfNeeded();
+    await dialog.getByRole("separator", { name: "Global settings" }).scrollIntoViewIfNeeded();
     await sleep(250);
     await shoot(page, `phone-security-scrolled-${theme}`);
-    await confirmFor(dialog, page, "Everything");
+    await confirmDefault(dialog, page, "Everything");
     await shoot(page, `phone-security-confirm-everything-${theme}`);
+    await page.close();
+
+    ({ page } = await openModal(phone, { theme, settings: "compaction" }));
+    await shoot(page, `phone-this-chat-nav-${theme}`);
     await page.close();
     await phone.close();
   }

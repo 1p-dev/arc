@@ -1,0 +1,44 @@
+/**
+ * The chat settings gallery's stand-in for an agent's voice (Chat settings › All chats › Messages › Voice for <agent>):
+ * `voice.config.get` and `voice.config.set` kept per agent so a choice reads back, `voice.connections` with ElevenLabs
+ * and OpenAI connected, and ElevenLabs' voices in two groups (no `voice.models`: Mai's provider is set, so the order of
+ * the providers decides nothing here). Mai speaks as Aria with Fast voice off. Nothing here ships; it sits outside the
+ * app's entry graph.
+ */
+import type { GatewayClient } from "../src/gateway/client";
+import type { ResponseFrame } from "../src/gateway/types";
+
+const VOICES = [
+  { voiceId: "aria", name: "Aria", category: "premade", gender: "female", accent: "american" },
+  { voiceId: "brook", name: "Brook", category: "premade", gender: "male", accent: "british" },
+  { voiceId: "cora", name: "Cora", category: "premade", gender: "female", accent: "irish" },
+  { voiceId: "nina", name: "Nina", category: "professional", gender: "female", accent: "british" },
+  { voiceId: "otto", name: "Otto", category: "professional", gender: "male", accent: "german" },
+];
+
+export function installVoiceRuntime(gateway: GatewayClient): void {
+  const configs: Record<string, Record<string, unknown>> = {
+    main: { ttsProvider: "elevenlabs", ttsVoiceId: "aria", ttsVoiceName: "Aria" },
+  };
+  const original = gateway.request.bind(gateway);
+  const reply = (method: string, payload: unknown): ResponseFrame => ({ type: "res", id: method, ok: true, payload });
+
+  gateway.request = async (method: string, params: Record<string, unknown> = {}) => {
+    const agentId = String(params.agentId ?? "main");
+    if (method === "voice.config.get") return reply(method, { config: configs[agentId] ?? {}, voiceEnabled: true });
+    if (method === "voice.config.set") {
+      configs[agentId] = { ...(configs[agentId] ?? {}), ...(params.config as Record<string, unknown>) };
+      return reply(method, { config: configs[agentId] });
+    }
+    if (method === "voice.connections") {
+      return reply(method, {
+        providers: [
+          { provider: "elevenlabs", connected: true, liveCalls: true },
+          { provider: "openai", connected: true, liveCalls: true },
+        ],
+      });
+    }
+    if (method === "voice.provider.listVoices") return reply(method, { voices: params.provider === "elevenlabs" ? VOICES : [] });
+    return original(method, params);
+  };
+}

@@ -42,7 +42,7 @@ export type AgentPermissions = {
   error: string | null;
   saving: boolean;
   view: AgentPermissionView | null;
-  /** The whole approvals file as last read, for a change that reaches every agent (Chat settings' Set for all agents). */
+  /** The whole approvals file as last read, for a change that reaches every agent (Chat settings' Default for all agents). */
   file: ExecApprovalsFile | null;
   /** Tools allowed or denied on Advanced > Tools, when there are any. */
   toolChanges: ToolChanges | null;
@@ -61,7 +61,11 @@ function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback;
 }
 
-export function useAgentPermissions(agentId: string, enabled: boolean): AgentPermissions {
+/**
+ * `tools: false` leaves the agent's Tools-tab changes unread: Chat settings reads the approvals file for the default
+ * for all agents even when the chat's agent is one the levels do not govern, whose tools are not this file's business.
+ */
+export function useAgentPermissions(agentId: string, enabled: boolean, options: { tools?: boolean } = {}): AgentPermissions {
   const gateway = useGateway();
   const [snapshot, setSnapshot] = useState<ExecApprovalsSnapshot | null>(() => (enabled ? cachedSnapshot : null));
   const [error, setError] = useState<string | null>(null);
@@ -75,7 +79,8 @@ export function useAgentPermissions(agentId: string, enabled: boolean): AgentPer
   const snapshotRef = useRef(snapshot);
   snapshotRef.current = snapshot;
 
-  const tools = useAgentTools(enabled ? agentId : "");
+  const readTools = enabled && options.tools !== false;
+  const tools = useAgentTools(readTools ? agentId : "");
 
   const remember = useCallback((next: ExecApprovalsSnapshot) => {
     cachedSnapshot = next;
@@ -125,7 +130,7 @@ export function useAgentPermissions(agentId: string, enabled: boolean): AgentPer
     [gateway, refetch, remember],
   );
 
-  const toolState = enabled ? tools.state : null;
+  const toolState = readTools ? tools.state : null;
   const toolChanges = useMemo<ToolChanges | null>(() => {
     if (!toolState || toolState.policySource !== "operator-override" || !toolState.group) return null;
     if (toolState.alsoAllow.length === 0 && toolState.deny.length === 0) return null;
