@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -154,8 +154,19 @@ export function resolveChromiumHeadlessShell(): string | null {
   return null;
 }
 
+/**
+ * Installed AND able to start. The runners' plain image shares its home, and so
+ * the shell Playwright downloaded there, with the image that carries Chromium's
+ * system libraries; without them the shell cannot load (exit 127, "error while
+ * loading shared libraries"), and these suites skip as they do where no shell
+ * is installed, rather than failing on the machine instead of the code.
+ */
 export function hasChromiumHeadlessShell(): boolean {
-  return resolveChromiumHeadlessShell() !== null;
+  const executable = resolveChromiumHeadlessShell();
+  if (!executable) {
+    return false;
+  }
+  return spawnSync(executable, ["--version"], { stdio: "ignore", timeout: 15_000 }).status === 0;
 }
 
 export type ChromiumNode = {
