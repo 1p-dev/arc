@@ -23,8 +23,8 @@ import {
   type ProcessSession,
 } from "./bash-process-registry.js";
 import { createExecTool } from "./bash-tools.exec.js";
-import type { DeliverSessionInputParams } from "./session-input/types.js";
 import { __testing as runsTesting, setActiveEmbeddedRun } from "./pi-embedded-runner/runs.js";
+import type { DeliverSessionInputParams } from "./session-input/types.js";
 import {
   buildSpawnedSessionRunView,
   killAllControlledSubagentRuns,

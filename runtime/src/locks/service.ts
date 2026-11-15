@@ -189,7 +189,7 @@ export async function leaveLockQueues(sessionKey: string): Promise<string[]> {
   return left;
 }
 
-export type LockBreakOutcome ={ status: "broken" | "not-held"; broken: LockBoardEntry[]; board: LockBoardEntry[] };
+export type LockBreakOutcome = { status: "broken" | "not-held"; broken: LockBoardEntry[]; board: LockBoardEntry[] };
 
 /**
  * The operator's break: release every holder of `resource`, or the one claim
