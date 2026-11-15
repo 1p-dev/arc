@@ -21,8 +21,6 @@ import type {
   SourceQuery,
 } from "./types.js";
 
-export type { FanOutRefused };
-
 export type SearchPlan = {
   kind: "planned";
   /** The query angles: `query` always, `query2` when set. */

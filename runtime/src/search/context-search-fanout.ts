@@ -15,7 +15,8 @@ import { foldRootLocations } from "./context-search-format.js";
 import { foldSourceSlug } from "./context-search-providers.js";
 import { resolveContextSearchSources } from "./context-search-scope.js";
 import { type FoldRootLocation } from "./context-search-shared.js";
-import { chatSearchScope, planSearch, type FanOutRefused } from "./sources/plan.js";
+import { planSearch } from "./sources/plan.js";
+import { chatSearchScope, type FanOutRefused } from "./sources/policy.js";
 import { runPlannedSources } from "./sources/run.js";
 import type { ContextSearchCallerPolicy, FanOutBucket, FanOutProfile, FanOutQuery } from "./sources/types.js";
 
