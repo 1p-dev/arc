@@ -35,10 +35,12 @@ export interface SidebarChatSearchFieldProps {
 /**
  * The sidebar's chat search field, under the agent scope row (Frank, 2026-11-15): an input, not a row. Filled
  * edge to edge it read as a selected chat (Frank, 2026-11-16: "by making it full width it looks like a selected
- * item"), so it is a 30px field with the inputs' hairline (--input) on no fill and the inputs' 8px corners, inset
- * to the column's text: its left edge on the rows' words and the section headings (17px in), its right edge on the
- * right of the icon column (the filter's sliders, the pins). No placeholder, the search glyph inside its left
- * edge, and the clear button at the right only while there is text. Focused, by pointer or keyboard, the hairline
+ * item"), so it is a 30px field with the inputs' hairline (--input) on no fill and the inputs' 8px corners, laid
+ * on the agent row's columns (Frank, 2026-11-16: "the icon being out of line with the agents icon"): the 16px
+ * glyph where the row's agent icon is (17px in), the typed text where "All agents" starts (43px), the clear
+ * button's centre under the filter's sliders, and the border 4px outside both, so it stands 13px off each side of
+ * the sidebar. No placeholder, and the clear button only while there is text.
+ * `gallery-shell-chat-search-frames.shoot.mjs` measures the columns in a browser. Focused, by pointer or keyboard, the hairline
  * steps to the muted text tone at 45% on the sidebar and nothing else: the 2px ring standing 1px off read as a
  * heavy double outline (Frank, 2026-11-16: "ugly select thing is showing"), and the focus ring's own grey as near
  * black ("the dark border is very dark, softer"). The step is about 1.9:1 on the sidebar, under the 3:1 the global
@@ -62,12 +64,12 @@ export function SidebarChatSearchField({ value, onChange, onClear, disabled = fa
     <div data-sidebar-chat-search className="px-2 pb-1 pt-1">
       <label
         className={cn(
-          "relative mx-[9px] flex h-[30px] cursor-text items-center gap-2 rounded-xl border border-input bg-transparent pl-2 pr-[2px] transition-colors",
+          "relative mx-[5px] flex h-[30px] cursor-text items-center gap-2.5 rounded-xl border border-input bg-transparent pl-[3px] pr-0 transition-colors",
           "focus-within:border-[color-mix(in_srgb,hsl(var(--muted-foreground))_45%,hsl(var(--sidebar-background)))]",
           disabled && "cursor-default",
         )}
       >
-        <Search className="h-3.5 w-3.5 shrink-0 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
+        <Search className="h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
         <input
           ref={inputRef}
           type="search"
@@ -92,7 +94,8 @@ export function SidebarChatSearchField({ value, onChange, onClear, disabled = fa
             // A 24px target round the 16px glyph, grown to 44px under a finger. A quiet light grey, the muted text
             // tone at 35% on the sidebar, with the × cut through to the sidebar's own tone (Frank, 2026-11-16: "and
             // the close button, softer"); hover takes it to 55%, a step towards the text in either theme.
-            className="relative flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-[color-mix(in_srgb,hsl(var(--muted-foreground))_35%,hsl(var(--sidebar-background)))] transition-colors hover:text-[color-mix(in_srgb,hsl(var(--muted-foreground))_55%,hsl(var(--sidebar-background)))] focus-visible:outline-offset-0"
+            // Its right edge reaches over the field's 1px border, so its centre falls on the sliders' column.
+            className="relative -mr-px flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-[color-mix(in_srgb,hsl(var(--muted-foreground))_35%,hsl(var(--sidebar-background)))] transition-colors hover:text-[color-mix(in_srgb,hsl(var(--muted-foreground))_55%,hsl(var(--sidebar-background)))] focus-visible:outline-offset-0"
           >
             <span aria-hidden="true" className="absolute -inset-2.5 hidden [@media(pointer:coarse)]:block" />
             <ClearGlyph />

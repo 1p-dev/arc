@@ -178,6 +178,68 @@ await context.close();
 // The shots: the field at rest, with results (one row per chat), with none; light and dark; and the phone drawer.
 // ---------------------------------------------------------------------------------------------------------------
 
+/**
+ * The field on the agent row's columns (Frank, 2026-11-16: "the icon being out of line with the agents icon"),
+ * measured from the DOM: the glyph's centre and size on the row's agent icon, the typed text on "All agents", the
+ * clear button's centre on the filter's sliders, and the border as far outside the agent icon as outside the
+ * sliders, so the gaps to the sidebar's edges match. Returns the misses, and draws the columns as guide lines.
+ */
+async function checkColumns(page, theme, withText) {
+  const m = await page.evaluate(() => {
+    const aside = document.querySelector("aside[data-sidebar-navigation-scope]").getBoundingClientRect();
+    const buttons = document.querySelectorAll("[data-sidebar-scope-row] button");
+    const field = document.querySelector("[data-sidebar-chat-search] label");
+    const box = (el) => {
+      if (!el) return null;
+      const b = el.getBoundingClientRect();
+      return { left: b.left - aside.left, right: b.right - aside.left, centre: (b.left + b.right) / 2 - aside.left, width: b.width };
+    };
+    return {
+      aside: aside.width,
+      agentIcon: box(buttons[0].querySelector("svg, img")),
+      agentLabel: box(buttons[0].querySelector("span")),
+      sliders: box(buttons[buttons.length - 1].querySelector("svg")),
+      field: box(field),
+      glyph: box(field.querySelector("svg")),
+      text: box(field.querySelector("input")),
+      clear: box(field.querySelector("[data-sidebar-chat-search-clear] svg")),
+    };
+  });
+  const misses = [];
+  const near = (what, a, b) => { if (Math.abs(a - b) > 0.5) misses.push(`${theme}: ${what} ${a.toFixed(2)} vs ${b.toFixed(2)}`); };
+  near("glyph centre / agent icon centre", m.glyph.centre, m.agentIcon.centre);
+  near("glyph width / agent icon width", m.glyph.width, m.agentIcon.width);
+  near("text start / All agents start", m.text.left, m.agentLabel.left);
+  near("gap outside the agent icon / gap outside the sliders", m.agentIcon.left - m.field.left, m.field.right - m.sliders.right);
+  near("left margin / right margin", m.field.left, m.aside - m.field.right);
+  if (withText) {
+    if (!m.clear) misses.push(`${theme}: no clear button with text in the field`);
+    else near("clear centre / sliders centre", m.clear.centre, m.sliders.centre);
+  }
+  console.log(JSON.stringify({ theme, withText, columns: m }));
+  // The columns as guide lines over the sidebar, for the shot.
+  await page.evaluate((cols) => {
+    const aside = document.querySelector("aside[data-sidebar-navigation-scope]");
+    for (const [x, colour] of cols) {
+      const line = document.createElement("div");
+      line.setAttribute("data-guide", "");
+      line.style.cssText = `position:absolute;top:0;bottom:0;left:${x}px;width:1px;background:${colour};opacity:.7;z-index:99;pointer-events:none`;
+      aside.appendChild(line);
+    }
+  }, [
+    [m.agentIcon.centre, "#e11d48"],
+    [m.agentLabel.left, "#2563eb"],
+    [m.sliders.centre, "#e11d48"],
+    [m.field.left, "#16a34a"],
+    [m.field.right, "#16a34a"],
+  ]);
+  return misses;
+}
+
+async function clearGuides(page) {
+  await page.evaluate(() => document.querySelectorAll("[data-guide]").forEach((line) => line.remove()));
+}
+
 async function shootDesktop(theme) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2, colorScheme: theme });
   const page = await ctx.newPage();
@@ -188,6 +250,9 @@ async function shootDesktop(theme) {
     await aside.screenshot({ path: path.join(out, "shots", `${theme}-${name}.png`) });
   };
   await shot("1-rest");
+  failures.push(...(await checkColumns(page, theme, false)));
+  await shot("0-columns-rest");
+  await clearGuides(page);
   // Focus by a click and by Tab draw the same quiet hairline.
   await page.locator(FIELD).click();
   await shot("2-focus-click");
@@ -202,6 +267,9 @@ async function shootDesktop(theme) {
   if (new Set(titles).size !== titles.length) failures.push(`${theme}: a chat drawn twice: ${titles.join(", ")}`);
   console.log(JSON.stringify({ theme, rows: titles }));
   await shot("4-results");
+  failures.push(...(await checkColumns(page, theme, true)));
+  await shot("0-columns-text");
+  await clearGuides(page);
   await page.getByRole("button", { name: "Clear search" }).hover();
   await shot("5-results-clear-hover");
   await page.locator("[data-sidebar-scope-row] button").first().click();

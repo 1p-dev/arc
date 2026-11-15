@@ -39,8 +39,10 @@ describe("the sidebar's chat search field", () => {
     render(<Field />);
     const box = screen.getByRole("searchbox", { name: SIDEBAR_CHAT_SEARCH_LABEL }).closest("label")!;
     const classes = box.className.split(/\s+/);
-    // The inputs' hairline on no fill, 30px, the inputs' corners, inset to the rows' words and the icon column.
-    expect(classes).toEqual(expect.arrayContaining(["border", "border-input", "bg-transparent", "h-[30px]", "rounded-xl", "mx-[9px]"]));
+    // The inputs' hairline on no fill, 30px, the inputs' corners, on the agent row's columns: 4px outside its icon
+    // (8px of list gutter and 5px here), the glyph 3px inside the border, the text 10px after the glyph. The
+    // shell gallery's frame shooter measures the columns in a browser.
+    expect(classes).toEqual(expect.arrayContaining(["border", "border-input", "bg-transparent", "h-[30px]", "rounded-xl", "mx-[5px]", "pl-[3px]", "gap-2.5"]));
     // No fill in any state: the only background class is transparent.
     expect(classes.filter((name) => /^(?:[\w-]+:)*bg-/.test(name))).toEqual(["bg-transparent"]);
     // Focus: the hairline steps to a soft mid-grey, the muted text tone at 45% ("the dark border is very dark,
