@@ -1,13 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { EmbeddingBinding } from "./binding.js";
-import {
-  EMBED_REQUEST_BATCH,
-  embedDocuments,
-  embeddingModelKey,
-  MAX_EMBED_TEXT_CHARS,
-  openKindEmbedder,
-} from "./kind-embedder.js";
+import { EMBED_REQUEST_BATCH, embedDocuments, MAX_EMBED_TEXT_CHARS, openKindEmbedder } from "./kind-embedder.js";
+import { embeddingModelKey } from "./model-key.js";
 import type { EmbeddingProvider, EmbeddingProviderResult } from "./provider.js";
 import { rankBySimilarity, similarPairs } from "./vector-math.js";
 

@@ -4,6 +4,8 @@ import { accountField } from "../canon/account-kind.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { type EmbeddingBinding, loadEmbeddingProvider } from "./binding.js";
 import { embeddingCatalogueProvider } from "./catalogue.js";
+import { offeredDimensions } from "./kind.js";
+import { embeddingModelKey } from "./model-key.js";
 import { resolveEmbeddingMaxInputTokens } from "./model-limits.js";
 import type { EmbeddingProvider, EmbeddingUnavailable } from "./provider.js";
 
@@ -78,12 +80,13 @@ export async function openKindEmbedder(
   };
 }
 
-/** `<adapter>/<model>`, and `@<length>` when the binding asked for a length: the key a vector records its model by. */
-export function embeddingModelKey(
-  binding: Pick<EmbeddingBinding, "provider" | "model" | "outputDimensionality">,
-): string {
-  const base = `${binding.provider}/${binding.model}`;
-  return binding.outputDimensionality ? `${base}@${binding.outputDimensionality}` : base;
+/** The vector length a new binding asks for where the model offers it: 768 values, at little loss (Gemini). */
+export const SHORT_VECTOR_LENGTH = 768;
+
+/** A binding that asks for short vectors where its model offers them, and is unchanged where it does not. */
+export function withShortVectors(binding: EmbeddingBinding): EmbeddingBinding {
+  const dims = offeredDimensions(binding.provider, binding.model, SHORT_VECTOR_LENGTH);
+  return dims ? { provider: binding.provider, model: binding.model, outputDimensionality: dims } : binding;
 }
 
 /** The most texts one embedding request carries: Gemini's batch call takes 100, and smaller requests fail smaller. */

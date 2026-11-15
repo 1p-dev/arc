@@ -150,7 +150,8 @@ describe("the embeddings tool's file", () => {
     fs.symlinkSync(outside, path.join(workspace, "embeddings"));
     try {
       const { all } = deps({
-        embedDocuments: async (_e, texts) => texts.map(() => Array.from({ length: 1536 }, () => 0.5)),
+        // Long enough to go to a file, not inline.
+        embedDocuments: async (_e, texts) => texts.map(() => Array.from({ length: 1536 }, () => 0.123456)),
       });
       // The production writer: only the model is the test's.
       const { writeVectors: _test, ...model } = all;
@@ -170,6 +171,7 @@ describe("the embeddings tool's file", () => {
         outside: [],
         status: "error",
       });
+      expect(String(details.error)).toContain("could not be written");
       expect(fs.readdirSync(workspace)).toEqual(["embeddings"]);
     } finally {
       fs.rmSync(base, { recursive: true, force: true });
