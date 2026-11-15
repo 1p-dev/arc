@@ -22,6 +22,8 @@ import { placeAccountForKind } from "../agents/auth-profiles/account-place.js";
 import { modelKey } from "../agents/model-key.js";
 import { MODEL_PIN_GRANT_TTL_MS } from "../agents/model-pin-approval.js";
 import { readChatRowJudge } from "../agents/routing/chat-row-routability.js";
+import { isListedKind, turnedOffRefusal } from "../agents/routing/kind-resolver.js";
+import { isTurnedOffForKind } from "../agents/routing/kind-sources.js";
 import { grantModelPin, readAgentsMayAskOutsideRouting, setModelSwitch } from "../agents/routing/store.js";
 import { setSandboxAdminRights } from "../agents/sandbox/admin-rights.js";
 import { getAgentOwner } from "../agents/sandbox/ownership.js";
@@ -98,6 +100,12 @@ async function checkChange(_target: PermissionRequestAgent, change: PermissionRe
     if (!isRoutingKind(change.routingKind)) {
       return `there is no routing kind "${change.routingKind}"`;
     }
+    if (change.kind === "model-allow") {
+      const off = turnedOffRow(change.routingKind, change.rowKey);
+      if (off) {
+        return off;
+      }
+    }
     return readAgentsMayAskOutsideRouting() ? null : outsideRoutingClosed();
   }
   if (change.kind === "model-pin") {
@@ -112,6 +120,17 @@ async function checkChange(_target: PermissionRequestAgent, change: PermissionRe
     return readAgentsMayAskOutsideRouting() ? null : outsideRoutingClosed();
   }
   return null;
+}
+
+/**
+ * The refusal for allowing a model turned off for the kind, or undefined. Allowing it would turn it back on, which is
+ * the operator's own act under Turned off on the kind's page: no card raises it, and approving a card raised before
+ * the model was turned off keeps it off and says so on the card.
+ */
+function turnedOffRow(routingKind: string, rowKey: string): string | undefined {
+  return isListedKind(routingKind) && isTurnedOffForKind(routingKind, rowKey)
+    ? turnedOffRefusal(routingKind, rowKey)
+    : undefined;
 }
 
 /** Why no card asks while the switch is off: it is the operator's, and a card is no way round it. */
@@ -167,12 +186,19 @@ export function createPermissionRequestHost(deps: PermissionRequestHostDeps): Pe
           // One pin of this model may use the yes, soon: the pin writer spends it (agents/model-pin-approval.ts).
           grantModelPin(modelKey(change.provider, change.model), Date.now() + MODEL_PIN_GRANT_TTL_MS);
           return;
-        case "model-allow":
+        case "model-allow": {
+          // A model turned off since the card was raised stays off: the answer fails with the refusal, which the
+          // card shows, and nothing is written.
+          const off = turnedOffRow(change.routingKind, change.rowKey);
+          if (off) {
+            throw new Error(`Nothing was changed. ${off}`);
+          }
           // The model's "always" switch for the kind, as the kind's page writes it (canon/model-routability.ts).
           if (isRoutingKind(change.routingKind)) {
             setModelSwitch(change.routingKind, change.rowKey, "always");
           }
           return;
+        }
         case "account-place":
           // The account's place for the kind, as its Used for panel writes it (agents/auth-profiles/account-place.ts).
           if (isRoutingKind(change.routingKind)) {

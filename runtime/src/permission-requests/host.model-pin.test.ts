@@ -11,9 +11,11 @@ import { saveAuthProfileStore } from "../agents/auth-profiles.js";
 import { MODEL_PIN_GRANT_TTL_MS } from "../agents/model-pin-approval.js";
 import {
   closeRoutingStore,
+  readModelSwitches,
   redeemModelPinGrant,
   setAgentsMayAskOutsideRouting,
   setModelNotRoutable,
+  setModelSwitch,
   setRoutingDbPathForTests,
 } from "../agents/routing/store.js";
 import type { PermissionRequestChange } from "../canon/permission-requests.js";
@@ -35,14 +37,14 @@ const host = createPermissionRequestHost({
 });
 const helper = { id: "helper", name: "Helper", sandboxed: false };
 
-function record(): PermissionRequestRecord {
+function record(asked: PermissionRequestChange = change): PermissionRequestRecord {
   return {
     id: "req-1",
     requesterId: "helper",
     requesterName: "Helper",
     targetId: "helper",
     targetName: "Helper",
-    change,
+    change: asked,
     question: "Helper asks to use Fixture Flagship",
     asked: "use Fixture Flagship",
     status: "pending",
@@ -85,6 +87,40 @@ describe("the host and a model-pin request", () => {
     expect(redeemModelPinGrant(key)).toBe(false);
     await host.apply(record());
     expect(redeemModelPinGrant(key, Date.now() + MODEL_PIN_GRANT_TTL_MS + 1_000)).toBe(false);
+  });
+});
+
+// The review of Turn off, 2026-11-15: approving a model-allow card wrote "always" over an off switch, turning the
+// model back on although only the operator's Turn back on may. It stays off, and the card says so.
+describe("the host and a model-allow request for a model turned off for the kind", () => {
+  const rowKey = "openai/gpt-image-2";
+  const allow: PermissionRequestChange = {
+    kind: "model-allow",
+    routingKind: "image-generation",
+    provider: "openai",
+    rowKey,
+    label: "GPT Image 2",
+  };
+
+  beforeEach(() => {
+    setRoutingDbPathForTests(":memory:");
+    setAgentsMayAskOutsideRouting(true);
+  });
+  afterEach(() => {
+    closeRoutingStore();
+    setRoutingDbPathForTests(null);
+  });
+
+  it("raises no card for it, and allows it when it is not off", async () => {
+    expect(await host.checkChange?.(helper, allow)).toBeNull();
+    setModelSwitch("image-generation", rowKey, "off");
+    expect(await host.checkChange?.(helper, allow)).toContain(`${rowKey} is turned off for`);
+  });
+
+  it("keeps it off when a card raised before it was turned off is approved, and says so", async () => {
+    setModelSwitch("image-generation", rowKey, "off");
+    await expect(host.apply(record(allow))).rejects.toThrow(/^Nothing was changed\. .* is turned off for/);
+    expect(readModelSwitches("image-generation")).toMatchObject({ off: [rowKey], allowed: [] });
   });
 });
 
