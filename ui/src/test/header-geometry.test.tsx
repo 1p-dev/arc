@@ -41,16 +41,16 @@ describe("there is no top bar", () => {
   it("starts everything that hung under the bar at the top", () => {
     for (const file of [
       "components/Layout.tsx",
-      "components/mobile/MobileSidebarDrawer.tsx",
+      "mobile/PhoneMenu.tsx",
+      "mobile/PhoneFrame.tsx",
       "site-assist/SiteAssistPanel.tsx",
       "site-assist/SiteAssistMobileTabs.tsx",
       "site-assist/DeferredSiteAssistPanel.tsx",
     ]) {
       expect(read(file), file).not.toContain("--topbar-height");
     }
-    expect(read("components/mobile/MobileSidebarDrawer.tsx")).toContain(
-      'top: "calc(var(--debug-panel-h, 0px) + env(safe-area-inset-top, 0px))",',
-    );
+    // On a phone the frame's rows start under the clock's room (mobile/phone-shell.css).
+    expect(read("mobile/phone-shell.css")).toMatch(/\.phone-frame__strip \{[^}]*height: var\(--safe-top\);/);
     expect(read("site-assist/DeferredSiteAssistPanel.tsx")).toContain('top: "var(--debug-panel-h, 0px)"');
   });
 
@@ -77,21 +77,23 @@ describe("there is no top bar", () => {
     expect(css).toMatch(/--brand-icon:\s*40 4% 14%;/);
   });
 
-  it("mounts the status strip on every page of the shell, always in the page background (B66)", () => {
-    expect(layout).toContain('const statusBarColour = "hsl(var(--background))";');
-    expect(layout).toContain('<StatusBarFill background="none" color={statusBarColour} />');
+  it("paints the phone's status strip as a row of the frame, on every phone page, in the page background (B66)", () => {
+    expect(layout).not.toContain("StatusBarFill");
     expect(layout).not.toContain("topbarColor");
-    // Not gated on a phone or on Admin: there is no bar for it to continue.
-    const at = layout.indexOf("<StatusBarFill");
-    expect(layout.lastIndexOf("isMobile && !isAdminSurface", at)).toBe(-1);
+    // Not gated on Admin: the frame draws it on every phone page, as its first row.
+    const frame = read("mobile/PhoneFrame.tsx");
+    expect(frame).toContain('<div aria-hidden="true" data-phone-top-strip className="phone-frame__strip" />');
+    expect(frame.indexOf("data-phone-top-strip")).toBeLessThan(frame.indexOf("{topRow}"));
   });
 
   it("mounts the pill and the corner in the page column, the corner at every width", () => {
     const column = layout.indexOf("data-shell-page-column");
     const search = layout.indexOf("data-shell-search-layer");
     const corner = layout.indexOf("data-shell-corner-layer");
-    // The element, not a comment that names it.
-    const main = layout.search(/<main\s+data-sidebar-page-surface/);
+    // <main> itself is the page both shells share, defined once above them; the desktop's column places it after the
+    // corner's layer.
+    expect(layout.search(/<main\s+data-sidebar-page-surface/)).toBeGreaterThan(-1);
+    const main = layout.indexOf("{main}", corner);
     expect(column).toBeGreaterThan(-1);
     expect(search).toBeGreaterThan(column);
     expect(corner).toBeGreaterThan(search);
@@ -114,7 +116,7 @@ describe("there is no top bar", () => {
     expect(cornerLayer).toContain('? "absolute right-3 top-0 translate-y-2.5 transition-transform duration-200 ease-out motion-reduce:transition-none"');
     expect(cornerLayer).toContain(': "absolute right-3 top-0 translate-y-2.5 md:translate-y-[var(--shell-bell-top)] transition-transform duration-200 ease-out motion-reduce:transition-none"');
     // The column is the box it is positioned against.
-    expect(layout).toMatch(/data-shell-page-column\s+className=\{`flex-1 flex flex-col min-w-0 relative/);
+    expect(layout).toContain('data-shell-page-column className="flex-1 flex flex-col min-w-0 relative"');
     // The pill is the new-chat page's launcher on wide screens only (B6).
     expect(layout.slice(search, corner)).toContain("hidden h-0 shrink-0 lg:block");
     expect(layout).toContain('<div className="relative flex flex-1 min-h-0 overflow-clip">');
@@ -132,20 +134,24 @@ describe("there is no top bar", () => {
     expect(read("components/shell/ShellSearch.tsx")).toContain("data-shell-search");
   });
 
-  it("puts the phone's icon at the same spot, as the drawer's trigger, and starts the phone's page below the row", () => {
-    expect(layout).toMatch(
-      /\{phoneShellRow \? \(\s*<div data-sidebar-toggle-holder className="absolute left-3 top-2\.5 z-50">\s*<SidebarToggle\s+ref=\{mobileMenuButtonRef\}\s+drawer=\{\{ open: mobileSidebarOpen, onOpen: openMobileSidebar \}\}/,
-    );
-    // The drawer returns focus to it, and its tap is the Menu button's.
-    expect(layout).toContain("triggerRef={mobileMenuButtonRef}");
-    expect(layout).toMatch(/const openMobileSidebar = useCallback\(\(\) => \{\s*haptic\("light"\);\s*setMobileSidebarOpen\(true\);/);
-    // The lane: the row's 10px inset, 32px controls and 10px under them.
+  it("puts the phone's icon at the same spot in the frame's top row, as the Menu's trigger, with the page below the row", () => {
+    const shell = read("mobile/PhoneShell.tsx");
+    const row = read("mobile/TopRow.tsx");
+    expect(row).toMatch(/<div data-sidebar-toggle-holder className="absolute left-3 top-2\.5 z-50">\s*\{toggle\}/);
+    expect(shell).toContain("toggle={<SidebarToggle ref={menuButtonRef} drawer={{ open: menuOpen, onOpen: openMenu }} />}");
+    // The Menu returns focus to it, and its tap is the Menu button's.
+    expect(shell).toContain("triggerRef={menuButtonRef}");
+    expect(shell).toMatch(/const openMenu = useCallback\(\(\) => \{\s*haptic\("light"\);\s*setMenuOpen\(true\);/);
+    // The lane: the row's 10px inset, 32px controls and 10px under them, a row of its own in the frame.
     expect(SHELL_PHONE_ROW_PX).toBe(10 + 32 + 10);
     expect(SHELL_PHONE_ROW_CLEAR_PX).toBe(12 + 32 + 6);
-    expect(layout).toContain("style={phoneShellRow ? { paddingTop: `${SHELL_PHONE_ROW_PX}px` } : undefined}");
+    expect(row).toContain('<div data-phone-top-row className="relative shrink-0" style={{ height: SHELL_PHONE_ROW_PX }}>');
     // The lane is no bar: it wears the pages' own wash from the top, so no
     // seam shows where the page begins under it.
-    expect(layout).toContain('phoneShellRow ? " page-backdrop" : ""');
+    expect(read("mobile/PhoneFrame.tsx")).toContain('className={`phone-frame${topRow ? " page-backdrop" : ""}`}');
+    // Layout leaves the phone to its shell.
+    expect(layout).toContain("<PhoneShell");
+    expect(layout).not.toContain("phoneShellRow");
   });
 });
 

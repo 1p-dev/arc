@@ -1,9 +1,8 @@
 /**
  * The shell-phone gallery (private-repo/1p/plans/ui-cards/, DECISIONS 97): the real chat thread (`Thread.tsx`:
  * its scroll viewport, the floating chat controls' slot, the reply footers, the "Start of reply" and jump pills and
- * the composer) inside a stand-in for the app shell around it (`Layout.tsx`'s phone lane, its `<main>` padding with the
- * bottom tab bar on a phone, and `pages/Index.tsx`'s page wash), fed by an assistant-ui external store. Nothing here
- * ships; it sits outside the app's entry graph and is served by `vite` from `ui/` at
+ * the composer) inside the phone's real frame (mobile/PhoneFrame, as PhoneShell draws it on a phone, with stand-ins
+ * in its rows) and `pages/Index.tsx`'s page wash, fed by an assistant-ui external store. Nothing here ships; it sits outside the app's entry graph and is served by `vite` from `ui/` at
  * `/dev-cards/gallery-shell-phone.html`. `ui/e2e/mobile-thread-bands.spec.ts` drives it.
  *
  * Query parameters:
@@ -20,13 +19,13 @@
  *   model and usage a narrower line.
  * - `rounds=<n>`: how many round widgets the lane's corner stand-in shows before its bell and chevron (default 2, a
  *   phone's provider status and resources), so a corner wide enough to reach the chat controls can be set up.
- * - `drawer=1`: the real phone drawer in place of the sidebar icon's stand-in, as Layout.tsx mounts it: the icon is
- *   `SidebarToggle`, the drawer's trigger, and `MobileSidebarDrawer` brings its left-edge swipe region and the real
+ * - `drawer=1`: the real phone Menu in place of the sidebar icon's stand-in, as PhoneShell mounts it: the icon is
+ *   `SidebarToggle`, the drawer's trigger, and `PhoneMenu` brings its left-edge swipe region and the real
  *   sidebar, read from the shell gallery's stand-in gateway (gallery-shell-gateway.ts). The gateway and the providers
  *   the sidebar reads are scoped to the drawer, so the thread keeps its own. Lane shell-swipe swipes it open and shut.
  *   `projects=<n>` gives its project picker n more projects after the two, so the list scrolls.
- * - `app=installed`: `<html>` carries the installed app's class (lib/installed-app.ts, as main.tsx sets it), so
- *   index.css makes `#root` the fixed page it is in the installed app (#873).
+ * - `app=installed`: `<html>` carries the installed app's class (lib/installed-app.ts, as main.tsx sets it), as in
+ *   the installed app; the frame holds the phone's room there too (mobile/phone-shell.css).
  *
  * The app's Toaster is mounted; a `gallery:toast` event on the window raises an ordinary toast, so nothing of the
  * gallery's own shows on the screen for it (`ui/e2e/toast-first-frame.spec.ts`).
@@ -49,7 +48,7 @@ import "../src/index.css";
 import Thread from "../src/components/assistant-ui/thread";
 import { useIsMobile } from "../src/hooks/use-mobile";
 import { useKeyboardOpen } from "../src/hooks/use-keyboard-open";
-import { SHELL_PHONE_ROW_CLEAR_PX, SHELL_PHONE_ROW_PX } from "../src/components/shell/usePhoneShellRow";
+import { SHELL_PHONE_ROW_PX } from "../src/components/shell/usePhoneShellRow";
 import { PhoneLaneSlotContext, usePhoneLaneCornerLean } from "../src/components/shell/phone-lane";
 import { ProjectProvider } from "../src/contexts/ProjectContext";
 import { SessionProvider } from "../src/contexts/SessionContext";
@@ -58,7 +57,10 @@ import { VoiceSettingsProvider } from "../src/contexts/VoiceSettingsContext";
 import { Toaster, toast } from "../src/components/ui/sonner";
 import { TooltipProvider } from "../src/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import MobileSidebarDrawer from "../src/components/mobile/MobileSidebarDrawer";
+import PhoneMenu from "../src/mobile/PhoneMenu";
+import { PhoneFrame } from "../src/mobile/PhoneFrame";
+import { TopRow } from "../src/mobile/TopRow";
+import { BOTTOM_BAR_ROW_PX } from "../src/mobile/BottomBar";
 import { SidebarToggle } from "../src/components/sidebar/SidebarToggle";
 import { GatewayContext } from "../src/gateway/store";
 import { agentsMonitor } from "../src/monitors/instances";
@@ -158,76 +160,68 @@ function DrawerScope({ children }: { children: ReactNode }) {
   return <GatewayScope>{children}</GatewayScope>;
 }
 
-/** `?drawer=1`: Layout.tsx's phone drawer, its trigger at the sidebar icon's place, its edge region and its sidebar. */
-function PhoneDrawer() {
-  const [open, setOpen] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
-  return (
-    <DrawerScope>
-      <div data-sidebar-toggle-holder className="absolute left-3 top-2.5 z-50">
-        <SidebarToggle ref={trigger} drawer={{ open, onOpen: () => setOpen(true) }} />
-      </div>
-      <MobileSidebarDrawer open={open} onOpenChange={setOpen} triggerRef={trigger} />
-    </DrawerScope>
-  );
-}
-
 /**
- * Layout.tsx's frame on a phone: no top bar (private-repo/1p/plans/ui-shell/, B1 as overturned), the floating row's lane with the
- * sidebar icon at the left, the corner at the right and, between them, the slot the chat's controls stand in (B48);
- * the page column starting below the lane; and `<main>` with the tab bar's room (none while the keyboard is open).
+ * The phone's frame (mobile/PhoneFrame, as PhoneShell draws it): the clock's room, the top row with the sidebar icon
+ * at the left, the corner at the right and, between them, the slot the chat's controls stand in (B48); the page; and
+ * the bottom bar's row, closed while the keyboard is open. The bar is a stand-in for BottomBar (its three tabs), at
+ * its 52px. With `?drawer=1` the icon is `SidebarToggle`, the Menu's trigger, and `PhoneMenu` brings its left-edge
+ * swipe region and the real sidebar, read from the shell gallery's stand-in gateway; the gateway and the providers the
+ * sidebar reads are scoped to the Menu, so the thread keeps its own. A desktop width has no frame: the page alone.
  */
 function Shell({ children }: { children: ReactNode }) {
   const isMobile = useIsMobile();
   const keyboardOpen = useKeyboardOpen();
-  const showBar = isMobile && !keyboardOpen;
   const [laneSlot, setLaneSlot] = useState<HTMLDivElement | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  // Inline styles for the stand-ins: dev-cards is outside tailwind's content globs, so only classes the app uses exist.
+  const page = (
+    <main className="relative z-10 min-h-0 min-w-0 flex-1 overflow-hidden">
+      <div className="page-backdrop flex h-full w-full flex-col bg-background">{children}</div>
+    </main>
+  );
+  if (!isMobile) {
+    return <div className="relative flex flex-col bg-background text-foreground" style={{ height: "100dvh" }}>{page}</div>;
+  }
+  const toggle = withDrawer ? (
+    <SidebarCollapseProvider>
+      <SidebarToggle ref={trigger} drawer={{ open: menuOpen, onOpen: () => setMenuOpen(true) }} />
+    </SidebarCollapseProvider>
+  ) : (
+    <span className="shell-float flex w-8 items-center justify-center text-muted-foreground">
+      <PanelLeft className="h-4 w-4" strokeWidth={1.75} />
+    </span>
+  );
   return (
-    <PhoneLaneSlotContext.Provider value={isMobile ? laneSlot : null}>
-    <div
-      className="relative flex flex-col bg-background text-foreground"
-      style={{ height: "100dvh", paddingTop: isMobile ? SHELL_PHONE_ROW_PX : undefined }}
-    >
-      {isMobile ? (
-        <>
-          {withDrawer ? (
-            <PhoneDrawer />
-          ) : (
-            <span data-sidebar-toggle-holder className="shell-float absolute left-3 top-2.5 z-50 flex w-8 items-center justify-center text-muted-foreground">
-              <PanelLeft className="h-4 w-4" strokeWidth={1.75} />
-            </span>
+    <PhoneLaneSlotContext.Provider value={laneSlot}>
+      <div className="text-foreground">
+        <PhoneFrame
+          headRowsPx={SHELL_PHONE_ROW_PX}
+          topRow={<TopRow toggle={toggle} onLaneSlot={setLaneSlot} corner={<CornerStandIn />} cornerAnchor="full" />}
+          edge={withDrawer ? (
+            <DrawerScope>
+              <PhoneMenu open={menuOpen} onOpenChange={setMenuOpen} triggerRef={trigger} />
+            </DrawerScope>
+          ) : null}
+          bar={(
+            <nav
+              aria-label="Tabs"
+              className="absolute inset-x-0 top-0 border-t border-border bg-background pb-safe-bottom text-xs text-muted-foreground"
+            >
+              {/* BottomBar's three tabs: Automations folded into Dashboard, which Home lights (private-repo/1p/plans/ui-shell/ B65). */}
+              <div style={{ height: BOTTOM_BAR_ROW_PX, display: "flex", alignItems: "center", justifyContent: "space-around" }}>
+                <span>Chat</span>
+                <span>Home</span>
+                <span>Admin</span>
+              </div>
+            </nav>
           )}
-          <div
-            ref={setLaneSlot}
-            data-shell-phone-lane-slot
-            className="pointer-events-none absolute top-2.5 z-50 flex h-8 items-center"
-            style={{ left: SHELL_PHONE_ROW_CLEAR_PX }}
-          />
-          <div className="pointer-events-none absolute right-3 top-2.5 z-30">
-            <CornerStandIn />
-          </div>
-        </>
-      ) : null}
-      {/* Inline styles for the stand-ins: dev-cards is outside tailwind's content globs, so only classes the app uses exist. */}
-      <main
-        className="relative z-10 min-h-0 min-w-0 flex-1 overflow-hidden"
-        style={{ paddingBottom: !isMobile ? undefined : keyboardOpen ? "0px" : "calc(env(safe-area-inset-bottom) + 64px)" }}
-      >
-        <div className="page-backdrop flex h-full w-full flex-col bg-background">{children}</div>
-      </main>
-      {showBar ? (
-        <nav
-          aria-label="Tabs"
-          className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background text-xs text-muted-foreground"
-          style={{ height: 64, display: "flex", alignItems: "center", justifyContent: "space-around" }}
+          barOpen={!keyboardOpen}
+          keyboardOpen={keyboardOpen}
         >
-          {/* BottomTabBar's three tabs: Automations folded into Dashboard, which Home lights (private-repo/1p/plans/ui-shell/ B65). */}
-          <span>Chat</span>
-          <span>Home</span>
-          <span>Admin</span>
-        </nav>
-      ) : null}
-    </div>
+          {page}
+        </PhoneFrame>
+      </div>
     </PhoneLaneSlotContext.Provider>
   );
 }

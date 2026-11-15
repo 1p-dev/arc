@@ -1904,8 +1904,9 @@ const Thread = ({
       {!readOnly && centered && centerFooter}
 
       {/* Voice orb -- absolute overlay, animates up from below. On phones
-          the page shell already reserves the bottom-tab bar and safe area,
-          so only a small local gap is needed here. Adding the tab height a
+          the phone's frame already keeps the home indicator's room under the
+          page (the bar is hidden during a call), so only a small local gap
+          is needed here. Adding the tab height a
           second time leaves the whole speech surface floating too high. */}
       {!readOnly && voiceMode && (
         <div
@@ -1913,7 +1914,7 @@ const Thread = ({
           style={{
             bottom: isMobile
               ? "calc(0.5rem - 20px)"
-              : "calc(0.75rem + env(safe-area-inset-bottom, 0px))",
+              : "0.75rem",
           }}
         >
           <div className="pointer-events-auto">

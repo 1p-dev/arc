@@ -6,8 +6,8 @@ import { useRef, useState } from "react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import BottomTabBar from "@/components/mobile/BottomTabBar";
-import MobileSidebarDrawer from "@/components/mobile/MobileSidebarDrawer";
+import BottomBar from "@/mobile/BottomBar";
+import PhoneMenu from "@/mobile/PhoneMenu";
 import { SidebarToggle } from "@/components/sidebar/SidebarToggle";
 import { SidebarCollapseProvider } from "@/contexts/SidebarCollapseContext";
 
@@ -90,9 +90,9 @@ function MobileNavigationHarness() {
     <MemoryRouter>
       <SidebarCollapseProvider>
         <SidebarToggle ref={menuButtonRef} drawer={{ open, onOpen: () => setOpen(true) }} />
-        <BottomTabBar />
+        <BottomBar />
         <LocationProbe />
-        <MobileSidebarDrawer
+        <PhoneMenu
           open={open}
           onOpenChange={setOpen}
           triggerRef={menuButtonRef}
@@ -105,7 +105,7 @@ function MobileNavigationHarness() {
 function UnmatchedBottomRouteHarness() {
   return (
     <MemoryRouter initialEntries={["/agents"]}>
-      <BottomTabBar />
+      <BottomBar />
     </MemoryRouter>
   );
 }
@@ -113,7 +113,7 @@ function UnmatchedBottomRouteHarness() {
 function BottomRouteHarness({ path }: { path: string }) {
   return (
     <MemoryRouter initialEntries={[path]}>
-      <BottomTabBar />
+      <BottomBar />
     </MemoryRouter>
   );
 }
@@ -177,10 +177,8 @@ describe("mobile sidebar drawer", () => {
     expect(closeButton.className).not.toMatch(/\b(bg-white|slate-|ring-black)/);
     // A finger still gets about 44px around the 32px round.
     expect(closeButton.querySelector("[data-shell-touch-reach]")).not.toBeNull();
-    expect(closeButton.parentElement).toHaveClass("absolute", "right-3");
-    expect(closeButton.parentElement).toHaveStyle({
-      top: "calc(env(safe-area-inset-top, 0px) + 0.5rem)",
-    });
+    // Under the clock's room, 8px down the title row.
+    expect(closeButton.parentElement).toHaveClass("absolute", "right-3", "top-[calc(var(--safe-top)+0.5rem)]");
     await waitFor(() => {
       expect(closeButton).toHaveFocus();
     });
@@ -207,15 +205,10 @@ describe("mobile sidebar drawer", () => {
     const edge = document.querySelector("[data-mobile-navigation-swipe-edge]");
     expect(edge).not.toBeNull();
     expect(edge).toHaveAttribute("aria-hidden", "true");
-    expect(edge).toHaveStyle({
-      left: "calc(env(safe-area-inset-left, 0px) + 1.5rem)",
-    });
-    // There is no bar above it any more: the region starts at the top, under
-    // the status bar's inset only (jsdom drops var() and env() from the
-    // style object, so read what React is asked to render).
-    expect(readFileSync("src/components/mobile/MobileSidebarDrawer.tsx", "utf8")).toContain(
-      'top: "calc(var(--debug-panel-h, 0px) + env(safe-area-inset-top, 0px))",',
-    );
+    // Laid out in the phone's frame against the box of the top row and the
+    // page (PhoneFrame's column), so it runs from under the clock's room down
+    // to the bar with no offsets of its own, 24px in.
+    expect(edge).toHaveClass("absolute", "inset-y-0", "left-6", "w-6");
     // It takes no hits: taps and vertical scrolls reach the page under it.
     expect(edge).toHaveClass("pointer-events-none");
     vi.spyOn(edge as Element, "getBoundingClientRect").mockReturnValue({
@@ -311,7 +304,8 @@ describe("mobile sidebar drawer", () => {
     render(<MobileNavigationHarness />);
 
     const bar = screen.getByRole("navigation", { name: "Primary navigation" });
-    expect(bar).toHaveClass("bg-background", "border-t", "border-input");
+    // The hairline is an inset shadow in the hairline's tone, so the bar is exactly its row and the room under it.
+    expect(bar).toHaveClass("bg-background", "shadow-[inset_0_1px_0_hsl(var(--input))]");
     expect(bar.className).not.toMatch(/backdrop-blur|bg-background\/|border-border\//);
     const pill = bar.querySelector("span[aria-hidden]");
     expect(pill).toHaveClass("bg-accent");
@@ -329,7 +323,7 @@ describe("mobile sidebar drawer", () => {
     // its three buttons in the tab order and in the screen reader's list.
     const { rerender } = render(
       <MemoryRouter>
-        <BottomTabBar collapsed />
+        <BottomBar collapsed />
       </MemoryRouter>,
     );
     const bar = document.querySelector("nav[aria-label='Primary navigation']") as HTMLElement;
@@ -341,7 +335,7 @@ describe("mobile sidebar drawer", () => {
 
     rerender(
       <MemoryRouter>
-        <BottomTabBar />
+        <BottomBar />
       </MemoryRouter>,
     );
     expect(bar).not.toHaveAttribute("inert");
@@ -356,10 +350,10 @@ describe("mobile sidebar drawer", () => {
     expect(bar.className).toContain("[transition-timing-function:cubic-bezier(0.34,1.56,0.64,1)]");
     expect(bar).toHaveClass("motion-reduce:transition-none");
     expect(bar.querySelector("span[aria-hidden]")).toHaveClass("motion-reduce:transition-none");
-    // <main>'s padding follows the bar with the same curve: only where motion is welcome.
-    const layout = readFileSync("src/components/Layout.tsx", "utf8");
-    expect(layout).toContain("motion-safe:[transition:padding-bottom_300ms_cubic-bezier(0.34,1.56,0.64,1)]");
-    expect(layout).not.toMatch(/transition: "padding-bottom 300ms/);
+    // The bar's row in the frame closes with the same curve, and steps under reduced motion.
+    const frame = readFileSync("src/mobile/phone-shell.css", "utf8");
+    expect(frame).toMatch(/\.phone-frame__bar \{[^}]*transition: height 300ms cubic-bezier\(0\.34, 1\.56, 0\.64, 1\);/);
+    expect(frame).toMatch(/prefers-reduced-motion: reduce\) \{\s*\.phone-frame__bar \{\s*transition: none;/);
   });
 
   it("does not mark Chat active on routes outside the three bottom tabs", () => {

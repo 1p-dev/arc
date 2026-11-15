@@ -1,6 +1,6 @@
 /**
  * The Admin menu gallery: the real Admin menu (`AdminSidebar.tsx`) beside a stand-in Admin page, as Layout frames it on
- * the desktop, or inside the real phone drawer (`MobileSidebarDrawer`), over the shell galleries' fake gateway. Nothing
+ * the desktop, or inside the real phone drawer (`PhoneMenu`), over the shell galleries' fake gateway. Nothing
  * here ships; it sits outside the app's entry graph and is served by `vite` from `ui/` at
  * `/dev-cards/gallery-admin-sidebar.html`. `gallery-admin-sidebar.shoot.mjs` shoots it.
  *
@@ -20,7 +20,7 @@ import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import "../src/index.css";
 import AdminSidebar from "../src/components/sidebar/AdminSidebar";
-import MobileSidebarDrawer from "../src/components/mobile/MobileSidebarDrawer";
+import PhoneMenu from "../src/mobile/PhoneMenu";
 import { TooltipProvider } from "../src/components/ui/tooltip";
 import {
   ADMIN_SIDEBAR_COLLAPSED_KEY,
@@ -96,7 +96,7 @@ function Drawer() {
   return (
     <div className="bg-background text-foreground" style={{ minHeight: "100dvh" }}>
       <StandInPage />
-      <MobileSidebarDrawer open onOpenChange={() => {}} />
+      <PhoneMenu open onOpenChange={() => {}} />
     </div>
   );
 }

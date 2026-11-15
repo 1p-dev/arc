@@ -160,16 +160,18 @@ describe("the status corner in the phone's lane", () => {
   });
 });
 
-describe("Layout's lane slot", () => {
-  const layout = readFileSync(path.resolve(__dirname, "../components/Layout.tsx"), "utf8");
+describe("the phone frame's lane slot", () => {
+  const shell = readFileSync(path.resolve(__dirname, "../mobile/PhoneShell.tsx"), "utf8");
+  const row = readFileSync(path.resolve(__dirname, "../mobile/TopRow.tsx"), "utf8");
 
-  it("is provided only while the phone's floating row is on screen", () => {
-    expect(layout).toContain("<PhoneLaneSlotContext.Provider value={phoneShellRow ? phoneLaneSlot : null}>");
+  it("is provided only while the frame's top row is on screen", () => {
+    expect(shell).toContain("<PhoneLaneSlotContext.Provider value={topRow ? laneSlot : null}>");
+    expect(shell).toContain("onLaneSlot={setLaneSlot}");
   });
 
-  it("stands on the floating row, at the lane's left clearance", () => {
-    const slot = layout.slice(layout.indexOf("data-shell-phone-lane-slot") - 200, layout.indexOf("data-shell-phone-lane-slot") + 300);
-    expect(slot).toContain("ref={setPhoneLaneSlot}");
+  it("stands in the top row, at the lane's left clearance", () => {
+    const slot = row.slice(row.indexOf("data-shell-phone-lane-slot") - 200, row.indexOf("data-shell-phone-lane-slot") + 300);
+    expect(slot).toContain("ref={onLaneSlot}");
     expect(slot).toContain('className="pointer-events-none absolute top-2.5 z-50 flex h-8 items-center"');
     expect(slot).toContain("left: `${SHELL_PHONE_ROW_CLEAR_PX}px`");
   });

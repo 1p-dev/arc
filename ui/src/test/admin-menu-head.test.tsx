@@ -12,7 +12,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import AdminSidebar from "@/components/sidebar/AdminSidebar";
-import MobileSidebarDrawer from "@/components/mobile/MobileSidebarDrawer";
+import PhoneMenu from "@/mobile/PhoneMenu";
 import { RAIL_ROW } from "@/components/sidebar/AdminRail";
 
 let collapsed = false;
@@ -59,7 +59,7 @@ afterEach(() => {
 function renderDrawer(path: string) {
   return render(
     <MemoryRouter initialEntries={[path]}>
-      <MobileSidebarDrawer open onOpenChange={() => {}} />
+      <PhoneMenu open onOpenChange={() => {}} />
     </MemoryRouter>,
   );
 }

@@ -46,10 +46,13 @@ function measure() {
   };
 }
 
-/** The colour the screen shows at one point, read from a 1px screenshot, so a strip that takes no hits counts too. */
-async function toneAt(page, x, y) {
-  const png = await page.screenshot({ clip: { x, y, width: 1, height: 1 } });
-  return page.evaluate(async (data) => {
+/**
+ * The colours a shot shows at points (CSS pixels), read from the shot itself, so a strip that takes no hits counts too.
+ * Read after the shot rather than with clipped shots before it: a clipped shot resizes the emulated screen for a
+ * moment, and what it re-lays out can still be settling when the real shot is taken.
+ */
+async function tonesIn(page, png, points, scale) {
+  return page.evaluate(async ({ data, at, dpr }) => {
     const image = new Image();
     image.src = `data:image/png;base64,${data}`;
     await image.decode();
@@ -58,9 +61,11 @@ async function toneAt(page, x, y) {
     canvas.height = image.height;
     const context = canvas.getContext("2d");
     context.drawImage(image, 0, 0);
-    const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
-    return `rgb(${r},${g},${b})`;
-  }, png.toString("base64"));
+    return at.map(([x, y]) => {
+      const [r, g, b] = context.getImageData(Math.round(x * dpr), Math.round(y * dpr), 1, 1).data;
+      return `rgb(${r},${g},${b})`;
+    });
+  }, { data: png.toString("base64"), at: points, dpr: scale });
 }
 
 const browser = await chromium.launch({ args: ["--no-first-run", "--disable-gpu"] });
@@ -84,10 +89,9 @@ async function shoot({ name, width, height, top = 0, bottom = 0, touch, query, s
   await page.waitForSelector("body[data-gallery-ready]", { timeout: 30_000 });
   await page.waitForTimeout(scrollTo ? 900 : 600);
   const facts = await page.evaluate(measure);
+  const png = await page.screenshot({ path: path.join(out, `${name}.png`) });
   // At the left edge, clear of the sidebar icon: the strip under the clock, and the top row under it.
-  const strip = await toneAt(page, 4, 1);
-  const row = await toneAt(page, 4, top + 30);
-  await page.screenshot({ path: path.join(out, `${name}.png`) });
+  const [strip, row] = await tonesIn(page, png, [[4, 1], [4, top + 30]], touch ? 2 : 1);
   console.log(
     `SHOT ${name}  bar=${facts.bar ? `${facts.bar.height}px gap=${facts.bar.gap}px` : "none"}`
     + `  docScrolls=${facts.docScrolls} rootScrolls=${facts.rootScrolls}  strip=${strip} row=${row}`,

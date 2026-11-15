@@ -78,14 +78,24 @@ describe("Skip to content", () => {
     expect(screen.getByRole("main")).toHaveFocus();
   });
 
-  it("is mounted first in the app shell, ahead of the sidebar, and <main> carries its target", () => {
-    const layout = readFileSync(path.join(process.cwd(), "src/components/Layout.tsx"), "utf8");
-    const shell = layout.slice(layout.indexOf("function AppShellLayout"));
-    const skip = shell.indexOf("<SkipToContent />");
+  it("is mounted first in each shell, ahead of the sidebar and the phone's top row, and <main> carries its target", () => {
+    const read = (file: string) => readFileSync(path.join(process.cwd(), file), "utf8");
+    const layout = read("src/components/Layout.tsx");
+    // <main> is the page both shells share, defined once above them.
+    expect(layout).toMatch(/<main\n[\s\S]{0,400}?id=\{MAIN_CONTENT_ID\}/);
+    // The desktop's shell: first, ahead of the safe-mode banner, the menus, the corner and the page.
+    const desktop = layout.slice(layout.indexOf("data-desktop-shell"));
+    const skip = desktop.indexOf("<SkipToContent />");
     expect(skip).toBeGreaterThan(-1);
-    for (const later of ["<SafeModeBanner />", "<AdminSidebar />", "<Sidebar />", "<SidebarToggle", "<ShellCorner", "<main\n"]) {
-      expect(shell.indexOf(later), later).toBeGreaterThan(skip);
+    for (const later of ["<SafeModeBanner />", "<AdminSidebar />", "<Sidebar />", "<ShellCorner", "{main}"]) {
+      expect(desktop.indexOf(later), later).toBeGreaterThan(skip);
     }
-    expect(shell).toMatch(/<main\n[\s\S]{0,400}?id=\{MAIN_CONTENT_ID\}/);
+    // The phone's: it leads the banner, which the frame draws ahead of the top row (the Menu's icon) and the page.
+    const phone = layout.slice(layout.indexOf("if (isMobile) {"), layout.indexOf("data-desktop-shell"));
+    expect(phone.indexOf("<SkipToContent />")).toBeGreaterThan(-1);
+    expect(phone.indexOf("<SkipToContent />")).toBeLessThan(phone.indexOf("<SafeModeBanner />"));
+    const frame = read("src/mobile/PhoneFrame.tsx");
+    expect(frame.indexOf("{banner}")).toBeLessThan(frame.indexOf("{topRow}"));
+    expect(frame.indexOf("{banner}")).toBeLessThan(frame.indexOf("{children}"));
   });
 });

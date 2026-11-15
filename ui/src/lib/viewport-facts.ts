@@ -42,7 +42,7 @@ export type ViewportFacts = {
 
 const DISPLAY_MODES = ["fullscreen", "standalone", "minimal-ui", "browser"] as const;
 
-/** The bottom bar's own name (`mobile/BottomTabBar.tsx`); it is on the page only at phone width. */
+/** The bottom bar's own name (`src/mobile/BottomBar.tsx`); it is on the page only at phone width. */
 export const BOTTOM_BAR_SELECTOR = 'nav[aria-label="Primary navigation"]';
 
 function boxOf(element: Element | null): BoxFact {

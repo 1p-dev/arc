@@ -293,7 +293,6 @@ export default function SidekickPanel() {
         style={{
           height: "100dvh",
           fontFamily,
-          ["--mobile-fab-bottom" as string]: "1.5rem",
         }}
       >
         <SidekickHeader

@@ -24,7 +24,6 @@ import Thread from "@/components/assistant-ui/thread";
 import { ReplyText } from "@/components/assistant-ui/thread/smart-text";
 import { ChatModelProvider } from "@/contexts/ChatModelContext";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { SHELL_PHONE_ROW_PX, usePhoneShellRow } from "@/components/shell/usePhoneShellRow";
 import { useGateway } from "@/gateway/hooks";
 import { loadSessionIndexEntry } from "@/gateway/sessionIndexReadCache";
 import { assignInitialSessionProject } from "@/monitors/projects";
@@ -35,7 +34,6 @@ import { useAgentList } from "@/monitors/hooks";
 import { SIDE_TOGGLE_CLASS } from "@/components/nav/side-toggle";
 import { appendSiteMarker, buildSiteMarker } from "./site-marker";
 import { takeSiteAssistTurn, useSiteAssist } from "./SiteAssistContext";
-import { MOBILE_ASSIST_TABS_HEIGHT_PX, useMobileAssistTabsVisible } from "./SiteAssistMobileTabs";
 import { PLAYER_ONE_MARK_DATA_URI } from "@/lib/player-one-mark";
 
 /** Append the site-context marker to the outgoing text at send time (the
@@ -195,8 +193,6 @@ export default function SiteAssistPanel() {
   const agents = useAgentList();
   const isMobile = useIsMobile();
   const gateway = useGateway();
-  const mobileTabsVisible = useMobileAssistTabsVisible();
-  const inShellRow = usePhoneShellRow();
   const navigate = useNavigate();
   const dragRef = useRef<{ startX: number; startW: number } | null>(null);
   // Whether the transcript has content passing under the title bar. Reported by
@@ -303,16 +299,13 @@ export default function SiteAssistPanel() {
   //          no reflow).
   // There is no top bar at any width (private-repo/1p/plans/ui-shell/, B1 as overturned),
   // so every presentation starts at the top.
-  // On a phone the chat takes the content area, so it starts below the tab
-  // strip that switches back to the page -- otherwise it would cover the only
-  // way out of itself -- and below the floating row's lane, which the strip
-  // shares where the row is on screen (usePhoneShellRow). Fixed, so it adds
-  // the status bar's inset itself.
-  const mobileTop = inShellRow
-    ? SHELL_PHONE_ROW_PX
-    : mobileTabsVisible ? MOBILE_ASSIST_TABS_HEIGHT_PX : 0;
+  // On a phone the chat takes the page's box in the phone's frame, from below
+  // the tab strip that switches back to the page (otherwise it would cover the
+  // only way out of itself) and the top row, which the strip shares where the
+  // row is on screen, down to the bottom bar: the frame publishes the page's
+  // edges (--phone-frame-head and --phone-frame-foot, mobile/PhoneFrame).
   const top = isMobile
-    ? `calc(var(--debug-panel-h, 0px) + env(safe-area-inset-top, 0px) + ${mobileTop}px)`
+    ? "calc(var(--debug-panel-h, 0px) + var(--phone-frame-head, 0px))"
     : "var(--debug-panel-h, 0px)";
 
   return (
@@ -332,9 +325,9 @@ export default function SiteAssistPanel() {
         // the content area instead and the tab strip above it swaps back. On
         // desktop it stays the resizable right-hand column it has always been.
         isMobile
-          // Stops above the bottom bar (h-16 plus the home-indicator inset) so
-          // the app's own navigation stays reachable while the chat is up.
-          ? "left-0 right-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] border-t border-border"
+          // Stops above the bottom bar, at the page's foot, so the app's own
+          // navigation stays reachable while the chat is up.
+          ? "left-0 right-0 bottom-[var(--phone-frame-foot,0px)] border-t border-border"
           : `right-0 bottom-0 border-l border-border ${presentation === "overlay" ? "shadow-2xl" : ""}`
       }`}
       style={{ width: isMobile ? undefined : widthPx, top }}

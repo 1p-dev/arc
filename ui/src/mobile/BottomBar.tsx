@@ -1,5 +1,7 @@
 /**
- * Bottom-tab navigation for mobile (<768px).
+ * The bottom bar on a phone (<768px): the phone frame's last row
+ * (private-repo/1p/plans/mobile-shell/, section 03), never fixed over the
+ * page, so it ends where the frame ends.
  *
  * 3 slots in iOS-style: Chat / Home / Admin. Home is the Dashboard and lights
  * across its whole section (private-repo/1p/plans/ui-shell/ B65). A shared active-pill
@@ -7,9 +9,10 @@
  * without pulling in framer-motion.
  *
  * Rendering rules:
- *  - Only rendered by Layout when `useIsMobile()` returns true.
- *  - Bottom padding tracks `env(safe-area-inset-bottom)` so the home
- *    indicator strip on notched iPhones never overlaps the icons.
+ *  - Only rendered by the phone's frame (PhoneShell), on a phone.
+ *  - A 52px row (BOTTOM_BAR_ROW_PX): a 22px icon over an 11px label, the
+ *    highlight inside the row, and the home indicator's room
+ *    (`pb-safe-bottom`) the only space under it.
  *  - Opaque page background with a hairline on top, no blur and no
  *    translucency, and the active pill an opaque hover tone: its labels sit
  *    on opaque paint, so ClearType holds (private-repo/1p/plans/ui-shell/ ruling 4).
@@ -62,20 +65,21 @@ const TABS: TabDef[] = [
   },
 ];
 
-export interface BottomTabBarProps {
+export interface BottomBarProps {
   /** Opens the navigation drawer. In Admin the last slot becomes the menu
    *  button, because Admin has no header and therefore no other way in. */
   onOpenMenu?: () => void;
-  /** Slides the bar down out of view (mobile fullscreen preview). Kept mounted
-   *  so the slide animates; while hidden it is inert and aria-hidden, so
-   *  neither a pointer, the Tab key nor a screen reader reaches it. */
+  /** Slides the bar down out of view while its row closes (the keyboard, a
+   *  voice session, the chat's Preview). Kept mounted so the slide animates;
+   *  while hidden it is inert and aria-hidden, so neither a pointer, the Tab
+   *  key nor a screen reader reaches it. */
   collapsed?: boolean;
 }
 
-export default function BottomTabBar({
+export default function BottomBar({
   collapsed = false,
   onOpenMenu,
-}: BottomTabBarProps) {
+}: BottomBarProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const haptic = useHaptic();
@@ -137,22 +141,22 @@ export default function BottomTabBar({
       // only pointer-events-none (dev-skills/accessibility).
       aria-hidden={collapsed || undefined}
       {...(collapsed ? { inert: "" } : {})}
-      // Slides down out of view (translate-y-full) when collapsed, with a
-      // back-out easing so it bounces back up on reveal. With reduced motion
-      // it simply goes and comes back, with no slide and no overshoot.
-      className={`fixed bottom-0 left-0 right-0 z-40 border-t border-input bg-background transition-transform duration-300 [transition-timing-function:cubic-bezier(0.34,1.56,0.64,1)] motion-reduce:transition-none ${
+      // Laid out at the top of the frame's bar row, which closes under it
+      // (PhoneFrame): it slides down out of view (translate-y-full) as the row
+      // closes, with a back-out easing so it bounces back up on reveal. With
+      // reduced motion it simply goes and comes back, with no slide and no
+      // overshoot.
+      className={`absolute inset-x-0 top-0 bg-background pb-safe-bottom shadow-[inset_0_1px_0_hsl(var(--input))] transition-transform duration-300 [transition-timing-function:cubic-bezier(0.34,1.56,0.64,1)] motion-reduce:transition-none ${
         collapsed ? "translate-y-full pointer-events-none" : ""
       }`}
-      style={{
-        paddingBottom: "env(safe-area-inset-bottom)",
-      }}
     >
-      <div className="relative grid h-16 grid-cols-3">
-        {/* Active-tab pill — slides between icons via CSS transition. */}
+      <div className="relative grid grid-cols-3" style={{ height: BOTTOM_BAR_ROW_PX }}>
+        {/* Active-tab pill — slides between icons via CSS transition: 44px
+            inside the 52px row, 4px clear of its edges. */}
         {activeIndex >= 0 ? (
           <span
             aria-hidden
-            className="pointer-events-none absolute top-2 h-12 rounded-2xl bg-accent transition-all duration-100 ease-out motion-reduce:transition-none"
+            className="pointer-events-none absolute top-1 h-11 rounded-2xl bg-accent transition-all duration-100 ease-out motion-reduce:transition-none"
             style={pillStyle}
           />
         ) : null}
@@ -166,7 +170,7 @@ export default function BottomTabBar({
               onClick={() => onTap(tab)}
               aria-current={isActive ? "page" : undefined}
               aria-label={tab.label}
-              className={`relative z-10 flex flex-col items-center justify-center gap-0.5 transition-colors duration-100 ease-out ${
+              className={`relative z-10 flex flex-col items-center justify-center gap-[3px] transition-colors duration-100 ease-out ${
                 isActive
                   ? "text-[hsl(var(--brand-icon))]"
                   : "text-muted-foreground active:text-foreground"
@@ -187,5 +191,8 @@ export default function BottomTabBar({
   );
 }
 
-/** Height the bottom tab occupies, used by Layout for content-padding math. */
-export const BOTTOM_TAB_BAR_HEIGHT_PX = 64;
+/**
+ * The bar's row, over the home indicator's room: a 22px icon, 3px, an 11px
+ * label, and 8px over and under them. The frame sizes the bar's row from it.
+ */
+export const BOTTOM_BAR_ROW_PX = 52;

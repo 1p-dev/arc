@@ -14,8 +14,8 @@
  *   sticky header and a list long enough to scroll under it.
  * - `theme=dark`.
  * - `app=installed`: `<html>` carries the installed app's class, as main.tsx sets it (lib/installed-app.ts).
- * - `ios=1`: the page reports `navigator.standalone`, as an app added to an iPhone's Home Screen does, so the status-bar
- *   style's rule for the clock applies (lib/theme-colour.ts).
+ * - `ios=1`: the page reports `navigator.standalone`, as an app added to an iPhone's Home Screen does, so the rules
+ *   for its status bar apply: the strip under a white clock, and the floor under the clock (lib/installed-app.ts).
  * - `scrolled=1`: the Accounts page starts scrolled, so its sticky header stands over the list.
  */
 /* eslint-disable react-refresh/only-export-components */
@@ -38,7 +38,7 @@ import { GatewayContext } from "../src/gateway/store";
 import { agentsMonitor } from "../src/monitors/instances";
 import { useIsMobile } from "../src/hooks/use-mobile";
 import { chatPathForSessionKey } from "../src/lib/chat-routes";
-import { INSTALLED_APP_CLASS } from "../src/lib/installed-app";
+import { INSTALLED_APP_CLASS, markStatusBar } from "../src/lib/installed-app";
 import { AdminSidebarProvider } from "../src/contexts/AdminSidebarContext";
 import { ChatModelProvider } from "../src/contexts/ChatModelContext";
 import { HeaderSearchProvider } from "../src/contexts/HeaderSearchContext";
@@ -55,7 +55,6 @@ import { SiteAssistProvider, SiteAssistRouteSync, useAssistDefinition } from "..
 import { defineAssist } from "../src/site-assist/schema";
 import SiteAssistButton from "../src/site-assist/SiteAssistButton";
 import { DeferredSiteAssistPanel } from "../src/site-assist/DeferredSiteAssistPanel";
-import { SiteAssistMobileTabs } from "../src/site-assist/SiteAssistMobileTabs";
 import { createShellGateway } from "./gallery-shell-gateway";
 import { GALLERY_SESSION_KEY, GalleryChat, createGalleryThreads } from "./gallery-shell-thread";
 
@@ -67,6 +66,8 @@ const page: GalleryPage = PAGES.find((name) => name === params.get("page")) ?? "
 document.documentElement.classList.toggle("dark", theme === "dark");
 document.documentElement.classList.toggle(INSTALLED_APP_CLASS, params.get("app") === "installed");
 if (params.get("ios") === "1") Object.defineProperty(window.navigator, "standalone", { value: true, configurable: true });
+// What the status bar asks of the page, as main.tsx marks it before the first render.
+markStatusBar();
 
 const ROUTES: Record<GalleryPage, string> = {
   new: "/",
@@ -239,8 +240,6 @@ function Gallery() {
                                   </AdminSidebarProvider>
                                 </HeaderSearchProvider>
                                 <SiteAssistButton />
-                                {/* The assistant's phone strip, where App.tsx mounts it beside the routes. */}
-                                <SiteAssistMobileTabs />
                                 <DeferredSiteAssistPanel />
                               </TrashActionProvider>
                             </VoiceSessionProvider>

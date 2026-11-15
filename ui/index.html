@@ -11,9 +11,10 @@
          static /manifest.webmanifest in public/ is left in the build but nothing
          links to it. -->
     <link rel="manifest" href="/__branding__/manifest.webmanifest" />
-    <!-- The page neutral per scheme (--background in index.css, #873). Layout's
-         StatusBarFill points these at the page background in the current
-         theme; no tenant colour replaces it (private-repo/1p/plans/ui-shell/ B66). -->
+    <!-- The page neutral per scheme (--background in index.css, #873). The app
+         shell points these at the page background in the current theme
+         (src/lib/theme-colour.ts); no tenant colour replaces it
+         (private-repo/1p/plans/ui-shell/ B66). -->
     <meta name="theme-color" content="#fcfcfa" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#242422" media="(prefers-color-scheme: dark)" />
     <!-- Favicon points at the server's per-instance branded assets (same-origin,
@@ -28,13 +29,18 @@
 
     <!-- Safari/iOS PWA -->
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <!-- black-translucent: iOS draws no status-bar material of its own, only
-         white text over the page. "default" drew a light material over the
-         navy header, which showed as a faded grey band (#873). iOS keeps the
-         style the web clip was installed with, so it cannot follow the theme:
-         the clock is white in both. The page owns the strip under it instead,
-         and Layout's StatusBarFill paints it dark wherever the page colour is
-         too light for white text (the light theme). -->
+    <!-- The iPhone app's status-bar style, and the one line that switches it
+         (private-repo/1p/plans/mobile-shell/, the status-bar question waits
+         on Frank). black-translucent: iOS draws no status-bar material of its
+         own, only a white clock over the page, in both themes, since iOS keeps
+         the style the web clip was installed with. The phone's frame keeps its
+         top strip one solid colour under it: the page's in the dark theme, the
+         warm near-black in the light theme, where white would not read
+         (src/lib/installed-app.ts marks it, src/mobile/phone-shell.css paints
+         it). "default" lets iOS pick a clock that reads, and the strip is then
+         the page's colour in every theme with nothing else to change; an
+         installed copy takes a new style only once added to the Home Screen
+         again. -->
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Player One" />
     <!-- apple-touch-icon re-pointed at runtime by generate-icon.ts: the site's
@@ -69,8 +75,10 @@
     <style id="app-loader-style">
       #app-loader {
         position: fixed;
-        /* Below the status bar, whose text is white over the navy strip html
-           paints there (#873): a white splash across it would hide the clock. */
+        /* Below the status bar, whose clock is white under the
+           black-translucent style over the strip html paints there (#873): a
+           white splash across it would hide the clock. The phone's value, not
+           the token: index.css has not loaded when this paints. */
         inset: env(safe-area-inset-top, 0px) 0 0 0;
         z-index: 2147483647;
         display: flex;

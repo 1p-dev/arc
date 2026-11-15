@@ -1,6 +1,5 @@
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { SHELL_PHONE_ROW_PX } from "@/components/shell/usePhoneShellRow";
 import { Toaster, toast } from "@/components/ui/sonner";
 
 /**
@@ -43,14 +42,15 @@ describe("toasts stand where the operator put them", () => {
     expect(stack).not.toHaveClass("toaster-phone");
   });
 
-  it("on a phone, top centre, under the safe area and the floating row, 16px from the sides", async () => {
+  it("on a phone, top centre, under the page's top edge in the phone's frame, 16px from the sides", async () => {
     setWidth(390);
     const stack = await stackFor("Saved on the phone");
     expect(stack).toHaveAttribute("data-x-position", "center");
     expect(stack).toHaveAttribute("data-y-position", "top");
     // index.css centres each toast at its own width under this class.
     expect(stack).toHaveClass("toaster", "toaster-phone");
-    const top = `calc(env(safe-area-inset-top, 0px) + ${SHELL_PHONE_ROW_PX}px)`;
+    // The frame publishes the page's top edge (the clock's room and the top row); outside the frame, the clock's room.
+    const top = "var(--phone-frame-head, var(--safe-top))";
     for (const offset of ["--offset", "--mobile-offset"]) {
       expect(stack.style.getPropertyValue(`${offset}-top`)).toBe(top);
       expect(stack.style.getPropertyValue(`${offset}-left`)).toBe("16px");

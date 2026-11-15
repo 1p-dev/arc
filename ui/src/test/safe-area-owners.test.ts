@@ -38,19 +38,7 @@ const OWNERS: readonly RegExp[] = [
  * that moves it onto a token or onto the frame.
  */
 const STILL_BY_HAND = new Set([
-  "src/components/Layout.tsx",
-  "src/components/mobile/BottomTabBar.tsx",
-  "src/components/mobile/MobileSidebarDrawer.tsx",
-  "src/components/mobile/StatusBarFill.tsx",
-  "src/site-assist/SiteAssistMobileTabs.tsx",
-  "src/site-assist/SiteAssistPanel.tsx",
-  "src/site-assist/SiteAssistButton.tsx",
-  "src/components/assistant-ui/thread/composer.tsx",
-  "src/components/assistant-ui/thread/chat-controls-placement.ts",
-  "src/components/assistant-ui/thread/Thread.tsx",
-  "src/components/assistant-ui/thread/RibbonBand.tsx",
   "src/components/ui/sheet.tsx",
-  "src/components/ui/sonner.tsx",
   "src/components/RowActionsMenu.tsx",
   "src/components/routing-list/EffortButton.tsx",
   "src/components/chat/model-picker/ModelUseBar.tsx",

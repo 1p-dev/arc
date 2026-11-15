@@ -42,9 +42,10 @@ export const COMPOSER_COLUMN_MAX_PX = 795;
 const COMPOSER_INSET_PX = 12;
 /**
  * The centred composer's foot: composer.tsx's bottom padding under the input (the band its footnote stands in). The
- * strip's foot stands on it, so the strip ends where the input ends.
+ * strip's foot stands on it, so the strip ends where the input ends. The home indicator's room is the shell's, below
+ * the page (the desktop shell's foot on a tablet, the phone's frame on a phone), never the composer's.
  */
-export const COMPOSER_FOOT = "calc(2rem + env(safe-area-inset-bottom, 0px))";
+export const COMPOSER_FOOT = "2rem";
 /** A read-only chat's note in place of the composer (Thread: `pb-3` under its line): the dock ends with its line. */
 export const READ_ONLY_NOTE_FOOT = "0.75rem";
 

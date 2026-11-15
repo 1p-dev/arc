@@ -329,7 +329,7 @@ describe("the dock's copies of the composer's column", () => {
     const composer = read("components/assistant-ui/thread/composer.tsx");
     const thread = read("components/assistant-ui/thread/Thread.tsx");
     expect(composer).toContain(`"px-3 w-full max-w-[${COMPOSER_COLUMN_MAX_PX}px] mx-auto"`);
-    expect(composer).toContain(`\`${COMPOSER_FOOT}\``);
+    expect(composer).toContain(`"${COMPOSER_FOOT}"`);
     expect(composer).toContain("const flat = sidebarHidden || squeezed || isMobile || (inSidekickPanel && !!started);");
     expect(thread).toContain(
       `const composerColumnClass = composerFlat ? "px-0 w-full" : compact ? "px-1 w-full" : "px-3 w-full max-w-[${COMPOSER_COLUMN_MAX_PX}px] mx-auto";`,

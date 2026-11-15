@@ -45,7 +45,8 @@ describe("ThreadRibbonBand geometry", () => {
     expect(card.aboveBottom - desktopAxisAboveBottom(card)).toBeGreaterThan(card.height / 2);
     // The band reaches the swarm's full reach above the axis, so its top edge never cuts a cube.
     expect(ribbonBandStyle("thread-bottom", card).height).toBe(`${72 + SWARM_REACH_PX}px`);
-    expect(ribbonBandStyle("thread-bottom", card).bottom).toBe("env(safe-area-inset-bottom, 0px)");
+    // The thread's foot: the home indicator's room is the shell's, below the page.
+    expect(ribbonBandStyle("thread-bottom", card).bottom).toBe("0px");
   });
 
   it("puts the phone axis just under the card's top edge, so only the crests peek over", () => {
@@ -86,13 +87,11 @@ describe("ThreadRibbonBand above the composer (phone)", () => {
 });
 
 describe("ThreadRibbonBand at the thread bottom (desktop)", () => {
-  it("keeps the safe-area bottom and assumes the usual card until it has measured", () => {
+  it("stands on the thread's foot and assumes the usual card until it has measured", () => {
     const { container } = render(<ThreadRibbonBand active={false} placement="thread-bottom" />);
     const el = band(container);
-    // jsdom's CSS parser drops env(), so the inline value is unreadable here --
-    // ribbonBandBottom is pinned above. What matters is that the desktop band
-    // did NOT take the phone's composer-relative offset.
-    expect(el.style.bottom).not.toContain("calc(100%");
+    // The desktop band did NOT take the phone's composer-relative offset.
+    expect(el.style.bottom).toBe("0px");
     expect(el.style.height).toBe(`${desktopAxisAboveBottom(DESKTOP_CARD_DEFAULT) + SWARM_REACH_PX}px`);
     expect(swarm(container).getAttribute("data-active")).toBe("false");
   });

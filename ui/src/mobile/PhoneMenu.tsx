@@ -19,25 +19,27 @@ import {
   useHorizontalSwipeGesture,
 } from "@/hooks/useHorizontalSwipeGesture";
 
-export interface MobileSidebarDrawerProps {
+export interface PhoneMenuProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   triggerRef?: RefObject<HTMLButtonElement | null>;
 }
 
 /**
- * The main site sidebar, presented as a modal left drawer on phones. It opens
- * from the floating sidebar icon at the top left (SidebarToggle, which is the
- * `triggerRef` focus returns to), from the bottom bar's Menu slot in Admin,
- * or from a rightward swipe that starts in the inset edge region, which runs
- * from the top of the screen (there is no bar above it any more) down to the
- * bottom bar.
+ * The Menu: the main site sidebar, presented as a modal left drawer on phones.
+ * It opens from the sidebar icon at the top left of the frame's top row
+ * (SidebarToggle, which is the `triggerRef` focus returns to), from the bottom
+ * bar's Menu slot in Admin, or from a rightward swipe that starts in the inset
+ * edge region. The region is laid out in the phone's frame, against the box of
+ * the top row and the page (PhoneFrame), so it runs from under the status bar
+ * down to the bottom bar with no offsets of its own; the sheet opens over the
+ * whole screen and keeps the phone's room itself.
  */
-export default function MobileSidebarDrawer({
+export default function PhoneMenu({
   open,
   onOpenChange,
   triggerRef,
-}: MobileSidebarDrawerProps) {
+}: PhoneMenuProps) {
   const location = useLocation();
   const isAdminSurface = isAdminPath(location.pathname);
   const edgeSwipeRegionRef = useRef<HTMLDivElement>(null);
@@ -64,12 +66,7 @@ export default function MobileSidebarDrawer({
           ref={edgeSwipeRegionRef}
           aria-hidden="true"
           data-mobile-navigation-swipe-edge
-          className="pointer-events-none fixed z-20 w-6 select-none md:hidden"
-          style={{
-            top: "calc(var(--debug-panel-h, 0px) + env(safe-area-inset-top, 0px))",
-            bottom: "calc(env(safe-area-inset-bottom, 0px) + 4rem)",
-            left: "calc(env(safe-area-inset-left, 0px) + 1.5rem)",
-          }}
+          className="pointer-events-none absolute inset-y-0 left-6 z-20 w-6 select-none md:hidden"
         />
       ) : null}
 
@@ -83,13 +80,10 @@ export default function MobileSidebarDrawer({
           // the safe-area strips above and below the menu match it.
           data-nav-variant={isAdminSurface ? "admin" : undefined}
           overlayClassName="cursor-pointer bg-transparent"
-          className="top-0 flex h-dvh w-[90vw] max-w-none flex-col gap-0 overflow-hidden overscroll-contain border-r-0 bg-sidebar p-0 text-sidebar-foreground shadow-[6px_0_18px_-10px_hsl(var(--gray-900)/0.18)] sm:max-w-none [&>button]:hidden"
-          style={{
-            ...closeSwipe.style,
-            paddingTop: "env(safe-area-inset-top, 0px)",
-            paddingBottom: "env(safe-area-inset-bottom, 0px)",
-            paddingLeft: "env(safe-area-inset-left, 0px)",
-          }}
+          // The phone's room: the clock's above the title row, the home
+          // indicator's under the foot, a sideways phone's at the left.
+          className="top-0 flex h-dvh w-[90vw] max-w-none flex-col gap-0 overflow-hidden overscroll-contain border-r-0 bg-sidebar p-0 pb-safe-bottom pl-safe-left pt-safe-top text-sidebar-foreground shadow-[6px_0_18px_-10px_hsl(var(--gray-900)/0.18)] sm:max-w-none [&>button]:hidden"
+          style={closeSwipe.style}
           onCloseAutoFocus={(event) => {
             if (!triggerRef?.current) return;
             event.preventDefault();
@@ -104,10 +98,7 @@ export default function MobileSidebarDrawer({
           {/* The sidebar toggle's phone pill (SidebarToggle, B34): a 32px
               round on the card tone and the raised tier, centred on the
               48px title row, with the finger's reach of about 44px around it. */}
-          <div
-            className="pointer-events-none absolute right-3 z-20"
-            style={{ top: "calc(env(safe-area-inset-top, 0px) + 0.5rem)" }}
-          >
+          <div className="pointer-events-none absolute right-3 top-[calc(var(--safe-top)+0.5rem)] z-20">
             <SheetClose asChild>
               <button
                 type="button"

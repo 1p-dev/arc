@@ -44,7 +44,6 @@ import { GatewayProvider } from "./gateway/store";
 import { ChatTextSizeSync } from "./components/ChatTextSizeSync";
 import { SiteAssistProvider, SiteAssistRouteSync } from "./site-assist/SiteAssistContext";
 import SiteAssistButton from "./site-assist/SiteAssistButton";
-import { SiteAssistMobileTabs } from "@/site-assist/SiteAssistMobileTabs";
 import { DeferredSiteAssistPanel } from "@/site-assist/DeferredSiteAssistPanel";
 import { lazyWithRetry } from "./lib/lazyWithRetry";
 import { preloadRouteChunks } from "./lib/route-preload";
@@ -447,7 +446,6 @@ const App = () => {
                 </HeaderSearchProvider>
                 </ClipboardProvider>
                 <SiteAssistButton />
-                <SiteAssistMobileTabs />
                 <DeferredSiteAssistPanel />
                 <ChatDebugPanel />
                 <StickyLayer />

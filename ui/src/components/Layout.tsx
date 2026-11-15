@@ -1,44 +1,35 @@
-import { useMemo, useState, useEffect, useLayoutEffect, useRef, useCallback, Suspense } from "react";
+import { useMemo, useState, useEffect, useLayoutEffect, Suspense } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import ModelNewsModal from "@/components/ModelNewsModal";
 import { useAgentList } from "@/monitors/hooks";
 import { useJobHealthCheck, useJobsApi, useHeaderStats, type SearchIndexerStatus } from "@/gateway/jobsApi";
 import { CONNECTIONS_PAGE_LABEL } from "@/components/connections/tabs";
-import { MOBILE_ASSIST_TABS_HEIGHT_PX, useMobileAssistTabsVisible } from "@/site-assist/SiteAssistMobileTabs";
 import { usePageSubtitle } from "@/contexts/PageSubtitleContext";
 import { useSiteAssist } from "@/site-assist/SiteAssistContext";
 import { SiteAssistSidebarFloat } from "@/site-assist/SiteAssistSidebarFloat";
 import { useOfflineReadingMode } from "@/contexts/OfflineReadingModeContext";
-import { useAnyVoiceSessionActive } from "@/contexts/VoiceSessionContext";
 import { NewStickerCorner, STICKER_CORNER_ENABLED } from "./notes/NewStickerCorner";
 import { PluginBanner } from "./setup/PluginBanner";
 import { PressureBanner } from "./system-resources/PressureBanner";
 import { SafeModeBanner } from "./system-resources/SafeModeBanner";
 import Sidebar from "./sidebar/Sidebar";
-import { SidebarToggle } from "./sidebar/SidebarToggle";
 import AdminSidebar from "./sidebar/AdminSidebar";
 import { isAdminPath } from "@/lib/admin-routes";
 import { SidebarCollapseProvider } from "@/contexts/SidebarCollapseContext";
 import { ADMIN_SIDEBAR_RAIL_WIDTH, useAdminSidebar } from "@/contexts/AdminSidebarContext";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { usePresentation } from "@/contexts/PresentationContext";
-import { useMobilePreviewActive } from "@/lib/mobile-preview-store";
 import { usePanelsOpen } from "@/lib/panels-open-store";
 import { chatShowsTabsAtFirstPaint } from "@/lib/chat-panels-memory";
-import { useKeyboardOpen } from "@/hooks/use-keyboard-open";
-import { useHaptic } from "@/hooks/use-haptic";
-import BottomTabBar, { BOTTOM_TAB_BAR_HEIGHT_PX } from "./mobile/BottomTabBar";
+import { useThemeColour } from "@/lib/theme-colour";
+import PhoneShell from "@/mobile/PhoneShell";
 import CompactLayout from "./CompactLayout";
-import MobileSidebarDrawer from "./mobile/MobileSidebarDrawer";
-import { StatusBarFill } from "./mobile/StatusBarFill";
 import { ChatAgentFilter } from "./search/ChatAgentFilter";
 import { ShellSearch } from "./shell/ShellSearch";
 import { useShellSearch } from "./shell/useShellSearch";
 import { ShellCorner } from "./shell/ShellCorner";
 import { MAIN_CONTENT_ID, SkipToContent } from "./shell/SkipToContent";
 import { isFullCornerRoute } from "./shell/useShellCorner";
-import { SHELL_PHONE_ROW_CLEAR_PX, SHELL_PHONE_ROW_PX, usePhoneShellRow } from "./shell/usePhoneShellRow";
-import { PhoneLaneSlotContext } from "./shell/phone-lane";
 import { ResponsiveTab } from "./ui/responsive-tab-header";
 import { useProject } from "@/contexts/ProjectContext";
 import { finishSidebarNavigation } from "@/lib/sidebar-navigation";
@@ -148,7 +139,8 @@ export default function Layout() {
 function AppShellLayout() {
   const navigate = useNavigate();
   const location = useLocation();
-  const haptic = useHaptic();
+  // theme-color follows the page in the current theme, at every width (lib/theme-colour.ts).
+  useThemeColour();
   // Keyed on the history entry, not the path: a chat-to-chat move that lands
   // on the path already shown (the helpers map's own node, a sidebar row for
   // the open chat) still commits a navigation, and the transcript hidden by
@@ -159,11 +151,6 @@ function AppShellLayout() {
   }, [location.key]);
   const isMobile = useIsMobile();
   const offlineReadingMode = useOfflineReadingMode();
-  // When the mobile chat/preview switcher is showing the Preview full-screen,
-  // hide the bottom tab bar and drop its reserved padding so the preview owns
-  // the whole viewport. (Set by ChatArtifactWorkspace via an external store -- it
-  // lives below this Layout's RightPanelProvider, so it can't share that context.)
-  const previewFullscreen = useMobilePreviewActive();
   // Tabs beside the chat: the corner is the bell alone (private-repo/1p/plans/panels/ ruling 9).
   const panelsOpen = usePanelsOpen();
   // A chat this browser last saw with its tabs open floats the sidebar from the first paint, not once the chat is
@@ -172,43 +159,6 @@ function AppShellLayout() {
     () => !isMobile && chatShowsTabsAtFirstPaint(location.pathname),
     [isMobile, location.pathname],
   );
-  const mobilePreviewActive = isMobile && previewFullscreen;
-  // Hide the bottom tab bar while the OS keyboard is open on mobile (the host
-  // moves the composer up itself; the bar would otherwise float over the
-  // keyboard). keyboardOpen is focus-based, so gate it on isMobile -- desktop
-  // focuses text fields without a keyboard. The <main> padding (below) also
-  // drops its bar reservation and safe-area inset when keyboardOpen, so the
-  // composer sits flush on the keyboard with no empty band.
-  const keyboardOpen = useKeyboardOpen();
-  const voiceSessionActive = useAnyVoiceSessionActive();
-  const hideBottomBar =
-    offlineReadingMode || mobilePreviewActive || (isMobile && (keyboardOpen || voiceSessionActive));
-  const [mobileSidebarRouteKey, setMobileSidebarRouteKey] = useState<string | null>(null);
-  const mobileMenuButtonRef = useRef<HTMLButtonElement>(null);
-  // Tie the drawer to the route where it was opened. Navigation closes it in
-  // the same render, including browser history and chat-list shortcuts that
-  // call navigate() directly.
-  const mobileSidebarOpen = mobileSidebarRouteKey === location.key;
-  if (
-    mobileSidebarRouteKey !== null
-    && (mobileSidebarRouteKey !== location.key || !isMobile || offlineReadingMode)
-  ) {
-    setMobileSidebarRouteKey(null);
-  }
-  const setMobileSidebarOpen = useCallback((open: boolean) => {
-    setMobileSidebarRouteKey(open ? location.key : null);
-  }, [location.key]);
-  // The phone's sidebar icon opens the drawer with the tap the bar's Menu
-  // button gave (private-repo/1p/plans/ui-shell/, B1 as overturned).
-  const openMobileSidebar = useCallback(() => {
-    haptic("light");
-    setMobileSidebarOpen(true);
-  }, [haptic, setMobileSidebarOpen]);
-  // The phone's floating row (the sidebar icon and the corner) and the lane
-  // the page column starts below (usePhoneShellRow).
-  const phoneShellRow = usePhoneShellRow();
-  // The lane's middle, where an open chat's controls stand (B48).
-  const [phoneLaneSlot, setPhoneLaneSlot] = useState<HTMLDivElement | null>(null);
 
   const agents = useAgentList();
   const {
@@ -246,15 +196,6 @@ function AppShellLayout() {
     "/admin/skills": { title: "Skills" },
     "/admin/usage": { title: "Usage", subtitle: usageSubtitle },
   };
-
-  // The strip under an installed phone app's status bar and the theme colour
-  // (private-repo/1p/plans/ui-shell/, Phase 3b): the page background, so the status bar and
-  // the page read as one surface now that there is no bar between them.
-  // StatusBarFill resolves it per theme, and paints the strip dark where iOS's
-  // white clock would not read on it. No tenant colour reaches it, nor
-  // `--brand-icon`: Branding's colours went on 2026-10-13 (B66), so both keep
-  // the theme tokens index.css defines.
-  const statusBarColour = "hsl(var(--background))";
 
   const searchScopeTitles: Record<string, string> = {
     agents: "Search Agents",
@@ -305,7 +246,6 @@ function AppShellLayout() {
   // in the page column renders it. The hook owns the query sync, the
   // clear-on-leave rule, the placeholder chain and Ctrl K.
   const shellSearch = useShellSearch();
-  const mobileAssistTabsVisible = useMobileAssistTabsVisible();
 
   // Site-assist panel offsets: push shifts the whole shell, squeeze narrows
   // only <main>. Both are 0 when the panel is closed or overlaying. While the
@@ -321,91 +261,8 @@ function AppShellLayout() {
   // panel goes up in place; only its contents are deferred, by Thread.
   const assistTransitionCls = "";
 
-  return (
-    <SidebarCollapseProvider previewExpected={previewExpected}>
-    <SiteAssistSidebarFloat />
-    <PhoneLaneSlotContext.Provider value={phoneShellRow ? phoneLaneSlot : null}>
-    <div
-      className={`flex flex-col bg-background overflow-clip${assistTransitionCls}`}
-      style={{
-        // --app-shell-top is the status-bar inset in the installed app, where
-        // #root holds that padding (index.css, #873), and 0 elsewhere.
-        height: "calc(100dvh - var(--debug-panel-h, 0px) - var(--app-shell-top, 0px))",
-        marginTop: "var(--debug-panel-h, 0px)",
-        // Site-assist push: the whole shell shifts left so the panel gets a
-        // full-height column.
-        marginRight: assistShellOffsetPx ? `${assistShellOffsetPx}px` : undefined,
-        // Admin's menu is fixed and full-height, so the shell starts to the
-        // right of it. Desktop only -- on a phone the menu is the
-        // drawer, which overlays instead.
-        paddingLeft: adminRailOffsetPx ? `${adminRailOffsetPx}px` : undefined,
-        // CSS var consumed by floating UI (ChatWidget FAB, scroll-to-bottom,
-        // etc.) so they lift above the bottom-tab nav on mobile and sit
-        // flush with the page edge on desktop.
-        ["--mobile-fab-bottom" as string]:
-          isMobile && !offlineReadingMode
-            ? `${BOTTOM_TAB_BAR_HEIGHT_PX + 16}px`
-            : "1.5rem",
-      }}
-    >
-      {/* The first stop in the tab order, ahead of the sidebar's chat list:
-       * it takes focus to the page (the composer's field on a chat page). */}
-      <SkipToContent />
-      {/* Safe-mode warning sits at the top of the shell: it gates background
-       * work platform-wide, so it outranks branding and must be the first
-       * thing an operator sees on any page. */}
-      <SafeModeBanner />
-      {!isMobile && !offlineReadingMode && isAdminSurface ? <AdminSidebar /> : null}
-      {/* There is no top bar at any width (private-repo/1p/plans/ui-shell/, rulings 1 and
-       * 19, B1 as overturned): its jobs live in the sidebar (the drawer on a
-       * phone), the floating corner and pill in the page column below, and
-       * the pages' own header rows. The strip under an installed phone app's
-       * status bar and the theme colour follow the page background (#873). */}
-      <StatusBarFill background="none" color={statusBarColour} />
-        {/* The shell row: sidebar (left) + main content (right). The row is
-            the box the hidden sidebar slides out of and the one icon floats
-            over (private-repo/1p/plans/ui-shell/ rulings 14 and 19): both are positioned
-            against it, and the overflow clip keeps the hidden aside off the
-            page. On a phone the same icon stands at the same spot and opens
-            the same sidebar as the drawer (B1 as overturned, B13); it is the
-            drawer's trigger, so focus returns to it on close. */}
-        {/* overflow-clip, not hidden: a hidden box is still a scroll container, so focus or scrollIntoView could slide
-            the sidebar and page sideways (the half-visible sidebar of 2026-10-12); clip cannot scroll. */}
-        <div className="relative flex flex-1 min-h-0 overflow-clip">
-          {!isMobile && !offlineReadingMode && !isAdminSurface ? <Sidebar /> : null}
-          {phoneShellRow ? (
-            <div data-sidebar-toggle-holder className="absolute left-3 top-2.5 z-50">
-              <SidebarToggle
-                ref={mobileMenuButtonRef}
-                drawer={{ open: mobileSidebarOpen, onOpen: openMobileSidebar }}
-              />
-            </div>
-          ) : null}
-          {/* The lane's middle (B48, shell/phone-lane): an open chat's own
-              controls stand here, clear of the icon, on the same 10px row, so
-              the thread starts right under the lane with no second row for
-              them. As wide as what it holds; the corner gives way to it. */}
-          {phoneShellRow ? (
-            <div
-              ref={setPhoneLaneSlot}
-              data-shell-phone-lane-slot
-              className="pointer-events-none absolute top-2.5 z-50 flex h-8 items-center"
-              style={{ left: `${SHELL_PHONE_ROW_CLEAR_PX}px` }}
-            />
-          ) : null}
-          {/* data-shell-page-column: the corner writes --shell-corner-w here
-              and the search pill's track reads it (private-repo/1p/plans/ui-shell/, Phase 1).
-              On a phone the column starts below the floating row's lane, so
-              nothing (the /search scope strip, a page's first row) is ever
-              laid out under the sidebar icon or the bell (SHELL_PHONE_ROW_PX).
-              The lane is no bar: it wears the pages' own wash (.page-backdrop)
-              from the top, so the page reads as running up under the row. */}
-          <div
-            data-shell-page-column
-            className={`flex-1 flex flex-col min-w-0 relative${phoneShellRow ? " page-backdrop" : ""}`}
-            style={phoneShellRow ? { paddingTop: `${SHELL_PHONE_ROW_PX}px` } : undefined}
-          >
-        {isOnSearch && (
+  // The page, the same on both shells: the /search scope strip, then <main>.
+  const searchStrip = isOnSearch ? (
           // Tabs are ResponsiveTab, so this strip reads and measures like
           // every other sub-tab strip on the site (Jobs, Agents). The layout
           // stays this page's own: tabs centred, filter pinned right. The
@@ -473,7 +330,118 @@ function AppShellLayout() {
               )}
             </div>
           </div>
-        )}
+        ) : null;
+  const main = (
+    <main
+      data-sidebar-page-surface
+      // "Skip to content" lands here (shell/SkipToContent); <main> is not
+      // a control, so it draws no ring of its own while it holds focus.
+      id={MAIN_CONTENT_ID}
+      // Site-assist fallback marker: every routed page advertises its
+      // resolved title, so the assistant can locate the operator even on
+      // pages without an assist definition.
+      data-assist-surface={info.title}
+      // On a phone it is the frame's page row less the scope strip: the
+      // frame lays out the top row and the bar around it, so it reserves
+      // no room for either (mobile/PhoneFrame).
+      className={`flex-1 min-h-0 min-w-0 overflow-hidden relative z-10 outline-none${assistTransitionCls}`}
+      style={{
+        // Site-assist squeeze: only the content area narrows; the
+        // sidebar keeps its full width.
+        marginRight: assistMainOffsetPx ? `${assistMainOffsetPx}px` : undefined,
+      }}
+    >
+      <PluginBanner />
+      <PressureBanner />
+      {/* Suspense boundary for lazy-loaded route pages (App.tsx). Lives
+          around the Outlet so navigation updates immediately while the
+          shell and the sidebar stay mounted and the content area clears. */}
+      <Suspense
+        fallback={
+          <div className="h-full w-full" role="status" aria-label="Loading page" />
+        }
+      >
+        <Outlet />
+      </Suspense>
+      {/* Notes corner peek lives inside <main> so its overflow-hidden
+          clips the off-content portion of the sticker, making it look
+          like the page corner is tucked behind the sidebar. */}
+      {STICKER_CORNER_ENABLED && <NewStickerCorner />}
+    </main>
+  );
+  const cornerAnchor = isFullCornerRoute(location.pathname) && !panelsOpen ? "full" : "bell";
+
+  // A phone: the frame with its rows and the Menu (mobile/PhoneShell,
+  // private-repo/1p/plans/mobile-shell/).
+  if (isMobile) {
+    return (
+      <SidebarCollapseProvider previewExpected={previewExpected}>
+        <PhoneShell
+          corner={isAdminSurface || offlineReadingMode ? null : (
+            <ShellCorner activeJobs={stats.runsActive} scheduledTasks={stats.scheduledTasksEnabled} />
+          )}
+          cornerAnchor={cornerAnchor}
+          banner={(
+            <>
+              <SkipToContent />
+              <SafeModeBanner />
+            </>
+          )}
+        >
+          {searchStrip}
+          {main}
+        </PhoneShell>
+      </SidebarCollapseProvider>
+    );
+  }
+
+  return (
+    <SidebarCollapseProvider previewExpected={previewExpected}>
+    <SiteAssistSidebarFloat />
+    <div
+      // The desktop's shell takes the home indicator's room at its foot on a
+      // tablet's installed app (index.css, [data-desktop-shell]); none
+      // elsewhere.
+      data-desktop-shell
+      className={`flex flex-col bg-background overflow-clip${assistTransitionCls}`}
+      style={{
+        // --app-shell-top is the status-bar inset in the installed app, where
+        // #root holds that padding (index.css, #873), and 0 elsewhere.
+        height: "calc(100dvh - var(--debug-panel-h, 0px) - var(--app-shell-top, 0px))",
+        marginTop: "var(--debug-panel-h, 0px)",
+        // Site-assist push: the whole shell shifts left so the panel gets a
+        // full-height column.
+        marginRight: assistShellOffsetPx ? `${assistShellOffsetPx}px` : undefined,
+        // Admin's menu is fixed and full-height, so the shell starts to the
+        // right of it.
+        paddingLeft: adminRailOffsetPx ? `${adminRailOffsetPx}px` : undefined,
+      }}
+    >
+      {/* The first stop in the tab order, ahead of the sidebar's chat list:
+       * it takes focus to the page (the composer's field on a chat page). */}
+      <SkipToContent />
+      {/* Safe-mode warning sits at the top of the shell: it gates background
+       * work platform-wide, so it outranks branding and must be the first
+       * thing an operator sees on any page. */}
+      <SafeModeBanner />
+      {!offlineReadingMode && isAdminSurface ? <AdminSidebar /> : null}
+      {/* There is no top bar at any width (private-repo/1p/plans/ui-shell/, rulings 1 and
+       * 19, B1 as overturned): its jobs live in the sidebar, the floating
+       * corner and pill in the page column below, and the pages' own header
+       * rows. */}
+        {/* The shell row: sidebar (left) + main content (right). The row is
+            the box the hidden sidebar slides out of and the one icon floats
+            over (private-repo/1p/plans/ui-shell/ rulings 14 and 19): both are positioned
+            against it, and the overflow clip keeps the hidden aside off the
+            page. */}
+        {/* overflow-clip, not hidden: a hidden box is still a scroll container, so focus or scrollIntoView could slide
+            the sidebar and page sideways (the half-visible sidebar of 2026-10-12); clip cannot scroll. */}
+        <div className="relative flex flex-1 min-h-0 overflow-clip">
+          {!offlineReadingMode && !isAdminSurface ? <Sidebar /> : null}
+          {/* data-shell-page-column: the corner writes --shell-corner-w here
+              and the search pill's track reads it (private-repo/1p/plans/ui-shell/, Phase 1). */}
+          <div data-shell-page-column className="flex-1 flex flex-col min-w-0 relative">
+        {searchStrip}
         {/* The floating search pill (private-repo/1p/plans/ui-shell/, Phase 1, B6): the
             new-chat page's launcher. A zero-height row of the column, so it
             never changes <main>'s size; the pill hangs off it. Wide screens
@@ -497,15 +465,13 @@ function AppShellLayout() {
             right (10px down, 12px in, the mock's .float-status) whatever
             renders first in the column: on /search the bell stands at the
             page's top inset over the scope strip, not below it. At every
-            width (B1 as overturned; on a phone it shows its round items, the
-            bell and the chevron, in the lane at the column's very top, above
-            the /search scope strip); never on Admin (B4), gone in offline reading mode,
-            and stepping aside on a phone with the sidebar icon while the
-            chat's Preview tab is full screen. The top left of the shell row is
+            width (B1 as overturned; on a phone it stands in the frame's top
+            row, mobile/TopRow); never on Admin (B4), gone in offline reading
+            mode. The top left of the shell row is
             the sidebar's one icon (SidebarToggle: Sidebar mounts it beside its
-            aside on the desktop, ruling 19, and the row above on a phone); it
-            also brings the sidebar back from a wide preview (B10). */}
-        {isAdminSurface || offlineReadingMode || (isMobile && !phoneShellRow) ? null : (
+            aside on the desktop, ruling 19, and the frame's top row on a
+            phone); it also brings the sidebar back from a wide preview (B10). */}
+        {isAdminSurface || offlineReadingMode ? null : (
           <div
             data-shell-corner-layer
             className="pointer-events-none absolute inset-x-0 top-0 z-30 h-0"
@@ -532,84 +498,10 @@ function AppShellLayout() {
             </div>
           </div>
         )}
-        <main
-          data-sidebar-page-surface
-          // "Skip to content" lands here (shell/SkipToContent); <main> is not
-          // a control, so it draws no ring of its own while it holds focus.
-          id={MAIN_CONTENT_ID}
-          // Site-assist fallback marker: every routed page advertises its
-          // resolved title, so the assistant can locate the operator even on
-          // pages without an assist definition.
-          data-assist-surface={info.title}
-          // The padding's transition is mobile-only so it never overrides the
-          // desktop assist margin-right transition (assistTransitionCls), and
-          // it keeps the tab bar's overshoot only where motion is welcome:
-          // with reduced motion the padding steps, as the bar does.
-          className={`flex-1 min-h-0 min-w-0 overflow-hidden relative z-10 outline-none${isMobile ? " motion-safe:[transition:padding-bottom_300ms_cubic-bezier(0.34,1.56,0.64,1)]" : ""}${assistTransitionCls}`}
-          style={{
-            // Reserve space for the bottom tab bar on mobile. Drop the 64px
-            // reservation whenever the bar is hidden (fullscreen Preview, voice
-            // mode, or the keyboard). With the keyboard open also drop the safe-area
-            // inset -- the home indicator is behind the keyboard -- so the
-            // composer sits flush on top of the keyboard with no empty band.
-            paddingBottom: !isMobile
-              ? undefined
-              : keyboardOpen
-                ? "0px"
-                : hideBottomBar
-                  ? "env(safe-area-inset-bottom)"
-                  : `calc(env(safe-area-inset-bottom) + ${BOTTOM_TAB_BAR_HEIGHT_PX}px)`,
-            // Site-assist squeeze: only the content area narrows; the
-            // sidebar keeps its full width.
-            marginRight: assistMainOffsetPx ? `${assistMainOffsetPx}px` : undefined,
-            // The mobile assist tab strip is fixed at the top. Where the
-            // phone's floating row is on screen it shares the row's lane,
-            // which the page column already starts below; elsewhere (Admin,
-            // offline reading) the page starts below the strip rather than
-            // under it.
-            paddingTop: mobileAssistTabsVisible && !phoneShellRow
-              ? `${MOBILE_ASSIST_TABS_HEIGHT_PX}px`
-              : undefined,
-          }}
-        >
-          <PluginBanner />
-          <PressureBanner />
-          {/* Suspense boundary for lazy-loaded route pages (App.tsx). Lives
-              around the Outlet so navigation updates immediately while the
-              shell and the sidebar stay mounted and the content area clears. */}
-          <Suspense
-            fallback={
-              <div className="h-full w-full" role="status" aria-label="Loading page" />
-            }
-          >
-            <Outlet />
-          </Suspense>
-          {/* Notes corner peek lives inside <main> so its overflow-hidden
-              clips the off-content portion of the sticker, making it look
-              like the page corner is tucked behind the sidebar. */}
-          {STICKER_CORNER_ENABLED && <NewStickerCorner />}
-        </main>
+        {main}
           </div>
         </div>
-        {/* Mobile-only shell: tab bar at the bottom + the main sidebar in a
-            modal left drawer, opened by the sidebar icon above. */}
-        {isMobile && !offlineReadingMode ? (
-          <>
-            {/* Kept mounted while previewing so it can slide down (and bounce
-                back) rather than vanish. */}
-            <BottomTabBar
-              collapsed={hideBottomBar}
-              onOpenMenu={() => setMobileSidebarOpen(true)}
-            />
-            <MobileSidebarDrawer
-              open={mobileSidebarOpen}
-              onOpenChange={setMobileSidebarOpen}
-              triggerRef={mobileMenuButtonRef}
-            />
-          </>
-        ) : null}
       </div>
-    </PhoneLaneSlotContext.Provider>
     </SidebarCollapseProvider>
   );
 }

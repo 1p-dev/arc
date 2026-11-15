@@ -398,6 +398,15 @@
     --safe-left: env(safe-area-inset-left, 0px);
   }
 
+  /* A Home Screen app on an iPhone whose page reaches the screen's top keeps at
+     least the clock's room there, whatever the inset reads: from iOS 26.1 an
+     installed app's top inset could read 0 with the status bar still drawn
+     over the page (WebKit bug 301994). lib/installed-app.ts decides the floor;
+     a phone that reports its inset is untouched, the larger one wins. */
+  html[data-status-bar-floor] {
+    --safe-top: max(env(safe-area-inset-top, 0px), var(--status-bar-floor, 0px));
+  }
+
   @media (min-width: 640px) {
     :root {
       --page-gutter: 3.5rem;
@@ -701,16 +710,18 @@
       hsl(var(--card));
   }
 
-  /* The installed app's shell (#873). There the page runs under the status bar
-   * (viewport-fit=cover, black-translucent), and html's top padding made the
-   * document taller than the screen by the inset: the root could scroll by
-   * that much, and iOS 26 drew its scroll-edge blur under the status bar as a
-   * faded band. Here #root is the page instead: fixed, full screen, holding
-   * the insets html held, and painted behind the status bar with the shell's
-   * colour (--status-bar-colour, from StatusBarFill; the page background on
-   * pages without it). The document is then never taller than the screen. Pages
-   * sized to the viewport are shortened by the inset so they fit exactly.
-   * main.tsx sets the class (lib/installed-app.ts); a browser tab is as before. */
+  /* The installed app outside the phone's frame (#873): the sign-in page, the
+   * gates, and the desktop's shell in a desktop or tablet app window. There
+   * the page runs under the status bar (viewport-fit=cover), and html's top
+   * padding made the document taller than the screen by the inset: the root
+   * could scroll by that much, and iOS 26 drew its scroll-edge blur under the
+   * status bar as a faded band. Here #root is the page instead: fixed, full
+   * screen, holding the insets html held, and painted behind the status bar in
+   * the page background. The document is then never taller than the screen.
+   * Pages sized to the viewport are shortened by the inset so they fit
+   * exactly. main.tsx sets the class (lib/installed-app.ts); a browser tab is
+   * as before. On a phone the frame holds the room itself and #root only clips
+   * (mobile/phone-shell.css). */
   html.installed-app {
     --app-shell-top: var(--safe-top);
     padding: 0;
@@ -729,7 +740,14 @@
     padding-top: var(--safe-top);
     padding-left: var(--safe-left);
     padding-right: var(--safe-right);
-    background-color: var(--status-bar-colour, hsl(var(--background)));
+    background-color: hsl(var(--background));
+  }
+  /* The desktop's shell (Layout.tsx) on a tablet's installed app keeps the
+   * home indicator's room at its foot, so the composer and the sidebar's foot
+   * stand clear of it; zero in a desktop browser. A phone's room is its
+   * frame's (mobile/phone-shell.css). */
+  [data-desktop-shell] {
+    padding-bottom: var(--safe-bottom);
   }
   html.installed-app #root .min-h-screen {
     min-height: calc(100vh - var(--app-shell-top));

@@ -1,0 +1,141 @@
+/*
+ * The phone's frame (private-repo/1p/plans/mobile-shell/, sections 01 to 03): one box the size of the visible
+ * screen, with four rows laid out in it and nothing fixed over the page.
+ *
+ *   the top strip   the clock's room (--safe-top), in the page's colour, empty
+ *   the top row     the sidebar icon, the page's own controls, the corner (TopRow)
+ *   the page        the rest, and the only part that scrolls, inside itself
+ *   the bottom bar  52px and the home indicator's room (--safe-bottom), or the room alone while it is hidden
+ *
+ * PhoneFrame.tsx draws it; the numbers live in TypeScript (BOTTOM_BAR_ROW_PX, SHELL_PHONE_ROW_PX) and reach this sheet
+ * as the frame's own custom properties, so no size is written twice.
+ */
+
+/*
+ * The frame's one height source (section 01, "one place reads the screen's size"): 100dvh, anchored at the top. In a
+ * browser tab that is the visible area as the browser's bars come and go; in the installed app, the screen. Nothing
+ * else on a phone reads the viewport's height for the shell, and the frame never reads html's: a page that stops
+ * short of the screen's foot is one of the viewport measures being short, never the frame's own arithmetic.
+ *
+ * If an installed app shows its page stopping short of the screen's foot (the Viewport card on Development Testing
+ * reads the measures on the phone, phase 1), this is the one line that changes, to the measure that phone shows to
+ * reach the foot, for example `100lvh` or `calc(100dvh + var(--safe-top))`, under `html.installed-app` alone.
+ */
+:root {
+  --phone-frame-height: 100dvh;
+}
+
+/*
+ * While the frame is up it holds the phone's room itself. html's paddings and the installed app's fixed, scrolling
+ * #root (index.css) are for the pages outside the frame (the sign-in page, the gates); here the document is the
+ * screen, #root clips and is no scroll container, and nothing can scroll under the clock, where iOS would draw its
+ * scroll-edge blur over whatever passed beneath (section 03, "the blur at the top"). #root being no scroller also
+ * leaves html's overscroll refusal the only one on a swipe's way out (page-overscroll.test.ts).
+ */
+html[data-phone-shell] {
+  padding: 0;
+  background: hsl(var(--background));
+}
+
+html[data-phone-shell] #root {
+  position: static;
+  overflow: clip;
+  padding: 0;
+  background: none;
+}
+
+.phone-frame {
+  position: fixed;
+  top: var(--debug-panel-h, 0px);
+  left: 0;
+  right: 0;
+  height: calc(var(--phone-frame-height) - var(--debug-panel-h, 0px));
+  display: flex;
+  flex-direction: column;
+  /* clip, not hidden: a hidden box is still a scroll container that focus or scrollIntoView can move. */
+  overflow: clip;
+  /* The sides of a phone held sideways; zero in portrait. */
+  padding-left: var(--safe-left);
+  padding-right: var(--safe-right);
+  /* The colour alone, so the page's wash (.page-backdrop, on the frame while the top row shows) keeps its image. */
+  background-color: hsl(var(--background));
+}
+
+/*
+ * The keyboard's one signal (section 02, "the keyboard"): while a text field has focus on a phone the frame is marked,
+ * the bar's row closes, and the home indicator, which is behind the keyboard, takes no room anywhere in the frame, so
+ * the composer sits on the keyboard with no band.
+ */
+.phone-frame[data-keyboard="open"] {
+  --safe-bottom: 0px;
+}
+
+/*
+ * The top strip: the clock's room, a plain row with nothing drawn in it and nothing fixed over it. It paints nothing of
+ * its own, so the frame's ground and the page's faint wash run up behind the clock unbroken: the same colour as the
+ * top row under it, no edge, and nothing for iOS to blur but the page's own colour.
+ */
+.phone-frame__strip {
+  flex: none;
+  height: var(--safe-top);
+}
+
+/*
+ * Where iOS writes a white clock (an app added to the Home Screen under the `black-translucent` status-bar style,
+ * marked on <html> by lib/installed-app.ts), the light theme's page is too light for it, so the strip takes the warm
+ * near-black instead: one solid colour, still with nothing scrolling under it. The `default` style lets iOS pick a
+ * clock that reads, and then the strip is the page's colour in every theme. The style is one line, in ui/index.html.
+ */
+html[data-status-bar-clock="white"]:not(.dark) .phone-frame__strip {
+  background: hsl(var(--primary));
+}
+
+/*
+ * One wash on a phone page with the top row: the frame wears it from the screen's top, behind the clock, the top row
+ * and the page, and a page's own (PageShell, the chat page, the Dashboard) steps aside inside it. Two gradients
+ * anchored to two boxes would meet in a seam under the top row, as on the Search page (index.css, .search-page).
+ */
+.phone-frame.page-backdrop .page-backdrop {
+  background-color: transparent;
+  background-image: none;
+}
+
+/* The top row and the page under it: the box the sidebar icon, the corner and the Menu's swipe edge stand in. */
+.phone-frame__column {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.phone-frame__page {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/*
+ * The bottom bar's row: the bar's 52px and the home indicator's room under it. While the bar is hidden (the keyboard,
+ * a voice session, the chat's Preview) the row closes to the room alone, zero with the keyboard, and the page takes
+ * the rest; the bar slides down out of it. The back-out easing is the bar's own bounce; with reduced motion it steps.
+ */
+.phone-frame__bar {
+  position: relative;
+  z-index: 40;
+  flex: none;
+  height: calc(var(--phone-bar-row) + var(--safe-bottom));
+  transition: height 300ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.phone-frame__bar[data-collapsed] {
+  height: var(--safe-bottom);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .phone-frame__bar {
+    transition: none;
+  }
+}

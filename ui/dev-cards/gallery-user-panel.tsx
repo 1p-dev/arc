@@ -1,6 +1,6 @@
 /**
  * The account panel gallery: the real sidebar (`Sidebar.tsx`) with the person's card at its foot, beside a stand-in
- * page on the desktop, or the real phone drawer (`MobileSidebarDrawer`, open) over one, over the shell galleries'
+ * page on the desktop, or the real phone drawer (`PhoneMenu`, open) over one, over the shell galleries'
  * fake gateway with the Admin hubs' answers, so the panel's tiles wear their live hints. A press on the card opens
  * the account panel (`sidebar/account-panel/`). Nothing here ships; it sits outside the app's entry graph and is
  * served by `vite` from `ui/` at `/dev-cards/gallery-user-panel.html`. `gallery-user-panel.shoot.mjs` shoots it.
@@ -18,7 +18,7 @@ import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider } from "next-themes";
 import "../src/index.css";
-import MobileSidebarDrawer from "../src/components/mobile/MobileSidebarDrawer";
+import PhoneMenu from "../src/mobile/PhoneMenu";
 import Sidebar from "../src/components/sidebar/Sidebar";
 import { TooltipProvider } from "../src/components/ui/tooltip";
 import { HeaderSearchProvider } from "../src/contexts/HeaderSearchContext";
@@ -108,7 +108,7 @@ function Phone() {
   return (
     <div className="flex bg-background text-foreground" style={{ height: "100dvh" }}>
       <StandInPage />
-      <MobileSidebarDrawer open={open} onOpenChange={setOpen} />
+      <PhoneMenu open={open} onOpenChange={setOpen} />
     </div>
   );
 }

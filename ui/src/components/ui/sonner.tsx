@@ -3,7 +3,6 @@ import type { ComponentProps, KeyboardEvent, MouseEvent, ReactNode } from "react
 import { X } from "lucide-react";
 import { useTheme } from "next-themes";
 import { Toaster as Sonner, toast, type ExternalToast } from "sonner";
-import { SHELL_PHONE_ROW_PX } from "@/components/shell/usePhoneShellRow";
 import { Button, type ButtonProps } from "@/components/ui/button";
 import { noticeClassName, type NoticeTone } from "@/components/ui/notice";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -166,14 +165,18 @@ const TOAST_EDGE_PX = 16;
  * render: nothing is measured, so a toast's first frame is where it stays.
  *
  * - Desktop: the window's bottom-left corner, 16px in, over the sidebar.
- * - Phone: top centre, under the status bar's safe area and the floating
- *   row's lane (the sidebar icon and the bell, SHELL_PHONE_ROW_PX), 16px from
- *   the sides. Each toast takes its own width up to that, centred: Sonner draws
+ * - Phone: top centre, under the clock's room and the phone frame's rows above
+ *   the page (the top row with the sidebar icon and the bell, or the
+ *   assistant's strip on Admin): the frame publishes that edge as
+ *   --phone-frame-head (mobile/PhoneFrame). 16px from the sides. Each toast takes its own width up to that, centred: Sonner draws
  *   phone toasts full width, so `.toaster-phone` in index.css centres them.
  */
 const DESKTOP_OFFSET = TOAST_EDGE_PX;
-/** A phone toast's top edge: under the safe area and the floating row. The Radix toaster's viewport takes it too. */
-const TOAST_PHONE_TOP = `calc(env(safe-area-inset-top, 0px) + ${SHELL_PHONE_ROW_PX}px)`;
+/**
+ * A phone toast's top edge: the page's top in the phone's frame, or the clock's room alone on a phone page outside
+ * the frame (the sign-in page, the gates). The Radix toaster's viewport takes it too.
+ */
+const TOAST_PHONE_TOP = "var(--phone-frame-head, var(--safe-top))";
 const PHONE_OFFSET = { top: TOAST_PHONE_TOP, right: TOAST_EDGE_PX, left: TOAST_EDGE_PX };
 
 const Toaster = ({ ...props }: ToasterProps) => {

@@ -48,15 +48,15 @@ export function desktopAxisAboveBottom(card: CardBox): number {
  * hugs the composer, so it is placed against the composer itself: from the
  * swarm's reach above the axis down to the composer's bottom. It follows the
  * keyboard, a grown composer and the queue panel with nothing measured. The
- * desktop band hangs off the thread root above the safe-area inset and is as
- * tall as the measured card needs.
+ * desktop band hangs off the thread root's foot (the home indicator's room is
+ * the shell's, below the page) and is as tall as the measured card needs.
  */
 export function ribbonBandStyle(placement: RibbonBandPlacement, card: CardBox): CSSProperties {
   if (placement === "above-composer") {
     return { top: `${MOBILE_AXIS_BELOW_CARD_TOP_PX - SWARM_REACH_PX}px`, bottom: "0px" };
   }
   return {
-    bottom: "env(safe-area-inset-bottom, 0px)",
+    bottom: "0px",
     height: `${desktopAxisAboveBottom(card) + SWARM_REACH_PX}px`,
   };
 }
