@@ -92,7 +92,12 @@ describe("Fold bulk buttons", () => {
     expect(src).not.toMatch(/Resume all \{writableItems\.length\}/);
     expect(src).toMatch(/isBulk \? pausableItems\.map/);
     expect(src).toMatch(/isBulk \? resumableItems\.map/);
-    expect(src).toMatch(/disabled=\{bulkBusy \|\| pausableItems\.length === 0\}/);
-    expect(src).toMatch(/disabled=\{bulkBusy \|\| resumableItems\.length === 0\}/);
+    // The buttons live in the Status section (2026-11-15) and take only these counts.
+    expect(src).toMatch(/pausableCount=\{pausableItems\.length\}/);
+    expect(src).toMatch(/resumableCount=\{resumableItems\.length\}/);
+    const section = readFileSync("src/pages/fold/FoldStatusSection.tsx", "utf8");
+    expect(section).not.toMatch(/writable/i);
+    expect(section).toMatch(/disabled=\{bulkBusy \|\| pausableCount === 0\}/);
+    expect(section).toMatch(/resumableCount > 0 \?/);
   });
 });

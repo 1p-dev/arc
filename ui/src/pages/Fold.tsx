@@ -154,7 +154,17 @@ function FoldPageSkeleton() {
     <div className="space-y-10" aria-busy="true" aria-label="Loading Fold Community">
       <div className="space-y-4">
         <Skeleton className="h-6 w-24 rounded-md" />
-        <Skeleton className="h-36 w-full" />
+        <div className="space-y-5 rounded-xl bg-card px-4 py-4 shadow-surface sm:px-5">
+          <Skeleton className="h-4 w-64 max-w-full rounded-md" />
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
+            {[0, 1, 2, 3, 4].map((stat) => (
+              <div key={stat} className="space-y-2">
+                <Skeleton className="h-3 w-20 rounded-md" />
+                <Skeleton className="h-7 w-12 rounded-md" />
+              </div>
+            ))}
+          </div>
+        </div>
       </div>
       <div className="space-y-4">
         <Skeleton className="h-6 w-32 rounded-md" />
@@ -475,25 +485,30 @@ export default function Fold() {
   } else if (loading) {
     body = showSkeleton ? <FoldPageSkeleton /> : null;
   } else {
+    // A failed first read leaves nothing to count, so the indexes' error state
+    // stands alone rather than under a row of zeros.
+    const readFailed = refreshError && items.length === 0;
     body = (
       <>
-        <FoldStatusSection
-          server={server}
-          serverFailed={serverFailed}
-          total={items.length}
-          updating={summary.updating}
-          paused={summary.paused}
-          attention={summary.attention}
-          usageTotal={aggregateUsage.total_tokens}
-          range={range}
-          onRangeChange={setRange}
-          unavailable={unavailable}
-          pausableCount={pausableItems.length}
-          resumableCount={resumableItems.length}
-          bulkBusy={bulkBusy}
-          onPauseAll={() => setPauseTarget("all")}
-          onResumeAll={() => setResumeAllOpen(true)}
-        />
+        {readFailed ? null : (
+          <FoldStatusSection
+            server={server}
+            serverFailed={serverFailed}
+            total={items.length}
+            updating={summary.updating}
+            paused={summary.paused}
+            attention={summary.attention}
+            usageTotal={aggregateUsage.total_tokens}
+            range={range}
+            onRangeChange={setRange}
+            unavailable={unavailable}
+            pausableCount={pausableItems.length}
+            resumableCount={resumableItems.length}
+            bulkBusy={bulkBusy}
+            onPauseAll={() => setPauseTarget("all")}
+            onResumeAll={() => setResumeAllOpen(true)}
+          />
+        )}
         <FoldIndexesSection
           items={items}
           groups={groups}

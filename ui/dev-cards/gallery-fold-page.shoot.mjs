@@ -2,8 +2,8 @@
  * Shoots the Fold Community page's gallery (gallery-fold-page.tsx): the full page at a desktop width and at 390 px on
  * a touch device, light and dark; the empty, not-connected, error and loading states; the page opened on one index;
  * a filter; the week's tokens; and a pause from a row's button, with what it wrote. It also checks what a screenshot
- * cannot: every control has a name, nothing scrolls sideways, and on a phone every control on the page's sections is
- * at least 44 px. Run vite from `ui/` on a free port, then:
+ * cannot: every control has a name, nothing scrolls sideways, and on a phone every button on the page's sections is
+ * at least 44 px and every link 24 px. Run vite from `ui/` on a free port, then:
  *
  *   node dev-cards/gallery-fold-page.shoot.mjs http://127.0.0.1:3434 /path/to/out
  *
@@ -67,10 +67,13 @@ async function checks(tab, tag, phone) {
     const unnamed = controls
       .filter((el) => !(el.tagName === "INPUT" ? el.getAttribute("aria-label") || el.id : named(el)))
       .map((el) => el.outerHTML.slice(0, 120));
+    // Buttons take a 44 px press on a phone; the links in a row's text take 24 px (WCAG 2.5.8); the segmented
+    // control is the house's 34 px track, the same on every page.
+    const floor = (el) => (el.tagName === "A" ? 23.5 : 43.5);
     const small = isPhone
-      ? [...document.querySelectorAll("[data-fold-page] button, [data-fold-page] a[href]")]
+      ? [...document.querySelectorAll('[data-fold-page] button:not([role="radio"]), [data-fold-page] a[href]')]
           .filter(visible)
-          .filter((el) => el.getBoundingClientRect().height < 43.5)
+          .filter((el) => el.getBoundingClientRect().height < floor(el))
           .map((el) => `${el.getAttribute("aria-label") ?? el.textContent?.trim()} ${Math.round(el.getBoundingClientRect().width)}x${Math.round(el.getBoundingClientRect().height)}`)
       : [];
     const scroller = document.querySelector(".page-backdrop");

@@ -88,14 +88,15 @@ const FOLD_STATUS_PRESENTATIONS: Record<string, FoldStatusPresentation> = {
 
 // Opaque tints of the status tones with their readable text shade (ui-tokens:
 // text sits on opaque paint, never on a translucent fill). Updating is the
-// running tone, as on Activity.
+// running tone, as on Activity. Paused is a neutral tint of the muted text, not
+// --muted, which is one step from the dark card and vanished there.
 const STATUS_CLASSES: Record<FoldStatusTone, string> = {
   ready: "border-transparent bg-[color-mix(in_srgb,hsl(var(--tone-success))_14%,hsl(var(--card)))] text-[hsl(var(--tone-success-fg))]",
   active: "border-transparent bg-[color-mix(in_srgb,hsl(var(--tone-info))_14%,hsl(var(--card)))] text-[hsl(var(--tone-info-fg))]",
   waiting: "border-transparent bg-[color-mix(in_srgb,hsl(var(--tone-warning))_16%,hsl(var(--card)))] text-[hsl(var(--tone-warning-fg))]",
-  paused: "border-transparent bg-muted text-muted-foreground",
+  paused: "border-transparent bg-[color-mix(in_srgb,hsl(var(--muted-foreground))_14%,hsl(var(--card)))] text-muted-foreground",
   error: "border-transparent bg-[color-mix(in_srgb,hsl(var(--tone-danger))_14%,hsl(var(--card)))] text-[hsl(var(--tone-danger-fg))]",
-  unknown: "border-transparent bg-muted text-muted-foreground",
+  unknown: "border-transparent bg-[color-mix(in_srgb,hsl(var(--muted-foreground))_14%,hsl(var(--card)))] text-muted-foreground",
 };
 
 export function foldStatusPresentation(status: string | null | undefined): FoldStatusPresentation {

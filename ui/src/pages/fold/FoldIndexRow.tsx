@@ -23,7 +23,7 @@ import { cn } from "@/lib/utils";
 import { FOLD_ACTION_BUTTON_CLASS } from "./fold-page-classes";
 
 const LINK_CLASS =
-  "inline-flex min-w-0 items-center gap-1 rounded-sm hover:text-foreground hover:underline focus-visible:text-foreground";
+  "inline-flex min-w-0 items-center gap-1 rounded-sm hover:text-foreground hover:underline focus-visible:text-foreground [@media(pointer:coarse)]:min-h-6";
 
 /** What in Player One the index serves: its Memory Spaces and workspaces as links, its sources as names. */
 function IndexLinks({ item }: { item: FoldRuntimeItem }) {

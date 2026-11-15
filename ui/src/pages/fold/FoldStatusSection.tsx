@@ -69,7 +69,7 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: "at
  * The page's status: the server, what its indexes are doing, the tokens they
  * used over the chosen period, and the two controls that act on every index.
  * Resume all shows only while something is paused; Pause all counts only the
- * indexes it can pause.
+ * indexes it can pause, and neither shows while there is no index at all.
  */
 export function FoldStatusSection({
   server,
@@ -111,8 +111,9 @@ export function FoldStatusSection({
         headingId="fold-status-heading"
         title="Status"
         testId="fold-status-header"
-        actions={
-          <>
+        actions={total === 0 ? undefined : (
+          // Wraps on a narrow phone rather than running past the gutter.
+          <div className="flex flex-wrap justify-end gap-2">
             <Button
               type="button"
               size="sm"
@@ -136,8 +137,8 @@ export function FoldStatusSection({
                 Resume all {indexCount(resumableCount)}
               </Button>
             ) : null}
-          </>
-        }
+          </div>
+        )}
       />
       <div className="rounded-xl bg-card shadow-surface">
         <div className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
