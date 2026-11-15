@@ -27,7 +27,7 @@ import { cn } from "@/lib/utils";
  */
 
 /** Whether some of the block's own text is selected, so a click that ends a drag is not a copy. */
-export function hasSelectionWithin(block: HTMLElement): boolean {
+function hasSelectionWithin(block: HTMLElement): boolean {
   const selection = typeof window !== "undefined" ? window.getSelection() : null;
   if (!selection || selection.isCollapsed || selection.toString().length === 0) return false;
   return [selection.anchorNode, selection.focusNode].some((node) => node !== null && block.contains(node));
