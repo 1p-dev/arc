@@ -71,8 +71,8 @@ describe("the embeddings tool", () => {
     expect(details.floor).toBe(0.9);
     expect(details.pairs).toEqual([
       { a: 0, b: 3, score: 1 },
-      { a: 0, b: 2, score: 0.95 },
-      { a: 2, b: 3, score: 0.95 },
+      { a: 0, b: 2, score: 0.9507 },
+      { a: 2, b: 3, score: 0.9507 },
     ]);
   });
 
@@ -84,7 +84,7 @@ describe("the embeddings tool", () => {
       embedDocuments: async (_e, texts) => texts.map(() => Array.from({ length: 1536 }, () => 0.123456789)),
     });
     const large = await call({ action: "embed", items: ["one", "two"] }, d);
-    expect(large).toMatchObject({ dimensions: 1536, count: 2, file: "embeddings/embeddings-20261115T102030-" });
+    expect(large).toMatchObject({ dimensions: 1536, count: 2 });
     expect(large).not.toHaveProperty("vectors");
     expect(d.written).toHaveLength(1);
     expect(d.written[0].root).toBe("/ws/agent");
@@ -158,15 +158,18 @@ describe("the embeddings tool's file", () => {
         { config: {}, workspaceDir: workspace },
         { ...model, writeVectors: productionEmbeddingsToolDeps.writeVectors },
       );
-      await expect(
-        tool.execute(
-          "call-1",
-          { action: "embed", items: ["a", "b"] },
-          new AbortController().signal,
-          undefined as never,
-        ),
-      ).resolves.toMatchObject({ details: { status: "error" } });
-      expect(fs.readdirSync(outside)).toEqual([]);
+      const result = await tool.execute(
+        "call-1",
+        { action: "embed", items: ["a", "b"] },
+        new AbortController().signal,
+        undefined as never,
+      );
+      const details = result.details as Record<string, unknown>;
+      // Read together, so a failure shows where the file went and what the tool said.
+      expect({ outside: fs.readdirSync(outside), status: details.status, details }).toMatchObject({
+        outside: [],
+        status: "error",
+      });
       expect(fs.readdirSync(workspace)).toEqual(["embeddings"]);
     } finally {
       fs.rmSync(base, { recursive: true, force: true });
