@@ -38,6 +38,7 @@ export function PermissionModeTiles({
   customFrom = null,
   described = false,
   onChoose,
+  followDefault,
 }: {
   /** The group's accessible name, the words of the heading above it ("What Nova can run"). */
   label: string;
