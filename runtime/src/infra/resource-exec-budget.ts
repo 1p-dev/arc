@@ -218,7 +218,7 @@ function admissionConstraintNote(params: {
     );
   }
   if (params.constraint === "policy") {
-    return `One command may reserve at most ${mib(params.policyLimitBytes)} MiB on this instance (the per-command protected-exec policy).`;
+    return `One command may reserve at most ${mib(params.policyLimitBytes)} MiB on this instance under the configured protected-exec policy.`;
   }
   if (reservationsConstrain && measuredMemoryConstrains) {
     return (

@@ -142,7 +142,10 @@ describe("exec memory admission", () => {
       containerWorkingSetBytes: 0,
     });
     expect(!policy.allowed && policy.constraint).toBe("policy");
-    expect(!policy.allowed && policy.reason).toContain("configured per-command");
+    // The pool (10% of 2 GiB) is the tighter limit here, and the note names it.
+    expect(!policy.allowed && policy.reason).toContain(
+      "One command may reserve at most 204 MiB on this instance under the configured protected-exec policy.",
+    );
   });
 
   it("puts the numbers behind '0 MiB remains' in the refusal, per cause (#724)", () => {
