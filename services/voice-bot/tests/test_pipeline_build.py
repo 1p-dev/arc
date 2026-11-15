@@ -15,7 +15,7 @@ from uuid import uuid4
 from pipecat.frames.frames import BotStartedSpeakingFrame, BotStoppedSpeakingFrame
 
 import voice_bot.bot as bot_module
-from voice_bot.fast_voice_tools import PIPECAT_TOOL_TIMEOUT_SECONDS
+from voice_bot.fast_voice_tools import PIPECAT_TOOL_TIMEOUT_SECONDS, ToolReplyTrigger
 from voice_bot.rtvi import BrowserRTVIProcessor
 
 from test_voice_failures import make_config, make_session
@@ -276,7 +276,8 @@ class FastVoiceToolFlowTests(unittest.IsolatedAsyncioTestCase):
 
         def pipeline_without_transport(processors):
             # transport.input() and transport.output() are the fake transport's placeholders.
-            return real_pipeline(processors[1:-1])
+            self.processors = processors[1:-1]
+            return real_pipeline(self.processors)
 
         def worker(*args, **kwargs):
             built = real_worker(*args, **kwargs)
@@ -328,6 +329,9 @@ class FastVoiceToolFlowTests(unittest.IsolatedAsyncioTestCase):
 
     async def bot(self, frame):
         await self.workers[0].queue_frame(frame)
+
+    def trigger(self):
+        return next(p for p in self.processors if isinstance(p, ToolReplyTrigger))
 
     async def test_the_tools_reach_the_model_in_its_provider_s_format(self):
         sent = self.socket.sent_of("session.update")[0]["session"]["tools"]
@@ -426,6 +430,9 @@ class FastVoiceToolFlowTests(unittest.IsolatedAsyncioTestCase):
         socket.tool_calls("r1", ("call_1", "look_up", {"query": "launch"}))
         await until(lambda: "call_1" in self.tools.calls)
         await self.bot(BotStartedSpeakingFrame())
+        # queue_frame returns before the frame is processed: the answer must
+        # come once the reply gate knows the voice is speaking, as on a call.
+        await until(lambda: self.trigger()._bot_speaking)
         self.tools.answer("call_1", "Tuesday.")
         await until(lambda: socket.outputs())
         await asyncio.sleep(0.3)
