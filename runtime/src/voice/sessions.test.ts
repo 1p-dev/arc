@@ -346,8 +346,7 @@ describe("a call's language", () => {
     const sessionKey = `agent:main:voice:${callId}`;
     try {
       expect(
-        startVoiceSession({ sessionKey, callId, agentId: "main", sttLanguage: "zqsudw0xdruwhfol0rvmrpmq" })
-          .sttLanguage,
+        startVoiceSession({ sessionKey, callId, agentId: "main", sttLanguage: "zqsudw0xdruwhfol0rvmrpmq" }).sttLanguage,
       ).toBeUndefined();
       startVoiceSession({ sessionKey, callId, agentId: "main", sttLanguage: "de" });
       expect(startVoiceSession({ sessionKey, callId, agentId: "main", sttLanguage: "not a tag" }).sttLanguage).toBe(
