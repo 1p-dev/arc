@@ -860,7 +860,7 @@ function ResolvedSearchPage() {
   if (isSearching && chatSerpMode) {
     return (
       <PageShell>
-        <div className="space-y-4" aria-busy={chatResultsLoading}>
+        <div className="space-y-4">
           {/* Date range and chat filters */}
           <div className="flex flex-wrap items-center gap-3">
             <DateRangePicker value={dateRange} onChange={setDateRange} />
@@ -891,7 +891,7 @@ function ResolvedSearchPage() {
               page here, so a container round them was a container inside a
               container. */}
           {filteredChatSerp.length > 0 && (
-            <div className="divide-y divide-border">
+            <div className="divide-y divide-border" aria-busy={chatResultsLoading}>
               {filteredChatSerp.map((result) => {
                 const sessionHit = result.session;
                 const firstHit = sessionHit
@@ -1014,7 +1014,7 @@ function ResolvedSearchPage() {
   if (isSearching) {
     return (
       <PageShell>
-        <div className="space-y-6" aria-busy={searchLoading}>
+        <div className="space-y-6">
           {/* Date filter for non-chat scopes */}
           <div className="flex items-center gap-3">
             <DateRangePicker value={dateRange} onChange={setDateRange} />
@@ -1023,7 +1023,7 @@ function ResolvedSearchPage() {
 
           {/* Agent hits -- horizontal cards */}
           {agentHits.length > 0 && (
-            <section>
+            <section aria-busy={searchLoading}>
               <div className="flex items-center gap-2 mb-3">
                 <div className="w-5 h-5 rounded bg-muted flex items-center justify-center">
                   <Bot className="w-3 h-3 text-muted-foreground" />
@@ -1076,7 +1076,7 @@ function ResolvedSearchPage() {
                   <span className="text-xs text-muted-foreground ml-auto">{searchResults.processingTimeMs}ms</span>
                 )}
               </div>
-              <div className="divide-y divide-border">
+              <div className="divide-y divide-border" aria-busy={searchLoading}>
                 {hitGroups.map((group) => {
                   const expanded = expandedGroupKeys.has(group.key);
                   const shown = expanded ? group.hits : group.hits.slice(0, SEARCH_GROUP_VISIBLE_HITS);

@@ -196,8 +196,8 @@ describe.each(Object.keys(SEARCH_SCOPES) as SearchScope[])("the %s tab on Search
     const next = held();
     state.answer = () => next.promise;
     await typeQuery("zzzz");
-    // Still waiting: the last results stay, and nothing yet says the new query found none.
-    expect(screen.getByText(shown)).toBeTruthy();
+    // Still waiting: the last results stay, marked busy, and nothing yet says the new query found none.
+    expect(screen.getByText(shown).closest("[aria-busy=true]")).not.toBeNull();
     expect(screen.queryByText(/No results/)).toBeNull();
 
     next.settle(answering([]));
@@ -240,6 +240,8 @@ describe.each(Object.keys(SEARCH_SCOPES) as SearchScope[])("the %s tab on Search
 
     await settle(100);
     expect(screen.getByText("Searching...")).toBeTruthy();
+    // A busy ancestor can keep a screen reader from announcing the status inside it.
+    expect(screen.getByText("Searching...").closest("[aria-busy=true]")).toBeNull();
 
     first.settle(answering([hit]));
     await settle(10);
