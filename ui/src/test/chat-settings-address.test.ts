@@ -107,7 +107,7 @@ describe("what a chat is shown", () => {
 });
 
 describe("the modal's own list", () => {
-  it("is All chats (Display, Messages, Security), then This chat (Compaction: Settings, History; Pinned items: Pinned, Add), opening on This chat", () => {
+  it("is All chats (Display, Security, Messages), then This chat (Compaction: Settings, History; Pinned items: Pinned, Add), opening on This chat", () => {
     expect(CHAT_SETTINGS_OPENS_ON).toBe("chat");
     expect(
       CHAT_SETTINGS_AREAS.map((area) => [
@@ -115,7 +115,7 @@ describe("the modal's own list", () => {
         area.sections.map((section) => [section.id, section.label, section.pages.map((entry) => `${entry.id}:${entry.label}`)]),
       ]),
     ).toEqual([
-      ["All chats", [["all", "All chats", ["display:Display", "messages:Messages", "security:Security"]]]],
+      ["All chats", [["all", "All chats", ["display:Display", "security:Security", "messages:Messages"]]]],
       [
         "This chat",
         [

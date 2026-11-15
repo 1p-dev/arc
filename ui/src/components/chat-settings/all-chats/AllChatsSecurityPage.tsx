@@ -7,7 +7,7 @@ import { ChatAgentPermissions } from "./ChatAgentPermissions";
 import { ChatWideSettingRow } from "./ChatWideSettingRow";
 
 /**
- * All chats › Security, the third of Display, Messages and Security (Frank, 2026-11-15: "Display/Messages/Security").
+ * All chats › Security, the second of Display, Security and Messages (Frank, 2026-11-15: "put security second in the menu").
  * What the chat's agent may run without asking, then the Global settings line and the default for all agents
  * (`ChatAgentPermissions`, which moved here from the notifications panel's foot: "remove it from notifications
  * panel"), and under the line too the warning before sending something that looks like a key (from Messages, where it

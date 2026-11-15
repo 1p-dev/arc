@@ -4,8 +4,9 @@ import type { ChatSettingsSection } from "../contract";
 /**
  * All chats, the operator's settings for every chat (Frank, 2026-11-13: "a chat settings area that has all the
  * settings we have already ... and some settings that we dont yet have like a font-size setting"), the one section of
- * its area, so its pages stand directly under the area's name: Display, Messages and Security, in that order (Frank,
- * 2026-11-15: "Display/Messages/Security"). Every page applies whatever chat the modal was opened
+ * its area, so its pages stand directly under the area's name: Display, Security and Messages, in that order (Frank,
+ * 2026-11-15: "Display/Messages/Security", then "put security second in the menu"). Every page applies whatever chat
+ * the modal was opened
  * from, read-only included: these are the operator's, not the chat's. Each page's code loads when it first opens,
  * through `lazyWithRetry`.
  */
@@ -20,15 +21,15 @@ export const ALL_CHATS_SECTION: ChatSettingsSection = {
       appliesTo: () => true,
     },
     {
-      id: "messages",
-      label: "Messages",
-      component: lazyWithRetry(() => import("./AllChatsMessagesPage")),
-      appliesTo: () => true,
-    },
-    {
       id: "security",
       label: "Security",
       component: lazyWithRetry(() => import("./AllChatsSecurityPage")),
+      appliesTo: () => true,
+    },
+    {
+      id: "messages",
+      label: "Messages",
+      component: lazyWithRetry(() => import("./AllChatsMessagesPage")),
       appliesTo: () => true,
     },
   ],
