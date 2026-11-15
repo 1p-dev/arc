@@ -123,10 +123,10 @@ describe("the save route", () => {
         systemOf: () => INSTANCE,
       },
     );
-    expect(route.locations[0]?.when).toBe(
+    expect(route.locations[0].when).toBe(
       "This project's memory: what holds for this project. Every project reads this",
     );
-    expect(writeScopeLabel(route.locations[0]!.via)).toBe("current project, global");
+    expect(writeScopeLabel(route.locations[0].via)).toBe("current project, global");
   });
 
   it("lists each system in use once, in the order its first location comes", () => {

@@ -32,9 +32,9 @@ interface MemoryGuideCache {
 }
 
 const MEMORY_GUIDE_CACHE_MAX_ENTRIES = 1_000;
-const memoryGuideCache: MemoryGuideCache = ((globalThis as any).__saveMemoryGuideCache ??= {
-  entries: new Map(),
-});
+// On globalThis, so it outlives the per-turn recreation of the tool.
+const cacheHolder = globalThis as { __saveMemoryGuideCache?: MemoryGuideCache };
+const memoryGuideCache: MemoryGuideCache = (cacheHolder.__saveMemoryGuideCache ??= { entries: new Map() });
 
 function pruneMemoryGuideCache(): void {
   while (memoryGuideCache.entries.size > MEMORY_GUIDE_CACHE_MAX_ENTRIES) {
