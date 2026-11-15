@@ -417,8 +417,19 @@ type SkillNoteInput = {
 
 /** `{ skill, lesson }` or `{ skill, notes }`: the skill-notes route. */
 async function saveSkillNote(input: SkillNoteInput): Promise<Record<string, unknown>> {
-  const { skillName, lessonRaw, kind, scopeRaw, notesEdit, targetSlug, now, projectId, workspaceDir, agentId, sessionKey } =
-    input;
+  const {
+    skillName,
+    lessonRaw,
+    kind,
+    scopeRaw,
+    notesEdit,
+    targetSlug,
+    now,
+    projectId,
+    workspaceDir,
+    agentId,
+    sessionKey,
+  } = input;
   // Jailed agents must NOT write skill NOTES.md. The shared home is
   // instance-wide, so an append there would inject agent-controlled
   // text into skills other agents load; and per operator decision
@@ -533,9 +544,7 @@ async function saveSkillNote(input: SkillNoteInput): Promise<Record<string, unkn
   const revealNotes = async (): Promise<Record<string, string>> => {
     const sources: SkillNoteSources = await readSkillNoteSources(
       skillName,
-      scope === "project" && !overlayProjectId
-        ? { projectSkillDir: destDir }
-        : { workspaceDir, workspaceSkillDir },
+      scope === "project" && !overlayProjectId ? { projectSkillDir: destDir } : { workspaceDir, workspaceSkillDir },
     );
     const reveal: Record<string, string> = {};
     if (overlayProjectId) {
