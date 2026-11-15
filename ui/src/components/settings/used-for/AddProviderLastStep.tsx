@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { FRAME_SCROLLER } from "@/components/add-account/frame";
 import { Button } from "@/components/ui/button";
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -117,7 +118,7 @@ export function AddProviderLastStep({ gateway, profileId, accountName, onFinishe
         </DialogHeader>
         {close}
       </div>
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-[var(--add-account-gutter,1.5rem)] py-5">
+      <div className={`min-h-0 flex-1 space-y-4 px-[var(--add-account-gutter,1.5rem)] py-5 ${FRAME_SCROLLER}`}>
         {answer === undefined ? (
           <div aria-busy="true" className="min-h-32 space-y-2">
             {showSkeleton ? (

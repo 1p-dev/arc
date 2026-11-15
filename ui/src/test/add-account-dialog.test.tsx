@@ -227,3 +227,38 @@ describe("the last step", () => {
     expect(switches[2]).toHaveAccessibleName(/^Making images/);
   });
 });
+
+/**
+ * Every step scrolls in one place, and each scroller in the frame paints an opaque tone with no mask: Chrome keeps
+ * LCD text only over an opaque paint, so at 100 % it painted the transparent, masked card list again on every frame
+ * of a scroll, and the cards stuttered (Frank, 2026-11-15). The layer itself is measured in a browser
+ * (e2e/dialog-scrollers.spec.ts).
+ */
+describe("scrolling", () => {
+  const classOf = (el: Element) => el.getAttribute("class") ?? "";
+  const scrollersIn = (dialog: HTMLElement) =>
+    [...dialog.querySelectorAll("*")].filter((el) => /(^|\s)overflow(-y)?-(auto|scroll)(\s|$)/.test(classOf(el)));
+
+  function expectOneOpaqueScrollerAround(dialog: HTMLElement, content: Element) {
+    const scrollers = scrollersIn(dialog);
+    for (const scroller of scrollers) {
+      expect(classOf(scroller), "a scroller paints an opaque tone").toMatch(/(^|\s)bg-(background|sidebar|card)(\s|$)/);
+      expect(classOf(scroller)).not.toContain("mask-image");
+    }
+    expect(scrollers.filter((scroller) => scroller.contains(content)), "one scroller holds the content").toHaveLength(1);
+  }
+
+  it("holds the cards, a form and the last step's uses each in one opaque scroller", async () => {
+    renderAddAccount();
+    const dialog = await chooser();
+    expectOneOpaqueScrollerAround(dialog, cardOf("elevenlabs"));
+
+    fireEvent.click(cardOf("elevenlabs"));
+    expectOneOpaqueScrollerAround(dialog, await screen.findByLabelText("API key"));
+    cleanup();
+
+    renderAddAccount({ step: "used-for", profileId: "openai:default", accountName: "OpenAI" });
+    const [first] = await screen.findAllByRole("switch");
+    expectOneOpaqueScrollerAround(screen.getByRole("dialog"), first);
+  });
+});

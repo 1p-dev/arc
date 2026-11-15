@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { FRAME_SCROLLER } from "@/components/add-account/frame";
 import { UsedForList, UsedForRowLine } from "@/components/settings/used-for/UsedForRows";
 import { Button } from "@/components/ui/button";
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -71,7 +72,7 @@ export function MemoryLastStep({
         </DialogHeader>
         {close}
       </div>
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-[var(--add-account-gutter,1.5rem)] py-5">
+      <div className={`min-h-0 flex-1 space-y-4 px-[var(--add-account-gutter,1.5rem)] py-5 ${FRAME_SCROLLER}`}>
         <UsedForList label={`What ${account.name} will be used for`}>
           <UsedForRowLine
             row={{ kind: "memory", phrase: account.bills }}

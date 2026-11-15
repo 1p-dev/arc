@@ -26,7 +26,7 @@ import {
   providerChoices,
   type ProviderChoice,
 } from "./catalogue";
-import { FRAME_DESKTOP, FRAME_PHONE, STEP_BODY } from "./frame";
+import { FRAME_DESKTOP, FRAME_PHONE, FRAME_SCROLLER, STEP_BODY } from "./frame";
 import { useConnectableProviders, useConnectedAccounts, useMemoryProviderCatalogue } from "./useProviderCatalogue";
 
 /**
@@ -343,7 +343,7 @@ function AddAccountSteps({
         </div>
         <ConnectHeader choice={choice} providerId={step.providerId} reconnecting={reconnecting} />
       </div>
-      <div className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain px-[var(--add-account-gutter)] pb-8 pt-6", STEP_BODY)}>
+      <div className={cn("min-h-0 flex-1 px-[var(--add-account-gutter)] pb-8 pt-6", FRAME_SCROLLER, STEP_BODY)}>
         {choice?.memory ? (
           <MemoryAccountForm
             provider={choice.memory}

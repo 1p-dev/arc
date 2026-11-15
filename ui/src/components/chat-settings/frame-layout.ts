@@ -69,13 +69,27 @@ export const PHONE_STRIP = "w-auto border-b-0";
 export const PHONE_STRIP_TAB =
   "pt-3 focus-visible:outline focus-visible:outline-offset-[-2px] focus-visible:ring-0 focus-visible:ring-offset-0";
 
-/** The open tab's body, which scrolls; its keyboard ring (the panel is a tab stop) is drawn inside it. */
-const BODY_BASE =
-  "mt-0 min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain focus-visible:outline focus-visible:outline-offset-[-2px] focus-visible:ring-0 focus-visible:ring-offset-0";
+/**
+ * Every scroller in the frame (the open tab's body, a step's body) paints the pane's own opaque tone. Chrome keeps LCD
+ * text only over an opaque paint, so at 100 % (Windows' default) it scrolls a transparent scroller without a layer of
+ * its own and paints it again, every card, chip and shadow in it, on each frame of the scroll: the Add an account
+ * cards stuttered so (Frank, 2026-11-15; ui-performance, "Scrollers").
+ */
+export const FRAME_SCROLLER = "overflow-y-auto overscroll-contain bg-background";
+
+/**
+ * The open tab's body, which scrolls; its keyboard ring (the panel is a tab stop) is drawn inside it. `isolate` keeps
+ * the desktop's fade above the body's content and below nothing else.
+ */
+const BODY_BASE = `mt-0 min-h-0 flex-1 ${FRAME_SCROLLER} isolate overflow-x-hidden focus-visible:outline focus-visible:outline-offset-[-2px] focus-visible:ring-0 focus-visible:ring-offset-0`;
 /**
  * On a desktop the body scrolls under the pane's title, so its top 1rem fades (ui-surfaces: a scroll-edge fade where
- * content scrolls under a header, in place of a hard line). The fade lies over the body's own 1rem of top padding,
- * so nothing is faded until the body scrolls.
+ * content scrolls under a header, in place of a hard line). The fade is a strip of the pane's tone thinning to clear,
+ * held at the top as the body scrolls (sticky, the width of the body's padding box) over the body's own 1rem of top
+ * padding, so nothing is faded until the body scrolls. Not a `mask-image` on the body: a mask draws the whole body
+ * offscreen on every frame of a scroll, and text under it cannot keep LCD antialiasing.
  */
-export const BODY_DESKTOP = `${BODY_BASE} px-8 pb-8 pt-4 [mask-image:linear-gradient(to_bottom,transparent,#000_1rem)]`;
+const BODY_EDGE_FADE =
+  "before:pointer-events-none before:sticky before:top-0 before:z-10 before:-mx-8 before:-mt-4 before:block before:h-4 before:bg-[linear-gradient(to_bottom,hsl(var(--background)),hsl(var(--background)/0))] before:content-['']";
+export const BODY_DESKTOP = `${BODY_BASE} px-8 pb-8 pt-4 ${BODY_EDGE_FADE}`;
 export const BODY_PHONE = `${BODY_BASE} px-4 pt-5 pb-[calc(2rem+env(safe-area-inset-bottom))]`;
