@@ -33,6 +33,7 @@ import { channelsHandlers } from "./server-methods/channels.js";
 import { chatAppendHandlers } from "./server-methods/chat-append.js";
 import { chatCompactHandlers } from "./server-methods/chat-compact.js";
 import { chatHistoryPageHandlers } from "./server-methods/chat-history-page.js";
+import { chatMeaningHandlers } from "./server-methods/chat-meaning.js";
 import { chatMutationHandlers } from "./server-methods/chat-mutations.js";
 import { chatReportsHandlers } from "./server-methods/chat-reports.js";
 import { chatHandlers } from "./server-methods/chat.js";
@@ -231,6 +232,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...modelPurposesHandlers,
   ...judgeProbeHandlers,
   ...embeddingProbeHandlers,
+  ...chatMeaningHandlers,
   ...routingHandlers,
   ...routingKindListsHandlers,
   ...onboardHandlers,

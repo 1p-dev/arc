@@ -381,6 +381,8 @@ export const CENSUS: readonly CensusEntry[] = [
   carry("state", "operator.json", "The operator's own channel identities."),
   carry("state", "site-settings.json", "Site name, description and brand images."),
   carry("state", "branding", "Logos and the web manifest."),
+  carry("state", "chat-meaning.json", "Search chats by meaning: the switch, and the model its vectors are bound to."),
+  pathOwner("leave", "state", "chat-meaning.json.*", "The temp file of a save in flight."),
   carry("state", "plugin-state.json", "Per-agent tool settings."),
   pathOwner("leave", "state", "plugin-state.json.*", "The write lock and temp file of a save in flight."),
   carry("state", "dynamic-tools", "Agent-built tools."),

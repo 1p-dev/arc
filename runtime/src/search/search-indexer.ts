@@ -105,6 +105,12 @@ export type SearchQueryParams = {
    * ranked below the cutoff (issue #258).
    */
   membership?: SearchMembership;
+  /**
+   * The query's vector on the model chat meaning search is bound to: the indexer
+   * answers `vectorHits` beside the keyword hits, inside the same filter
+   * (`search/chat-meaning/`). It goes over POST only.
+   */
+  vector?: { model: string; values: number[]; limit: number };
 };
 
 /** Id sets defining what one project can see, mirroring `filterSearchHitsForProject`. */
@@ -117,6 +123,12 @@ export type SearchMembership = {
 
 export type SearchQueryResult = {
   hits: Array<Record<string, unknown>>;
+  /**
+   * Meaning hits, when the query carried a vector (`SearchQueryParams.vector`):
+   * the chat units nearest it, found inside the same filter as `hits`, each with
+   * `vector_score` (cosine, -1 to 1), best first.
+   */
+  vectorHits?: Array<Record<string, unknown>>;
   query: string;
   processingTimeMs: number;
   estimatedTotalHits?: number;
@@ -883,7 +895,7 @@ export async function querySearchIndex(
   // with the same parameters in the body.
   const membership = params.membership;
   const postBody =
-    membership === undefined
+    membership === undefined && params.vector === undefined
       ? undefined
       : {
           q: params.q,
@@ -892,7 +904,8 @@ export async function querySearchIndex(
           ...(typeof params.limit === "number" ? { limit: params.limit } : {}),
           ...(typeof params.offset === "number" ? { offset: params.offset } : {}),
           ...(params.sort?.length ? { sort: params.sort } : {}),
-          membership,
+          ...(membership ? { membership } : {}),
+          ...(params.vector ? { vector: params.vector } : {}),
         };
 
   // FTS queries are CPU-bound SQL (0.4-1.8s each on a 200m-CPU container);
@@ -921,12 +934,36 @@ export async function querySearchIndex(
   });
   return {
     hits: Array.isArray(payload?.hits) ? payload.hits : [],
+    ...(Array.isArray(payload?.vectorHits) ? { vectorHits: payload.vectorHits } : {}),
     query: payload?.query ?? params.q,
     processingTimeMs: typeof payload?.processingTimeMs === "number" ? payload.processingTimeMs : 0,
     estimatedTotalHits: typeof payload?.estimatedTotalHits === "number" ? payload.estimatedTotalHits : undefined,
     offset: typeof payload?.offset === "number" ? payload.offset : undefined,
     limit: typeof payload?.limit === "number" ? payload.limit : undefined,
   };
+}
+
+/**
+ * One JSON call to the indexer behind its API key, for the routes that are not
+ * search or ingest: meaning search's `/vectors/*` (`search/chat-meaning/`).
+ * Null when no indexer is configured.
+ */
+export async function postSearchIndexer<T>(
+  pathname: string,
+  body: unknown,
+  opts: { timeoutMs?: number } = {},
+): Promise<T | null> {
+  const config = resolveConfig();
+  if (!config.url) {
+    return null;
+  }
+  return await requestJson<T>(
+    new URL(pathname, config.url),
+    body,
+    config.apiKey,
+    "POST",
+    opts.timeoutMs ?? WRITE_REQUEST_TIMEOUT_MS,
+  );
 }
 
 function readTimeoutMs(envName: string, fallbackMs: number): number {

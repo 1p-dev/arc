@@ -97,6 +97,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
   ],
   [READ_SCOPE]: [
     "health",
+    // What the "Search chats by meaning" card shows (search/chat-meaning/control.ts).
+    "chatMeaning.status",
     // This instance's public key and its signed-request destinations: public facts.
     "signedRequests.status",
     // The platform link (private-repo/1p/plans/platform-sign-in/): what the control plane
@@ -928,6 +930,10 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "backup.import.plan",
   ],
   [ADMIN_SCOPE]: [
+    // "Search chats by meaning": the switch and the confirmed rebuild onto another model. Each embeds every chat's
+    // title and summaries on the operator's embedding account, so ADMIN like the kind lists' writes.
+    "chatMeaning.set",
+    "chatMeaning.rebuild",
     // A session's pins, added or removed as the operator: text that reads as the
     // operator's after every compaction, and tools loaded by the session's own
     // stamp, so ADMIN like `sessions.patch` and `chat.inject` (review of pins).
