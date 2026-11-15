@@ -10,7 +10,8 @@
  *   it as `trashedLabel`.
  * - **Restored** (`restoreTrashedChatLabels`, after the restore commits): the
  *   label comes back when no other chat holds it; when one does, the chat
- *   keeps the suffixed label, so the two never clash.
+ *   keeps the suffixed label, so the two never clash. Moved to the Trash again,
+ *   it keeps that label as it is, with no second suffix.
  *
  * Both run under the store's lock, read the labels held there, and are best
  * effort: a write that fails leaves the label where it was, which is a label
@@ -33,7 +34,7 @@ import {
 import { formatErrorMessage } from "../infra/errors.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
-import { movedLabel } from "../sessions/session-label.js";
+import { movedLabel, movedLabelSuffix } from "../sessions/session-label.js";
 import { isChatGenerationTrashed } from "./store.js";
 
 const log = createSubsystemLogger("trash");
@@ -116,6 +117,12 @@ export async function freeTrashedChatLabels(sessionKeys: readonly string[]): Pro
       const label = entry.label?.trim();
       // Already given up, by an earlier move of the same tree.
       if (!label || entry.trashedLabel) {
+        return undefined;
+      }
+      // Already its own `~<id>`: a restore found its label taken and left the
+      // suffix. Nobody else asks for that label, so it stays, with no second
+      // suffix (roll 52: `lc-harness-52~02e93c21~02e93c21`).
+      if (label.endsWith(movedLabelSuffix(sessionKey, entry.sessionId))) {
         return undefined;
       }
       const kept = movedLabel(label, sessionKey, entry.sessionId);

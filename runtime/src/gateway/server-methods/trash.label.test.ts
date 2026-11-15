@@ -133,6 +133,30 @@ describe("a chat in the Trash and its label", () => {
     expect(SessionStore.get(storePath(), NEXT_HARNESS)?.label).toBe(LABEL);
   });
 
+  // Roll 52: a chat restored with its suffix and trashed again became
+  // `lc-harness-52~02e93c21~02e93c21`.
+  it("keeps its suffixed label, with no second suffix, when trashed again after a restore that kept it", async () => {
+    await seedHarness();
+    await trashHarness();
+    await SessionStore.upsert(storePath(), NEXT_HARNESS, {
+      sessionId: "52e2d3c4-0000-4000-8000-000000000052",
+      updatedAt: Date.now(),
+      label: LABEL,
+    } as SessionEntry);
+    const suffixed = movedLabel(LABEL, HARNESS, SESSION_ID);
+    expect(await invokeTrash("trash.restore", { type: "chat", key: HARNESS })).toMatchObject({ ok: true });
+    expect(SessionStore.get(storePath(), HARNESS)?.label).toBe(suffixed);
+
+    await trashHarness();
+    const trashed = SessionStore.get(storePath(), HARNESS);
+    expect(trashed?.label).toBe(suffixed);
+    expect(trashed?.trashedLabel).toBeUndefined();
+
+    expect(await invokeTrash("trash.restore", { type: "chat", key: HARNESS })).toMatchObject({ ok: true });
+    expect(SessionStore.get(storePath(), HARNESS)?.label).toBe(suffixed);
+    expect(SessionStore.get(storePath(), NEXT_HARNESS)?.label).toBe(LABEL);
+  });
+
   it("takes its own label back on restore when nobody took it meanwhile", async () => {
     await seedHarness();
     await trashHarness();
