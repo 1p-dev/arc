@@ -48,8 +48,9 @@ import {
 /** A request's row: its severity as a short bar at the left, amber for access and red for a block (ui-design). */
 function requestRowClass(effect: "allow" | "deny", highlighted: boolean): string {
   return cn(
-    "relative flex flex-col gap-3 pl-6 sm:flex-row sm:items-start sm:justify-between sm:pl-7",
     VAULT_ROW_CLASS,
+    // After the row's padding, so the bar has its own room at the left.
+    "relative flex flex-col gap-3 pl-6 sm:flex-row sm:items-start sm:justify-between sm:pl-7",
     "before:absolute before:bottom-3 before:left-2.5 before:top-3 before:w-[3px] before:rounded-full",
     effect === "deny" ? "before:bg-[hsl(var(--tone-danger))]" : "before:bg-[hsl(var(--tone-warning))]",
     highlighted && VAULT_ROW_HIGHLIGHT_CLASS,

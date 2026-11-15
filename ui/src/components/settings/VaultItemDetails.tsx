@@ -484,7 +484,7 @@ export function VaultItemDetails({
   const agentChips = chips.filter((chip) => chip.type === "agent");
   const hasTrustedChip = chips.some((chip) => chip.type === "trusted-agents");
   // Scope for newly added agents: defaults to the item's home project, but an
-  // operator can share an agent into any project — or every project ("all").
+  // operator can share an agent into any project, or every project ("all").
   const scopeProjectId = agentScope === "all" ? "all" : (agentScope ?? item.projectId ?? selectedProjectId);
   // Agent chips are grouped by their scope project (home project first, then
   // alphabetical) instead of repeating "agent in project" on every chip.
