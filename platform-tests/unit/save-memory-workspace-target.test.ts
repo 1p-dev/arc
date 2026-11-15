@@ -347,7 +347,7 @@ describe("save_memory guarded Workspace targets", () => {
     expect(result).not.toContain("`library/`");
   });
 
-  it("lists exact targets and omits basePath when the Memory root is the Workspace root", async () => {
+  it("names its system once, lists each Space under it, and gives each Space's exact target in its guide", async () => {
     const nestedContainer = join(directory, "nested-container");
     const nestedRoot = join(nestedContainer, "memories", "nested");
     const nestedWorkspace = await workspaceCreate({
@@ -371,16 +371,23 @@ describe("save_memory guarded Workspace targets", () => {
       systemRoot: dedicatedRoot,
     });
 
-    const result = await createSaveMemoryTool(undefined, {
-      agentId: "worker",
-    }).execute("list", {});
+    const tool = createSaveMemoryTool(undefined, { agentId: "worker" });
+    const result = await tool.execute("list", {});
 
     expect(result).toEqual(expect.any(String));
     const output = result as string;
-    expect(output).toContain(`"workspaceId": "${nestedWorkspace.id}"`);
-    expect(output).toContain('"basePath": "memories/nested"');
-    expect(output).toContain(`"workspaceId": "${dedicatedWorkspace.id}"`);
-    expect(output).toContain("This Memory root is the Workspace root, so omit `basePath`.");
+    // How to save is said once, for the system; each location only refers to it.
+    expect(output.match(/^- \*\*instance\*\*: /gm)).toHaveLength(1);
+    expect(output).toContain("1. `dedicated` (system: instance)");
+    expect(output).toContain("2. `nested` (system: instance)");
+    expect(output).not.toContain("workspaceId");
+
+    const nested = (await tool.execute("guide", { target_slug: "nested" })) as string;
+    expect(nested).toContain(`"workspaceId": "${nestedWorkspace.id}"`);
+    expect(nested).toContain('"basePath": "memories/nested"');
+    const dedicated = (await tool.execute("guide", { target_slug: "dedicated" })) as string;
+    expect(dedicated).toContain(`"workspaceId": "${dedicatedWorkspace.id}"`);
+    expect(dedicated).toContain("This Memory root is the Workspace root, so omit `basePath`.");
   });
 
   it("labels and prioritises a writable current-project Memory Space", async () => {
@@ -417,8 +424,8 @@ describe("save_memory guarded Workspace targets", () => {
 
     expect(result).toEqual(expect.any(String));
     const output = result as string;
-    expect(output).toMatch(/## 1\. `z-project`[\s\S]*?\*\*Writable through\*\*: current project/);
-    expect(output).toMatch(/## 2\. `a-primary`[\s\S]*?\*\*Writable through\*\*: primary agent/);
+    expect(output).toMatch(/1\. `z-project` \(system: instance\)[\s\S]*?This project's memory/);
+    expect(output).toMatch(/2\. `a-primary` \(system: instance\)[\s\S]*?Your own memory/);
     expect(await tool.execute("guide", {
       target_slug: "z-project",
     })).toContain("**Writable through**: current project");
@@ -493,9 +500,11 @@ describe("save_memory guarded Workspace targets", () => {
 
     const listed = await tool.execute("list", {});
     expect(listed).toEqual(expect.any(String));
-    expect(listed).toContain("# Writable Memory Systems (1 available, 1 unavailable)");
-    expect(listed).toMatch(/`linked-memory`[\s\S]*Guarded target unavailable/);
-    expect(listed).toMatch(/`healthy-memory`[\s\S]*Guarded Workspace target/);
+    // Both keep their places; only the linked one says it cannot take a save now.
+    expect(listed).toContain("1. `healthy-memory` (system: instance)");
+    expect(listed).toContain("2. `linked-memory` (system: instance)");
+    expect((listed as string).match(/Not available now: /g)).toHaveLength(1);
+    expect(listed).toMatch(/`linked-memory`[\s\S]*Not available now: [^\n]*linked inbox directory/);
 
     const write = await createWorkspaceWriteFileTool({ agentId: "worker" }).execute("write", {
       workspaceId: workspace.id,

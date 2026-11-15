@@ -16,7 +16,7 @@ import { createSaveMemoryTool } from "./save-memory.js";
 /**
  * save_memory with project parents (private-repo/1p/plans/projects/sections/07-project-parents.md,
  * save_memory): the project's own writable Spaces come first, a Space it gets
- * from above is labelled with that project, and the tool never falls back
+ * from above says which project it comes from, and the tool never falls back
  * silently into an inherited Space as the only writable target.
  */
 
@@ -96,9 +96,8 @@ describe("save_memory with project parents", () => {
     await sharedSpace("acme-notes", child.id);
 
     const list = await listWritable(child.id);
-    expect(list).toContain("- **Writable through**: from project Northwind Holding");
-    expect(list).toContain("- **Writable through**: current project");
-    expect(list).toContain("comes from a project above this one");
+    expect(list).toMatch(/`group-notes` \(system: instance\)[\s\S]*?From project Northwind Holding: only what is about that project/);
+    expect(list).toMatch(/`acme-notes` \(system: instance\)[\s\S]*?This project's memory/);
   });
 
   it("a sole writable inherited Space returns the list, not the guide", async () => {
@@ -107,7 +106,8 @@ describe("save_memory with project parents", () => {
     await sharedSpace("group-notes", parent.id);
 
     const fromChild = await listWritable(child.id);
-    expect(fromChild).toContain("# Writable Memory Systems (1 available)");
+    expect(fromChild).toContain("# Where to save");
+    expect(fromChild).toContain("1. `group-notes` (system: instance)");
     expect(fromChild).not.toContain("# Memory System:");
     // Control: in the project that owns it, the sole Space still gets its guide.
     expect(await listWritable(parent.id)).toContain("# Memory System: `group-notes`");

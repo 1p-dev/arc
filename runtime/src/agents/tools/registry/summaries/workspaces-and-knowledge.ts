@@ -71,7 +71,7 @@ export const WORKSPACE_AND_KNOWLEDGE_SUMMARIES: Readonly<Record<string, string>>
 
   // ── Memory and knowledge ──────────────────────────────────────────────
   save_memory:
-    "Saves a learning: appends a lesson to a skill's NOTES.md, or returns a Memory Space's write guide so a dated note can go in its inbox. Use when a save trigger fires.",
+    "Saves a learning: appends a lesson to a skill's NOTES.md, or says where a memory may be saved and how: the memory systems in use and each Memory Space the agent may save to, most specific first. Use when a save trigger fires.",
   memory_system_create:
     "Creates a new Memory Space with inbox, library and read and write guidance, and makes it searchable through a Fold index. Shared spaces need an explicit project or global scope. An existing folder is memory_system_register.",
   memory_system_list:
