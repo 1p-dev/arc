@@ -111,6 +111,7 @@ export function MemoryAccountForm({
             type="url"
             inputMode="url"
             autoComplete="off"
+            className="[@media(pointer:coarse)]:min-h-11"
             autoFocus
             value={url}
             disabled={busy}
@@ -132,6 +133,7 @@ export function MemoryAccountForm({
               type="url"
               inputMode="url"
               autoComplete="off"
+            className="[@media(pointer:coarse)]:min-h-11"
               value={controlUrl}
               disabled={busy}
               placeholder="https://control.fold.example.com"
@@ -145,6 +147,7 @@ export function MemoryAccountForm({
             id={ids.key}
             type="password"
             autoComplete="off"
+            className="[@media(pointer:coarse)]:min-h-11"
             value={key}
             disabled={busy}
             placeholder={tokenAccount ? "A token with the fold area" : "Leave empty for a server with no key"}
