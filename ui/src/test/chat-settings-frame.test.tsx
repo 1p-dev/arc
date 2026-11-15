@@ -67,11 +67,12 @@ const thisChat = (sections: readonly ChatSettingsSection[]): ChatSettingsArea =>
   description: "These apply to this chat only.",
   sections,
 });
-// All chats, as the modal's own is: one section, its pages directly under the area.
+// All chats, as the modal's own is: one section, its pages directly under the area's line.
 const ALL: ChatSettingsArea = {
   id: "all",
   label: "All chats",
   description: "These apply to every chat.",
+  dividerAbove: true,
   sections: [{ id: "all", label: "All chats", pages: [page("display", "Display"), page("messages", "Messages")] }],
 };
 
@@ -406,40 +407,90 @@ describe("the chat settings frame", () => {
     await waitFor(() => expect(screen.getByRole("tab", { name: "Two" })).toHaveFocus());
   });
 
-  it("offers its two areas at the top of the menu, All chats and This chat, and opens an area's first page when it is chosen", async () => {
-    render(<Harness areas={[ALL, thisChat([ALPHA, BETA])]} initial="beta/four" />);
+  it("lists This chat's pages, then a line saying All chats, then All chats' pages, as one list with no choice of area", async () => {
+    // Frank, 2026-11-16: "no more 'all chats \ this chat' switch ... a single list with a divider showing the change".
+    render(<Harness areas={[thisChat([ALPHA, GAMMA]), ALL]} initial="alpha/two" />);
     const dialog = await screen.findByRole("dialog", { name: "Chat settings" });
-    const areas = within(dialog).getByRole("group", { name: "Settings for" });
-    expect(within(areas).getAllByRole("radio").map((choice) => choice.textContent)).toEqual(["All chats", "This chat"]);
-    expect(within(areas).getByRole("radio", { name: "This chat" })).toHaveAttribute("aria-checked", "true");
+    expect(within(dialog).queryByRole("group", { name: "Settings for" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("radio")).not.toBeInTheDocument();
+    // Every page of both areas is in the menu, This chat's first, and the line stands between them.
+    expect(within(dialog).getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["One", "Two", "Gamma ray", "Display", "Messages"]);
+    const line = within(dialog).getByRole("separator", { name: "All chats" });
+    const order = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(order(within(dialog).getByRole("tab", { name: "Gamma ray" }), line)).toBe(true);
+    expect(order(line, within(dialog).getByRole("tab", { name: "Display" }))).toBe(true);
+    // All chats is one section: its pages stand under the line with no title, and the line is no heading.
+    expect(tabNames(within(dialog).getByRole("tablist", { name: "All chats" }))).toEqual(["Display", "Messages"]);
+    expect(within(dialog).getAllByRole("heading").map((heading) => heading.textContent)).toEqual(["Chat settings", "Alpha"]);
     expect(dialog).toHaveAccessibleDescription("These apply to this chat only.");
-    // Only the open area's pages are in the menu.
-    expect(within(dialog).queryByRole("tab", { name: "Display" })).not.toBeInTheDocument();
 
-    fireEvent.click(within(areas).getByRole("radio", { name: "All chats" }));
+    fireEvent.mouseDown(within(dialog).getByRole("tab", { name: "Display" }), { button: 0 });
 
     expect(await within(dialog).findByRole("tabpanel", { name: "Display" })).toHaveTextContent("Display body");
+    // The page says which it edits: its title keeps the area's name, and the line under it says what it applies to.
     expect(dialog).toHaveAccessibleDescription("These apply to every chat.");
+    expect(dialog.querySelector("[data-chat-settings-pane-title]")).toHaveTextContent(/^All chatsDisplay$/);
+    expect(dialog).toHaveAttribute("data-chat-settings-area", "all");
     expect(dialog).toHaveAttribute("data-assist-surface", "Chat settings › All chats › Display");
-    // An area of one section has its pages directly under the area: no section title.
-    expect(tabNames(within(dialog).getByRole("tablist", { name: "All chats" }))).toEqual(["Display", "Messages"]);
-    expect(within(dialog).getAllByRole("heading").map((heading) => heading.textContent)).toEqual(["Chat settings"]);
-    // Over the pane, the page alone: the area's name is already the choice over the menu.
-    expect(dialog.querySelector("[data-chat-settings-pane-title]")).toHaveTextContent(/^Display$/);
-
-    fireEvent.click(within(areas).getByRole("radio", { name: "This chat" }));
-    expect(await within(dialog).findByRole("tabpanel", { name: "One" })).toBeInTheDocument();
   });
 
-  it("opens on This chat for an address that names no section, though All chats comes first", async () => {
-    render(<Harness areas={[ALL, thisChat([ALPHA])]} initial="" />);
+  it("tells apart a page both areas hold, This chat's Messages and All chats' Messages, by its place and its line", async () => {
+    const messages: ChatSettingsSection = { id: "messages", label: "Messages", pages: [page("agents", "Between agents")] };
+    render(<Harness areas={[thisChat([ALPHA, messages]), ALL]} initial="messages/agents" />);
+    const dialog = await screen.findByRole("dialog", { name: "Chat settings" });
+    expect(within(dialog).getAllByRole("tab", { name: "Messages" })).toHaveLength(2);
+    const title = () => dialog.querySelector("[data-chat-settings-pane-title]");
+    expect(title()).toHaveTextContent(/^Messages$/);
+    expect(dialog).toHaveAccessibleDescription("These apply to this chat only.");
+
+    fireEvent.mouseDown(within(within(dialog).getByRole("tablist", { name: "All chats" })).getByRole("tab", { name: "Messages" }), { button: 0 });
+
+    await waitFor(() => expect(title()).toHaveTextContent(/^All chatsMessages$/));
+    expect(dialog).toHaveAccessibleDescription("These apply to every chat.");
+  });
+
+  it("runs the arrow keys across the line, from This chat's last page to All chats' first and round", async () => {
+    render(<Harness areas={[thisChat([ALPHA]), ALL]} initial="alpha/two" />);
+    const two = await screen.findByRole("tab", { name: "Two" });
+    two.focus();
+    fireEvent.keyDown(two, { key: "ArrowDown" });
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Display" })).toHaveFocus());
+    expect(await screen.findByRole("tabpanel", { name: "Display" })).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole("tab", { name: "Display" }), { key: "End" });
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Messages" })).toHaveFocus());
+    fireEvent.keyDown(screen.getByRole("tab", { name: "Messages" }), { key: "ArrowDown" });
+    await waitFor(() => expect(screen.getByRole("tab", { name: "One" })).toHaveFocus());
+  });
+
+  it("opens on This chat for an address that names no section", async () => {
+    render(<Harness areas={[thisChat([ALPHA]), ALL]} initial="" />);
     expect(await screen.findByRole("tabpanel", { name: "One" })).toBeInTheDocument();
   });
 
-  it("shows no choice of area when only one is shown", async () => {
-    render(<Harness sections={[ALPHA]} />);
+  it("shows All chats alone under its line where there is no chat yet, and This chat alone with no line", async () => {
+    const { unmount } = render(<Harness areas={[ALL]} initial="" />);
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).queryByRole("group", { name: "Settings for" })).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("separator", { name: "All chats" })).toBeInTheDocument();
+    expect(within(dialog).getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Display", "Messages"]);
+    unmount();
+
+    render(<Harness sections={[ALPHA]} />);
+    expect(within(await screen.findByRole("dialog")).queryByRole("separator")).not.toBeInTheDocument();
+  });
+
+  it("puts All chats' line between the rows on a phone, its pages in a row of their own with no label column", async () => {
+    surface.desktop = false;
+    render(<Harness areas={[thisChat([ALPHA, GAMMA]), ALL]} />);
+    const dialog = await screen.findByRole("dialog", { name: "Chat settings" });
+    const sections = dialog.querySelector("[data-chat-settings-sections]");
+    expect(sections).toContainElement(within(dialog).getByRole("separator", { name: "All chats" }));
+    const rows = Array.from(dialog.querySelectorAll<HTMLElement>("[data-chat-settings-section]"));
+    expect(rows.map((row) => row.dataset.chatSettingsSection)).toEqual(["alpha", "gamma-ray", "all"]);
+    // This chat's rows keep the label column; All chats' row, labelled by its line, spans the sheet.
+    expect(rows[1].firstElementChild).toHaveAttribute("aria-hidden", "true");
+    expect(rows[2].firstElementChild).toHaveAttribute("role", "tablist");
+    // The line over the page says what it applies to, on a phone at the top of the pane.
+    expect(dialog.querySelector("[data-chat-settings-pane] [data-chat-settings-scope]")).toHaveTextContent("These apply to this chat only.");
   });
 
   it("keeps the open page mounted when the window crosses between a desktop and a phone", async () => {

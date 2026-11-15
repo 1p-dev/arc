@@ -64,17 +64,24 @@ export type ChatSettingsSection = {
 };
 
 /**
- * One of the modal's two areas, chosen at the top of its side menu (Frank, 2026-11-13: "two sections, all chats, this
- * chat"): All chats, the settings for every chat, and This chat, the ones for the chat it was opened from. An area
- * holds sections; an area of one section has its pages directly under it, with no section title.
+ * One of the modal's two groups of pages, listed one after the other in its side menu: This chat, the settings for the
+ * chat it was opened from, then a labelled line and All chats, the settings for every chat (Frank, 2026-11-13: "two
+ * sections, all chats, this chat"; 2026-11-16: "no more 'all chats \ this chat' switch ... a single list with a divider
+ * showing the change"). An area holds sections; an area of one section has its pages directly under it, with no
+ * section title.
  */
 export type ChatSettingsArea = {
   /** The area's own id (never in the address, which names a section). */
   id: string;
-  /** Its name in the menu's choice of area. */
+  /** Its name: the words on its line in the menu (`dividerAbove`), and the site assistant's first word for its pages. */
   label: string;
-  /** The line under the dialog's title while the area is open: what its settings apply to. */
+  /** The line under the pane's title while one of its pages is open: what that page's settings apply to. */
   description: string;
+  /**
+   * Its pages stand under a labelled line, its label between two hairlines, which marks where the list goes from the
+   * chat's own settings to wider ones (All chats). This chat, which heads the list, has none.
+   */
+  dividerAbove?: boolean;
   /**
    * Its settings belong to the chat the modal was opened from (This chat), so the new chat page, which has no chat
    * yet, is not shown the area at all and opens on the others (Frank, 2026-11-15: a settings cog on the new chat page).

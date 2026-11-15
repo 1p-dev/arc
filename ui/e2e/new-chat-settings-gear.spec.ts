@@ -7,8 +7,8 @@
  * - Desktop, under 875px of thread (a 1024px window with the sidebar pinned): the gear alone on the top-left pill, 10px
  *   down, as a chat's controls stand there; nothing beside the input. An open modal stays open across the line.
  * - Phone: the gear alone in the floating lane's middle, where a chat's controls stand; nothing beside the input.
- * - Pressed, the gear opens Chat settings on All chats (Display, Security, Messages, Voice) with no This chat and no
- *   choice of area, since there is no chat yet.
+ * - Pressed, the gear opens Chat settings on All chats (Display, Security, Messages, Voice), under its line, with no
+ *   This chat, since there is no chat yet.
  *
  * Gateway-agnostic: the pages are the shell galleries' new chat page (ui/dev-cards/gallery-shell.tsx `?page=new`, and
  * gallery-shell-phone.tsx `?thread=new`), the real Thread, composer, NewChatControls and Chat settings modal over a
@@ -74,7 +74,7 @@ const dialog = (page: Page) => page.getByRole("dialog", { name: "Chat settings" 
 async function expectAllChatsOnly(page: Page) {
   await expect(dialog(page)).toBeVisible();
   await expect(dialog(page)).toHaveAttribute("data-chat-settings-area", "all");
-  await expect(dialog(page).getByRole("radiogroup", { name: "Settings for" })).toHaveCount(0);
+  await expect(dialog(page).getByRole("separator", { name: "All chats" })).toBeVisible();
   await expect(dialog(page).getByText("This chat", { exact: true })).toHaveCount(0);
   expect(await dialog(page).getByRole("tab").allTextContents()).toEqual(["Display", "Security", "Messages", "Voice"]);
   await expect(dialog(page).getByRole("tab", { name: "Display" })).toHaveAttribute("aria-selected", "true");

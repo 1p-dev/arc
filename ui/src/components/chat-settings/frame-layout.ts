@@ -52,7 +52,14 @@ export const RAIL_SECTION_TITLE =
  */
 export const RAIL_SECTION_PAGES = "pl-3";
 
-/** The phone's header: the title row, then the strip. */
+/**
+ * The line over All chats in the rail (`LabelledDivider`, "All chats"), where the one list goes from this chat's
+ * settings to those for every chat: on the rows' 9px text inset, 8px more above it than the 12px between sections, so
+ * it reads as the break in the list it is.
+ */
+export const RAIL_AREA_LINE = "mt-2 px-[9px]";
+
+/** The phone's header: the title row, then the rows of pages. */
 export const PHONE_HEADER = "shrink-0 bg-background pt-4";
 
 /**
@@ -64,7 +71,11 @@ export const PHONE_SECTIONS = "mt-2 border-b border-border px-4";
 export const PHONE_SECTION_ROW_TITLED = "grid grid-cols-[6.5rem_minmax(0,1fr)] items-end gap-x-3";
 export const PHONE_SECTION_ROW = "grid grid-cols-1";
 export const PHONE_SECTION_TITLE = "truncate py-3 text-xs font-medium leading-5 text-muted-foreground";
+/** The line over All chats on a phone, between the rows: 12px above it and 4px below, over the row of its pages. */
+export const PHONE_AREA_LINE = "pb-1 pt-3";
 export const PHONE_STRIP = "w-auto border-b-0";
+/** On a phone, the line at the top of the pane that says what the open page applies to, over the page's body. */
+export const PHONE_SCOPE = "shrink-0 px-4 pt-4 text-xs leading-4 text-muted-foreground";
 /** A strip tab is 44px tall, the phone's touch target (12px above and below its 20px line). */
 export const PHONE_STRIP_TAB =
   "pt-3 focus-visible:outline focus-visible:outline-offset-[-2px] focus-visible:ring-0 focus-visible:ring-offset-0";
@@ -92,4 +103,4 @@ const BODY_BASE = `mt-0 min-h-0 flex-1 ${FRAME_SCROLLER} overflow-x-hidden focus
 const BODY_EDGE_FADE =
   "before:pointer-events-none before:sticky before:-top-4 before:z-10 before:-mx-8 before:-mt-4 before:block before:h-4 before:bg-[linear-gradient(to_bottom,hsl(var(--background)),hsl(var(--background)/0))] before:content-['']";
 export const BODY_DESKTOP = `${BODY_BASE} isolate px-8 pb-8 pt-4 ${BODY_EDGE_FADE}`;
-export const BODY_PHONE = `${BODY_BASE} px-4 pt-5 pb-[calc(2rem+var(--safe-bottom))]`;
+export const BODY_PHONE = `${BODY_BASE} px-4 pt-4 pb-[calc(2rem+var(--safe-bottom))]`;

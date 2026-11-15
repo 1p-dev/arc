@@ -5,8 +5,9 @@
  *   node dev-cards/gallery-chat-settings.shoot.mjs http://127.0.0.1:3431 ../.local/chat-settings-shots
  *
  * It writes, light and dark where it says so: the bar with the gear, the actions menu with its item, the information
- * panel with its link, the modal's pages (This chat: Compaction › Settings and History, Pinned items › Pinned and Add;
- * All chats › Display, Messages and Voice; the rail on a desktop and a row per section on a phone), a clamped value, idle not
+ * panel with its link, the modal's pages (one list: This chat's Compaction › Settings and History, Pinned items › Pinned
+ * and Add, then the All chats line and Display, Messages and Voice; the rail on a desktop and a row per section on a
+ * phone), a clamped value, idle not
  * applying, idle with the timer's checks, a brand-new chat, a channel that shows part of the history, a chat in a mode
  * that manages its own context, a past compaction opened, "Compact now" in progress, a read-only chat, the chat's own
  * compaction result opened for each thing that can start a compaction (gallery-compaction-result.tsx), and the phone's
@@ -298,7 +299,7 @@ try {
       lists: lists.map((list) => document.getElementById(list.getAttribute("aria-labelledby") ?? "")?.textContent ?? list.getAttribute("aria-label")),
       tab: tab?.textContent ?? null,
       panelLabelledBy: panel?.getAttribute("aria-labelledby") === tab?.id,
-      area: document.querySelector("[data-chat-settings-areas] [aria-checked=true]")?.textContent ?? null,
+      line: document.querySelector("[data-chat-settings-dialog] [data-chat-settings-area-line]")?.getAttribute("aria-label") ?? null,
     };
   });
   result.checks.tabRailStyles = await strip.evaluate(() => {
@@ -340,10 +341,12 @@ try {
   await rail.keyboard.press("ArrowUp");
   await sleep(200);
   result.checks.arrowUpCrossesBack = (await railDialog.locator("[data-chat-settings-pane-title]").textContent()) === "CompactionHistory";
-  // The choice of area: All chats opens its first page.
-  await railDialog.getByRole("radio", { name: "All chats" }).click();
+  // One list: This chat's Messages, then down across the All chats line to Display.
+  await railDialog.getByRole("tablist", { name: "Messages" }).getByRole("tab").focus();
+  await rail.keyboard.press("ArrowDown");
   await sleep(300);
-  result.checks.allChatsOpensDisplay = (await railDialog.locator("[data-chat-settings-pane-title]").textContent()) === "Display";
+  result.checks.arrowDownCrossesTheLineToDisplay =
+    (await railDialog.locator("[data-chat-settings-pane-title]").textContent()) === "All chatsDisplay";
   await rail.close();
   await keys.close();
 

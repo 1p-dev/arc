@@ -2,9 +2,10 @@
  * The Chat settings modal's layout, measured in a real browser (operator, 2026-11-13: "the modal can be bigger"; frame-layout.ts):
  *
  * - Desktop: a large dialog, 56rem by 44rem at most, kept 2rem off the window's sides and 3rem off its top and bottom,
- *   so it clears the chat's own controls, which float above every dialog; a 14rem rail down its left, the choice of
- *   area (All chats, This chat) at its top and the open area's sections under it, each a title over the sidebar's
- *   rows (its pages), and the open page's place over the pane, level with the close.
+ *   so it clears the chat's own controls, which float above every dialog; a 14rem rail down its left holding one list
+ *   (Frank, 2026-11-16: no This chat / All chats switch, "a single list with a divider showing the change"): This
+ *   chat's sections, each a title over the sidebar's rows (its pages), then the "All chats" line and its pages; and
+ *   over the pane the open page's place, level with the close, and what the page applies to.
  * - Phone (390px): a sheet the whole width and the whole height under the 52px floating row, rising on the vertical
  *   axis only.
  * - The rows line up: every setting's name, control and default start at one left edge, "Use default" ends at one
@@ -13,7 +14,8 @@
  *
  * Gateway-agnostic: the page is the chat settings gallery (ui/dev-cards/gallery-chat-settings.tsx: the real chat bar
  * and the real modal, with its Compaction and Pinned items tabs, over a fake gateway and stand-ins for the compaction
- * runtime and the pins). With TEAMS_SHOTS_DIR set, each case is shot, named by TEAMS_SHOTS_TAG. From ui/:
+ * runtime and the pins). With TEAMS_SHOTS_DIR set, each case is shot, named by TEAMS_SHOTS_TAG, and with
+ * TEAMS_SHOTS_THEME=dark in the dark theme. From ui/:
  *
  *   npx playwright test --project=chromium chat-settings-layout.spec.ts
  */
@@ -46,7 +48,9 @@ async function boxes(target: Locator): Promise<Box[]> {
  * for that page: its settings, or for History its list.
  */
 async function openModal(page: Page, query: Record<string, string> = {}): Promise<Locator> {
-  const search = new URLSearchParams({ settings: "compaction", ...query });
+  // TEAMS_SHOTS_THEME=dark draws the gallery dark, for a run that takes the shots in both themes.
+  const theme = process.env.TEAMS_SHOTS_THEME === "dark" ? { theme: "dark" } : {};
+  const search = new URLSearchParams({ settings: "compaction", ...theme, ...query });
   await page.goto(`${GALLERY}?${search}`);
   const dialog = page.locator("[data-chat-settings-dialog]");
   const settings = search.get("settings") ?? "";
@@ -117,7 +121,7 @@ test.describe("on a desktop", () => {
     expect(controls.y + controls.height).toBeLessThanOrEqual(frame.y);
   });
 
-  test("has a rail: the choice of area at its top, then each section's title over its pages, the sidebar's rows", async ({ page }) => {
+  test("has a rail: one list, This chat's titles over their pages, then the All chats line over its pages", async ({ page }) => {
     const dialog = await openModal(page);
     await shoot(page, "chat-settings-desktop-sections");
     const rail = dialog.locator("[data-chat-settings-nav]");
@@ -130,18 +134,23 @@ test.describe("on a desktop", () => {
     });
     expect(tones.rail, "the rail wears the sidebar's tone, apart from the pane's").not.toBe(tones.pane);
 
-    // The choice of area spans the rail, over the rows; a titled section's rows sit 12px in from it, their sub-list
-    // (Frank, 2026-11-15: "move right a little so it's known it's a sub list").
-    const areas = await box(dialog.getByRole("group", { name: "Settings for" }));
+    // No choice of area: every page is in the one list. This chat's five rows (four pages under their two titles and
+    // Messages, a section of one page, which stands alone as one item with no title), then All chats' four under its
+    // line. The sidebar's 34px rows, one left edge and one width for the titled pages, 2px apart in a section, a title
+    // between the sections, and the titles on the rows' text inset, never pressed.
+    await expect(dialog.locator("[data-chat-settings-nav]").getByRole("radio"), "no choice of area in the menu").toHaveCount(0);
     const tabs = await boxes(dialog.getByRole("tab"));
-    expect(areas.y + areas.height).toBeLessThan(tabs[0].y);
-    near(tabs[0].x - areas.x, 12, "pages' inset from the area choice");
-    near(areas.x + areas.width, tabs[0].x + tabs[0].width, "area choice's and pages' right edge");
-
-    // This chat's five rows: four pages under their two titles and Messages, a section of one page, which stands
-    // alone as one item with no title. The sidebar's 34px rows, one left edge and one width for the titled pages, 2px
-    // apart in a section, a title between the sections, and the titles on the rows' text inset, never pressed.
-    expect(await dialog.getByRole("tab").allTextContents()).toEqual(["Settings", "History", "Pinned", "Add", "Messages"]);
+    expect(await dialog.getByRole("tab").allTextContents()).toEqual([
+      "Settings",
+      "History",
+      "Pinned",
+      "Add",
+      "Messages",
+      "Display",
+      "Security",
+      "Messages",
+      "Voice",
+    ]);
     for (const tab of tabs) near(tab.height, 34, "tab height");
     const titled = tabs.slice(0, 4);
     sameValue(titled.map((tab) => tab.x), "titled pages' left edge");
@@ -161,6 +170,23 @@ test.describe("on a desktop", () => {
     near(messages.x + messages.width, tabs[0].x + tabs[0].width, "Messages' right edge");
     expect(messages.y, "Messages stands apart from Pinned items").toBeGreaterThan(tabs[3].y + tabs[3].height + 2);
 
+    // The All chats line stands between This chat's last row and All chats' first, the width of the rows, its words
+    // in the titles' type; All chats' rows are on the rail's edge as Messages is (a titled section's rows sit 12px in
+    // from them, their sub-list: Frank, 2026-11-15: "move right a little so it's known it's a sub list").
+    const lineLocator = dialog.getByRole("separator", { name: "All chats" });
+    const line = await box(lineLocator);
+    expect(line.y, "the line under This chat's last row").toBeGreaterThan(messages.y + messages.height + 8);
+    expect(line.y + line.height, "the line over All chats' first row").toBeLessThan(tabs[5].y - 8);
+    near(line.x, messages.x, "line's left edge, the rows'");
+    near(line.x + line.width, messages.x + messages.width, "line's right edge, the rows'");
+    expect(await lineLocator.locator("span").nth(1).evaluate((element) => getComputedStyle(element).fontSize)).toBe("12px");
+    const allChats = tabs.slice(5);
+    sameValue([messages, ...allChats].map((tab) => tab.x), "untitled rows' left edge");
+    sameValue([messages, ...allChats].map((tab) => tab.width), "untitled rows' width");
+    near(tabs[0].x - allChats[0].x, 12, "titled pages' inset from the rail's edge");
+    // The whole list fits the rail at this height: nothing to scroll to.
+    expect(await rail.evaluate((element) => element.scrollHeight - element.clientHeight)).toBeLessThanOrEqual(0);
+
     // The pane's title is the page's place (the section, then the page), level with the close button.
     const title = await box(dialog.locator("[data-chat-settings-pane-title]"));
     const close = await box(dialog.getByRole("button", { name: "Close" }));
@@ -169,6 +195,8 @@ test.describe("on a desktop", () => {
     near(title.y + title.height / 2, close.y + close.height / 2, "title and close centres");
 
     await expect(dialog.locator("[data-chat-settings-pane-title]")).toHaveText("CompactionSettings");
+    // Under the title, what the page applies to: the list holds both, so the page says which it edits.
+    await expect(dialog.locator("[data-chat-settings-pane] [data-chat-settings-scope]")).toHaveText("These apply to this chat only.");
 
     // The keyboard's ring on a page is the site's own, drawn inside the row as the sidebar's rows draw it.
     await dialog.getByRole("button", { name: "Close" }).focus();
@@ -194,13 +222,17 @@ test.describe("on a desktop", () => {
     await expect(dialog.getByRole("button", { name: "Close" })).toBeFocused();
   });
 
-  test("offers All chats at the top of the menu, its pages directly under it, and keeps the frame", async ({ page }) => {
+  test("opens on All chats › Display from its address, in the one list, and says on the page which it edits", async ({ page }) => {
     const dialog = await openModal(page, { settings: "all/display" });
     await shoot(page, "chat-settings-desktop-all-chats");
-    await expect(dialog.getByRole("radio", { name: "All chats" })).toHaveAttribute("aria-checked", "true");
-    expect(await dialog.getByRole("tab").allTextContents()).toEqual(["Display", "Security", "Messages", "Voice"]);
-    await expect(dialog.locator("[data-chat-settings-section-title]")).toHaveCount(0);
-    await expect(dialog.locator("[data-chat-settings-pane-title]")).toHaveText("Display");
+    await expect(dialog.locator("[data-chat-settings-nav]").getByRole("radio"), "no choice of area in the menu").toHaveCount(0);
+    await expect(dialog.getByRole("tab")).toHaveCount(9);
+    await expect(dialog.getByRole("tablist", { name: "All chats" }).getByRole("tab")).toHaveText(["Display", "Security", "Messages", "Voice"]);
+    await expect(dialog.getByRole("tab", { name: "Display" })).toHaveAttribute("aria-selected", "true");
+    await expect(dialog.locator("[data-chat-settings-section-title]")).toHaveText(["Compaction", "Pinned items"]);
+    // The title keeps the area's name, so All chats › Messages reads apart from This chat's Messages.
+    await expect(dialog.locator("[data-chat-settings-pane-title]")).toHaveText("All chatsDisplay");
+    await expect(dialog.locator("[data-chat-settings-pane] [data-chat-settings-scope]")).toHaveText("These apply to every chat.");
     const frame = await box(dialog);
     near(frame.width, 896, "width");
     near(frame.height, 704, "height");
@@ -212,8 +244,12 @@ test.describe("on a desktop", () => {
     const controls = await boxes(dialog.locator("[data-chat-wide-control]"));
     sameValue(controls.map((control) => control.x + control.width), "control's right edge");
 
-    // Choosing This chat opens its first page.
-    await dialog.getByRole("radio", { name: "This chat" }).click();
+    // This chat's Messages, over the line, is the chat's own page.
+    await dialog.getByRole("tablist", { name: "Messages" }).getByRole("tab").click();
+    await expect(dialog.locator("[data-chat-settings-pane-title]")).toHaveText("Messages");
+    await expect(dialog.locator("[data-chat-settings-pane] [data-chat-settings-scope]")).toHaveText("These apply to this chat only.");
+    // Choosing a This chat page opens it.
+    await dialog.getByRole("tab", { name: "Settings" }).click();
     await expect(dialog.getByRole("heading", { name: "When to compact" })).toBeVisible();
   });
 
@@ -320,7 +356,7 @@ test.describe("on a phone", () => {
     expect(enter.scale).toBe("1");
   });
 
-  test("has its title and close in one row, the choice of area, then a row of tabs per section, and rows that fit", async ({ page }) => {
+  test("has its title and close in one row, then a row of tabs per section, the All chats line, and rows that fit", async ({ page }) => {
     const dialog = await openModal(page);
     await shoot(page, "chat-settings-phone-sections");
     const title = await box(dialog.getByRole("heading", { name: "Chat settings" }));
@@ -330,15 +366,14 @@ test.describe("on a phone", () => {
     const reach = await box(dialog.locator("[data-chat-settings-close] [data-shell-touch-reach]"));
     near(reach.width, 44, "close's touch reach");
 
-    // The choice of area under the title, the width of the sheet's content.
-    const areas = await box(dialog.getByRole("group", { name: "Settings for" }));
-    expect(areas.y).toBeGreaterThanOrEqual(title.y + title.height);
-    near(areas.width, 390 - 32, "area choice's width");
+    await expect(dialog.locator("[data-chat-settings-nav]").getByRole("radio"), "no choice of area in the menu").toHaveCount(0);
 
     // A row per section, its title as the row's label at the left, its tabs beside it on one line; every page in
     // view, none off the sheet's edge. Messages is a third row, one tab with no title, its tab at the others' edge.
+    // Then the All chats line, the sheet's content wide, and All chats' four pages in a row of their own under it.
     const rows = dialog.locator("[data-chat-settings-section]");
-    await expect(rows).toHaveCount(3);
+    await expect(rows).toHaveCount(4);
+    expect((await box(rows.first())).y).toBeGreaterThanOrEqual(title.y + title.height);
     const rowTitles = await boxes(dialog.locator("[data-chat-settings-section-title]"));
     sameValue(rowTitles.map((row) => row.x), "row label's left edge");
     expect(rowTitles[1].y).toBeGreaterThan(rowTitles[0].y);
@@ -353,7 +388,27 @@ test.describe("on a phone", () => {
       }
     }
     const firsts = await Promise.all([0, 1, 2].map((index) => box(rows.nth(index).getByRole("tab").first())));
-    sameValue(firsts.map((first) => first.x), "every row's tabs start at one edge");
+    sameValue(firsts.map((first) => first.x), "This chat's rows' tabs start at one edge");
+    const line = await box(dialog.getByRole("separator", { name: "All chats" }));
+    const lastThisChat = await box(rows.nth(2));
+    const allRow = await box(rows.nth(3));
+    expect(line.y).toBeGreaterThanOrEqual(lastThisChat.y + lastThisChat.height);
+    expect(line.y + line.height).toBeLessThanOrEqual(allRow.y);
+    near(line.width, 390 - 32, "line's width");
+    const allTabs = await boxes(rows.nth(3).getByRole("tab"));
+    expect(allTabs).toHaveLength(4);
+    sameValue(allTabs.map((tab) => tab.y), "All chats' tabs on one line");
+    near(allTabs[0].x, 16, "All chats' first tab at the sheet's content edge");
+    for (const tab of allTabs) {
+      expect(tab.height, "a tab is a 44px touch target").toBeGreaterThanOrEqual(44);
+      expect(tab.x + tab.width, "a tab inside the sheet").toBeLessThanOrEqual(390 - 16 + 1);
+    }
+    // No horizontal scroll anywhere in the sheet's menu or the sheet itself.
+    for (const selector of ["[data-chat-settings-dialog]", "[data-chat-settings-sections]"]) {
+      expect(await page.locator(selector).evaluate((element) => element.scrollWidth - element.clientWidth), selector).toBeLessThanOrEqual(0);
+    }
+    // What the page applies to, at the top of its pane.
+    await expect(dialog.locator("[data-chat-settings-pane] [data-chat-settings-scope]")).toHaveText("These apply to this chat only.");
     // The sheet's title is a page heading, above the 16px groups of the page under it.
     const sizes = await dialog.evaluate((element) => ({
       title: parseFloat(getComputedStyle(element.querySelector("h2")!).fontSize),
@@ -370,23 +425,29 @@ test.describe("on a phone", () => {
     );
     for (const extra of overflow) expect(extra).toBeLessThanOrEqual(0);
 
-    // Left and right run through every page, from one row to the next.
+    // Left and right run through every page, from one row to the next and across the line. With no choice of area,
+    // Tab goes from the close straight to the open page.
     await dialog.getByRole("button", { name: "Close" }).focus();
-    await page.keyboard.press("Tab");
     await page.keyboard.press("Tab");
     await expect(dialog.getByRole("tab", { name: "Settings" })).toBeFocused();
     await page.keyboard.press("ArrowRight");
     await page.keyboard.press("ArrowRight");
     await expect(dialog.getByRole("tab", { name: "Pinned" })).toBeFocused();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    await expect(dialog.getByRole("tab", { name: "Display" })).toBeFocused();
   });
 
-  test("shows All chats on a phone, its pages in one row with no label", async ({ page }) => {
+  test("opens on All chats › Display on a phone, its row under the line, every control inside the sheet", async ({ page }) => {
     const dialog = await openModal(page, { settings: "all/display" });
     await shoot(page, "chat-settings-phone-all-chats");
-    expect(await dialog.getByRole("tab").allTextContents()).toEqual(["Display", "Security", "Messages", "Voice"]);
-    await expect(dialog.locator("[data-chat-settings-section-title]")).toHaveCount(0);
+    await expect(dialog.getByRole("tablist", { name: "All chats" }).getByRole("tab")).toHaveText(["Display", "Security", "Messages", "Voice"]);
+    await expect(dialog.getByRole("tab", { name: "Display" })).toHaveAttribute("aria-selected", "true");
+    await expect(dialog.locator("[data-chat-settings-pane] [data-chat-settings-scope]")).toHaveText("These apply to every chat.");
     for (const control of await boxes(dialog.locator("[data-chat-wide-control]"))) {
       expect(control.x + control.width).toBeLessThanOrEqual(390);
     }
+    expect(await dialog.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
   });
 });

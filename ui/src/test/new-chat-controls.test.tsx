@@ -66,8 +66,8 @@ describe("the new chat page's gear", () => {
     expect(dialog).toHaveAttribute("data-chat-settings-area", "all");
     expect(screen.getByLabelText("Address")).toHaveTextContent(`${NEW_CHAT_PATH}?settings=all/display`);
     expect(within(dialog).getByText("These apply to every chat.")).toBeInTheDocument();
-    // There is no chat yet, so no choice of area and nothing of This chat's.
-    expect(within(dialog).queryByRole("radiogroup", { name: "Settings for" })).not.toBeInTheDocument();
+    // There is no chat yet, so nothing of This chat's: the list is All chats alone, under its line.
+    expect(within(dialog).getByRole("separator", { name: "All chats" })).toBeInTheDocument();
     expect(within(dialog).queryByText("This chat")).not.toBeInTheDocument();
     expect(within(dialog).getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Display", "Security", "Messages", "Voice"]);
     // The page is told there is no chat, and which agent the next chat starts with.

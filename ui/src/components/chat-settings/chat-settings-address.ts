@@ -39,13 +39,6 @@ export type ResolvedPage = {
   address: string;
 };
 
-/** The first page of an area, as its address; what choosing the area opens. */
-export function firstPageOf(area: ChatSettingsArea): string | null {
-  const section = area.sections[0];
-  const page = section?.pages[0];
-  return section && page ? pageAddress(section, page) : null;
-}
-
 /**
  * The page an address opens, among the areas a chat is shown (`applicableAreas`); `opensOn` is the area an address
  * that names no section opens (the first area when the chat is not shown it). Null only when no area is shown.
@@ -72,7 +65,7 @@ export function resolvePage(
 
 /**
  * Whether the menu draws a section's title over its pages: only when its area holds more than one section (an area
- * of one, All chats, has its pages directly under the area) and the section shows two pages or more (a section of
+ * of one, All chats, has its pages directly under its line) and the section shows two pages or more (a section of
  * one page is one item, named by the section).
  */
 export function sectionHasTitle(area: ChatSettingsArea, section: ChatSettingsSection): boolean {
@@ -85,11 +78,10 @@ export function pageItemLabel(section: ChatSettingsSection, page: ChatSettingsPa
 }
 
 /**
- * The open page's place in words, for the pane's title: the section, then the page; the section alone when it shows
- * one page; the page alone in an area of one section named as the area (All chats), whose name the choice of area
- * over the menu already says.
+ * The open page's place in words, for the pane's title: the section, then the page ("Compaction › History", "All
+ * chats › Messages"); the section alone when it shows one page ("Messages", This chat's). With one list and no
+ * choice of area, All chats' pages keep the area's name in their title, so the two Messages pages read apart.
  */
-export function pagePlace(area: ChatSettingsArea, section: ChatSettingsSection, page: ChatSettingsPage): string[] {
-  if (section.pages.length <= 1) return [section.label];
-  return area.sections.length === 1 && section.label === area.label ? [page.label] : [section.label, page.label];
+export function pagePlace(section: ChatSettingsSection, page: ChatSettingsPage): string[] {
+  return section.pages.length <= 1 ? [section.label] : [section.label, page.label];
 }

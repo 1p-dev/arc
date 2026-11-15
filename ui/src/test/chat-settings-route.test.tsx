@@ -14,13 +14,13 @@ import { ChatSettingsButton } from "@/components/chat-settings/ChatSettingsButto
 const SESSION_KEY = "agent:main:thread-1";
 const CHAT_PATH = "/chat/agent/main/thread-1";
 
-// The list's This chat area holds the placeholder sections; All chats holds one page, so the area choice is there.
+// The list's This chat area holds the placeholder sections, and All chats, under its line in the one list, two pages.
 const lists = vi.hoisted(() => ({ sections: [] as ChatSettingsSection[], all: [] as ChatSettingsSection[] }));
 vi.mock("@/components/chat-settings/tabs", () => ({
   get CHAT_SETTINGS_AREAS(): ChatSettingsArea[] {
     return [
-      { id: "all", label: "All chats", description: "These apply to every chat.", sections: lists.all },
       { id: "chat", label: "This chat", description: "These apply to this chat only.", sections: lists.sections },
+      { id: "all", label: "All chats", description: "These apply to every chat.", dividerAbove: true, sections: lists.all },
     ];
   },
   CHAT_SETTINGS_OPENS_ON: "chat",
@@ -109,9 +109,9 @@ describe("the gear", () => {
     ];
     renderGear([`${CHAT_PATH}?settings=alpha/one`]);
 
-    // The section in the address shows nothing for this chat, so the first that does opens.
+    // The section in the address shows nothing for this chat, so the first that does opens; All chats follows it.
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getAllByRole("tab").map((entry) => entry.textContent)).toEqual(["Beta"]);
+    expect(within(dialog).getAllByRole("tab").map((entry) => entry.textContent)).toEqual(["Beta", "Display", "Messages"]);
     expect(within(dialog).queryByRole("heading", { name: "Alpha" })).not.toBeInTheDocument();
     expect(within(dialog).getByRole("tabpanel", { name: "Beta" })).toHaveTextContent("Solo body");
     cleanup();
@@ -130,7 +130,7 @@ describe("the gear", () => {
 
     const dialog = await screen.findByRole("dialog");
     // One page left: the section stands as one item, named by the section, with no title over it.
-    expect(within(dialog).getAllByRole("tab").map((entry) => entry.textContent)).toEqual(["Alpha"]);
+    expect(within(dialog).getAllByRole("tab").map((entry) => entry.textContent)).toEqual(["Alpha", "Display", "Messages"]);
     expect(within(dialog).getByRole("tabpanel", { name: "Alpha" })).toHaveTextContent("One body (read only)");
   });
 });
@@ -175,17 +175,19 @@ describe("the address", () => {
     renderGear([`${CHAT_PATH}?settings=all/messages`]);
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByRole("tabpanel", { name: "Messages" })).toHaveTextContent("Messages body");
-    expect(within(dialog).getByRole("radio", { name: "All chats" })).toHaveAttribute("aria-checked", "true");
+    const allChats = within(dialog).getByRole("tablist", { name: "All chats" });
+    expect(within(allChats).getByRole("tab", { name: "Messages" })).toHaveAttribute("aria-selected", "true");
     cleanup();
 
     renderGear([`${CHAT_PATH}?settings=all`]);
     expect(await screen.findByRole("tabpanel", { name: "Display" })).toBeInTheDocument();
   });
 
-  it("goes to the area's first page when the area is chosen, and says so in the address", async () => {
+  it("goes from a This chat page to an All chats page in the one list, with no choice of area, and says so in the address", async () => {
     renderGear([`${CHAT_PATH}?settings=alpha/two`]);
     const dialog = await screen.findByRole("dialog");
-    fireEvent.click(within(dialog).getByRole("radio", { name: "All chats" }));
+    expect(within(dialog).queryByRole("radio")).not.toBeInTheDocument();
+    fireEvent.mouseDown(within(dialog).getByRole("tab", { name: "Display" }), { button: 0 });
     expect(await within(dialog).findByRole("tabpanel", { name: "Display" })).toBeInTheDocument();
     expect(settingsIn()).toBe("all/display");
   });
