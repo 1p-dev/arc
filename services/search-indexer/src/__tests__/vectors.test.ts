@@ -49,11 +49,38 @@ describe("units for meaning search", () => {
 
     upsertVectors(db, { model: MODEL, items: [{ docId: "session:a", vector: [1, 0] }] });
     db.prepare("UPDATE search_documents SET public_chat = 1 WHERE doc_id = 'session:a'").run();
-    expect(deleteOrphanVectors(db, MODEL)).toBe(1);
+    expect(deleteOrphanVectors(db)).toBe(1);
     expect(db.prepare("SELECT COUNT(*) AS n FROM search_vectors").get()?.n).toBe(0);
   });
 
-  it("keeps the old model's vectors through a rebuild and sweeps them when it has finished", () => {
+  it("never lists a chat with an empty title, so it cannot stand pending in front of the rest", () => {
+    const { db } = createFixture();
+    insertDoc(db, { docId: "session:blank", type: "session", sessionKey: "agent:main:blank", title: "  " });
+    insertDoc(db, { docId: "session:a", type: "session", sessionKey: "agent:main:a", title: "Holiday planning" });
+    expect(listPendingUnits(db, { model: MODEL, limit: 1 }).map((unit) => unit.docId)).toEqual(["session:a"]);
+    expect(countUnits(db, MODEL)).toEqual({ units: 1, embedded: 0 });
+  });
+
+  it("keeps a unit pending when its title changed while it was being embedded", () => {
+    const { db } = createFixture();
+    insertDoc(db, { docId: "session:a", type: "session", sessionKey: "agent:main:a", title: "Holiday planning" });
+    const [unit] = listPendingUnits(db, { model: MODEL, limit: 10 });
+    expect(unit.textKey).toBe("Holiday planning");
+    db.prepare("UPDATE search_documents SET title = 'Lisbon trip' WHERE doc_id = 'session:a'").run();
+    // The vector was made from the old title, and says so.
+    upsertVectors(db, { model: MODEL, items: [{ docId: "session:a", vector: [1, 0], textKey: unit.textKey }] });
+    expect(listPendingUnits(db, { model: MODEL, limit: 10 }).map((pending) => pending.text)).toEqual(["Lisbon trip"]);
+  });
+
+  it("refuses a vector that would be stored as zeros", () => {
+    const { db } = createFixture();
+    insertDoc(db, { docId: "session:a", type: "session", sessionKey: "agent:main:a", title: "Holiday planning" });
+    expect(() => upsertVectors(db, { model: MODEL, items: [{ docId: "session:a", vector: [1e200, 1e200] }] })).toThrow(
+      /finite numbers/,
+    );
+  });
+
+  it("replaces the old model's vectors in place through a rebuild, and the sweep never takes the new model's", () => {
     const { db } = createFixture();
     insertDoc(db, { docId: "session:a", type: "session", sessionKey: "agent:main:a", title: "Holiday planning" });
     insertDoc(db, { docId: "session:b", type: "session", sessionKey: "agent:main:b", title: "Taxes" });
@@ -67,8 +94,11 @@ describe("units for meaning search", () => {
     // The rebuild replaces in place, one unit at a time.
     upsertVectors(db, { model: MODEL, items: [{ docId: "session:a", vector: [1, 0, 0] }] });
     expect(listPendingUnits(db, { model: MODEL, limit: 10 }).map((unit) => unit.docId)).toEqual(["session:b"]);
+    // A round still on the old model finds nothing pending there and sweeps: the new model's vectors stay.
+    expect(listPendingUnits(db, { model: "old/model", limit: 10 }).map((unit) => unit.docId)).toEqual(["session:a"]);
+    expect(deleteOrphanVectors(db)).toBe(0);
     upsertVectors(db, { model: MODEL, items: [{ docId: "session:b", vector: [0, 1, 0] }] });
-    expect(deleteOrphanVectors(db, MODEL)).toBe(0);
+    expect(deleteOrphanVectors(db)).toBe(0);
     expect(countUnits(db, MODEL)).toEqual({ units: 2, embedded: 2 });
   });
 
@@ -141,7 +171,9 @@ describe("meaning search through /search", () => {
       expect(refused.status).toBe(401);
 
       const pending = await post(base, "/vectors/pending", { model: MODEL, limit: 8 });
-      expect(pending.units).toEqual([{ docId: "session:a", type: "session", text: "Holiday planning" }]);
+      expect(pending.units).toEqual([
+        { docId: "session:a", type: "session", text: "Holiday planning", textKey: "Holiday planning" },
+      ]);
       expect(await post(base, "/vectors/upsert", { model: MODEL, items: [{ docId: "session:a", vector: [0, 1] }] })).toMatchObject({ stored: 1 });
       expect(await post(base, "/vectors/status", { model: MODEL })).toMatchObject({ units: 1, embedded: 1 });
 

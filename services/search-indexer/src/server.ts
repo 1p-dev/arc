@@ -1444,7 +1444,8 @@ export function createServer(params: {
 
       const jsonStart = performance.now();
       const result = {
-        hits: deduped,
+        // The keyword rank goes out only beside meaning hits, for the gateway's merge: no other reader asks for it.
+        hits: vectorRequest ? deduped : deduped.map(({ score: _score, ...hit }) => hit),
         ...(vectorHits ? { vectorHits } : {}),
         query,
         processingTimeMs,

@@ -1,4 +1,4 @@
-import { withTimeout } from "../../infra/timeout.js";
+import { TimeoutError, withTimeout } from "../../infra/timeout.js";
 import { safeFailureMessage } from "../../logging/safe-failure-message.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { ChatMeaningDeps } from "./deps.js";
@@ -53,12 +53,11 @@ export async function runChatMeaningRound(deps: ChatMeaningDeps): Promise<Backfi
   let done = false;
   try {
     while (batches < BACKFILL_BATCHES_PER_ROUND) {
-      if (batches > 0) {
-        // The operator may have switched off or rebuilt meanwhile: the round stops, and the next one follows the new state.
-        const now = deps.store.read();
-        if (!now.on || now.changedAt !== state.changedAt) {
-          break;
-        }
+      // The operator may have switched off or rebuilt meanwhile (opening the model and each batch take time): the
+      // round stops, and the next one follows the new state.
+      const now = deps.store.read();
+      if (!now.on || now.changedAt !== state.changedAt) {
+        break;
       }
       const pending = await deps.vectors.pending(model, BACKFILL_BATCH);
       if (!pending) {
@@ -74,7 +73,11 @@ export async function runChatMeaningRound(deps: ChatMeaningDeps): Promise<Backfi
       );
       await deps.vectors.upsert(
         model,
-        pending.units.map((unit, index) => ({ docId: unit.docId, vector: vectors[index] ?? [] })),
+        pending.units.map((unit, index) => ({
+          docId: unit.docId,
+          vector: vectors[index] ?? [],
+          ...(unit.textKey !== undefined ? { textKey: unit.textKey } : {}),
+        })),
       );
       embedded += pending.units.length;
       batches++;
@@ -113,8 +116,17 @@ export function runChatMeaningRoundOnce(deps: ChatMeaningDeps): Promise<Backfill
  * on by itself and holds no queue; the next run joins it rather than start another.
  */
 export async function runScheduledChatMeaningRound(deps: ChatMeaningDeps): Promise<void> {
-  await withTimeout(() => runChatMeaningRoundOnce(deps), {
-    timeoutMs: BACKFILL_ROUND_DEADLINE_MS,
-    label: "chat meaning back-fill round",
-  });
+  try {
+    await withTimeout(() => runChatMeaningRoundOnce(deps), {
+      timeoutMs: BACKFILL_ROUND_DEADLINE_MS,
+      label: "chat meaning back-fill round",
+    });
+  } catch (error) {
+    // A slow round is not a failed one: it goes on outside the queue, and says how it ended when it does.
+    if (TimeoutError.is(error)) {
+      log.info(`evt=chat_meaning_backfill_slow deadlineMs=${BACKFILL_ROUND_DEADLINE_MS}`);
+      return;
+    }
+    throw error;
+  }
 }

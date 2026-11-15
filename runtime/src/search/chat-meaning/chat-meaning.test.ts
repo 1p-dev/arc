@@ -33,7 +33,7 @@ function world() {
     /** Models that cannot serve now, by `provider/model`. */
     down: new Set<string>(),
     pending: [] as VectorUnit[],
-    stored: new Map<string, { model: string; vector: number[] }>(),
+    stored: new Map<string, { model: string; vector: number[]; textKey?: string }>(),
     embedded: [] as string[][],
     failEmbedding: false,
     indexer: true,
@@ -66,7 +66,7 @@ function world() {
         return { units, swept: 0 };
       },
       upsert: async (model, items) => {
-        for (const item of items) w.stored.set(item.docId, { model, vector: item.vector });
+        for (const item of items) w.stored.set(item.docId, { model, vector: item.vector, textKey: item.textKey });
         return { stored: items.length };
       },
       status: async (model) => ({
@@ -89,7 +89,12 @@ function world() {
 }
 
 const units = (n: number): VectorUnit[] =>
-  Array.from({ length: n }, (_, i) => ({ docId: `session:${i}`, type: "session", text: `Chat ${i}` }));
+  Array.from({ length: n }, (_, i) => ({
+    docId: `session:${i}`,
+    type: "session",
+    text: `Chat ${i}`,
+    textKey: `Chat ${i}`,
+  }));
 
 beforeEach(() => {
   noteChatMeaningProblem(undefined);
@@ -156,6 +161,28 @@ describe("a model change", () => {
     expect(w.state.binding).toEqual(OPENAI);
   });
 
+  it("a switch-off pressed while a rebuild opens its model stays off", async () => {
+    const { w, deps } = world();
+    await setChatMeaning(true, deps);
+    w.first = GEMINI;
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const slow: ChatMeaningDeps = {
+      ...deps,
+      open: async (binding) => {
+        await gate;
+        return await deps.open(binding);
+      },
+    };
+    const rebuilding = rebuildChatMeaning("gemini/gemini-embedding-001", slow);
+    const off = setChatMeaning(false, deps);
+    release();
+    await Promise.all([rebuilding, off]);
+    expect(w.state).toMatchObject({ on: false, binding: GEMINI });
+  });
+
   it("rebuilds only onto the model the operator confirmed", async () => {
     const { w, deps } = world();
     await setChatMeaning(true, deps);
@@ -195,6 +222,8 @@ describe("the back-fill", () => {
     expect(w.embedded.every((batch) => batch.length === BACKFILL_BATCH)).toBe(true);
     expect(await runChatMeaningRound(deps)).toEqual({ ran: true, embedded: 3, batches: 1, done: true });
     expect([...w.stored.values()].every((row) => row.model === "openai/text-embedding-3-small")).toBe(true);
+    // Each vector goes back with the text key it was made from, so a unit that changed meanwhile stays pending.
+    expect(w.stored.get("session:5")?.textKey).toBe("Chat 5");
     expect((await chatMeaningStatus(deps)).embedded).toBe(total);
   });
 
@@ -285,6 +314,16 @@ describe("the merge of keyword and meaning hits", () => {
     const merged = mergeKeywordAndMeaningHits(keyword, meaning);
     expect(merged.hits[0].id).toBe("job:1");
     expect(merged.hits.map((hit) => hit.id).toSorted()).toEqual(["job:1", "msg:1", "report:trip"]);
+    expect([...merged.byMeaning]).toEqual(["report:trip"]);
+  });
+
+  it("leaves out the nearest units that are far below the best one", () => {
+    const meaning = [
+      { id: "report:trip", type: "compaction_report", vector_score: 0.8, body: "We planned a holiday in Portugal." },
+      { id: "report:taxes", type: "compaction_report", vector_score: 0.3, body: "Filed the tax return." },
+    ];
+    const merged = mergeKeywordAndMeaningHits(keyword, meaning);
+    expect(merged.hits.map((hit) => hit.id)).not.toContain("report:taxes");
     expect([...merged.byMeaning]).toEqual(["report:trip"]);
   });
 });

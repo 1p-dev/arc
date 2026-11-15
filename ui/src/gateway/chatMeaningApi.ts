@@ -25,7 +25,8 @@ export type ChatMeaningStatus = {
   problem?: string;
 };
 
-type Answer = { ok: true; status: ChatMeaningStatus } | { ok: false; error: string };
+/** The runtime's answer to a write: the new status, or why nothing changed. */
+type Answer = { ok: boolean; status?: ChatMeaningStatus; error?: string };
 
 type Response = { ok: boolean; payload?: unknown; error?: { message?: string } };
 
@@ -66,8 +67,8 @@ export function useChatMeaning() {
         throw new Error(response.error?.message ?? "The runtime refused it.");
       }
       const answer = response.payload as Answer;
-      if (!answer.ok) {
-        throw new Error(answer.error);
+      if (!answer.ok || !answer.status) {
+        throw new Error(answer.error ?? "The runtime refused it.");
       }
       setStatus(answer.status);
     },

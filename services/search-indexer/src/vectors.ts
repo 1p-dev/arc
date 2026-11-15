@@ -36,6 +36,8 @@ const MAX_VECTOR_DIMS = 8_192;
 const MAX_MODEL_CHARS = 200;
 const MAX_BATCH = 256;
 const MAX_SEARCH_LIMIT = 100;
+/** A text key is a chat title or a report's length: a title is bounded by the session catalogue, this by far more. */
+const MAX_TEXT_KEY_CHARS = 4_000;
 
 const UNIT_TYPES_SQL = VECTOR_UNIT_TYPES.map((type) => `'${type}'`).join(",");
 
@@ -45,11 +47,14 @@ const UNIT_TYPES_SQL = VECTOR_UNIT_TYPES.map((type) => `'${type}'`).join(",");
  * keyword search still finds them, fenced and on request, but they are never
  * sent to the embedding provider (operator decision, 2026-11-15, "Are public
  * chats embedded?"). The flag is sticky, so a chat that turns public leaves
- * the units, and its vectors are swept.
+ * the units, and its vectors are swept. A unit with no text (a chat with an
+ * empty title) is not a unit: there is nothing to embed, and it must never
+ * stand pending in front of the ones that have.
  */
 const UNIT_WHERE = `d.type IN (${UNIT_TYPES_SQL})
   AND (d.session_key IS NULL OR d.session_key NOT LIKE 'agent:passthrough:%')
-  AND COALESCE(d.public_chat, 0) = 0`;
+  AND COALESCE(d.public_chat, 0) = 0
+  AND trim(CASE WHEN d.type = 'session' THEN COALESCE(d.title, '') ELSE COALESCE(d.body, '') END) != ''`;
 
 /**
  * What a unit's vector was made from, so a changed unit is embedded again. A
@@ -73,14 +78,20 @@ export function ensureVectorSchema(db: Database): void {
   db.exec("CREATE INDEX IF NOT EXISTS idx_search_vectors_model ON search_vectors(model)");
 }
 
-export type VectorUnit = { docId: string; type: string; text: string };
+/**
+ * A unit to embed. `textKey` is what the vector will be made from, as the
+ * gateway must echo it back with the vector, so a unit that changes while it is
+ * being embedded stays pending rather than being marked current with a vector
+ * of its old text.
+ */
+export type VectorUnit = { docId: string; type: string; text: string; textKey: string };
 
 /** Units with no vector on `model`, or whose text changed since; the newest first. */
 export function listPendingUnits(db: Database, params: { model: string; limit: number }): VectorUnit[] {
   const limit = clampInt(params.limit, 1, MAX_BATCH);
   const rows = db
     .prepare(`
-      SELECT d.doc_id, d.type, d.title, substr(d.body, 1, ${MAX_UNIT_TEXT_CHARS}) AS body
+      SELECT d.doc_id, d.type, d.title, substr(d.body, 1, ${MAX_UNIT_TEXT_CHARS}) AS body, ${TEXT_KEY_SQL} AS text_key
       FROM search_documents d
       LEFT JOIN search_vectors v ON v.doc_id = d.doc_id AND v.model = ?
       WHERE ${UNIT_WHERE}
@@ -92,7 +103,9 @@ export function listPendingUnits(db: Database, params: { model: string; limit: n
   const units: VectorUnit[] = [];
   for (const row of rows) {
     const text = unitText(String(row.type), String(row.title ?? ""), String(row.body ?? ""));
-    if (text) units.push({ docId: String(row.doc_id), type: String(row.type), text });
+    if (text) {
+      units.push({ docId: String(row.doc_id), type: String(row.type), text, textKey: String(row.text_key ?? "") });
+    }
   }
   return units;
 }
@@ -117,39 +130,41 @@ export function countUnits(db: Database, model: string): { units: number; embedd
 
 /**
  * Vectors whose document has gone (a chat trashed or reaped) or is no longer a
- * unit (a chat that turned public), and vectors of another model than `model`,
- * left from before a rebuild. Run when nothing is pending on `model`, so a
- * rebuild keeps the old model's vectors until the new one has replaced them.
+ * unit (a chat that turned public). Run when nothing is pending. A unit holds
+ * one vector (the row is keyed by the document), and a rebuild replaces it in
+ * place, so once a rebuild has covered every unit no vector of the old model is
+ * left beside one of a unit; nothing is ever deleted for being another model's,
+ * which a round still reading the old binding could otherwise do to the new one.
  */
-export function deleteOrphanVectors(db: Database, model?: string): number {
-  const gone = db
+export function deleteOrphanVectors(db: Database): number {
+  return db
     .prepare(
       `DELETE FROM search_vectors WHERE NOT EXISTS (
         SELECT 1 FROM search_documents d WHERE d.doc_id = search_vectors.doc_id AND ${UNIT_WHERE}
       )`,
     )
     .run().changes;
-  const stale = model ? db.prepare("DELETE FROM search_vectors WHERE model != ?").run(model).changes : 0;
-  return gone + stale;
 }
 
-export type VectorItem = { docId: string; vector: number[] };
+export type VectorItem = { docId: string; vector: number[]; textKey?: string };
 
 /**
- * Store the gateway's vectors for `model`. An item whose document is gone is
- * skipped; the text key is read from the document as it stands, so a unit
- * that changed while it was being embedded is embedded again on the next pass
- * rather than marked current.
+ * Store the gateway's vectors for `model`. An item whose document is gone, or
+ * is no longer a unit, is skipped. The text key stored is the one the gateway
+ * echoes from `/vectors/pending` (what the vector was made from), so a unit
+ * that changed while it was being embedded no longer matches it and is
+ * embedded again on the next pass rather than marked current.
  */
 export function upsertVectors(db: Database, params: { model: string; items: VectorItem[] }): { stored: number } {
   const model = validModel(params.model);
   const items = params.items.slice(0, MAX_BATCH);
-  const dims = items[0]?.vector.length ?? 0;
+  const first = items[0];
+  const dims = first && typeof first === "object" && Array.isArray(first.vector) ? first.vector.length : 0;
   if (dims === 0) return { stored: 0 };
   if (dims > MAX_VECTOR_DIMS) throw new VectorInputError(`a vector has ${dims} values, more than ${MAX_VECTOR_DIMS}`);
   const insert = db.prepare(`
     INSERT INTO search_vectors (doc_id, model, text_key, dims, vector, embedded_at)
-    SELECT d.doc_id, ?, ${TEXT_KEY_SQL}, ?, ?, ?
+    SELECT d.doc_id, ?, COALESCE(?, ${TEXT_KEY_SQL}), ?, ?, ?
     FROM search_documents d WHERE d.doc_id = ? AND ${UNIT_WHERE}
     ON CONFLICT(doc_id) DO UPDATE SET
       model = excluded.model, text_key = excluded.text_key, dims = excluded.dims,
@@ -160,10 +175,11 @@ export function upsertVectors(db: Database, params: { model: string; items: Vect
   db.exec("BEGIN");
   try {
     for (const item of items) {
-      if (typeof item.docId !== "string" || !Array.isArray(item.vector) || item.vector.length !== dims) {
+      if (!item || typeof item.docId !== "string" || !Array.isArray(item.vector) || item.vector.length !== dims) {
         throw new VectorInputError("every vector in a batch must have the same length");
       }
-      stored += insert.run(model, dims, toBlob(item.vector), now, item.docId).changes;
+      const textKey = typeof item.textKey === "string" && item.textKey.length <= MAX_TEXT_KEY_CHARS ? item.textKey : null;
+      stored += insert.run(model, textKey, dims, toBlob(item.vector), now, item.docId).changes;
     }
     db.exec("COMMIT");
   } catch (error) {
@@ -236,7 +252,8 @@ function normalise(values: number[]): Float32Array | null {
     if (typeof value !== "number" || !Number.isFinite(value)) return null;
     norm += value * value;
   }
-  if (norm === 0) return null;
+  // Zero has no direction, and a norm that overflowed would scale every value to zero.
+  if (norm === 0 || !Number.isFinite(norm)) return null;
   const scale = 1 / Math.sqrt(norm);
   return Float32Array.from(values, (value) => value * scale);
 }

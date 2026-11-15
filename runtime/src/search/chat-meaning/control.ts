@@ -86,23 +86,24 @@ function write(deps: ChatMeaningDeps, next: Omit<ChatMeaningState, "changedAt">)
  * on again carries on with it). With nothing that can serve and nothing bound,
  * the switch stays off and the answer says why.
  */
-export async function setChatMeaning(on: boolean, deps: ChatMeaningDeps): Promise<ChatMeaningAnswer> {
-  const state = deps.store.read();
-  if (!on) {
-    write(deps, { on: false, binding: state.binding });
-    noteChatMeaningProblem(undefined);
-    return { ok: true, status: await chatMeaningStatus(deps) };
-  }
-  let binding = state.binding;
-  if (!binding) {
-    const first = await deps.open(null);
-    if (!first.ok) {
-      return { ok: false, error: first.reason };
+export function setChatMeaning(on: boolean, deps: ChatMeaningDeps): Promise<ChatMeaningAnswer> {
+  return serialised(async () => {
+    if (!on) {
+      write(deps, { on: false, binding: deps.store.read().binding });
+      noteChatMeaningProblem(undefined);
+      return { ok: true, status: await chatMeaningStatus(deps) };
     }
-    binding = await deps.preferShort(first.embedder.binding);
-  }
-  write(deps, { on: true, binding });
-  return { ok: true, status: await chatMeaningStatus(deps) };
+    let binding = deps.store.read().binding;
+    if (!binding) {
+      const first = await deps.open(null);
+      if (!first.ok) {
+        return { ok: false, error: first.reason };
+      }
+      binding = await deps.preferShort(first.embedder.binding);
+    }
+    write(deps, { on: true, binding });
+    return { ok: true, status: await chatMeaningStatus(deps) };
+  });
 }
 
 /**
@@ -111,22 +112,35 @@ export async function setChatMeaning(on: boolean, deps: ChatMeaningDeps): Promis
  * not see: when the first model has changed since, nothing moves and the answer
  * says so.
  */
-export async function rebuildChatMeaning(to: string, deps: ChatMeaningDeps): Promise<ChatMeaningAnswer> {
-  const state = deps.store.read();
-  const first = await deps.open(null);
-  if (!first.ok) {
-    return { ok: false, error: first.reason };
-  }
-  if (embeddingModelKey(first.embedder.binding) !== to) {
-    return {
-      ok: false,
-      error: `The first embedding model is now ${first.embedder.binding.model}, not the one you confirmed. Nothing was rebuilt; look again and confirm.`,
-    };
-  }
-  if (state.binding && sameEmbeddingModel(state.binding, first.embedder.binding)) {
+export function rebuildChatMeaning(to: string, deps: ChatMeaningDeps): Promise<ChatMeaningAnswer> {
+  return serialised(async () => {
+    const first = await deps.open(null);
+    if (!first.ok) {
+      return { ok: false, error: first.reason };
+    }
+    if (embeddingModelKey(first.embedder.binding) !== to) {
+      return {
+        ok: false,
+        error: `The first embedding model is now ${first.embedder.binding.model}, not the one you confirmed. Nothing was rebuilt; look again and confirm.`,
+      };
+    }
+    const binding = await deps.preferShort(first.embedder.binding);
+    // Read last, so the switch stays where it is now, whatever happened while the model was opened.
+    const state = deps.store.read();
+    if (state.binding && sameEmbeddingModel(state.binding, first.embedder.binding)) {
+      return { ok: true, status: await chatMeaningStatus(deps) };
+    }
+    write(deps, { on: state.on, binding });
+    noteChatMeaningProblem(undefined);
     return { ok: true, status: await chatMeaningStatus(deps) };
-  }
-  write(deps, { on: state.on, binding: await deps.preferShort(first.embedder.binding) });
-  noteChatMeaningProblem(undefined);
-  return { ok: true, status: await chatMeaningStatus(deps) };
+  });
+}
+
+/** The switch and the rebuild, one at a time: each reads the state it writes over, so two never interleave. */
+let queue: Promise<unknown> = Promise.resolve();
+
+function serialised<T>(work: () => Promise<T>): Promise<T> {
+  const run = queue.then(work, work);
+  queue = run.catch(() => undefined);
+  return run;
 }

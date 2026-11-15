@@ -436,7 +436,8 @@ export function createPlayerOneTools(
     // connected" rather than vanishing from under a catalogue that lists it.
     createDecideTool({ config: options?.config, agentDir: options?.agentDir }),
     // Attached unconditionally for the same reason: with no embedding model it says so and sends nothing.
-    createEmbeddingsTool({ config: options?.config, agentDir: options?.agentDir, workspaceDir }),
+    // The run's own workspace, unresolved: with none, large vectors are refused rather than written beside the gateway.
+    createEmbeddingsTool({ config: options?.config, agentDir: options?.agentDir, workspaceDir: options?.workspaceDir }),
     createGatewayTool({
       agentSessionKey: options?.agentSessionKey,
       config: options?.config,

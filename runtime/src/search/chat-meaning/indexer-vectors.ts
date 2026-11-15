@@ -8,11 +8,15 @@ import { postSearchIndexer } from "../search-indexer.js";
  * null when no indexer is configured.
  */
 
-export type VectorUnit = { docId: string; type: string; text: string };
+/** A unit to embed; `textKey` goes back with its vector, so a unit that changed meanwhile stays pending. */
+export type VectorUnit = { docId: string; type: string; text: string; textKey?: string };
 
 export type IndexerVectors = {
   pending: (model: string, limit: number) => Promise<{ units: VectorUnit[]; swept: number } | null>;
-  upsert: (model: string, items: Array<{ docId: string; vector: number[] }>) => Promise<{ stored: number } | null>;
+  upsert: (
+    model: string,
+    items: Array<{ docId: string; vector: number[]; textKey?: string }>,
+  ) => Promise<{ stored: number } | null>;
   status: (model: string) => Promise<{ units: number; embedded: number } | null>;
 };
 
@@ -25,7 +29,14 @@ function units(answer: Answer): VectorUnit[] {
   return raw.flatMap((unit) => {
     const row = unit as Record<string, unknown>;
     return typeof row?.docId === "string" && typeof row.text === "string" && row.text.trim()
-      ? [{ docId: row.docId, type: typeof row.type === "string" ? row.type : "", text: row.text }]
+      ? [
+          {
+            docId: row.docId,
+            type: typeof row.type === "string" ? row.type : "",
+            text: row.text,
+            ...(typeof row.textKey === "string" ? { textKey: row.textKey } : {}),
+          },
+        ]
       : [];
   });
 }

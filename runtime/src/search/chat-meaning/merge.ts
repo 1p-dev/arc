@@ -15,6 +15,12 @@ import { bm25RankToScore, mergeHybridResults } from "../hybrid.js";
 
 type Hit = Record<string, unknown>;
 
+/**
+ * A meaning hit well below the best one is left out: the nearest units come back
+ * however unrelated, and cosines run higher on some models than others, so the
+ * cut is relative to the best rather than a number for every model.
+ */
+export const MEANING_RELATIVE_FLOOR = 0.8;
 export const MEANING_WEIGHT = 0.5;
 export const KEYWORD_WEIGHT = 0.5;
 const MMR_LAMBDA = 0.7;
@@ -49,11 +55,13 @@ export function mergeKeywordAndMeaningHits(
     keyword.push({ id, path: id, startLine: 0, endLine: 0, source: "keyword", snippet: snippetOf(hit), textScore });
   });
   const keywordIds = new Set(byId.keys());
+  const scores = meaningHits.map((hit) => (typeof hit.vector_score === "number" ? hit.vector_score : -Infinity));
+  const floor = Math.max(...scores) * MEANING_RELATIVE_FLOOR;
   const vector: Parameters<typeof mergeHybridResults>[0]["vector"] = [];
   for (const hit of meaningHits) {
     const id = idOf(hit);
     const score = typeof hit.vector_score === "number" ? hit.vector_score : undefined;
-    if (!id || score === undefined || vector.some((row) => row.id === id)) {
+    if (!id || score === undefined || score < floor || vector.some((row) => row.id === id)) {
       continue;
     }
     if (!byId.has(id)) {
