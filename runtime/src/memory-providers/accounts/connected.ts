@@ -9,13 +9,15 @@ import { listFoldSourceProjectLinks } from "../../context-sources/store.js";
 import { FoldSourcesError } from "../../knowledge/fold-sources/types.js";
 import type { RouteMemory } from "../../memory-save/types.js";
 import { memoryProvider, providerFor } from "../registry.js";
-import type { MemoryAccountFacts, MemoryProviderId } from "../types.js";
+import { savesFromAgents, type MemoryAccountFacts, type MemoryProviderId } from "../types.js";
 import { memoryConnectionOf, type MemoryConnection } from "./connection.js";
 import type { MemoryAccountPlace } from "./store.js";
 import { requireStoredMemoryAccount } from "./views.js";
 
 /** One connected memory, as the Memories page draws its card. */
 export type ConnectedMemoryView = MemoryAccountFacts & {
+  /** Agents can save to it from Player One now (`savesFromAgents`). */
+  savesFromAgents: boolean;
   sourceId: string;
   /** What an agent names it by in a search or a read: `fold:<slug>`. */
   ref: string;
@@ -56,6 +58,7 @@ function viewOf(source: ContextSource, connection: MemoryConnection): ConnectedM
   }
   return {
     ...accountFacts,
+    savesFromAgents: savesFromAgents(provider, accountFacts),
     sourceId: source.id,
     ref: `fold:${slug}`,
     name: source.name,

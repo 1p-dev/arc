@@ -9,7 +9,12 @@ import { listSources } from "../../context-sources/service.js";
 import { listInstanceFoldEndpoints } from "../../knowledge/fold-instance-endpoints.js";
 import { FoldSourcesError } from "../../knowledge/fold-sources/types.js";
 import { memoryProvider } from "../registry.js";
-import type { MemoryAccountConnect, MemoryAccountFacts, MemoryProviderId } from "../types.js";
+import {
+  savesFromAgents,
+  type MemoryAccountConnect,
+  type MemoryAccountFacts,
+  type MemoryProviderId,
+} from "../types.js";
 import { memoryConnectionOf } from "./connection.js";
 import {
   listStoredMemoryAccounts,
@@ -25,6 +30,8 @@ export const INSTANCE_FOLD_ACCOUNT = "instance:fold-community";
 
 /** One memory account as the Accounts page and the tools show it. */
 export type MemoryAccountView = MemoryAccountFacts & {
+  /** Agents can save to its memories from Player One now (`savesFromAgents`). */
+  savesFromAgents: boolean;
   id: string;
   provider: MemoryProviderId;
   providerName: string;
@@ -44,6 +51,7 @@ export type MemoryAccountView = MemoryAccountFacts & {
 
 /** A provider an account can be added for, as the Add an account dialog offers it. */
 export type MemoryProviderChoice = MemoryAccountFacts & {
+  savesFromAgents: boolean;
   id: AddedMemoryProviderId;
   name: string;
   description: string;
@@ -82,6 +90,7 @@ export function viewOf(account: StoredMemoryAccount, connected: number): MemoryA
   const { connect: _connect, ...facts } = addedFacts(account.provider);
   return {
     ...facts,
+    savesFromAgents: savesFromAgents(provider, facts),
     id: account.id,
     provider: account.provider,
     providerName: provider.name,
@@ -103,6 +112,7 @@ function ownAccounts(): MemoryAccountView[] {
   const own: MemoryAccountView[] = [
     {
       ...chatIndex.own!,
+      savesFromAgents: savesFromAgents(chatIndex, chatIndex.own!),
       id: INSTANCE_CHAT_INDEX_ACCOUNT,
       provider: chatIndex.id,
       providerName: chatIndex.name,
@@ -117,6 +127,7 @@ function ownAccounts(): MemoryAccountView[] {
   if (listInstanceFoldEndpoints().some((endpoint) => endpoint.label === "local")) {
     own.push({
       ...fold.own!,
+      savesFromAgents: savesFromAgents(fold, fold.own!),
       id: INSTANCE_FOLD_ACCOUNT,
       provider: fold.id,
       providerName: fold.name,
@@ -143,7 +154,14 @@ export function listMemoryAccounts(): MemoryAccountView[] {
 export function listMemoryProviderChoices(): MemoryProviderChoice[] {
   return (["fold-community", "fold-cloud"] as const).map((id) => {
     const provider = memoryProvider(id);
-    return { ...addedFacts(id), id, name: provider.name, description: provider.description };
+    const facts = addedFacts(id);
+    return {
+      ...facts,
+      savesFromAgents: savesFromAgents(provider, facts),
+      id,
+      name: provider.name,
+      description: provider.description,
+    };
   });
 }
 

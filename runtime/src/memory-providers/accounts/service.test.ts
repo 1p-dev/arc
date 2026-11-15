@@ -97,7 +97,7 @@ describe("the Memory group of accounts", () => {
   });
 
   it("keeps nothing when the provider refuses the key, and takes back the grant it made", async () => {
-    spaces.refuse = new FoldSourcesError("fold_space_token_refused", "Fold Spaces refused the token.");
+    spaces.refuse = new FoldSourcesError("fold_space_token_refused", "Fold refused the token.");
     await expect(
       addMemoryAccount({ provider: "fold-cloud", url: "https://query.fold.example", credentialRef: TOKEN }),
     ).rejects.toThrow(/refused the token/);

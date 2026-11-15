@@ -1,6 +1,6 @@
 import { getFoldSourcesService } from "../../knowledge/fold-sources/default-service.js";
+import { foldSourcesRefusal } from "../../knowledge/fold-sources/store-errors.js";
 import {
-  FoldSourcesError,
   type FoldSourceCreateInput,
   type FoldSourceDeleteInput,
   type FoldSourcesListInput,
@@ -23,16 +23,12 @@ import type { GatewayRequestHandlers } from "./types.js";
  */
 
 function rpcError(error: unknown): Record<string, unknown> {
-  if (error instanceof FoldSourcesError) {
-    return {
-      error: error.code,
-      message: error.message,
-      ...(error.details ? { details: error.details } : {}),
-    };
-  }
+  // A page never shows a code: a store refusal comes back as its sentence (`store-errors.ts`).
+  const refusal = foldSourcesRefusal(error, "fold_sources_failed");
   return {
-    error: "fold_sources_failed",
-    message: error instanceof Error ? error.message : String(error),
+    error: refusal.code,
+    message: refusal.message,
+    ...(refusal.details ? { details: refusal.details } : {}),
   };
 }
 

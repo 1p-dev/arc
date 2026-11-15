@@ -1,4 +1,4 @@
-import { FoldSourcesError } from "../../knowledge/fold-sources/types.js";
+import { foldSourcesRefusal } from "../../knowledge/fold-sources/store-errors.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 /**
@@ -11,10 +11,13 @@ import type { GatewayRequestHandlers } from "./types.js";
  */
 
 function rpcError(error: unknown): Record<string, unknown> {
-  if (error instanceof FoldSourcesError) {
-    return { error: error.code, message: error.message, ...(error.details ? { details: error.details } : {}) };
-  }
-  return { error: "memory_accounts_failed", message: error instanceof Error ? error.message : String(error) };
+  // A page never shows a code: a store refusal comes back as its sentence (`store-errors.ts`).
+  const refusal = foldSourcesRefusal(error, "memory_accounts_failed");
+  return {
+    error: refusal.code,
+    message: refusal.message,
+    ...(refusal.details ? { details: refusal.details } : {}),
+  };
 }
 
 function paramsOf(params: unknown): Record<string, unknown> {

@@ -69,6 +69,14 @@ export type MemoryProvider = {
   save?: SaveSystem;
 };
 
+/** Whether agents can save to an account's memories from Player One now:
+ *  the account takes saves and its provider has a save entry. Fold takes
+ *  saves, but Player One has no way to write one there yet, so it reads
+ *  false until its provider declares one. */
+export function savesFromAgents(provider: MemoryProvider, facts: MemoryAccountFacts): boolean {
+  return facts.takesSaves && provider.save !== undefined;
+}
+
 /** A provider whose spaces are Fold sources: it opens them. */
 export type SpaceProvider = MemoryProvider & {
   sourceBackend: SourceBackendKind;

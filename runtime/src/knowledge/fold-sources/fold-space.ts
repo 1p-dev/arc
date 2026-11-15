@@ -30,7 +30,7 @@ export function cleanFoldSpaceId(value: unknown): string {
   if (!isFoldSpaceId(raw)) {
     throw new FoldSourcesError(
       "fold_space_id_invalid",
-      "Enter the Fold Space's id: 3 to 63 lower-case letters, digits and hyphens, as Fold Spaces shows it.",
+      "Enter the fold space's id: 3 to 63 lower-case letters, digits and hyphens, as Fold shows it.",
     );
   }
   return raw;
@@ -57,7 +57,7 @@ export function foldSpaceProbeError(error: unknown): FoldSourcesError {
   if (!(error instanceof FoldSpacesError)) {
     return new FoldSourcesError(
       "fold_space_unavailable",
-      "Player One could not reach Fold Spaces at that address. Check the query address.",
+      "Player One could not reach Fold at that address. Check the query address.",
     );
   }
   const details = { foldCode: error.code, ...(error.detail ? { foldDetail: error.detail } : {}) };
@@ -65,28 +65,28 @@ export function foldSpaceProbeError(error: unknown): FoldSourcesError {
     case "unauthorised":
       return new FoldSourcesError(
         "fold_space_token_refused",
-        "Fold Spaces refused the token. Use a personal access token with the fold area, made on the platform this space belongs to.",
+        "Fold refused the token. Use a personal access token with the fold area, made on the platform the space belongs to.",
         details,
       );
     case "not-found":
       return new FoldSourcesError(
         "fold_space_not_found",
-        "Fold Spaces has no space with that id that this token can see. Check the id, or ask the space's admin to share it with you.",
+        "Fold has no space with that id that this token can see. Check the id, or ask the space's admin to share it with you.",
         details,
       );
     case "not-permitted":
       return new FoldSourcesError(
         "fold_space_not_permitted",
-        "Fold Spaces does not let this token read that space. Ask the space's admin for access.",
+        "Fold does not let this token read that space. Ask the space's admin for access.",
         details,
       );
     case "rate-limited":
     case "busy":
-      return new FoldSourcesError("fold_space_busy", "Fold Spaces is busy. Try again in a minute.", details);
+      return new FoldSourcesError("fold_space_busy", "Fold is busy. Try again in a minute.", details);
     default:
       return new FoldSourcesError(
         "fold_space_unavailable",
-        "Player One could not open that Fold Space. Fold Spaces answered with an error.",
+        "Player One could not open that fold space. Fold answered with an error.",
         details,
       );
   }

@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { isInstanceFoldEndpoint } from "../knowledge/fold-instance-endpoints.js";
+import { isFoldSpaceId } from "../knowledge/fold-spaces/wire.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
+import { sourceBackendKind } from "./source-backend.js";
 
 const LEGACY_IMPORT_MARKER = "fold_sources_legacy_import_v1";
 
@@ -189,9 +191,20 @@ export function normalizeFoldProjectId(value: string): string {
   return normalized;
 }
 
-function requireDurableFoldProjectId(value: string): string {
+const FOLD_PROJECT_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * The durable id a manual source is stored under, by the backend its config
+ * names. A Fold Community project is stored by its UUID, never its slug, which
+ * can be renamed out from under the row (the service resolves a slug first). A
+ * fold space's id is already durable: Fold makes it once, opaque to callers,
+ * and never changes it (`docs-vgeipx2t`).
+ */
+function requireDurableFoldProjectId(value: string, config: unknown): string {
   const normalized = normalizeFoldProjectId(value);
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(normalized)) {
+  const durable =
+    sourceBackendKind({ config }) === "fold-spaces" ? isFoldSpaceId(normalized) : FOLD_PROJECT_UUID.test(normalized);
+  if (!durable) {
     throw new Error("fold_source_project_id_invalid");
   }
   return normalized;
@@ -621,7 +634,7 @@ export function createOrPromoteManualFoldSource(
     throw new Error("fold_source_name_required");
   }
   const endpointUrl = normalizeFoldEndpointUrl(input.endpointUrl);
-  const foldProjectId = requireDurableFoldProjectId(input.foldProjectId);
+  const foldProjectId = requireDurableFoldProjectId(input.foldProjectId, input.config);
   const requestedId = input.id?.trim();
   if (input.id !== undefined && !requestedId) {
     throw new Error("fold_source_id_required");
@@ -709,9 +722,13 @@ export function updateManualFoldSource(sourceIdValue: string, input: Omit<Manual
     throw new Error("fold_source_name_required");
   }
   const endpointUrl = normalizeFoldEndpointUrl(input.endpointUrl);
-  const foldProjectId = requireDurableFoldProjectId(input.foldProjectId);
   const db = getPlayerOneDb();
   const currentRow = requireManualSource(db, sourceId);
+  // A source keeps its backend, so the row's own config says which kind of id it holds.
+  const foldProjectId = requireDurableFoldProjectId(input.foldProjectId, {
+    ...(rowToFoldSource(currentRow).config as Record<string, unknown>),
+    ...input.config,
+  });
   const conflict = db
     .prepare("SELECT id FROM fold_sources WHERE endpoint_url = ? AND fold_project_id = ? AND id <> ?")
     .get(endpointUrl, foldProjectId, sourceId);

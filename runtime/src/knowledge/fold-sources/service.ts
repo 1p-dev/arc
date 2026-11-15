@@ -270,7 +270,7 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
         throw foldSpaceProbeError(error);
       }
       if (space.id !== input.foldProjectId) {
-        throw new FoldSourcesError("fold_project_mismatch", "Fold Spaces returned a different space.");
+        throw new FoldSourcesError("fold_project_mismatch", "Fold returned a different space.");
       }
       // The space id is the slug, so an agent reads it as `fold:<space id>`.
       return { slug: space.id };
