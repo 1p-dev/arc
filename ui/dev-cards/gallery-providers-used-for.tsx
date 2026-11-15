@@ -7,7 +7,7 @@
  *
  * The instance is the mockups': a Claude subscription, a ChatGPT subscription, and an OpenAI API key added beside
  * them. Query parameters:
- * - `state=page` (the default): the key confirmed with Spoken replies and Memory search on (frame 1).
+ * - `state=page` (the default): the key confirmed with Spoken replies and Embeddings on (frame 1).
  * - `state=added`: the key just connected, its step closed before Done: every use that can bill is held off and its
  *   row offers the step again; pressing that opens frame 2.
  * - `theme=dark` applies the app's theme class.
@@ -87,13 +87,6 @@ function usedFor(profileId: string) {
   };
 }
 
-const REFUSE_UNTIL_REBUILD = Symbol("refuse until the rebuild is confirmed");
-const INDEX_ON_THE_KEY = {
-  agentId: "main",
-  built: { provider: "openai", model: "text-embedding-3-small" },
-  wants: { provider: "gemini", model: "gemini-embedding-001" },
-};
-
 const account = (planLabel: string, email: string) => ({ provider: "", profileSource: "oauth", email, planLabel, fetchedAt: LOADED_AT });
 
 function answer(method: string, request: Record<string, unknown>): unknown {
@@ -142,10 +135,6 @@ function answer(method: string, request: Record<string, unknown>): unknown {
     case "providers.usedFor":
       return usedFor(profileId);
     case "providers.setAccountPlace": {
-      // A memory index is built on the key's provider: memory search is switched off only with the rebuild confirmed.
-      if (request.kind === "embedding" && request.place === "not_routable" && request.confirmRebuild !== true) {
-        return REFUSE_UNTIL_REBUILD;
-      }
       const use = USES[profileId]?.find((entry) => entry.kind === request.kind);
       if (use) use.place = request.place as Place;
       return { ok: true, profileId, kind: request.kind, place: request.place, clearedAllowed: [] };
@@ -176,18 +165,6 @@ const gateway = createShellGateway({ chats: false });
 const shellRequest = gateway.request.bind(gateway) as GatewayClient["request"];
 gateway.request = (async (method: string, request?: Record<string, unknown>): Promise<ResponseFrame> => {
   const own = answer(method, request ?? {});
-  if (own === REFUSE_UNTIL_REBUILD) {
-    return {
-      type: "res",
-      id: method,
-      ok: false,
-      error: {
-        code: "INVALID_REQUEST",
-        message: "A memory index is built on this provider.",
-        details: { reason: "embedding_rebuild_needs_confirmation", indexes: [INDEX_ON_THE_KEY] },
-      },
-    } as ResponseFrame;
-  }
   return own === undefined ? shellRequest(method, request ?? {}) : { type: "res", id: method, ok: true, payload: own };
 }) as GatewayClient["request"];
 

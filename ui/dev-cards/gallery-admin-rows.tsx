@@ -85,8 +85,6 @@ function answer(method: string, params: Record<string, unknown>): unknown {
   switch (method) {
     case "models.purposes":
       return { revision: 1, purposes: { embedding: EMBEDDING } };
-    case "doctor.memory.status":
-      return { model: "gemini-embedding-2", embedding: { ok: true } };
     case "config.get":
       return { config: {} };
     case "embedding.probe": {

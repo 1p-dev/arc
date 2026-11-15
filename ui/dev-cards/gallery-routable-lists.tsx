@@ -190,7 +190,7 @@ function Dialog() {
         onOpenChange={setOpen}
         biller="OpenAI"
         phrase="pay_per_use"
-        uses={[{ label: "Spoken replies" }, { label: "Memory search" }, { label: "models", count: 31 }]}
+        uses={[{ label: "Spoken replies" }, { label: "Embeddings" }, { label: "models", count: 31 }]}
         onConfirm={() => setOpen(false)}
       />
     </>
