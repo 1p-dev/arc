@@ -48,7 +48,7 @@ import { DeferredSiteAssistPanel } from "@/site-assist/DeferredSiteAssistPanel";
 import { lazyWithRetry } from "./lib/lazyWithRetry";
 import { preloadRouteChunks } from "./lib/route-preload";
 import { startRoutePrefetch } from "./lib/route-prefetch";
-import { PROJECT_ROUTE } from "./lib/project-routes";
+import { NEW_CHAT_PROJECT_ROUTE, PROJECT_ROUTE } from "./lib/project-routes";
 import { adminRouteForLegacyPath, LEGACY_ROUTE_MAP } from "./lib/legacy-routes";
 import { ADMIN_NAV } from "./components/nav/nav-tree";
 import { adminSections } from "./components/nav/admin-sections";
@@ -120,6 +120,7 @@ const SystemResources = lazyWithRetry(() => import("./pages/SystemResources"));
 const EngramCoordinator = lazyWithRetry(() => import("./pages/EngramCoordinator"));
 const Vault = lazyWithRetry(() => import("./pages/Vault"));
 const Projects = lazyWithRetry(() => import("./pages/Projects"));
+const NewChatProject = lazyWithRetry(() => import("./pages/NewChatProject"));
 const SidekickPanel = lazyWithRetry(() => import("./pages/SidekickPanel"));
 const SidekickView = lazyWithRetry(() => import("./pages/SidekickView"));
 const ReadonlyCopyOpen = lazyWithRetry(() => import("./pages/ReadonlyCopyOpen"));
@@ -186,6 +187,7 @@ export const appRoutes = (
         <Route path={`${PROJECT_ROUTE}/*`} element={<Projects />} />
       </Route>
       <Route path="/dashboard" element={<DashboardPage />} />
+      <Route path={NEW_CHAT_PROJECT_ROUTE} element={<NewChatProject />} />
       <Route path="/agents" element={<Agents />} />
       {/* Static before the :name splat so `all` is the site-wide
           instructions tab, never an agent id. */}

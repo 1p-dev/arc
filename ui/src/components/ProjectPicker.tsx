@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactElement } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { ChevronDown, Globe, Search, type LucideIcon } from "lucide-react";
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -35,6 +35,14 @@ export interface ProjectPickerPanelProps {
   onRequestClose: () => void;
   excludeIds?: string[];
   specialOption?: ProjectPickerSpecialOption;
+  /**
+   * `popover` (the default) is the 18rem body of a popup; `page` is the same
+   * list as a card on a page, its width the page's measure and its height the
+   * rows', so the page owns the scrolling (the New chat project chooser).
+   */
+  layout?: "popover" | "page";
+  /** A row pinned under the list, over a hairline, such as New project. */
+  footer?: ReactNode;
 }
 
 /**
@@ -59,6 +67,8 @@ export function ProjectPickerPanel({
   onRequestClose,
   excludeIds,
   specialOption,
+  layout = "popover",
+  footer,
 }: ProjectPickerPanelProps) {
   const { pinnedProjectIds } = useProject();
   const recentProjectUsage = useRecentProjects();
@@ -80,6 +90,7 @@ export function ProjectPickerPanel({
     [rows, search, excludeIds],
   );
   const SpecialIcon = specialOption?.icon ?? Globe;
+  const page = layout === "page";
 
   useEffect(() => {
     if (isMobile) return;
@@ -93,10 +104,16 @@ export function ProjectPickerPanel({
   };
 
   return (
-    <div className="w-72 max-w-[calc(100vw-1rem)] overflow-hidden rounded-[14px] bg-popover">
+    <div
+      className={cn(
+        "overflow-hidden",
+        page ? "w-full rounded-xl bg-card shadow-surface" : "w-72 max-w-[calc(100vw-1rem)] rounded-[14px] bg-popover",
+      )}
+    >
       <div
         className={cn(
-          "relative z-10 bg-popover transition-shadow",
+          "relative z-10 transition-shadow",
+          page ? "border-b border-border bg-card" : "bg-popover",
           scrolled && "shadow-[0_5px_8px_-4px_rgba(0,0,0,0.18)]",
         )}
       >
@@ -113,12 +130,16 @@ export function ProjectPickerPanel({
           }}
           placeholder="Search projects..."
           aria-label="Search projects"
-          className="w-full bg-transparent py-2.5 pl-9 pr-3 text-sm tracking-normal text-foreground outline-none placeholder:text-muted-foreground"
+          className={cn(
+            "w-full bg-transparent pl-9 pr-3 text-sm tracking-normal text-foreground outline-none placeholder:text-muted-foreground",
+            // A page's field is a finger's height on a phone.
+            page ? "py-3 md:py-2.5" : "py-2.5",
+          )}
         />
       </div>
       <div
-        className="max-h-72 overflow-y-auto"
-        onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 0)}
+        className={page ? undefined : "max-h-72 overflow-y-auto"}
+        onScroll={page ? undefined : (event) => setScrolled(event.currentTarget.scrollTop > 0)}
       >
         <div className="p-1.5">
           {specialOption ? (
@@ -216,6 +237,7 @@ export function ProjectPickerPanel({
           )}
         </div>
       </div>
+      {footer ? <div className="border-t border-border p-1.5">{footer}</div> : null}
     </div>
   );
 }

@@ -978,3 +978,26 @@ describe("the drawer", () => {
     expect(drawer.className).not.toContain("translate");
   });
 });
+
+describe("New chat under All projects (Frank, 2026-11-16)", () => {
+  const allProjects = () => ({ ...scope.concrete(), allProjects: true, selectedProject: null, scopeProjectId: undefined });
+
+  it("stays in the column and opens the project chooser in the page", async () => {
+    scope.value = allProjects();
+    render(<Harness path="/dashboard" />);
+    const newChat = screen.getByRole("link", { name: /^New chat/ });
+    expect(newChat).toHaveAttribute("href", "/new-chat");
+    expect(newChat).not.toHaveAttribute("data-sidebar-navigation-current");
+    fireEvent.click(newChat);
+    await waitFor(() => expect(state()).toContain("/new-chat|"));
+    expect(screen.getByRole("link", { name: /^New chat/ })).toHaveAttribute("data-sidebar-navigation-current", "true");
+  });
+
+  it("with a project chosen is today's New chat: a blank chat at /", async () => {
+    render(<Harness path="/dashboard" />);
+    const newChat = screen.getByRole("link", { name: /^New chat/ });
+    expect(newChat).toHaveAttribute("href", "/");
+    fireEvent.click(newChat);
+    await waitFor(() => expect(state()).toMatch(/^\/\|/));
+  });
+});

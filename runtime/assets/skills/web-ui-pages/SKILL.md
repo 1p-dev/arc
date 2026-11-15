@@ -31,7 +31,8 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 
 | Route | Page | What the user does here |
 |-------|------|------------------------|
-| `/` | New chat | Start a fresh chat with the main agent. Hidden in **All projects**; navigating here restores the last valid concrete project or Default Project first. |
+| `/` | New chat | Start a fresh chat with the main agent. Navigating here in **All projects** restores the last valid concrete project or Default Project first. |
+| `/new-chat` | Choose a project for a new chat | Where the sidebar's New chat goes in **All projects**: the projects to pick from, and New project. Picking one switches the sidebar to it and opens a blank chat there. Link it when the operator in All projects wants a new chat in a project they have not named. |
 | `/chat/<agentId>` | New chat with an agent | Start a fresh (blank) chat pre-selected to a specific agent, e.g. `/chat/Example Org`. A single path segment is treated as an agent id; it does not resume any history. The default agent `main` uses the bare `/chat` (i.e. `/chat/main` canonicalises to `/chat`). In **All projects**, this blank route restores a concrete project before rendering. |
 | `/sidekick`, `/sidekick/<agentId>`, `/sidekick/<agentId>/<sessionId>` | Sidekick panel | The side panel the Sidekick app shows on a paired computer: the last-used agent, one agent's chats, or one chat. Made for the app's own web view and reached nowhere else in the site; never link to it, since a link from the panel opens in the person's browser and `/chat/...` is the same chat there. |
 | `/sidekick/view` | Sidekick preview | The window the panel opens for an image, a PDF or a file: the site's viewer with Download and Open in browser. Opened by the panel, never linked. |

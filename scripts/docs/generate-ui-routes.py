@@ -48,6 +48,7 @@ DESCRIPTIONS: dict[str, str] = {
     # Main menu
     "/": "A fresh chat with the main assistant.",
     "/dashboard": "Landing page: active work, recent agents and quick actions.",
+    "/new-chat": "Asks which project a new chat is for: every project, and New project. Picking one switches the scope to it and opens a blank chat there.",
     "/automations": "Jobs, flows and scheduled tasks in one feed.",
     "/manage/flows": "Every flow, grouped by what needs attention, with what starts it and its recent runs; tabs for runs, providers and configs.",
     "/jobs": "The job list, one tab per state.",
@@ -142,6 +143,7 @@ REACHED_VIA: dict[str, str] = {
     "/activity": "The operator inbox in the header, and the Dashboard messages card.",
     "/search": "The search box in the header.",
     "/trash": "The bin icon on the sidebar user card.",
+    "/new-chat": "**New chat** in the sidebar while the scope is All projects.",
     "/agents/all": "The **All agents** button in the agent gallery header.",
     "/agents/tag/:tag": "A tag tab on the agent gallery.",
     "/agents/:name/*": "An agent card in the gallery.",
@@ -478,7 +480,7 @@ def build_page(root: Path, commit: str) -> tuple[str, dict]:
     a("")
     a("A group whose children are all gated off disappears with them. Two rows, New chat and Dashboard, are marked `hideInDrawer` and so are dropped from the mobile drawer, where the bottom bar carries them instead.")
     a("")
-    a("**Project scope in the header.** The project selector in the header scopes most list pages. Two things depend on it rather than on a gate: `/project` and its tabs redirect to `/dashboard` while the scope is All projects, and so does a blank chat route, which first restores a concrete project. The page itself says `Projects are not available on this gateway.` when Projects is switched off.")
+    a("**Project scope in the header.** The project selector in the header scopes most list pages. Two things depend on it rather than on a gate: `/project` and its tabs redirect to `/dashboard` while the scope is All projects, and so does a blank chat route, which first restores a concrete project; the sidebar's **New chat** goes to `/new-chat` instead, to ask which project. The page itself says `Projects are not available on this gateway.` when Projects is switched off.")
     a("")
     a("**Compact presentation.** A chat route also takes `?presentation=compact`, which renders that one chat with all its widgets and drops the sidebar, top bar and navigation. It is what a native Sidekick window and the browser extension's side panel load, so the chat is the real web UI rather than a second implementation. The flag works on `/chat/<agentId>` and `/chat/<sessionPath>` and is ignored everywhere else. The same URL carries `surface=sidekick-desktop` or `surface=sidekick-browser`, which the window reports through surface presence, and the environment identifiers `os`, `osVersion`, `device`, `app`, `appVersion`, `browser` and `browserVersion`, each trimmed and capped at 64 characters and never credentials. Framing is still refused unless an operator lists an origin in `ui.frameAncestors`, which applies to this route alone.")
     a("")

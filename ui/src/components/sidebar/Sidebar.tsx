@@ -29,6 +29,7 @@ import { chatTitleOrDefault } from "@/components/session-helpers";
 
 import { useProject } from "@/contexts/ProjectContext";
 import { ProjectSelector } from "@/components/ProjectSelector";
+import { NEW_CHAT_PROJECT_ROUTE } from "@/lib/project-routes";
 import { listAllTrashedChats, permanentlyDeleteChat, trashSubtreeRoots } from "@/lib/chat-trash";
 import { describeTrashFailures, errorMessage, showPersistentTrashError, type TrashOperationFailure } from "@/lib/trash-notifications";
 import { afterNextPaint, beginSidebarChatNavigation, beginSidebarPageNavigation, clearSidebarChatContextHandoff, finishSidebarNavigation } from "@/lib/sidebar-navigation";
@@ -165,8 +166,10 @@ export default function Sidebar({
     ?? null;
   const visibleNavItems = sidebarNavItemsForPresentation(presentation);
   const concreteProjectAvailable = !projectsEnabled || !allProjects;
-  const showPinnedNewChat =
-    concreteProjectAvailable && visibleNavItems.some((item) => item.to === "/");
+  // New chat stays under All projects too, where a chat still needs a project:
+  // there it opens the page that asks which (Frank, 2026-11-16).
+  const showPinnedNewChat = visibleNavItems.some((item) => item.to === "/");
+  const newChatNeedsProject = !concreteProjectAvailable;
 
   // Empties what the badge counts: the scoped project's Trash, or every
   // project's under All projects. The dialog quotes that same count.
@@ -351,6 +354,8 @@ export default function Sidebar({
         resetChat(scopedAgentId ?? undefined);
         collapseMenus();
       };
+    } else if (href === NEW_CHAT_PROJECT_ROUTE) {
+      beforeNavigation = collapseMenus;
     } else {
       const item = visibleNavItems.find((candidate) => candidate.to === href);
       if (item && !item.children) beforeNavigation = collapseMenus;
@@ -484,37 +489,42 @@ export default function Sidebar({
   // Pinned "New chat" row: sits ABOVE the scroller so it stays at the top of
   // the sidebar no matter how far the list below is scrolled, and is the same
   // row as the nav's (COLUMN_ROW). Fresh chat for the scoped agent, bare "/"
-  // for main.
+  // for main. Under All projects it opens the project chooser in the page
+  // instead, with no agent named: the chat takes the chosen project's.
   // 8px under the title row, so New chat does not sit tight against the project selector (operator, 2026-10-27).
+  const newChatAgentName = newChatNeedsProject ? null : scopedAgentName;
+  const newChatCurrent = newChatNeedsProject ? location.pathname === NEW_CHAT_PROJECT_ROUTE : isNewChatActive;
   const newChatRow = (
     <div data-sidebar-new-chat-row className="shrink-0 px-2 pt-2">
       <NavLink
-        to="/"
+        to={newChatNeedsProject ? NEW_CHAT_PROJECT_ROUTE : "/"}
         data-sidebar-navigation-row
-        data-sidebar-navigation-current={isNewChatActive ? "true" : undefined}
-        onClick={(event) => handleSidebarRouteClick(
-          event,
-          scopedAgentId ? `/chat/${scopedAgentId}` : "/",
-          "chat",
-          () => {
-            // A new chat has no usage coming, so the gauge the navigation just
-            // carried over would never be replaced -- it would sit there showing
-            // the previous conversation's percentage.
-            clearSidebarChatContextHandoff();
-            resetChat(scopedAgentId ?? undefined);
-            collapseMenus();
-          },
-        )}
-        className={`${COLUMN_ROW} ${isNewChatActive ? COLUMN_LEAF_ACTIVE : COLUMN_INACTIVE}`}
-        title={scopedAgentName ? `New chat – ${scopedAgentName}` : undefined}
+        data-sidebar-navigation-current={newChatCurrent ? "true" : undefined}
+        onClick={(event) => newChatNeedsProject
+          ? handleSidebarRouteClick(event, NEW_CHAT_PROJECT_ROUTE, "page", collapseMenus)
+          : handleSidebarRouteClick(
+            event,
+            scopedAgentId ? `/chat/${scopedAgentId}` : "/",
+            "chat",
+            () => {
+              // A new chat has no usage coming, so the gauge the navigation just
+              // carried over would never be replaced -- it would sit there showing
+              // the previous conversation's percentage.
+              clearSidebarChatContextHandoff();
+              resetChat(scopedAgentId ?? undefined);
+              collapseMenus();
+            },
+          )}
+        className={`${COLUMN_ROW} ${newChatCurrent ? COLUMN_LEAF_ACTIVE : COLUMN_INACTIVE}`}
+        title={newChatAgentName ? `New chat – ${newChatAgentName}` : undefined}
       >
         {/* The demo's `+` (shell-mock.html, the single column's New chat). */}
         <Plus className={COLUMN_ICON} strokeWidth={COLUMN_ICON_STROKE} aria-hidden="true" />
         <span className="flex-1 min-w-0 truncate">
           New chat
           {/* Dimmed through the opaque muted tone, active or not (ruling 4). */}
-          {scopedAgentName && (
-            <span className="text-muted-foreground"> – {scopedAgentName}</span>
+          {newChatAgentName && (
+            <span className="text-muted-foreground"> – {newChatAgentName}</span>
           )}
         </span>
       </NavLink>

@@ -2,6 +2,8 @@ import { isNewChatPath, parseChatRoute } from "@/lib/chat-routes";
 
 export const PROJECT_ROUTE = "/project";
 export const PROJECT_DASHBOARD_ROUTE = "/dashboard";
+/** The sidebar's New chat under All projects: a page asking which project the chat is for. */
+export const NEW_CHAT_PROJECT_ROUTE = "/new-chat";
 export const PROJECT_AGENTS_ROUTE = `${PROJECT_ROUTE}/agents`;
 export const PROJECT_AUTOMATIONS_ROUTE = `${PROJECT_ROUTE}/automations`;
 export const PROJECT_AUTOMATIONS_FLOWS_ROUTE = `${PROJECT_AUTOMATIONS_ROUTE}/flows`;
