@@ -13,6 +13,7 @@ import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { setJournalDbPathForTests } from "../../journal/database.js";
+import { JOURNAL_LIMITS } from "../../journal/fields.js";
 import { setLockServiceDepsForTests } from "../../locks/service-state.js";
 import { stopLockService } from "../../locks/sweeper.js";
 import { setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
@@ -27,7 +28,13 @@ const arc = vi.hoisted(() => {
   const division = "div-ab12";
   const rows: Record<string, Record<string, unknown>> = {
     [main]: { sessionId: "s-main", label: "main" },
-    [manager]: { sessionId: "s-manager", label: "build-manager", spawnedBy: main, role: "manager", arcTeamsLed: [division] },
+    [manager]: {
+      sessionId: "s-manager",
+      label: "build-manager",
+      spawnedBy: main,
+      role: "manager",
+      arcTeamsLed: [division],
+    },
     [harness]: { sessionId: "s-harness", label: "lc-harness", spawnedBy: manager, role: "worker", arcTeam: division },
   };
   return { manager, harness, division, rows, standing: { ok: true } };
@@ -38,13 +45,15 @@ vi.mock("../harness-session/standing.js", () => ({
   readHarnessSessionStanding: () =>
     arc.standing.ok ? { ok: true, displayName: "lc-harness" } : { ok: false, reason: "session_gone" },
 }));
-vi.mock("../../gateway/session-utils.lookup.js", () => ({
+vi.mock("../../gateway/session-utils.lookup.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../gateway/session-utils.lookup.js")>()),
   loadSessionEntry: (sessionKey: string) => {
     const canonicalKey = sessionKey.trim().toLowerCase();
     return { canonicalKey, entry: arc.rows[canonicalKey] };
   },
 }));
-vi.mock("../../sessions/arc-team-store.js", () => ({
+vi.mock("../../sessions/arc-team-store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../sessions/arc-team-store.js")>()),
   readArcTeamEntryFromStore: (sessionKey: string) => arc.rows[sessionKey.trim().toLowerCase()] ?? null,
 }));
 
@@ -171,5 +180,15 @@ describe("a harness session's lock on the MCP", () => {
     for (const left of ["wait_minutes", "on_expire", "claim_id"]) {
       expect(Object.keys(SESSION_LOCK_TOOL.inputSchema)).not.toContain(left);
     }
+  });
+
+  it("keeps the agent tools' own bounds through the schema conversion", () => {
+    const lock = z.object(SESSION_LOCK_TOOL.inputSchema);
+    const claimFor = (minutes: number) => ({ action: "claim", resource: "runner", reason: "x", ttl_minutes: minutes });
+    expect(lock.safeParse(claimFor(15)).success).toBe(true);
+    expect(lock.safeParse(claimFor(0)).success).toBe(false);
+    const journal = z.object(SESSION_JOURNAL_TOOL.inputSchema);
+    expect(journal.safeParse({ action: "write", note: "x".repeat(JOURNAL_LIMITS.noteChars + 1) }).success).toBe(false);
+    expect(journal.safeParse({ action: "write", status: "maybe" }).success).toBe(false);
   });
 });

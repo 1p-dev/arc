@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { ToolInputError } from "../../agents/tools/common.js";
 import {
   createJournalTool,
   JOURNAL_TOOL_DESCRIPTION,
@@ -7,6 +6,7 @@ import {
   JournalInput,
 } from "../../agents/tools/journal-tool.js";
 import { createLockTool, LOCK_TOOL_NAME, LockInput } from "../../agents/tools/lock-tool.js";
+import { PlatformRefusalError } from "../../agents/tools/tool-refusal.js";
 import { type McpSessionToolDefinition, McpToolError, type McpToolResult } from "../tool-definition.js";
 import { requireHarnessSessionStanding } from "./session-standing.js";
 
@@ -64,7 +64,8 @@ async function answerOf(run: () => Promise<unknown>): Promise<McpToolResult> {
   try {
     answer = (await run()) as AgentToolAnswer;
   } catch (error) {
-    if (error instanceof ToolInputError) {
+    // A deliberate refusal (an argument the tool will not take, among others) says what to do instead.
+    if (error instanceof PlatformRefusalError) {
       throw new McpToolError("invalid_argument", error.message);
     }
     throw error;

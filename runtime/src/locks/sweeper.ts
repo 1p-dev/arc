@@ -11,6 +11,7 @@
 
 import { SessionInputTargetNotFoundError } from "../agents/session-input/types.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { isAcpSessionKey } from "../sessions/session-key-utils.js";
 import { settleResource } from "./decide.js";
 import { lockNoticeDelivery } from "./notice.js";
 import { lockServiceState as state } from "./service-state.js";
@@ -52,6 +53,14 @@ const OWED_NOTICE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 /** Deliver one owed notice. True when it must be tried again. */
 async function deliverOne(row: LockRow, notice: LockNotice): Promise<boolean> {
+  // A coding harness's turn takes no typed system entry (the `agent` command
+  // refuses one for an ACP session), so its notice would only fail in its
+  // chat. Its `lock` says so: it is not told (`mcp-server/tools/session-arc.ts`).
+  if (isAcpSessionKey(row.sessionKey)) {
+    log.info(`evt=lock-notice-dropped event=${notice} resource=${row.resource} claim=${row.id} reason=harness`);
+    await clearLockNotice(row.id, notice);
+    return false;
+  }
   try {
     await state.deps.deliver(lockNoticeDelivery(row, notice));
     log.info(`evt=lock-notice event=${notice} resource=${row.resource} claim=${row.id}`);

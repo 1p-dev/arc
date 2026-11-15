@@ -63,7 +63,7 @@ The wake goes through the session-input queue the timer's callbacks use: `delive
 The table is the durable record, as cron's store is for a timer, so nothing is lost to a restart:
 
 - One in-process timer is armed for the nearest deadline in the table (`MIN(expires_at)`), at most an hour ahead, and unreferenced so it never holds the process open. When it fires, what fell due is settled and every owed notice is delivered.
-- A notice is cleared only once the queue has accepted it. A delivery the queue does not take is tried again in 30 seconds; a wake for a session that no longer exists, or one nothing has taken for a day, is dropped and logged (`evt=lock-notice-dropped`).
+- A notice is cleared only once the queue has accepted it. A delivery the queue does not take is tried again in 30 seconds; a wake for a session that no longer exists, or one nothing has taken for a day, is dropped and logged (`evt=lock-notice-dropped`). A notice owed to a coding harness (an ACP session) is dropped without being sent (`reason=harness`): the `agent` command refuses a typed system entry for an ACP turn, so it would only fail in the harness's chat.
 - At boot the gateway calls `startLockService` (`gateway/server.impl.ts`) once the session-input queue is bound and started: it prunes, settles what fell due while the gateway was down, sends what a restart cut off and arms the timer. The close handler stops it.
 
 A cron job per expiry was the obvious alternative and was not used: a cron job can only deliver a message, it cannot end the claim and serve the next waiter at that moment, and every lock would be listed among the operator's Scheduled Tasks.

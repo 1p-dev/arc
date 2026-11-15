@@ -161,6 +161,21 @@ describe("time-outs", () => {
     });
   });
 
+  it("tells a coding harness nothing, since its turn takes no system entry, and still serves the next waiter", async () => {
+    // Sent, the notice would fail in the harness's chat as a turn the `agent` command refused.
+    const harness: LockHolder = {
+      sessionKey: "agent:claude:acp:11111111-1111-4111-8111-111111111111",
+      agentId: "claude",
+    };
+    await claimLock(harness, claim(), { queue: false });
+    await claimLock(holder("b"), claim({ ttl_minutes: 20 }), { queue: true });
+    now += 10 * MIN;
+    await runLockTick();
+    expect(events()).toEqual([["agent:main:b", "granted", undefined]]);
+    // Dropped, not owed: nothing is armed to try it again.
+    expect(lockTimerArmedFor()).toBe(now + 20 * MIN);
+  });
+
   it("an interrupt claim is told on the interrupt path, joining a running turn", async () => {
     await claimLock(holder("a"), claim({ on_expire: "interrupt" }), { queue: false });
     now += 10 * MIN;

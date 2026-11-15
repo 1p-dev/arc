@@ -19,7 +19,10 @@ import { getToolset } from "./registry/toolsets.js";
 vi.mock("../../gateway/session-utils.lookup.js", () => ({
   loadSessionEntry: (sessionKey: string) => ({ canonicalKey: sessionKey.trim().toLowerCase() }),
 }));
-vi.mock("../../sessions/arc-team-store.js", () => ({
+// The rest of the module stays real: the tool registry this file imports reaches
+// `team-chat/start-harness.ts`, which reads its writers when it loads.
+vi.mock("../../sessions/arc-team-store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../sessions/arc-team-store.js")>()),
   readArcTeamEntryFromStore: (sessionKey: string) =>
     sessionKey === "agent:coder:worker-1" ? { arcTeam: "build" } : { label: "main" },
 }));
