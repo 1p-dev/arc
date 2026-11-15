@@ -13,6 +13,7 @@ import {
   CHIP_NEUTRAL,
   CHIP_OUTLINE,
   CHIP_WARN,
+  MODEL_DESCRIPTION,
   OK_TEXT,
   ROW_CURRENT,
   ROW_HOVER,
@@ -204,7 +205,7 @@ export function ModelRow({
             </span>
           )}
         </span>
-        {model.tagline && <span className={cn("text-muted-foreground", TEXT_11)}>{model.tagline}</span>}
+        {model.tagline && <span className={MODEL_DESCRIPTION}>{model.tagline}</span>}
       </button>
       <button
         type="button"

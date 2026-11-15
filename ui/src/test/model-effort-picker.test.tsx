@@ -446,7 +446,13 @@ describe("the panel", () => {
     expect(within(flagship).getByText("Coding")).toBeInTheDocument();
     expect(within(flagship).getByText("Vision")).toBeInTheDocument();
     expect(within(flagship).getByText("Fast")).toBeInTheDocument();
-    if (FLAGSHIP.tagline) expect(within(flagship).getByText(FLAGSHIP.tagline)).toBeInTheDocument();
+    if (FLAGSHIP.tagline) {
+      const description = within(flagship).getByText(FLAGSHIP.tagline);
+      expect(description).toBeInTheDocument();
+      // One step up from the 11px chips, on its own line height, never cut to one line.
+      expect(description).toHaveClass("text-[13px]", "leading-[1.5]");
+      expect(description.className).not.toMatch(/truncate|line-clamp|whitespace-nowrap/);
+    }
     expect(within(row(manual)).getByText("Only when picked")).toBeInTheDocument();
     expect(within(row(outOfChains)).queryByText("Only when picked")).toBeNull();
     expect(screen.queryByText("Manual only")).toBeNull();

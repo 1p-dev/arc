@@ -37,6 +37,15 @@ export const ROW_BASE =
  *  would otherwise inherit the row's 20px. */
 export const TEXT_11 = "text-[11px] leading-[1.45]";
 
+/** A model's description line: 13px (the shell's sub-row size) on a 1.5 line
+ *  height, so it reads at a glance and may wrap to a second line. Its ink is
+ *  the muted tone drawn a quarter of the way towards the text tone, opaque
+ *  (ruling 4): 6.4:1 on the light active row and 5.0:1 on the dark current row,
+ *  where plain muted text is 4.6:1 and 4.1:1. The chips, the name and the
+ *  right-hand spec keep their sizes. */
+export const MODEL_DESCRIPTION =
+  "text-[13px] leading-[1.5] text-[color:color-mix(in_srgb,hsl(var(--muted-foreground))_75%,hsl(var(--foreground)))]";
+
 /** Mock `.label`: an 11px muted group label. */
 export const GROUP_LABEL = `px-2 pb-1 pt-2 ${TEXT_11} tracking-[0.02em] text-muted-foreground`;
 
