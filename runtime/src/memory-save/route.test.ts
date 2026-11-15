@@ -111,6 +111,20 @@ describe("the save route", () => {
     expect(writeScopeLabel(bySpace.get("own-project")!.via)).toBe("current project");
   });
 
+  it("says every reason a Space is offered, one sentence each", () => {
+    const both = space("both");
+    const route = saveRoute(
+      { agentId: AGENT },
+      {
+        spaces: [both],
+        policies: new Map([["both", policy({ projectLinked: true, projectWrite: true, global: true, globalWrite: true })]]),
+        systemOf: () => INSTANCE,
+      },
+    );
+    expect(route.locations[0]?.when).toBe("This project's memory: what holds for this project. Every project reads this");
+    expect(writeScopeLabel(route.locations[0]!.via)).toBe("current project, global");
+  });
+
   it("lists each system in use once, in the order its first location comes", () => {
     const route = saveRoute(
       { agentId: AGENT },

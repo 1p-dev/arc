@@ -153,7 +153,7 @@ function locate(
     location: {
       space: row.slug,
       description: spaceDescription(row),
-      when: via.map(whenOf).join("; "),
+      when: via.map(whenOf).join(". "),
       system: system.id,
       audience: row.audience,
       via,
