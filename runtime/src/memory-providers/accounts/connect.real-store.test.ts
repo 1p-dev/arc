@@ -36,6 +36,7 @@ const { closeOrchestrationDb, setOrchestrationDbPathForTests } =
 const { createOrPromoteManualFoldSource, findFoldSourceByIdentity, listFoldSourceProjectLinks } =
   await import("../../context-sources/store.js");
 const { createProject } = await import("../../projects/store.js");
+const { ensureContextSourceStoreReady } = await import("../../context-sources/service.js");
 const { getFoldSourcesService } = await import("../../knowledge/fold-sources/default-service.js");
 const { foldSourcesRefusal } = await import("../../knowledge/fold-sources/store-errors.js");
 const { saveStoredMemoryAccount } = await import("./store.js");
@@ -49,6 +50,8 @@ let scratch = "";
 beforeEach(() => {
   scratch = fs.mkdtempSync(path.join(os.tmpdir(), "memory-connect-"));
   setOrchestrationDbPathForTests(path.join(scratch, "orchestration.db"));
+  // As boot does: the one-time import from the old store runs before any source is written.
+  ensureContextSourceStoreReady();
 });
 
 afterEach(() => {
