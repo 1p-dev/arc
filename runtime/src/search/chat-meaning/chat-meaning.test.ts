@@ -61,12 +61,16 @@ function world() {
     },
     vectors: {
       pending: async (model, limit) => {
-        if (!w.indexer) return null;
+        if (!w.indexer) {
+          return null;
+        }
         const units = w.pending.filter((unit) => w.stored.get(unit.docId)?.model !== model).slice(0, limit);
         return { units, swept: 0 };
       },
       upsert: async (model, items) => {
-        for (const item of items) w.stored.set(item.docId, { model, vector: item.vector, textKey: item.textKey });
+        for (const item of items) {
+          w.stored.set(item.docId, { model, vector: item.vector, textKey: item.textKey });
+        }
         return { stored: items.length };
       },
       status: async (model) => ({
@@ -78,7 +82,9 @@ function world() {
     preferShort: async (binding) =>
       binding.provider === "gemini" ? { ...binding, outputDimensionality: 768 } : binding,
     embedDocuments: async (_embedder, texts) => {
-      if (w.failEmbedding) throw new Error("429 too many requests");
+      if (w.failEmbedding) {
+        throw new Error("429 too many requests");
+      }
       w.embedded.push(texts);
       return texts.map(() => [1, 0]);
     },
@@ -313,7 +319,11 @@ describe("the merge of keyword and meaning hits", () => {
     ];
     const merged = mergeKeywordAndMeaningHits(keyword, meaning);
     expect(merged.hits[0].id).toBe("job:1");
-    expect(merged.hits.map((hit) => hit.id).toSorted()).toEqual(["job:1", "msg:1", "report:trip"]);
+    expect(merged.hits.map((hit) => String(hit.id)).toSorted((a, b) => a.localeCompare(b))).toEqual([
+      "job:1",
+      "msg:1",
+      "report:trip",
+    ]);
     expect([...merged.byMeaning]).toEqual(["report:trip"]);
   });
 
