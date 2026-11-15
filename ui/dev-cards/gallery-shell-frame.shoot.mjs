@@ -85,8 +85,17 @@ async function shoot({ name, width, height, top = 0, bottom = 0, touch, query, s
     if (msg.type() === "error" && !/WebSocket|favicon|Failed to load resource/i.test(msg.text())) errors.push(`${name}: ${msg.text().slice(0, 200)}`);
   });
   await setSafeAreaInsets(page, { top, bottom });
-  await page.goto(`${base}/dev-cards/gallery-shell-frame.html?${query}`, { waitUntil: "networkidle" });
-  await page.waitForSelector("body[data-gallery-ready]", { timeout: 30_000 });
+  // The gallery marks itself ready once its fonts are in; the dev server's avatar proxy has no runtime behind it and can
+  // keep the network from going idle, so "networkidle" is not waited for. One retry for a first, cold load.
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await page.goto(`${base}/dev-cards/gallery-shell-frame.html?${query}`, { waitUntil: "load", timeout: 60_000 });
+      await page.waitForSelector("body[data-gallery-ready]", { timeout: 30_000 });
+      break;
+    } catch (error) {
+      if (attempt >= 1) throw error;
+    }
+  }
   await page.waitForTimeout(scrollTo ? 900 : 600);
   const facts = await page.evaluate(measure);
   const png = await page.screenshot({ path: path.join(out, `${name}.png`) });
