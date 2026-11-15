@@ -11,7 +11,9 @@ import MarkdownIt from "markdown-it";
 import { READONLY_PAGE_CSS } from "./page-style.js";
 import {
   READONLY_INLINE_IMAGE_TYPES,
+  READONLY_LIVE_PAGE_REFRESH_SECONDS,
   READONLY_ROUTE_PREFIX,
+  type ReadonlyAccess,
   type ReadonlyFile,
   type ReadonlySnapshot,
 } from "./types.js";
@@ -89,6 +91,10 @@ function fileHref(token: string, index: number): string {
   return `${READONLY_ROUTE_PREFIX}/${token}/f/${index}`;
 }
 
+function previewHref(token: string, index: number): string {
+  return `${READONLY_ROUTE_PREFIX}/${token}/p/${index}`;
+}
+
 function renderFiles(indexes: readonly number[], files: readonly ReadonlyFile[], token: string): string {
   const images: string[] = [];
   const others: string[] = [];
@@ -104,7 +110,7 @@ function renderFiles(indexes: readonly number[], files: readonly ReadonlyFile[],
       images.push(`<img src="${fileHref(token, index)}" alt="${name}" loading="lazy" decoding="async">`);
     } else {
       others.push(
-        `<a class="file" href="${fileHref(token, index)}" download="${name}">${name} <span class="size">${formatBytes(file.bytes)}</span></a>`,
+        `<a class="file" href="${previewHref(token, index)}">${name} <span class="size">${formatBytes(file.bytes)}</span></a>`,
       );
     }
   }
@@ -163,10 +169,16 @@ function renderItem(snapshot: ReadonlySnapshot, item: ReadonlySnapshot["items"][
   }
 }
 
-/** The whole page for a copy, with its file links under this token. */
-export function renderReadonlyPage(snapshot: ReadonlySnapshot, token: string): string {
-  const items = snapshot.items.map((item) => renderItem(snapshot, item, token)).join("\n");
-  const title = escapeHtml(snapshot.title);
+/** How a copy is opened and whether it follows the chat: read from the copy at each request, never from the snapshot. */
+export type ReadonlyPageMode = { live: boolean; access: ReadonlyAccess };
+
+const ACCESS_WORDS: Readonly<Record<ReadonlyAccess, string>> = {
+  anyone: "Anyone with the link can read this",
+  signed_in: "Only people signed in to this instance can read this",
+};
+
+/** The page's head: the one stylesheet, never indexed, no referrer, and a meta refresh only while Live. */
+function head(title: string, mode: ReadonlyPageMode): string {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -174,20 +186,102 @@ export function renderReadonlyPage(snapshot: ReadonlySnapshot, token: string): s
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow, noarchive">
 <meta name="referrer" content="no-referrer">
-<title>${title}</title>
+${mode.live ? `<meta http-equiv="refresh" content="${READONLY_LIVE_PAGE_REFRESH_SECONDS}">\n` : ""}<title>${title}</title>
 <style>${READONLY_PAGE_CSS}</style>
-</head>
+</head>`;
+}
+
+function pageHref(token: string): string {
+  return `${READONLY_ROUTE_PREFIX}/${token}`;
+}
+
+/** The files offered for preview, each opening its own preview page. */
+function renderShared(snapshot: ReadonlySnapshot, token: string): string {
+  const rows = (snapshot.shared ?? []).flatMap((index) => {
+    const file = snapshot.files[index];
+    if (!file || file.left) {
+      return [];
+    }
+    return [
+      `<a class="file" href="${previewHref(token, index)}">${escapeHtml(file.name)} <span class="size">${formatBytes(file.bytes)}</span></a>`,
+    ];
+  });
+  return rows.length > 0
+    ? `<section class="shared" aria-label="Files"><div class="label">Files</div><div class="files">${rows.join("")}</div></section>`
+    : "";
+}
+
+/** The whole page for a copy, with its file links under this token. */
+export function renderReadonlyPage(
+  snapshot: ReadonlySnapshot,
+  token: string,
+  mode: ReadonlyPageMode = { live: false, access: "anyone" },
+): string {
+  const items = snapshot.items.map((item) => renderItem(snapshot, item, token)).join("\n");
+  const title = escapeHtml(snapshot.title);
+  const kicker = mode.live ? "Live" : "Read-only copy";
+  const taken = mode.live ? "Updated" : "Copied";
+  return `${head(title, mode)}
 <body>
 <main class="page">
 <header class="top">
-<span class="kicker">Read-only copy</span>
+<span class="kicker">${kicker}</span>
 <h1>${title}</h1>
-<p class="meta">${escapeHtml(snapshot.operatorName)} with ${escapeHtml(snapshot.agentName)} · Copied ${formatTime(snapshot.takenAt)}</p>
+<p class="meta">${escapeHtml(snapshot.operatorName)} with ${escapeHtml(snapshot.agentName)} · ${taken} ${formatTime(snapshot.takenAt)}</p>
+${mode.live ? '<p class="meta live">Live: new messages appear here as the chat goes on.</p>\n' : ""}<p class="meta">${ACCESS_WORDS[mode.access]}. Replies are not possible here.</p>
 </header>
+${renderShared(snapshot, token)}
 <div class="thread">
 ${items || '<p class="empty">This copy holds no messages.</p>'}
 </div>
-<footer>A copy of a Player One chat, as it was when it was copied. Replies are not possible here.</footer>
+<footer>${
+    mode.live
+      ? "A Live copy of a Player One chat. Stored secrets are hidden; one stored after an update is hidden from the next update on, and what an earlier update showed cannot be recalled."
+      : "A copy of a Player One chat, as it was when it was copied. Stored secrets are hidden."
+  }</footer>
+</main>
+</body>
+</html>
+`;
+}
+
+const MARKDOWN_NAME = /\.(md|markdown|mdx)$/i;
+
+/**
+ * One file's preview page, drawn here and inert: an image shown, Markdown
+ * rendered with raw HTML off, any other text shown as text, and anything else
+ * (a PDF, a document, a binary) offered as a download only, since nothing is
+ * ever rendered by a viewer this page would have to trust.
+ */
+export function renderReadonlyPreview(
+  snapshot: ReadonlySnapshot,
+  index: number,
+  token: string,
+  bytes: Buffer,
+  mode: ReadonlyPageMode = { live: false, access: "anyone" },
+): string {
+  const file = snapshot.files[index];
+  const name = escapeHtml(file?.name ?? "File");
+  const download = `<a class="file" href="${fileHref(token, index)}" download="${name}">Download ${name} <span class="size">${formatBytes(file?.bytes ?? bytes.length)}</span></a>`;
+  let body: string;
+  if (file && READONLY_INLINE_IMAGE_TYPES.has(file.mimeType)) {
+    body = `<div class="images"><img src="${fileHref(token, index)}" alt="${name}"></div>`;
+  } else if (file?.mimeType === "text/plain" && MARKDOWN_NAME.test(file.name)) {
+    body = `<div class="agent"><div class="body">${markdown.render(bytes.toString("utf8"))}</div></div>`;
+  } else if (file?.mimeType === "text/plain") {
+    body = `<pre><code>${escapeHtml(bytes.toString("utf8"))}</code></pre>`;
+  } else {
+    body = '<p class="empty">This file cannot be shown here. Download it to open it.</p>';
+  }
+  return `${head(name, mode)}
+<body>
+<main class="page">
+<header class="top">
+<a class="back" href="${pageHref(token)}">Back to ${escapeHtml(snapshot.title)}</a>
+<h1>${name}</h1>
+${mode.live ? '<p class="meta live">Live: this file follows the chat as it changes.</p>\n' : ""}<div class="files">${download}</div>
+</header>
+${body}
 </main>
 </body>
 </html>

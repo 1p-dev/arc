@@ -77,6 +77,11 @@ export type ShareRequestChange =
       includeToolDetails: boolean;
       operatorLabel: "name" | "operator";
       expiresInDays: number | null;
+      /** Live: the page follows the chat after each turn. Only ever on through this card. */
+      live: boolean;
+      access: "anyone" | "signed_in";
+      /** Offer the chat's file tabs for preview. */
+      includeFiles: boolean;
     }
   | { kind: "share"; action: "add"; shareId: string; shareName: string; documents: ShareDocumentPick[] }
   | { kind: "share"; action: "invite"; shareId: string; shareName: string; to: ShareInviteTarget }
@@ -306,6 +311,13 @@ export function normalizeShareRequestChange(raw: Record<string, unknown>): Norma
         if (raw.operatorLabel !== "name" && raw.operatorLabel !== "operator") {
           return refuse("a read-only copy names the operator by name or as Operator");
         }
+        // Absent on a card raised before these settings existed: a snapshot, open to anyone, no files.
+        const live = raw.live === undefined ? false : raw.live;
+        const access = raw.access === undefined ? "anyone" : raw.access;
+        const includeFiles = raw.includeFiles === undefined ? false : raw.includeFiles;
+        if (typeof live !== "boolean" || typeof includeFiles !== "boolean" || (access !== "anyone" && access !== "signed_in")) {
+          return refuse("a read-only copy is Live or a copy, open to anyone or to people signed in here, with files or not");
+        }
         return {
           ok: true,
           change: {
@@ -316,6 +328,9 @@ export function normalizeShareRequestChange(raw: Record<string, unknown>): Norma
             includeToolDetails: raw.includeToolDetails,
             operatorLabel: raw.operatorLabel,
             expiresInDays: days,
+            live,
+            access,
+            includeFiles,
           },
         };
       }
@@ -493,7 +508,11 @@ export function describeShareChangeAsked(change: ShareRequestChange): string {
         return `open the sandboxed agent ${q(change.agentId)} to anyone with its address, as ${q(change.name)}${termsPhrase(change.terms)}`;
       }
       if (change.shareKind === "readonly") {
-        return `make a read-only copy of this chat that anyone with its link can read, as ${q(change.name)}, ${
+        return `make a ${change.live ? "Live " : ""}read-only copy of this chat that ${
+          change.access === "signed_in" ? "people signed in to this instance" : "anyone with its link"
+        } can read${change.live ? ", following the chat as it goes on" : ""}${
+          change.includeFiles ? ", with the chat's files to preview" : ""
+        }, as ${q(change.name)}, ${
           change.includeToolDetails ? "with each tool step's input and output" : "with tool steps by name only"
         }, naming you ${change.operatorLabel === "operator" ? "as Operator" : "by your name"}${
           change.expiresInDays === null

@@ -163,6 +163,9 @@ export async function applyShareRequest(
             expiresInDays: change.expiresInDays,
             includeToolDetails: change.includeToolDetails,
             operatorLabel: change.operatorLabel,
+            live: change.live,
+            access: change.access,
+            includeFiles: change.includeFiles,
           }),
         );
         return {

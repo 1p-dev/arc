@@ -35,7 +35,8 @@ import {
   type ReadonlyCopyRecord,
 } from "./store.js";
 import { takeReadonlySnapshot, type TakeReadonlyDeps } from "./take.js";
-import type { ReadonlyOperatorLabel } from "./types.js";
+import { forgetReadonlySessions } from "./signin.js";
+import type { ReadonlyAccess, ReadonlyFilePick, ReadonlyOperatorLabel } from "./types.js";
 
 export type ReadonlyResult<T> = ({ ok: true } & T) | ShareRefusal;
 
@@ -71,6 +72,10 @@ export function readonlyShareView(copy: ReadonlyCopyRecord, now: number): ShareV
       lastViewedAt: copy.lastViewedAt,
       includeToolDetails: copy.includeToolDetails,
       operatorLabel: copy.operatorLabel,
+      live: copy.live,
+      access: copy.access,
+      includeFiles: copy.includeFiles,
+      files: copy.files,
     },
     rev: copy.rev,
     createdAt: copy.createdAt,
@@ -100,6 +105,10 @@ export type ReadonlyCreateInput = {
   expiresInDays?: number | null;
   includeToolDetails?: boolean;
   operatorLabel?: ReadonlyOperatorLabel;
+  live?: boolean;
+  access?: ReadonlyAccess;
+  includeFiles?: boolean;
+  files?: ReadonlyFilePick[] | null;
 };
 
 /** Make a read-only copy of a chat now: widening. Answers its view and its link. */
@@ -131,6 +140,9 @@ export async function createReadonlyShare(
   }
   const includeToolDetails = input.includeToolDetails === true;
   const operatorLabel = input.operatorLabel ?? "name";
+  const live = input.live === true;
+  const includeFiles = input.includeFiles === true;
+  const files = input.files ?? null;
   const taken = await takeReadonlySnapshot(
     {
       localId,
@@ -139,6 +151,9 @@ export async function createReadonlyShare(
       includeToolDetails,
       operatorLabel,
       ...(input.name ? { title: input.name } : {}),
+      live,
+      includeFiles,
+      files,
       now,
     },
     deps,
@@ -156,6 +171,10 @@ export async function createReadonlyShare(
       expiresAt: expiryFromDays(input.expiresInDays ?? null, now),
       includeToolDetails,
       operatorLabel,
+      live,
+      access: input.access ?? "anyone",
+      includeFiles,
+      files,
       snapshotAt: taken.taken.takenAt,
       snapshotMessages: taken.taken.messages,
       now,
@@ -178,6 +197,11 @@ export type ReadonlyUpdateInput = {
   includeToolDetails?: boolean;
   operatorLabel?: ReadonlyOperatorLabel;
   expiresInDays?: number | null;
+  /** Live follows the chat; Copy freezes it at this moment. Either takes the copy again now. */
+  live?: boolean;
+  access?: ReadonlyAccess;
+  includeFiles?: boolean;
+  files?: ReadonlyFilePick[] | null;
 };
 
 /**
@@ -199,28 +223,26 @@ export async function updateReadonlyShare(
   if (!copy) {
     return NOT_FOUND;
   }
-  const includeToolDetails = input.includeToolDetails ?? copy.includeToolDetails;
-  const operatorLabel = input.operatorLabel ?? copy.operatorLabel;
-  const taken = await takeReadonlySnapshot(
-    {
-      localId: copy.localId,
-      sessionKey: copy.sessionKey,
-      agentId: copy.agentId,
-      includeToolDetails,
-      operatorLabel,
-      title: copy.name,
-      now,
-    },
-    deps,
-  );
+  const settings = {
+    includeToolDetails: input.includeToolDetails ?? copy.includeToolDetails,
+    operatorLabel: input.operatorLabel ?? copy.operatorLabel,
+    live: input.live ?? copy.live,
+    access: input.access ?? copy.access,
+    includeFiles: input.includeFiles ?? copy.includeFiles,
+    files: input.files !== undefined ? input.files : copy.files,
+  };
+  const taken = await retake(copy, settings, now, deps);
   if (!taken.ok) {
     return taken;
+  }
+  if (settings.access !== copy.access) {
+    // A change of who may open it ends every signed-in reader's way in.
+    forgetReadonlySessions(copy.localId);
   }
   const updated = await updateReadonlyCopy(
     copy.localId,
     {
-      includeToolDetails,
-      operatorLabel,
+      ...settings,
       snapshotAt: taken.taken.takenAt,
       snapshotMessages: taken.taken.messages,
       ...(input.expiresInDays !== undefined ? { expiresAt: expiryFromDays(input.expiresInDays, now) } : {}),
@@ -234,6 +256,61 @@ export async function updateReadonlyShare(
   }
   emitSharesChanged({ shareId: copy.localId, sessionKey: copy.sessionKey });
   return { ok: true, view: readonlyShareView(updated, now) };
+}
+
+type ReadonlySettings = Pick<
+  ReadonlyCopyRecord,
+  "includeToolDetails" | "operatorLabel" | "live" | "access" | "includeFiles" | "files"
+>;
+
+/** Take a copy again with these settings, through the same rules every time. */
+function retake(copy: ReadonlyCopyRecord, settings: ReadonlySettings, now: number, deps?: TakeReadonlyDeps) {
+  return takeReadonlySnapshot(
+    {
+      localId: copy.localId,
+      sessionKey: copy.sessionKey,
+      agentId: copy.agentId,
+      includeToolDetails: settings.includeToolDetails,
+      operatorLabel: settings.operatorLabel,
+      title: copy.name,
+      live: settings.live,
+      includeFiles: settings.includeFiles,
+      files: settings.files,
+      now,
+    },
+    deps,
+  );
+}
+
+/**
+ * Live: take a copy that follows its chat again, with its own settings, after
+ * a turn there ended (`live.ts`). The operator chose Live, so this needs no
+ * authority of its own; a copy that is no longer Live, or is gone, is left as
+ * it is. The link, the views and every setting stay.
+ */
+export async function refreshLiveReadonlyCopy(
+  localId: string,
+  now: number = Date.now(),
+  deps?: TakeReadonlyDeps,
+): Promise<void> {
+  const copy = liveCopy(localId);
+  if (!copy || !copy.live) {
+    return;
+  }
+  const taken = await retake(copy, copy, now, deps);
+  if (!taken.ok) {
+    return;
+  }
+  const updated = await updateReadonlyCopy(
+    copy.localId,
+    { snapshotAt: taken.taken.takenAt, snapshotMessages: taken.taken.messages },
+    now,
+  );
+  if (!updated || updated.state !== "active") {
+    await deleteReadonlySnapshot(copy.localId);
+    return;
+  }
+  emitSharesChanged({ shareId: copy.localId, sessionKey: copy.sessionKey });
 }
 
 /** New link: narrowing. The old link stops at once; the snapshot and its views stay. */
@@ -268,6 +345,7 @@ export async function rotateReadonlyShare(
 }
 
 async function removeCopy(copy: ReadonlyCopyRecord): Promise<void> {
+  forgetReadonlySessions(copy.localId);
   // The row first: from this moment the link resolves to nothing, whatever the folder's fate.
   await deleteReadonlyCopyRow(copy.localId);
   await deleteReadonlySnapshot(copy.localId);

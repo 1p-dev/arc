@@ -11,6 +11,23 @@ const ShareId = Type.String({ minLength: 1, maxLength: 64 });
 const SessionKeyParam = Type.String({ minLength: 1, maxLength: 512 });
 const Tabs = Type.Array(Type.Object({ tabId: Type.String({ minLength: 1, maxLength: 64 }) }), { maxItems: 200 });
 const OperatorLabel = Type.Union([Type.Literal("name"), Type.Literal("operator")]);
+/** A read-only copy's link segment: 43 base64url characters. */
+const CopyLinkSegment = Type.String({ minLength: 43, maxLength: 43, pattern: "^[A-Za-z0-9_-]{43}$" });
+const ReadonlyAccess = Type.Union([Type.Literal("anyone"), Type.Literal("signed_in")]);
+/** A read-only copy's picked files, or null for the chat's own file tabs. */
+const ReadonlyFiles = Type.Union([
+  Type.Array(
+    Type.Object(
+      {
+        workspaceId: Type.String({ minLength: 1, maxLength: 128 }),
+        path: Type.String({ minLength: 1, maxLength: 1024 }),
+      },
+      { additionalProperties: false },
+    ),
+    { maxItems: 50 },
+  ),
+  Type.Null(),
+]);
 const ExpiresInDays = Type.Union([Type.Number({ exclusiveMinimum: 0, maximum: 3650 }), Type.Null()]);
 
 export const SHARES_RPC_PARAMS = {
@@ -34,6 +51,10 @@ export const SHARES_RPC_PARAMS = {
     // The `readonly` kind: a read-only copy of the chat, with its tool steps' details or not, and how the operator is named.
     includeToolDetails: Type.Optional(Type.Boolean()),
     operatorLabel: Type.Optional(OperatorLabel),
+    live: Type.Optional(Type.Boolean()),
+    access: Type.Optional(ReadonlyAccess),
+    includeFiles: Type.Optional(Type.Boolean()),
+    files: Type.Optional(ReadonlyFiles),
   }),
   update: Type.Union([
     Type.Object(
@@ -56,7 +77,14 @@ export const SHARES_RPC_PARAMS = {
         // A read-only copy's "Update copy": a new snapshot, with these settings when given.
         readonly: Type.Optional(
           Type.Object(
-            { includeToolDetails: Type.Optional(Type.Boolean()), operatorLabel: Type.Optional(OperatorLabel) },
+            {
+              includeToolDetails: Type.Optional(Type.Boolean()),
+              operatorLabel: Type.Optional(OperatorLabel),
+              live: Type.Optional(Type.Boolean()),
+              access: Type.Optional(ReadonlyAccess),
+              includeFiles: Type.Optional(Type.Boolean()),
+              files: Type.Optional(ReadonlyFiles),
+            },
             { additionalProperties: false },
           ),
         ),
@@ -102,4 +130,6 @@ export const SHARES_RPC_PARAMS = {
   }),
   wake: Type.Object({ sessionKey: SessionKeyParam }),
   sendsList: Type.Object({ sessionKey: SessionKeyParam, shareId: ShareId, filename: Type.Optional(Type.String()) }),
+  readonlyFiles: Type.Object({ sessionKey: SessionKeyParam }),
+  readonlySignin: Type.Object({ token: CopyLinkSegment }), // secret-scan-ok: a shape, not a value
 } as const;

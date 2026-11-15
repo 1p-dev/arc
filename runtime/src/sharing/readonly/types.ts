@@ -21,6 +21,20 @@ export type ReadonlyOperatorLabel = (typeof READONLY_OPERATOR_LABELS)[number];
 /** The chat's Show/Compact/Hide setting for messages between agents, as the copy was taken with it. */
 export type ReadonlyAgentMessages = "show" | "compact" | "hide";
 
+/** Who may open a copy: anyone with the link (no sign-in, no cookie read), or only people signed in to this instance. */
+export const READONLY_ACCESS_MODES = ["anyone", "signed_in"] as const;
+export type ReadonlyAccess = (typeof READONLY_ACCESS_MODES)[number];
+
+/** A Live copy's snapshot is taken again at most this often, after a turn in the chat ends. */
+export const READONLY_LIVE_REFRESH_MS = 15_000;
+/** How often a Live page reloads itself, by a meta refresh (no script). */
+export const READONLY_LIVE_PAGE_REFRESH_SECONDS = 20;
+/** The most files a copy offers for preview. */
+export const READONLY_SHARED_FILES_MAX = 50;
+
+/** A file the operator picked to offer for preview, by its workspace path. */
+export type ReadonlyFilePick = { workspaceId: string; path: string };
+
 export const READONLY_STATES = ["active", "ended", "expired"] as const;
 export type ReadonlyState = (typeof READONLY_STATES)[number];
 
@@ -90,4 +104,8 @@ export type ReadonlySnapshot = {
   agentMessages: ReadonlyAgentMessages;
   items: ReadonlyItem[];
   files: ReadonlyFile[];
+  /** Live: the page follows the chat, taken again after each turn. Absent on a snapshot an older build wrote. */
+  live?: boolean;
+  /** The files offered for preview, as indexes into `files`, in the order the operator picked them. */
+  shared?: number[];
 };

@@ -90,7 +90,13 @@ describe("the share permission kind", () => {
       expiresInDays: null,
     };
     const normalized = normalizePermissionRequestChange(readonly);
-    expect(normalized).toEqual({ ok: true, change: readonly });
+    // A card raised before Live and the files existed reads as a snapshot open to anyone, with no files.
+    expect(normalized).toEqual({ ok: true, change: { ...readonly, live: false, access: "anyone", includeFiles: false } });
+    const live = normalizePermissionRequestChange({ ...readonly, live: true, access: "signed_in", includeFiles: true });
+    expect(live).toMatchObject({ ok: true, change: { live: true, access: "signed_in", includeFiles: true } });
+    if (live.ok) {
+      expect(describePermissionRequest(PARTIES, live.change)).toMatch(/Live read-only copy.*people signed in to this instance.*following the chat/);
+    }
     if (normalized.ok) {
       expect(describePermissionRequest(PARTIES, normalized.change)).toMatch(/read-only copy of this chat/);
     }
@@ -100,6 +106,9 @@ describe("the share permission kind", () => {
       { ...readonly, name: "two\nlines" },
       { ...readonly, expiresInDays: 0 },
       { ...readonly, sessionKey: "agent:other:web:x" },
+      { ...readonly, live: "yes" },
+      { ...readonly, access: "everyone" },
+      { ...readonly, includeFiles: 1 },
     ]) {
       expect(normalizePermissionRequestChange(bad).ok, JSON.stringify(bad)).toBe(false);
     }

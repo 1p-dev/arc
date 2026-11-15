@@ -1,0 +1,315 @@
+/**
+ * A read-only copy that follows its chat, offers its files, and opens only for
+ * people signed in to this instance (Frank, 2026-11-15), through the real arm,
+ * the real route and a real `1p.db`:
+ *
+ * - Live is taken again with the same rules and a fresh mask each time; Live
+ *   to Copy freezes it, Copy to Live takes it at once; the page reloads itself
+ *   by a meta refresh only while Live.
+ * - "Include files" previews each picked file on the server, inert: Markdown
+ *   rendered with raw HTML off, text as text, anything else a download.
+ * - A copy for people signed in here needs its own cookie, set only by a
+ *   one-time code; an anyone-link never reads a cookie at all.
+ */
+
+import fs from "node:fs";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createA2aTestEnvironment, type A2aTestEnvironment } from "../../a2a/a2a.test-helpers.js";
+import { resetA2aPeerRateLimitsForTests } from "../../a2a/http/peer-rate-limit.js";
+import { createSharesHandlers, type shareAuthorityForConnection } from "../rpc.js";
+import { SHARES_RPC_METHODS, type ShareAuthority } from "../types.js";
+import { createReadonlyShare, refreshLiveReadonlyCopy, rotateReadonlyShare, updateReadonlyShare } from "./arm.js";
+import { readonlySigninPath } from "./reader.js";
+import { readonlyHttpHandler, resetReadonlyPageCacheForTests, resetReadonlyReadLimitForTests } from "./route.js";
+import { resetReadonlySigninForTests } from "./signin.js";
+import type { TakeReadonlyDeps } from "./take.js";
+
+const ORIGIN = "https://p1.example";
+const CHAT = "agent:general:dashboard:followed-chat";
+const LATER_SECRET = "sk-live-later-stored-0123456789ABC"; // secret-scan-ok: a made-up value the mask must catch
+const PERSON: ShareAuthority = { kind: "operator", connection: { personDriven: true } };
+
+let env: A2aTestEnvironment;
+let server: Server;
+let base: string;
+let workspace: string;
+let messages: unknown[];
+let secrets: string[];
+
+const deps: TakeReadonlyDeps = {
+  readMessages: async () => messages,
+  secretValues: async () => secrets,
+  agentMessages: () => "show",
+  operatorName: () => "Frank",
+  agentName: () => "Mai",
+  chatTitle: () => "Spring shoot",
+  workspaceRoot: async () => workspace,
+  access: async () => undefined,
+  panelFiles: () => [{ workspaceId: "ws-1", path: "docs/plan.md" }],
+  admitFiles: async (picks) => picks,
+};
+
+function say(role: "user" | "assistant", text: string) {
+  messages.push(role === "user" ? { role, content: text } : { role, content: [{ type: "text", text }] });
+}
+
+beforeEach(async () => {
+  env = createA2aTestEnvironment("sharing-readonly-follow-");
+  vi.stubEnv("PLAYER_ONE_GATEWAY_PUBLIC_URL", ORIGIN);
+  resetA2aPeerRateLimitsForTests();
+  resetReadonlyReadLimitForTests();
+  resetReadonlyPageCacheForTests();
+  resetReadonlySigninForTests();
+  workspace = fs.mkdtempSync(path.join(os.tmpdir(), "readonly-follow-ws-"));
+  fs.mkdirSync(path.join(workspace, "docs"));
+  fs.writeFileSync(path.join(workspace, "docs", "plan.md"), "# Shoot plan\n\n<script>alert(1)</script>\n\n- crew at 7");
+  fs.writeFileSync(path.join(workspace, "docs", "notes.txt"), "<b>not bold</b>");
+  // A PDF's header and the binary bytes every real one carries after it.
+  fs.writeFileSync(
+    path.join(workspace, "docs", "contract.pdf"),
+    Buffer.concat([Buffer.from("%PDF-1.4\n%"), Buffer.from([0xe2, 0xe3, 0xcf, 0xd3, 0x00, 0x0a])]),
+  );
+  messages = [];
+  secrets = [];
+  say("user", "Plan the shoot");
+  say("assistant", "Here is the first plan.");
+  server = createServer((req: IncomingMessage, res: ServerResponse) => {
+    void readonlyHttpHandler(req, res).then((handled) => {
+      if (!handled) {
+        res.writeHead(418);
+        res.end();
+      }
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+
+afterEach(async () => {
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  vi.unstubAllEnvs();
+  env.dispose();
+  fs.rmSync(workspace, { recursive: true, force: true });
+});
+
+let clock = Date.now();
+function tick(): number {
+  clock += 1_000;
+  return clock;
+}
+
+async function made(overrides: Partial<Parameters<typeof createReadonlyShare>[1]> = {}) {
+  const result = await createReadonlyShare(PERSON, { sessionKey: CHAT, ...overrides }, tick(), deps);
+  if (!result.ok || !result.link) {
+    throw new Error(`no copy: ${JSON.stringify(result)}`);
+  }
+  const pagePath = new URL(result.link).pathname;
+  const segment = pagePath.split("/").at(-1) ?? "";
+  return { id: result.view.shareId, path: pagePath, token: segment }; // secret-scan-ok: read from the link the test made
+}
+
+function get(urlPath: string, headers: Record<string, string> = {}) {
+  return fetch(`${base}${urlPath}`, { headers, redirect: "manual" });
+}
+
+async function page(urlPath: string, headers: Record<string, string> = {}) {
+  return await (await get(urlPath, headers)).text();
+}
+
+describe("Live", () => {
+  it("is taken again with the chat as it is, and says so with a meta refresh only while Live", async () => {
+    const copy = await made({ live: true });
+    const first = await page(copy.path);
+    expect(first).toContain("Live: new messages appear here as the chat goes on.");
+    expect(first).toMatch(/<meta http-equiv="refresh" content="20">/);
+    say("assistant", "A second plan, after another turn.");
+    await refreshLiveReadonlyCopy(copy.id, tick(), deps);
+    expect(await page(copy.path)).toContain("A second plan, after another turn.");
+  });
+
+  it("Live to Copy freezes it at that moment, and a turn ending later changes nothing", async () => {
+    const copy = await made({ live: true });
+    say("assistant", "Said before the freeze.");
+    expect(await updateReadonlyShare(PERSON, { shareId: copy.id, live: false }, tick(), deps)).toMatchObject({ ok: true });
+    say("assistant", "Said after the freeze.");
+    await refreshLiveReadonlyCopy(copy.id, tick(), deps);
+    const body = await page(copy.path);
+    expect(body).toContain("Said before the freeze.");
+    expect(body).not.toContain("Said after the freeze.");
+    expect(body).not.toContain('http-equiv="refresh"');
+    expect(body).not.toContain("Live: new messages");
+  });
+
+  it("Copy to Live takes it again at once", async () => {
+    const copy = await made();
+    expect(await page(copy.path)).not.toContain('http-equiv="refresh"');
+    say("assistant", "Said while it was a copy.");
+    expect(await updateReadonlyShare(PERSON, { shareId: copy.id, live: true }, tick(), deps)).toMatchObject({ ok: true });
+    expect(await page(copy.path)).toContain("Said while it was a copy.");
+  });
+
+  it("masks at every refresh: a secret stored after one is masked from the next on", async () => {
+    say("assistant", `The new key is ${LATER_SECRET}.`);
+    const copy = await made({ live: true });
+    expect(await page(copy.path)).toContain(LATER_SECRET);
+    secrets = [LATER_SECRET]; // secret-scan-ok: the made-up value above, now stored
+    await refreshLiveReadonlyCopy(copy.id, tick(), deps);
+    const body = await page(copy.path);
+    expect(body).not.toContain(LATER_SECRET);
+    expect(body).toContain("The new key is [masked].");
+    expect(body).toContain("what an earlier update showed cannot be recalled");
+  });
+
+  it("is never taken again by the refresher once it is not Live", async () => {
+    const copy = await made();
+    say("assistant", "A turn the copy must not follow.");
+    await refreshLiveReadonlyCopy(copy.id, tick(), deps);
+    expect(await page(copy.path)).not.toContain("A turn the copy must not follow.");
+  });
+});
+
+describe("Include files", () => {
+  it("offers the chat's file tabs by default, each previewed on the server and inert", async () => {
+    const copy = await made({ includeFiles: true });
+    const body = await page(copy.path);
+    expect(body).toMatch(/href="\/__a2a__\/read\/[^"]+\/p\/0">plan\.md/);
+    const preview = await get(`${copy.path}/p/0`);
+    expect(preview.headers.get("content-security-policy")).toMatch(/default-src 'none'/);
+    const html = await preview.text();
+    expect(html).toContain("<h1>Shoot plan</h1>");
+    expect(html).toContain("&lt;script&gt;");
+    expect(html).not.toMatch(/<script/i);
+  });
+
+  it("shows text as text, and offers a PDF and anything else only as a download", async () => {
+    const copy = await made({
+      includeFiles: true,
+      files: [
+        { workspaceId: "ws-1", path: "docs/notes.txt" },
+        { workspaceId: "ws-1", path: "docs/contract.pdf" },
+      ],
+    });
+    expect(await page(`${copy.path}/p/0`)).toContain("<pre><code>&lt;b&gt;not bold&lt;/b&gt;</code></pre>");
+    expect(await page(`${copy.path}/p/1`)).toContain("This file cannot be shown here. Download it to open it.");
+    const raw = await get(`${copy.path}/f/1`);
+    expect(raw.headers.get("content-type")).toBe("application/octet-stream");
+    expect(raw.headers.get("content-disposition")).toMatch(/^attachment/);
+    expect(raw.headers.get("content-security-policy")).toContain("sandbox");
+  });
+
+  it("only offers what the files share's admission lets through", async () => {
+    const admitted: Array<{ picks: unknown; caller: unknown }> = [];
+    const strict: TakeReadonlyDeps = {
+      ...deps,
+      admitFiles: async (picks, caller) => {
+        admitted.push({ picks, caller });
+        return [];
+      },
+    };
+    const result = await createReadonlyShare(PERSON, { sessionKey: CHAT, includeFiles: true }, tick(), strict);
+    if (!result.ok || !result.link) {
+      throw new Error("no copy");
+    }
+    expect(admitted).toEqual([{ picks: [{ workspaceId: "ws-1", path: "docs/plan.md" }], caller: { agentId: "general", sessionKey: CHAT } }]);
+    expect((await get(`${new URL(result.link).pathname}/p/0`)).status).toBe(404);
+  });
+
+  it("follows the file in Live: its contents change with the next refresh", async () => {
+    const copy = await made({ live: true, includeFiles: true });
+    fs.writeFileSync(path.join(workspace, "docs", "plan.md"), "# Plan, version two");
+    await refreshLiveReadonlyCopy(copy.id, tick(), deps);
+    expect(await page(`${copy.path}/p/0`)).toContain("<h1>Plan, version two</h1>");
+  });
+});
+
+describe("Only people signed in to this instance", () => {
+  it("sends a reader with no session to the instance's own sign-in page, and answers a file with the usual 404", async () => {
+    const copy = await made({ access: "signed_in" });
+    const res = await get(copy.path);
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe(`/read/${copy.token}`);
+    expect((await get(`${copy.path}/f/0`)).status).toBe(404);
+    expect((await get(`/__a2a__/read/${"Z".repeat(43)}`)).status).toBe(404);
+  });
+
+  it("lets a signed-in reader in by a one-time code, to this copy's path alone, and shows only what is shared", async () => {
+    const copy = await made({ access: "signed_in" });
+    const other = await made({ access: "signed_in" });
+    const signin = readonlySigninPath(copy.token, Date.now());
+    expect(signin).toMatch(/\/signin\?code=/);
+    const landed = await get(signin ?? "");
+    expect(landed.status).toBe(302);
+    expect(landed.headers.get("location")).toBe(copy.path);
+    const cookie = landed.headers.get("set-cookie") ?? "";
+    expect(cookie).toContain(`Path=${copy.path}`);
+    expect(cookie).toContain("HttpOnly");
+    expect(cookie).toContain("SameSite=Strict");
+    expect(cookie).toContain("Secure");
+    const session = cookie.split(";")[0] ?? "";
+    const body = await page(copy.path, { cookie: session });
+    expect(body).toContain("Here is the first plan.");
+    expect(body).toContain("Only people signed in to this instance can read this");
+    // The same cookie opens no other copy, and a spent code opens nothing.
+    expect((await get(other.path, { cookie: session })).status).toBe(302);
+    expect((await get(signin ?? "")).headers.get("set-cookie")).toBeNull();
+  });
+
+  it("New link and a change of mode end every signed-in reader's way in", async () => {
+    const copy = await made({ access: "signed_in" });
+    const landed = await get(readonlySigninPath(copy.token, Date.now()) ?? "");
+    const session = (landed.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+    expect((await get(copy.path, { cookie: session })).status).toBe(200);
+    await updateReadonlyShare(PERSON, { shareId: copy.id, access: "anyone" }, tick(), deps);
+    await updateReadonlyShare(PERSON, { shareId: copy.id, access: "signed_in" }, tick(), deps);
+    expect((await get(copy.path, { cookie: session })).status).toBe(302);
+    const again = await get(readonlySigninPath(copy.token, Date.now()) ?? "");
+    const fresh = (again.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+    const moved = await rotateReadonlyShare(PERSON, { shareId: copy.id });
+    const newPath = moved.ok && moved.link ? new URL(moved.link).pathname : "";
+    expect((await get(newPath, { cookie: fresh })).status).toBe(302);
+  });
+
+  it("an anyone-link never reads a cookie, and has no signin path", async () => {
+    const copy = await made();
+    expect(readonlySigninPath(copy.token, Date.now())).toBeNull();
+    expect((await get(`${copy.path}/signin?code=${"A".repeat(43)}`)).status).toBe(404);
+    const headers = new Proxy({ host: "127.0.0.1" } as Record<string, string>, {
+      get(target, key) {
+        if (key === "cookie") {
+          throw new Error("an anyone-link read a cookie");
+        }
+        return target[key as string];
+      },
+    });
+    const written: { status?: number } = {};
+    const req = { url: copy.path, method: "GET", headers, socket: { remoteAddress: "127.0.0.1" } } as unknown as IncomingMessage;
+    const res = {
+      writeHead(status: number) {
+        written.status = status;
+        return this;
+      },
+      end() {},
+    } as unknown as ServerResponse;
+    await expect(readonlyHttpHandler(req, res)).resolves.toBe(true);
+    expect(written.status).toBe(200);
+  });
+
+  it("the one-time code is a person's own page's alone", async () => {
+    const copy = await made({ access: "signed_in" });
+    const handlers = createSharesHandlers();
+    const answers: unknown[] = [];
+    const client = { connect: { client: { id: "cli", mode: "cli" } } } as unknown as Parameters<
+      typeof shareAuthorityForConnection
+    >[0];
+    await handlers[SHARES_RPC_METHODS.readonlySignin]?.({
+      params: { token: copy.token },
+      respond: (_ok: boolean, payload: unknown) => answers.push(payload),
+      client,
+    } as never);
+    expect(answers[0]).toMatchObject({ ok: false, code: "human_confirmation_required" });
+  });
+});

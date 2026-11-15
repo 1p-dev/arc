@@ -6,8 +6,9 @@
  * its token's digest in the copies' own table, reads only that copy's folder,
  * and never the chat, a workspace, a session or any other route's data. It
  * needs no sign-in and honors none: no cookie and no Authorization header is
- * read here, so a signed-in operator opening the link sees what a stranger
- * sees.
+ * read for a copy open to anyone, so a signed-in operator opening its link
+ * sees what a stranger sees. A copy for people signed in to this instance has
+ * its own gate (`signedInGate`, `signin.ts`), the one place a cookie is read.
  *
  * ONE ANSWER FOR EVERY MISS: a token that never existed, a rotated one, an
  * ended or expired copy and a file that is not there are the same 404, so the
@@ -27,6 +28,7 @@
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { resolveA2aClientAddress } from "../../a2a/http/client-address.js";
+import { resolveA2aExpectedOrigin } from "../../a2a/http/request-url.js";
 import {
   A2A_PEER_RATE_LIMIT_SCOPES,
   chargeA2aPeerRateLimit,
@@ -36,9 +38,10 @@ import { createAuthRateLimiter, type AuthRateLimiter } from "../../gateway/auth-
 import { buildContentDisposition } from "../../gateway/player-one-http/content-disposition.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { shareLinkDigest } from "../link.js";
-import { parseReadonlyPath } from "./link.js";
+import { parseReadonlyPath, readonlySigninCode, type ReadonlyRequest } from "./link.js";
 import { READONLY_PAGE_STYLE_HASH } from "./page-style.js";
-import { renderReadonlyPage } from "./render.js";
+import { renderReadonlyPage, renderReadonlyPreview } from "./render.js";
+import { hasReadonlySession, readonlySessionCookie, redeemReadonlySigninCode } from "./signin.js";
 import { readReadonlyFile, readReadonlySnapshot } from "./snapshot-store.js";
 import { countReadonlyView, findReadonlyCopyByDigest, type ReadonlyCopyRecord } from "./store.js";
 import {
@@ -136,7 +139,7 @@ function tooMany(res: ServerResponse, retryAfterSeconds: number, head: boolean):
  * kept per link generation, since its file links carry the token.
  */
 const CACHE_MAX = 8;
-type Cached = { snapshot: ReadonlySnapshot; page: { generation: number; html: string } | null };
+type Cached = { snapshot: ReadonlySnapshot; page: { key: string; html: string } | null };
 const cache = new Map<string, Cached>();
 
 async function cachedSnapshot(copy: ReadonlyCopyRecord): Promise<Cached | null> {
@@ -164,10 +167,50 @@ async function cachedSnapshot(copy: ReadonlyCopyRecord): Promise<Cached | null> 
 }
 
 function pageOf(entry: Cached, copy: ReadonlyCopyRecord, token: string): string {
-  if (entry.page?.generation !== copy.linkGeneration) {
-    entry.page = { generation: copy.linkGeneration, html: renderReadonlyPage(entry.snapshot, token) };
+  const key = `${copy.linkGeneration}:${copy.live ? "live" : "copy"}:${copy.access}`;
+  if (entry.page?.key !== key) {
+    entry.page = { key, html: renderReadonlyPage(entry.snapshot, token, { live: copy.live, access: copy.access }) };
   }
   return entry.page.html;
+}
+
+/**
+ * The gate of a copy for people signed in to this instance. The signin path
+ * spends a one-time code and sets the copy's cookie; any other request needs
+ * that cookie, and without it a page or a preview is sent to the instance's
+ * own `/read/<token>` (its sign-in, then a code) and a file is the usual 404.
+ * Answers true when it answered the request itself.
+ */
+function signedInGate(
+  req: IncomingMessage,
+  res: ServerResponse,
+  copy: ReadonlyCopyRecord,
+  parsed: ReadonlyRequest,
+  now: number,
+  head: boolean,
+): boolean {
+  if (parsed.kind === "signin") {
+    const code = readonlySigninCode(req.url);
+    const session = code ? redeemReadonlySigninCode(code, copy, now) : null;
+    if (!session) {
+      return redirect(res, `/read/${parsed.token}`, head);
+    }
+    const secure = resolveA2aExpectedOrigin()?.startsWith("https:") ?? false;
+    return redirect(res, `${READONLY_ROUTE_PREFIX}/${parsed.token}`, head, {
+      "Set-Cookie": readonlySessionCookie(parsed.token, session, secure),
+    });
+  }
+  if (hasReadonlySession(req.headers.cookie, copy, now)) {
+    return false;
+  }
+  if (parsed.kind === "file") {
+    return notFound(req, res, head, false);
+  }
+  return redirect(res, `/read/${parsed.token}`, head);
+}
+
+function redirect(res: ServerResponse, location: string, head: boolean, extra: Record<string, string> = {}): true {
+  return send(res, 302, { Location: location, "Content-Type": "text/plain; charset=utf-8", ...extra }, "", head);
 }
 
 /** For a test that wants every read to go to the disk. */
@@ -213,12 +256,23 @@ export async function readonlyHttpHandler(req: IncomingMessage, res: ServerRespo
     log.debug("evt=share-readonly-miss", { evt: "share-readonly-miss" });
     return notFound(req, res, head, true);
   }
+  // A copy for people signed in to this instance: its own gate, read only for
+  // a copy in that mode, so an anyone-link never reads a cookie (signin.ts).
+  if (copy.access === "signed_in") {
+    const gated = signedInGate(req, res, copy, parsed, now, head);
+    if (gated) {
+      return true;
+    }
+  } else if (parsed.kind === "signin") {
+    return notFound(req, res, head, false);
+  }
   const entry = await cachedSnapshot(copy);
   if (!entry) {
     return notFound(req, res, head, false);
   }
   const snapshot = entry.snapshot;
-  if (parsed.file === null) {
+  const mode = { live: copy.live, access: copy.access };
+  if (parsed.kind === "page") {
     const page = pageOf(entry, copy, parsed.token);
     if (!head) {
       await countReadonlyView(copy.localId, now).catch(() => undefined);
@@ -231,10 +285,22 @@ export async function readonlyHttpHandler(req: IncomingMessage, res: ServerRespo
       head,
     );
   }
-  const file = snapshot.files[parsed.file];
-  const bytes = file && !file.left ? await readReadonlyFile(copy.localId, parsed.file) : null;
+  if (parsed.kind === "signin") {
+    return notFound(req, res, head, false);
+  }
+  const file = snapshot.files[parsed.index];
+  const bytes = file && !file.left ? await readReadonlyFile(copy.localId, parsed.index) : null;
   if (!file || !bytes) {
     return notFound(req, res, head, false);
+  }
+  if (parsed.kind === "preview") {
+    return send(
+      res,
+      200,
+      { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": PAGE_CSP },
+      renderReadonlyPreview(snapshot, parsed.index, parsed.token, bytes, mode),
+      head,
+    );
   }
   const inline = READONLY_INLINE_IMAGE_TYPES.has(file.mimeType);
   return send(

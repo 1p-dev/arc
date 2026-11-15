@@ -42,8 +42,15 @@ export function deriveReadonlyLink(
   return token && shareLinkDigest(token) === copy.linkDigest ? readonlyUrl(origin, token) : null;
 }
 
-/** A request path on the route: the token and, for a file, its index. Null for anything else. */
-export function parseReadonlyPath(rawUrl: string | undefined): { token: string; file: number | null } | null {
+/** What a request on the route asks for: the page, one file's bytes, one file's preview, or a signed-in reader's way in. */
+export type ReadonlyRequest =
+  | { token: string; kind: "page" }
+  | { token: string; kind: "file"; index: number }
+  | { token: string; kind: "preview"; index: number }
+  | { token: string; kind: "signin" };
+
+/** A request path on the route, or null for anything else. */
+export function parseReadonlyPath(rawUrl: string | undefined): ReadonlyRequest | null {
   const path = (rawUrl ?? "").split("?")[0] ?? "";
   // path-comparison-allow: a URL route prefix on a request path, not a filesystem path
   if (!path.startsWith(`${READONLY_ROUTE_PREFIX}/`)) {
@@ -55,10 +62,20 @@ export function parseReadonlyPath(rawUrl: string | undefined): { token: string; 
     return null;
   }
   if (kind === undefined || (kind === "" && index === undefined)) {
-    return { token, file: null };
+    return { token, kind: "page" };
   }
-  if (kind === "f" && index !== undefined && /^\d{1,4}$/.test(index)) {
-    return { token, file: Number(index) };
+  if (kind === "signin" && index === undefined) {
+    return { token, kind: "signin" };
+  }
+  if ((kind === "f" || kind === "p") && index !== undefined && /^\d{1,4}$/.test(index)) {
+    return { token, kind: kind === "f" ? "file" : "preview", index: Number(index) };
   }
   return null;
+}
+
+/** The one query parameter the signin path reads: its one-time code. */
+export function readonlySigninCode(rawUrl: string | undefined): string | null {
+  const query = (rawUrl ?? "").split("?")[1] ?? "";
+  const code = new URLSearchParams(query).get("code");
+  return code && /^[A-Za-z0-9_-]{43}$/.test(code) ? code : null;
 }

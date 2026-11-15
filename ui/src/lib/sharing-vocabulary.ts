@@ -54,6 +54,8 @@ export const SHARES_RPC_METHODS = {
   send: "shares.send",
   wake: "shares.wake",
   sendsList: "shares.sends.list",
+  readonlyFiles: "shares.readonly.files",
+  readonlySignin: "shares.readonly.signin",
 } as const;
 
 /** Refused to anything but a person's own page (finding 6); called only from a click. */
@@ -62,6 +64,7 @@ export const SHARES_HUMAN_ONLY_RPC_METHODS: readonly string[] = [
   SHARES_RPC_METHODS.join,
   SHARES_RPC_METHODS.requestsAnswer,
   SHARES_RPC_METHODS.wake,
+  SHARES_RPC_METHODS.readonlySignin,
 ];
 
 /** Refused to anything but a person's own page when the call widens (finding 6). */

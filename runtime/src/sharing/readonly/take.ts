@@ -25,6 +25,7 @@ import { scrubExactValues } from "../../vault/exact-scrub.js";
 import { shareAgentName } from "../self-profile.js";
 import type { ShareRefusal } from "../types.js";
 import { buildReadonlyItems } from "./snapshot-build.js";
+import { admitReadonlyFiles, panelFilePicks } from "./files.js";
 import { chatAgentAccess, stageReadonlyFiles } from "./snapshot-media.js";
 import {
   commitReadonlyStage,
@@ -35,6 +36,7 @@ import {
 import {
   READONLY_SNAPSHOT_MAX_BYTES,
   type ReadonlyAgentMessages,
+  type ReadonlyFilePick,
   type ReadonlyOperatorLabel,
   type ReadonlySnapshot,
 } from "./types.js";
@@ -47,6 +49,11 @@ export type TakeReadonlyInput = {
   operatorLabel: ReadonlyOperatorLabel;
   /** The page's title when the operator approved one on a card; otherwise the chat's title. */
   title?: string;
+  /** Live: the page follows the chat, and says so. */
+  live?: boolean;
+  /** Offer files for preview: these picks, or the chat's file tabs when null. */
+  includeFiles?: boolean;
+  files?: readonly ReadonlyFilePick[] | null;
   now: number;
 };
 
@@ -60,9 +67,17 @@ export type TakeReadonlyDeps = {
   workspaceRoot?: (workspaceId: string) => Promise<string | null>;
   /** Throws when the copied chat's agent may not use an upload; the check `chat.send` makes by default. */
   access?: (ref: { workspaceId: string; path: string }) => Promise<void>;
+  /** The chat's file tabs now, for "Include files" with no picks. */
+  panelFiles?: (sessionKey: string, now: number) => ReadonlyFilePick[];
+  /** The files share's admission of a picked file. */
+  admitFiles?: (
+    picks: readonly ReadonlyFilePick[],
+    caller: { agentId: string; sessionKey: string },
+  ) => Promise<ReadonlyFilePick[]>;
 };
 
-async function readChatMessages(sessionKey: string): Promise<unknown[] | null> {
+/** The chat as the page reads it: its messages with their envelopes stripped, or null when it has none yet. */
+export async function readChatMessages(sessionKey: string): Promise<unknown[] | null> {
   const { storePath, entry } = loadSessionEntry(sessionKey);
   if (!entry?.sessionId) {
     return null;
@@ -115,6 +130,24 @@ export async function takeReadonlySnapshot(
     { mask, maskDetail: (text) => redactSensitiveText(text, { mode: "tools" }), agentNameOf: deps.agentName },
   );
   const title = mask(input.title?.trim() || deps.chatTitle(input.sessionKey) || `Chat with ${agentName}`).slice(0, 200);
+  // "Include files": each picked file, admitted as a files share admits one, after the messages' own files.
+  const shared: number[] = [];
+  if (input.includeFiles) {
+    const picks = input.files ?? (deps.panelFiles ?? panelFilePicks)(input.sessionKey, input.now);
+    const admitted = await (deps.admitFiles ?? admitReadonlyFiles)(picks, {
+      agentId: input.agentId,
+      sessionKey: input.sessionKey,
+    });
+    for (const pick of admitted) {
+      const name = pick.path.split("/").filter(Boolean).at(-1) ?? pick.path;
+      shared.push(built.files.length);
+      built.files.push({
+        kind: "ref",
+        ref: { workspaceId: pick.workspaceId, path: pick.path, fileName: name, mimeType: "", size: 0 },
+        name: mask(name),
+      });
+    }
+  }
   const stage = await openReadonlyStage(input.localId);
   try {
     const files = await stageReadonlyFiles(stage, built.files, mask, {
@@ -131,6 +164,8 @@ export async function takeReadonlySnapshot(
       agentMessages,
       items: built.items,
       files,
+      live: input.live === true,
+      shared,
     };
     const bytes = await writeReadonlyStageSnapshot(stage, snapshot);
     if (bytes > READONLY_SNAPSHOT_MAX_BYTES) {

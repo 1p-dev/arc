@@ -53,6 +53,10 @@ details.step-detail pre{margin:8px 0 4px;font-size:12px;white-space:pre-wrap;ove
 .file .size{color:var(--muted-fg);font-size:12px}
 footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--border);font-size:12px;color:var(--muted-fg)}
 .empty{color:var(--muted-fg);font-size:14px}
+.meta.live{color:var(--fg);font-weight:600}
+.shared{margin-bottom:24px}
+.shared .files{justify-content:flex-start}
+a.back{display:inline-block;font-size:12px;color:var(--muted-fg);text-decoration:underline;text-underline-offset:2px;margin-bottom:8px}
 `.trim();
 
 /** The CSP source that allows exactly this stylesheet. */
