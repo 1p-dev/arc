@@ -95,6 +95,7 @@ Admin owns everything you configure or supervise about the installation. It is a
 | **Skills** | `/admin/skills` | Skill catalogue with search: browse, preview, and install a missing dependency. |
 | **Engram** | `/admin/engram` | The Engram memory coordinator — Memory Space sleep status, run history and transcripts, scheduling, health checks and recovery. |
 | **Fold Community** | `/admin/fold` | The open-source Fold this instance runs or connects to: its server state and a global overview across accessible items: health, indexed contents, memory counts, token usage, search, pause or resume, **Index changes**, and confirmed full re-index. |
+| **Search chats by meaning** | `/admin/chat-meaning` | One switch that embeds chat titles and summaries so agents find chats by meaning, with a progress bar (Embedding and the time left, Up to date, or Paused with why), the model it is built on and **Rebuild on <model>…**. |
 | **Chat Index** *(Advanced)* | `/admin/search` | The sidebar's chat list cache and what agents can search, plus rebuild controls. |
 
 **Developer** — gated by the Advanced and Development toggles on Runtime.

@@ -1,6 +1,5 @@
 import { useCallback, useState } from "react";
-import { ChatMeaningCard } from "@/components/settings/ChatMeaningCard";
-import { useChatMeaning } from "@/gateway/chatMeaningApi";
+import { Link } from "react-router-dom";
 import { useGateway } from "@/gateway/hooks";
 import { useModelPurposes } from "@/gateway/modelPurposesApi";
 import { KindLists } from "@/components/settings/model-lists/KindLists";
@@ -19,9 +18,10 @@ import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 // one switch (`KindLists`, kind `embedding`). A provider that was never connected has no row.
 //
 // The per-agent memory index this page used to order models for was removed on 2026-11-15, with its Search indexes card
-// and rebuilds. The order now serves the agents' `embeddings` tool, and "Search chats by meaning" (ChatMeaningCard), the
-// one switch on this page: its vectors stay on the model they were built with, and its card offers the rebuild when
-// the first model differs (private-repo/1p/plans/semantic-chat-search).
+// and rebuilds. The order now serves the agents' `embeddings` tool, and "Search chats by meaning", which starts on the
+// first model here and then stays on it. Its switch, progress and rebuild live on its own page under Admin › Memory
+// (`/admin/chat-meaning`, pages/admin/AdminChatMeaning.tsx); this page keeps one line linking there
+// (private-repo/1p/plans/semantic-chat-search).
 //
 // Each row that can serve carries a quiet Test in its controls: one tiny embedding request to that model on its provider's
 // connection (`embedding.probe`), answered on the row's status line with the model, the vector's length and the time, or
@@ -37,11 +37,11 @@ const EMBEDDING_MODELS_ASSIST_DEF = defineAssist({
       "choice on this page, and Test checks that a model embeds right now.",
   },
   summary:
-    "Admin → Embedding Models: the order of the embedding models, and the Search chats by meaning switch. Right now " +
-    "names the model in use. Used automatically is the order: the agents' embeddings tool and meaning search over " +
-    "chats take the first model that can serve, and meaning search keeps the model it was built on until the operator " +
-    "confirms a rebuild on its card. Each model has a Test button that sends it one tiny request and shows the model, " +
-    "the vector's length and the time, or why it could not embed.",
+    "Admin → Embedding Models: the order of the embedding models. Right now names the model in use. Used " +
+    "automatically is the order: the agents' embeddings tool takes the first model that can serve, and Search chats " +
+    "by meaning starts on it, then keeps the model it was built on until the operator confirms a rebuild on its own " +
+    "page (Admin → Memory → Search chats by meaning), which a line here links to. Each model has a Test button that " +
+    "sends it one tiny request and shows the model, the vector's length and the time, or why it could not embed.",
   skills: ["ui-embedding-models"],
   panel: {
     autoOpen: true,
@@ -68,7 +68,6 @@ export function MemoryModelsSection() {
   const [tests, setTests] = useState<Record<string, ModelTestState>>({});
 
   const answer = purposes?.purposes.embedding;
-  const chatMeaning = useChatMeaning();
 
   const test = useCallback(
     async (key: string, provider: string, model: string) => {
@@ -81,16 +80,18 @@ export function MemoryModelsSection() {
 
   return (
     <section className="space-y-6" aria-label="Embedding models">
-      <p className="text-sm text-muted-foreground">
-        The order of the embedding models. Agents' embeddings tool, and meaning search over chats when it is on, use the
-        first one that can serve.
-      </p>
-      <ChatMeaningCard
-        status={chatMeaning.status}
-        lists={answer?.lists}
-        onSwitch={chatMeaning.setOn}
-        onRebuild={chatMeaning.rebuild}
-      />
+      <div className="space-y-1 text-sm text-muted-foreground">
+        <p>The order of the embedding models. Agents' embeddings tool uses the first one that can serve.</p>
+        <p data-chat-meaning-link>
+          Search chats by meaning starts on the first model here.{" "}
+          <Link
+            to="/admin/chat-meaning"
+            className="font-medium text-foreground underline-offset-4 hover:underline focus-visible:underline focus-visible:outline-none"
+          >
+            Manage it →
+          </Link>
+        </p>
+      </div>
       {error && !purposes ? (
         <p className="text-sm text-destructive">{error}</p>
       ) : (

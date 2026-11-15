@@ -103,6 +103,7 @@ Every page below is its own route, and so is every sub-tab, so a link opens exac
 | `/admin/skills` | Skills | The catalogue of skills agents can use: browse, search and preview, and install a missing dependency. Creating, importing and editing skills happens through the assistant and on a project's Skills tab. |
 | `/admin/fold` | Fold Community | The open-source Fold this instance runs or connects to: its server state, and search indexing across accessible items: health, indexed contents, memory and skipped-file counts, token usage, and pause, resume or reindex controls. |
 | `/admin/fold?project=<canonical-id>` | Fold Community: one item | The same page focused on one item. Use an ID returned by the `fold_status` tool. |
+| `/admin/chat-meaning` | Search chats by meaning | The switch that embeds chat titles and summaries so agents find chats by meaning, its progress and time left, the model it is built on and the rebuild onto another. Under Memory; Embedding Models links here. |
 | `/admin/search` | Chat Index: Chats | The cache behind the sidebar's chat list, and the rebuild that refreshes it. Behind the Advanced toggle. |
 | `/admin/search/index` | Chat Index: Search | What agents can search through, and the rebuild for it. |
 | `/admin/search/runs` | Chat Index: Recent runs | The last fifty indexing runs, with outcome, duration and counts. |

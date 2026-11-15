@@ -77,6 +77,7 @@ const AdminModels = lazyWithRetry(() => import("./pages/admin/AdminModels"));
 const AdminImages = lazyWithRetry(() => import("./pages/admin/AdminImages"));
 // Embedding Models; the file keeps its old name. /admin/memory-models redirects here (legacy-routes.ts).
 const AdminMemoryModels = lazyWithRetry(() => import("./pages/admin/AdminMemoryModels"));
+const AdminChatMeaning = lazyWithRetry(() => import("./pages/admin/AdminChatMeaning"));
 const AdminDecisionModels = lazyWithRetry(() => import("./pages/admin/AdminDecisionModels"));
 const AdminVoice = lazyWithRetry(() => import("./pages/admin/AdminVoice"));
 const AdminPhoneLines = lazyWithRetry(() => import("./pages/admin/AdminPhoneLines"));
@@ -296,6 +297,7 @@ export const appRoutes = (
       <Route path="/admin/engram/history" element={<EngramCoordinator />} />
       <Route path="/admin/engram/settings" element={<EngramCoordinator />} />
       <Route path="/admin/fold" element={<Fold />} />
+      <Route path="/admin/chat-meaning" element={<AdminChatMeaning />} />
       <Route path="/admin/search" element={<AdminSearch />} />
       <Route path="/admin/search/index" element={<AdminSearch />} />
       <Route path="/admin/search/runs" element={<AdminSearch />} />

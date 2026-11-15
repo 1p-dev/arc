@@ -1,0 +1,269 @@
+/** @vitest-environment jsdom */
+
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ChatMeaningStatus } from "@/gateway/chatMeaningApi";
+import { kindLists, listRow } from "@/test/helpers/model-purposes";
+
+/**
+ * Admin › Memory › Search chats by meaning (`/admin/chat-meaning`), its own page since 2026-11-15
+ * (private-repo/1p/plans/semantic-chat-search/sections/02-the-built-in-chat-provider.md#the-operators-switch).
+ * Off by default, it says what is embedded and where it is sent. On, a progress block under the switch shows the bar,
+ * the count and one status line: Embedding with the time left from the runtime's measured pace, Up to date with when
+ * the last chat was embedded, or Paused with why and what to do; it is read again while the back-fill runs and the
+ * page is visible. The rebuild onto another model asks first.
+ */
+
+const OPENAI = { provider: "openai", model: "text-embedding-3-small", key: "openai/text-embedding-3-small" };
+const GEMINI = { provider: "google", model: "gemini-embedding-001", key: "gemini/gemini-embedding-001" };
+const GEMINI_BOUND = { ...GEMINI, key: `${GEMINI.key}@768` };
+
+const LISTS = kindLists(
+  [listRow({ provider: "google", key: GEMINI.key, id: GEMINI.model, name: "Gemini Embedding" })],
+  [listRow({ provider: "openai", key: OPENAI.key, id: OPENAI.model, name: "Text Embedding 3 Small" })],
+);
+
+const state = vi.hoisted(() => ({
+  gateway: {
+    status: "connected",
+    error: null,
+    request: vi.fn(),
+    on: vi.fn(() => () => {}),
+    onStatus: vi.fn(() => () => {}),
+  },
+  status: null as unknown,
+  /** What a write answers: the new status, or a refusal. */
+  write: null as unknown,
+}));
+
+vi.mock("@/gateway/store", async () => {
+  const { createContext } = await import("react");
+  return { GatewayContext: createContext(state.gateway) };
+});
+vi.mock("@/site-assist/SiteAssistContext", () => ({ useAssistDefinition: vi.fn() }));
+
+import AdminChatMeaning from "@/pages/admin/AdminChatMeaning";
+import { BUSY_POLL_MS } from "@/gateway/chatMeaningApi";
+import { ADMIN_NAV } from "@/components/nav/nav-tree";
+
+function status(overrides: Partial<ChatMeaningStatus> = {}): ChatMeaningStatus {
+  return { on: false, bound: null, first: OPENAI, rebuildTo: null, serving: true, account: "API", ...overrides };
+}
+
+/** On and built on Gemini, with `embedded` of `units` done. */
+function on(overrides: Partial<ChatMeaningStatus> = {}): ChatMeaningStatus {
+  return status({ on: true, bound: GEMINI_BOUND, first: GEMINI, units: 8422, embedded: 256, ...overrides });
+}
+
+function calls(method: string): Array<Record<string, unknown>> {
+  return state.gateway.request.mock.calls.filter(([m]) => m === method).map(([, params]) => params as Record<string, unknown>);
+}
+
+async function renderPage(value: ChatMeaningStatus) {
+  state.status = value;
+  render(
+    <MemoryRouter>
+      <AdminChatMeaning />
+    </MemoryRouter>,
+  );
+  await screen.findByRole("switch", { name: "Search chats by meaning" });
+}
+
+const progress = () => document.querySelector<HTMLElement>("[data-chat-meaning-progress]");
+const stateLine = () => document.querySelector<HTMLElement>("[data-chat-meaning-state]");
+
+beforeEach(() => {
+  state.write = null;
+  state.gateway.request.mockReset();
+  state.gateway.request.mockImplementation(async (method: string, params: Record<string, unknown>) => {
+    switch (method) {
+      case "chatMeaning.status":
+        return { ok: true, payload: { status: state.status } };
+      case "models.purposes":
+        return { ok: true, payload: { purposes: { embedding: { lists: LISTS, providers: [] } } } };
+      case "chatMeaning.set":
+      case "chatMeaning.rebuild":
+        return state.write ?? { ok: true, payload: { ok: true, status: { ...(state.status as object), on: params.on ?? true } } };
+      default:
+        return { ok: false, error: { message: `unexpected ${method}` } };
+    }
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  delete (document as { visibilityState?: unknown }).visibilityState;
+});
+
+describe("Search chats by meaning", () => {
+  it("has its own page in the Admin menu's Memory group", () => {
+    const memory = ADMIN_NAV.find((node) => node.key === "admin-memory");
+    expect(memory?.children?.map((node) => node.to)).toContain("/admin/chat-meaning");
+  });
+
+  it("is off until switched on, shows no progress while off, and says what is sent where", async () => {
+    await renderPage(status({ bound: OPENAI, units: 40, embedded: 12 }));
+    const toggle = screen.getByRole("switch", { name: "Search chats by meaning" });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(progress()).toBeNull();
+    const text = document.body.textContent ?? "";
+    expect(text).toContain("Built on Text Embedding 3 Small (OpenAI).");
+    expect(text).toContain("Only each chat's title and its summaries are sent to OpenAI");
+    fireEvent.click(toggle);
+    await waitFor(() => expect(calls("chatMeaning.set")).toEqual([{ on: true }]));
+  });
+
+  it("while embedding, shows the bar, the count and share, and the time left at the measured pace", async () => {
+    await renderPage(on({ ratePerMinute: 64 }));
+    expect(stateLine()?.getAttribute("data-chat-meaning-state")).toBe("embedding");
+    expect(within(progress()!).getByRole("status").textContent).toBe("Embedding");
+    // 8,166 left at 64 a minute is 127.6 minutes: the countdown rounds up.
+    expect(stateLine()?.textContent).toContain("About 2h 8m left");
+    const bar = screen.getByRole("progressbar", { name: "Chat titles and summaries embedded" });
+    expect(bar.getAttribute("aria-valuetext")).toBe("256 of 8,422 embedded");
+    expect(progress()?.querySelector("[data-chat-meaning-count]")?.textContent).toBe(
+      "256 of 8,422 chat titles and summaries embedded",
+    );
+    expect(progress()?.querySelector("[data-chat-meaning-percent]")?.textContent).toBe("3%");
+    expect(progress()?.textContent).toContain("Newest chats first, about 64 a minute.");
+    // The model line stays.
+    expect(screen.getByText("Built on Gemini Embedding (Gemini).")).toBeTruthy();
+  });
+
+  it("works the time left out only once the runtime has measured a pace", async () => {
+    await renderPage(on({ embedded: 0 }));
+    expect(stateLine()?.textContent).toContain("Working out the time left");
+    expect(progress()?.querySelector("[data-chat-meaning-percent]")?.textContent).toBe("0%");
+  });
+
+  it("says Up to date once every chat is embedded, with when the last one was", async () => {
+    const lastEmbeddedAt = new Date(Date.now() - 3 * 60_000 - 5_000).toISOString();
+    await renderPage(on({ embedded: 8422, lastEmbeddedAt }));
+    expect(stateLine()?.getAttribute("data-chat-meaning-state")).toBe("up-to-date");
+    expect(stateLine()?.textContent).toContain("Up to date");
+    expect(stateLine()?.textContent).toContain("Last chat embedded 3m ago");
+    expect(progress()?.querySelector("[data-chat-meaning-percent]")?.textContent).toBe("100%");
+  });
+
+  it("says Up to date without a time when the runtime does not know it", async () => {
+    await renderPage(on({ embedded: 8422 }));
+    expect(stateLine()?.textContent).toContain("Every chat is embedded");
+  });
+
+  it("says Paused with the runtime's reason when the model it is built on cannot serve, and where to fix it", async () => {
+    const reason =
+      "The index is built on gemini-embedding-001, and Gemini is switched off on the Accounts page. Fix that on the Accounts page.";
+    await renderPage(on({ serving: false, reason, account: undefined }));
+    expect(stateLine()?.getAttribute("data-chat-meaning-state")).toBe("paused");
+    expect(within(progress()!).getByRole("status").textContent).toBe("Paused");
+    expect(progress()?.textContent).toContain(reason);
+    expect(progress()?.textContent).toContain("Searches use words only until it can embed again.");
+    expect(within(progress()!).getByRole("link", { name: /Open Accounts/ }).getAttribute("href")).toBe("/admin/accounts");
+    expect(stateLine()?.textContent).not.toMatch(/left/);
+  });
+
+  it("says Paused with the failure when the last round failed, and that it tries again by itself", async () => {
+    await renderPage(on({ problem: "Embedding failed on gemini-embedding-001: 429 Resource exhausted", ratePerMinute: 64 }));
+    expect(progress()?.querySelector("[data-chat-meaning-paused]")?.getAttribute("data-chat-meaning-paused")).toBe("failed");
+    expect(progress()?.textContent).toContain("429 Resource exhausted");
+    expect(progress()?.textContent).toContain("It tries again by itself in about a minute. If it keeps failing, check Gemini on the Accounts page.");
+  });
+
+  it("says Paused when the chat index is not answering, with no bar to draw", async () => {
+    await renderPage(on({ units: undefined, embedded: undefined }));
+    expect(progress()?.querySelector("[data-chat-meaning-paused]")?.getAttribute("data-chat-meaning-paused")).toBe("no-index");
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(progress()?.textContent).toContain("It carries on by itself when the index is back.");
+  });
+
+  it("offers the rebuild when the first model differs, and rebuilds only after the operator confirms", async () => {
+    await renderPage(on({ bound: OPENAI, first: GEMINI, rebuildTo: GEMINI, units: 3, embedded: 3 }));
+    expect(screen.getByText("Your first embedding model is now Gemini Embedding.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Rebuild on Gemini Embedding…" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain("embeds every chat's title and summaries again with Gemini Embedding");
+    fireEvent.click(screen.getByRole("button", { name: "Keep Text Embedding 3 Small" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(calls("chatMeaning.rebuild")).toEqual([]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Rebuild on Gemini Embedding…" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Rebuild on Gemini Embedding" }));
+    await waitFor(() => expect(calls("chatMeaning.rebuild")).toEqual([{ to: GEMINI.key }]));
+  });
+
+  it("shows the runtime's words when the switch is refused, and stays where the runtime has it", async () => {
+    state.write = { ok: true, payload: { ok: false, error: "No embedding provider is connected." } };
+    await renderPage(status({ first: null, serving: false }));
+    fireEvent.click(screen.getByRole("switch", { name: "Search chats by meaning" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("No embedding provider is connected.");
+    expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("false");
+  });
+});
+
+describe("keeping it live", () => {
+  const reads = () => calls("chatMeaning.status").length;
+
+  async function renderLive(value: ChatMeaningStatus) {
+    vi.useFakeTimers();
+    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+    state.status = value;
+    render(
+      <MemoryRouter>
+        <AdminChatMeaning />
+      </MemoryRouter>,
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(reads()).toBe(1);
+  }
+
+  const tick = (ms: number) =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+
+  function setVisibility(value: "visible" | "hidden") {
+    Object.defineProperty(document, "visibilityState", { value, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }
+
+  it("reads the status again every few seconds while embedding, and stops once every chat is embedded", async () => {
+    expect(BUSY_POLL_MS).toBeGreaterThanOrEqual(10_000);
+    expect(BUSY_POLL_MS).toBeLessThanOrEqual(15_000);
+    await renderLive(on({ ratePerMinute: 64 }));
+    await tick(BUSY_POLL_MS);
+    expect(reads()).toBe(2);
+    state.status = on({ embedded: 8422 });
+    await tick(BUSY_POLL_MS);
+    expect(reads()).toBe(3);
+    expect(stateLine()?.getAttribute("data-chat-meaning-state")).toBe("up-to-date");
+    await tick(BUSY_POLL_MS * 3);
+    expect(reads()).toBe(3);
+  });
+
+  it("stops while the page is hidden, and reads at once when it is shown again", async () => {
+    await renderLive(on({ ratePerMinute: 64 }));
+    setVisibility("hidden");
+    await tick(BUSY_POLL_MS * 3);
+    expect(reads()).toBe(1);
+    await act(async () => setVisibility("visible"));
+    await tick(0);
+    expect(reads()).toBe(2);
+    await tick(BUSY_POLL_MS);
+    expect(reads()).toBe(3);
+  });
+
+  it("does not read again while it is off, nor while it is up to date", async () => {
+    await renderLive(status());
+    await tick(BUSY_POLL_MS * 3);
+    expect(reads()).toBe(1);
+    cleanup();
+    state.gateway.request.mockClear();
+    await renderLive(on({ embedded: 8422 }));
+    await tick(BUSY_POLL_MS * 3);
+    expect(reads()).toBe(1);
+  });
+});

@@ -105,6 +105,7 @@ const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/admin/observe": { title: "Observe", subtitle: "Trace viewer over captured LLM calls" },
   "/admin/resources": { title: "Resources", subtitle: "CPU, memory, and runtime resource usage" },
   "/admin/fold": { title: "Fold Community", subtitle: "The open-source Fold: indexing and token usage" },
+  "/admin/chat-meaning": { title: "Search chats by meaning", subtitle: "Embedding chat titles and summaries so agents find chats by meaning" },
   "/admin/engram": { title: "Engram", subtitle: "Memory sleep queue, safety, and scheduling" },
   "/admin/engram/history": { title: "Engram", subtitle: "Memory sleep run history" },
   "/admin/engram/settings": { title: "Engram", subtitle: "Memory sleep safeguards and scheduling" },

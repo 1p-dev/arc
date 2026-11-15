@@ -1,7 +1,7 @@
 ---
 name: ui-embedding-models
-description: "The Admin Embedding Models page (/admin/embedding-models): the order of the embedding models, whose first usable row is the model used to turn text into embeddings, a Test button on each, and the Search chats by meaning switch with its rebuild. Load when the operator asks what an embedding model is, which one is used, wants to change it, or asks about searching chats by meaning."
-tags: [embedding, embeddings, embedding-models, memory-models, vectors, dimensions, routable, not-routable, used-automatically, right-now, bound, index, models, per-provider, page, test, chat-meaning, meaning-search, semantic-search, rebuild]
+description: "The Admin Embedding Models page (/admin/embedding-models): the order of the embedding models, whose first usable row is the model used to turn text into embeddings, with a Test button on each. Load when the operator asks what an embedding model is, which one is used, or wants to change it."
+tags: [embedding, embeddings, embedding-models, memory-models, vectors, dimensions, routable, not-routable, used-automatically, right-now, bound, index, models, per-provider, page, test, manage-it]
 parent: ui-admin
 metadata:
   player-one:
@@ -17,19 +17,11 @@ The page is the same list as Agent Models and the other model pages. **Right now
 
 **An index keeps the model it was built on.** Vectors made with one model cannot be compared with another's, so anything that stores embeddings stays on the model that made them, whatever the order says later. The order chooses the model for new work, never for what is already built.
 
-Two things use this order: the agents' `embeddings` tool, which compares texts by meaning on the first model that can serve, and **Search chats by meaning** when it is on. Fold and the Memory Spaces embed with their own models, so changing this one does not change how they search.
+Two things use this order: the agents' `embeddings` tool, which compares texts by meaning on the first model that can serve, and **Search chats by meaning**, which starts on that model when it is switched on and then stays on it. Fold and the Memory Spaces embed with their own models, so changing this one does not change how they search.
 
 ## Search chats by meaning
 
-The card under the page's intro. **Off by default**, and one switch for the whole instance. On, Player One embeds each chat's title and its compaction summaries (never the messages themselves, and never a public agent's visitor chats) in the background, newest first, and agents' `context_search` then finds chats by meaning as well as by their words: a chat about "the Lisbon trip" for a question about "where we planned the vacation". The chats stay on the instance; only those titles and summaries are sent to the embedding provider. A row in a search answer that only meaning found ends with "matched by meaning". The Search page and `search_query` still search by words only.
-
-- **The card says**, once on, the model the meaning search is **built on**, and how many chat titles and summaries are embedded of how many ("12 of 40 ... The rest follow in the background, newest first"). The count updates while a back-fill runs. The work is the **Chat meaning search** job on Admin > Background Tasks, a small batch about once a minute.
-- **The cost** is embeddings only, no language model: a title is a few tokens and a summary about a thousand, so a back-fill of thousands of chats is cents to well under a dollar at list prices, and each search adds one tiny embedding. It bills the embedding model's account, which the card names.
-- **It stays on its model.** Switching on binds the search to the first model that can serve. Reordering the list, switching a provider off or an embedding error never moves it. When the first model differs, the card says "Your first embedding model is now ..." and offers **Rebuild on <model>…**, which asks before anything happens: a rebuild embeds every chat again on the operator's account, and until it finishes, newest chats first, meaning search finds only what is rebuilt. While the model it is built on cannot serve, the card says **Paused** with the reason (fix it on the Accounts page, or rebuild on another model), and searches fall back to words.
-- **Switching off** stops the background work and meaning in searches, and keeps what is embedded: switching on again carries on where it stopped, on the same model.
-- **Who sees what**: a meaning hit follows the same rules as a word hit. An agent in a project finds only that project's chats, and a jailed agent only its own.
-
-The runtime methods are `chatMeaning.status` (read), and `chatMeaning.set` and `chatMeaning.rebuild` (admin scope). The switch and the rebuild are the operator's to press on the page; you cannot change them for the operator. Do not suggest changing the embedding model to improve Fold or Memory Space search.
+It has its own page, Admin → Memory → Search chats by meaning (the `ui-chat-meaning` skill): the switch, its progress, the model it is built on and the rebuild onto another. This page keeps one line about it under the intro, "Search chats by meaning starts on the first model here.", with **Manage it →** to that page. It starts on the first model here that can serve when it is switched on, then stays on that model: reordering this list never moves it, and its own page offers the rebuild when the first model differs. Do not suggest changing the embedding model to improve Fold or Memory Space search.
 
 Embeddings use the provider's own connection on the Accounts page, the same key chat uses: there is no separate embedding key, endpoint or setting to fill in. A provider connected only by a sign-in is greyed: embeddings need an API key, added to that provider on the Accounts page. Voyage AI embeds only, and is connected from its own card on the Accounts page. Each account's Used for panel calls this kind **Embeddings**.
 
@@ -43,10 +35,11 @@ Embeddings use the provider's own connection on the Accounts page, the same key 
 Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Accounts](/admin/accounts)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
 
 - Connect an embedding provider -- `/admin/accounts`
+- Search chats by meaning, its switch and progress -- `/admin/chat-meaning`
 - Agent Models (chat, jobs, flows) -- `/admin/models`
 
 The `web-ui-pages` skill is the authority for any route not listed here -- never guess one.
 
 ## Coverage
 
-Partial: you can explain embedding models and recommend one; the order is the operator's choice on this page, or yours through the `models` tool. Search chats by meaning and its rebuild are the operator's to switch on this page.
+Partial: you can explain embedding models and recommend one; the order is the operator's choice on this page, or yours through the `models` tool.

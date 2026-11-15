@@ -261,6 +261,18 @@ export default function AdminSearch() {
           icon={SearchIcon}
           title={TAB_TITLES[tab]}
           description={TAB_DESCRIPTIONS[tab]}
+          underDescription={tab === "index" ? (
+            // The index finds chats by their words; Search chats by meaning, on its own page, adds what they are about.
+            <p className="text-sm text-muted-foreground" data-chat-meaning-link>
+              To find chats by what they are about as well as by their words, see{" "}
+              <Link
+                to="/admin/chat-meaning"
+                className="font-medium text-foreground underline-offset-4 hover:underline focus-visible:underline focus-visible:outline-none"
+              >
+                Search chats by meaning →
+              </Link>
+            </p>
+          ) : undefined}
           titleAction={(
             <AssistExplainButton
               prompt={TAB_PROMPTS[tab]}

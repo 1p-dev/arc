@@ -16,7 +16,7 @@ In the sidebar: Admin → Memory → Chat Index, shown only while **Advanced** i
 Three routed tabs, each its own URL so a deep link opens the view it names:
 
 - **Chats** (`/admin/search`) -- the cache behind the sidebar's chat list: Total, Active, Pinned and Deleted counts, token totals once there are any, the oldest chat and latest activity, and per-agent counts, with **Refresh** to re-read them. **Rebuild Sidebar Cache** refreshes counts and previews. It does not change chat titles, which is the usual worry when someone is about to press it. On a large instance the rebuild runs on the runtime a page at a time, so the page may answer "Still rebuilding: N chats read so far. The sidebar refreshes when it finishes." (or "A rebuild is already running"); that is progress, not a failure.
-- **Search** (`/admin/search/index`) -- the full-text index `context_search` queries over chats, sessions, workspace files and documents. Described in full below.
+- **Search** (`/admin/search/index`) -- the full-text index `context_search` queries over chats, sessions, workspace files and documents. Described in full below. Under its description a line links to **Search chats by meaning**, which adds finding chats by what they are about (the `ui-chat-meaning` skill).
 - **Recent runs** (`/admin/search/runs`) -- one table row per indexing run, up to the fifty the service keeps: outcome, when it started, how long it took, and its counts, with any error on the row beneath. Older runs are pruned automatically, so an absent run is not evidence of anything.
 
 ## Reading the Search tab
@@ -50,6 +50,7 @@ There is no progress percentage. The indexer reports how much it has done but no
 ## Related places
 
 - Memory indexing and per-item Fold health -- `/admin/fold`
+- Finding chats by meaning as well as by words -- `/admin/chat-meaning`
 - A Memory Space's own index -- `/manage/memories`
 - Files a workspace exposes to search -- `/workspaces`
 

@@ -117,6 +117,16 @@ describe("Embedding Models", () => {
     expect(document.body.textContent ?? "").not.toMatch(/rebuild|search index/i);
   });
 
+  it("keeps one line about Search chats by meaning, linking to its own page, and reads nothing of it", async () => {
+    renderPage();
+    await waitFor(() => routable());
+    const line = document.querySelector<HTMLElement>("[data-chat-meaning-link]");
+    expect(line?.textContent).toContain("Search chats by meaning starts on the first model here.");
+    expect(within(line!).getByRole("link", { name: "Manage it →" }).getAttribute("href")).toBe("/admin/chat-meaning");
+    expect(screen.queryByRole("switch", { name: "Search chats by meaning" })).toBeNull();
+    expect(calls("chatMeaning.status")).toEqual([]);
+  });
+
   it("asks the runtime for nothing on load but the lists: no health probe that embeds, no index list", async () => {
     renderPage();
     await waitFor(() => routable());
