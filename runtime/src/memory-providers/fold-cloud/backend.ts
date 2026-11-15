@@ -1,13 +1,13 @@
 /**
- * Fold Spaces as a source backend: one space's search and file read, with
- * its hits put into the seam's shape.
+ * Fold (the cloud service, Fold Spaces) as a source backend: one space's
+ * search and file read, with its hits put into the seam's shape.
  */
 
-import type { GateRunOptions } from "../infra/request-gate.js";
-import type { FoldSpacesClient } from "../knowledge/fold-spaces/client.js";
-import { FOLD_SPACES_MAX_SEARCH_LIMIT, isFoldSpaceId, type FoldSpacesHit } from "../knowledge/fold-spaces/wire.js";
-import { SEARCH_FILE_MAX_BYTES } from "../search/read-limits.js";
-import type { SourceBackend, SourceHit, SourceSearchParams } from "./source-backend.js";
+import type { SourceBackend, SourceHit, SourceSearchParams } from "../../context-sources/source-backend.js";
+import type { GateRunOptions } from "../../infra/request-gate.js";
+import type { FoldSpacesClient } from "../../knowledge/fold-spaces/client.js";
+import { FOLD_SPACES_MAX_SEARCH_LIMIT, isFoldSpaceId, type FoldSpacesHit } from "../../knowledge/fold-spaces/wire.js";
+import { SEARCH_FILE_MAX_BYTES } from "../../search/read-limits.js";
 
 /** What a Fold Space's source row stores. The token is not here: the row
  *  names a vault item, as a manually added Fold source does. */
@@ -69,8 +69,6 @@ export function hitFromFoldSpacesHit(hit: FoldSpacesHit): SourceHit {
 
 export function createFoldSpacesBackend(client: FoldSpacesClient, space: string): SourceBackend {
   return {
-    kind: "fold-spaces",
-    capabilities: { dateFilter: false },
     async search(params: SourceSearchParams, gate?: GateRunOptions): Promise<SourceHit[]> {
       // Fold Spaces refuses a limit outside 1 to 20, so the caller's is held to it.
       const limit = Math.min(Math.max(Math.trunc(params.limit), 1), FOLD_SPACES_MAX_SEARCH_LIMIT);

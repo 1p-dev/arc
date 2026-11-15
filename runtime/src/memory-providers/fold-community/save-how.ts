@@ -12,16 +12,7 @@ import * as path from "path";
 import { writeContractRequiresEngramCleanup } from "../../knowledge/memory-system-scaffold.js";
 import type { MemorySystemRow } from "../../knowledge/memory-systems.js";
 import { spaceDescription } from "../../memory-save/route.js";
-import type { SaveSystem } from "../../memory-save/types.js";
 import type { MemoryWorkspaceTarget } from "./save-target.js";
-
-/** This instance's Memory Spaces, as a memory system in `save_memory`'s answer. */
-export const INSTANCE_SAVE_SYSTEM: SaveSystem = {
-  id: "instance",
-  name: "this instance's Memory Spaces",
-  outside: false,
-  how: 'Call `save_memory({ target_slug: "<space>" })` for the space\'s READ.md, WRITE.md and guarded Workspace target, then create a dated note in its inbox with `workspace_write_file`. Engram files it during sleep.',
-};
 
 type MemoryGuideCacheEntry = {
   fingerprint: string;

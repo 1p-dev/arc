@@ -6,7 +6,7 @@
  */
 
 import type { ContextSource } from "../../../context-sources/service.js";
-import { sourceBackendKind } from "../../../context-sources/source-backend.js";
+import { providerFor } from "../../../memory-providers/registry.js";
 import { foldSourceSlug, searchFoldSource } from "../../context-search-providers.js";
 import { DEFAULT_FOLD_TIMEOUT_MS } from "../../context-search-shared.js";
 import type { SearchCaller, SearchSource } from "../types.js";
@@ -20,7 +20,7 @@ export function foldSearchSource(caller: SearchCaller, source: ContextSource): S
   const deadlineMs = caller.profile.timeout ?? DEFAULT_FOLD_TIMEOUT_MS;
   return {
     ref: source.id,
-    provider: sourceBackendKind(source) === "fold-spaces" ? "Fold" : "Fold Community",
+    provider: providerFor(source).name,
     bucket: "memory",
     limitName: "fold",
     needs: "query",

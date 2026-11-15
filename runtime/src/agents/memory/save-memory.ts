@@ -22,8 +22,8 @@
 
 import { resolveMemorySystemScopePolicies } from "../../knowledge/memory-system-access-store.js";
 import { getMemorySystem, listMemorySystems, type MemorySystemRow } from "../../knowledge/memory-systems.js";
+import { INSTANCE_SAVE_SYSTEM } from "../../memory-providers/fold-community/index.js";
 import {
-  INSTANCE_SAVE_SYSTEM,
   PUBLIC_NOTE,
   renderSingleSystemGuideForConversation,
 } from "../../memory-providers/fold-community/save-how.js";

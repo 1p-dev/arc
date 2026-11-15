@@ -26,7 +26,8 @@ import { searchTools, type ToolEntry } from "../agents/tools/registry/catalog.js
 import { toolSchemaBytes, toolsetSchemaBytes } from "../agents/tools/registry/tool-size.js";
 import { searchToolsets } from "../agents/tools/registry/toolsets.js";
 import { type ContextSource } from "../context-sources/service.js";
-import { foldSourceProjectRef, getBackendForSource } from "../context-sources/source-backend-resolve.js";
+import { foldSourceProjectRef } from "../memory-providers/fold-community/index.js";
+import { providerFor } from "../memory-providers/registry.js";
 import { type SourceHit } from "../context-sources/source-backend.js";
 import { searchFlowRuntime, type FlowRuntimeHit } from "../flowdown/runtime-search.js";
 import { searchFlows, type SearchableFlow } from "../flowdown/search.js";
@@ -722,22 +723,17 @@ export async function searchFoldSource(
   if (unavailable) {
     throw new SourceNotSearchedError(unavailable);
   }
-  const backend = await getBackendForSource(source);
-  if (!backend) {
-    throw new SourceNotSearchedError(
-      "no Fold client could be built for this source -- its endpoint credential is missing or unreadable",
-    );
+  const provider = providerFor(source);
+  const opened = await provider.open(source);
+  if ("unavailable" in opened) {
+    throw new SourceNotSearchedError(opened.unavailable);
   }
+  const { backend } = opened;
   const slug = foldSourceSlug(source);
-  // Durable UUID wins so a Fold-side rename cannot silently break recall.
-  // Legacy discovered rows may still have only the slug.
-  if (backend.kind === "fold" && !foldSourceProjectRef(source)) {
-    throw new SourceNotSearchedError("the source carries no Fold project id or slug to search");
-  }
 
   // A date-bounded search that came back unbounded would pass old notes off
-  // as recent ones, so a backend that cannot bound by date is not searched.
-  if ((after || before) && !backend.capabilities.dateFilter) {
+  // as recent ones, so a provider that cannot bound by date is not searched.
+  if ((after || before) && !provider.declares.dateFilter) {
     throw new SourceNotSearchedError(
       "this source cannot yet bound a search by date -- search it again without the dates",
     );

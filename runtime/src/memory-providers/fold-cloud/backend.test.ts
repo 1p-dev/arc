@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { FoldSpacesClient } from "../knowledge/fold-spaces/client.js";
-import { SEARCH_FILE_MAX_BYTES } from "../search/read-limits.js";
-import { createFoldSpacesBackend, foldSpaceSourceConfig, hitFromFoldSpacesHit } from "./fold-spaces-backend.js";
+import type { FoldSpacesClient } from "../../knowledge/fold-spaces/client.js";
+import { SEARCH_FILE_MAX_BYTES } from "../../search/read-limits.js";
+import { createFoldSpacesBackend, foldSpaceSourceConfig, hitFromFoldSpacesHit } from "./backend.js";
 
 const row = { backend: "fold-spaces", slug: "notes", space: "team-notes", queryUrl: "https://query.fold.test" };
 
@@ -93,13 +93,11 @@ describe("the Fold Spaces backend asks one space", () => {
     expect(searches).toEqual([{ space: "team-notes", body: { query: "q", limit: sent } }]);
   });
 
-  it("never sends date bounds, which Fold Spaces refuses, and says it cannot filter by date", async () => {
+  it("never sends date bounds, which Fold Spaces refuses", async () => {
     const { client, searches } = clientRecording();
     const backend = createFoldSpacesBackend(client, "team-notes");
     await backend.search({ query: "q", limit: 5, after: "2026-01-01T00:00:00Z", before: "2026-02-01T00:00:00Z" });
     expect(searches[0]?.body).toEqual({ query: "q", limit: 5 });
-    expect(backend.capabilities.dateFilter).toBe(false);
-    expect(backend.kind).toBe("fold-spaces");
   });
 
   it("reads a file whole up to the search's own ceiling", async () => {

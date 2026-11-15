@@ -206,7 +206,7 @@ const _clientCache = resolveGlobalSingleton(
  */
 export async function getClientForSource(source: ContextSource): Promise<FoldClient | null> {
   // A Fold Space is not a Fold server: it is reached through its backend
-  // (`getBackendForSource`), and Fold's own management has nothing to do there.
+  // (`providerFor(source).open`), and Fold Community's management has nothing to do there.
   if (sourceBackendKind(source) === "fold-spaces") {
     return null;
   }

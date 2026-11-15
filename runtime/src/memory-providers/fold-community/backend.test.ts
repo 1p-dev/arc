@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { FoldSearchResult } from "../knowledge/fold-client.js";
-import { createFoldBackend, hitFromFoldResult, type FoldBackendClient } from "./fold-backend.js";
-import { sourceBackendKind } from "./source-backend.js";
+import type { FoldSearchResult } from "../../knowledge/fold-client.js";
+import { createFoldBackend, hitFromFoldResult, type FoldBackendClient } from "./backend.js";
 
 function foldResult(over: Partial<FoldSearchResult>): FoldSearchResult {
   return {
@@ -24,18 +23,6 @@ function clientWith(over: Partial<FoldBackendClient>): FoldBackendClient {
     ...over,
   };
 }
-
-describe("a source's backend is the one its stored config names", () => {
-  it("reads a row with no backend as bundled Fold, so rows older than Fold Spaces keep working", () => {
-    expect(sourceBackendKind({ config: { slug: "docs", projectId: "p1" } })).toBe("fold");
-    expect(sourceBackendKind({ config: null })).toBe("fold");
-    expect(sourceBackendKind({ config: { backend: "something-else" } })).toBe("fold");
-  });
-
-  it("reads fold-spaces only when the config says so", () => {
-    expect(sourceBackendKind({ config: { backend: "fold-spaces", slug: "notes" } })).toBe("fold-spaces");
-  });
-});
 
 describe("a bundled Fold hit keeps every fact the search row is built from", () => {
   it("takes the path from metadata, the ranked score, the span and the origin", () => {
@@ -109,8 +96,6 @@ describe("the bundled Fold backend asks one project", () => {
     const hits = await backend.search({ query: "q", limit: 15, after: "2026-01-01T00:00:00Z" }, gate);
     expect(calls).toEqual([["project-1", { query: "q", limit: 15, after: "2026-01-01T00:00:00Z" }, gate]]);
     expect(hits).toHaveLength(1);
-    expect(backend.kind).toBe("fold");
-    expect(backend.capabilities.dateFilter).toBe(true);
   });
 
   it("answers null for a file the project does not hold, so the caller can try the next candidate path", async () => {

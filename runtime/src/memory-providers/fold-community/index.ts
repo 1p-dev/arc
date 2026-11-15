@@ -1,0 +1,62 @@
+/**
+ * Fold Community: the open-source, self-hosted Fold. Bundled with an instance,
+ * where it keeps the instance's own Memory Spaces in order with Engram and
+ * takes their saves, or a server the tenant runs, whose projects are searched
+ * and read and take no saves (section 02's table).
+ */
+
+import { getClientForSource, type ContextSource } from "../../context-sources/service.js";
+import type { SaveSystem } from "../../memory-save/types.js";
+import type { SpaceProvider } from "../types.js";
+import { createFoldBackend } from "./backend.js";
+
+/** This instance's Memory Spaces, as a memory system in `save_memory`'s answer.
+ *  A Space's own guide and guarded target are `save-how.ts`'s. */
+export const INSTANCE_SAVE_SYSTEM: SaveSystem = {
+  id: "instance",
+  name: "this instance's Memory Spaces",
+  outside: false,
+  how: 'Call `save_memory({ target_slug: "<space>" })` for the space\'s READ.md, WRITE.md and guarded Workspace target, then create a dated note in its inbox with `workspace_write_file`. Engram files it during sleep.',
+};
+
+/** Why a source can be neither searched nor read when no client can be built for it. */
+export const NO_FOLD_CLIENT = "no Fold client could be built for this source -- its endpoint credential is missing or unreadable";
+
+/**
+ * The Fold project this source is searched against: the durable UUID when the
+ * row carries one, else whatever legacy reference it has. Empty when the source
+ * names none, which is one of the two ways a strand used to disappear.
+ *
+ * Exported because the answer names it when a source is queried and comes back
+ * empty: "searched project <ref>, nothing matched" is one step from the
+ * operator's own `POST /projects/<id>/search`, whereas "no results" is not.
+ */
+export function foldSourceProjectRef(source: ContextSource): string {
+  const config = source.config as { slug?: string; projectId?: string };
+  return source.foldProjectId ?? config.projectId ?? config.slug ?? "";
+}
+
+export const foldCommunityProvider: SpaceProvider = {
+  id: "fold-community",
+  name: "Fold Community",
+  description: "The open-source Fold: the one bundled with this instance, or a server you run.",
+  declares: { serves: ["notes", "files"], hitOpens: "file-lines", dateFilter: true },
+  own: { runs: "instance", bills: "included", takesSaves: true },
+  added: { runs: "outside", bills: "free", takesSaves: false, connect: "address-and-key" },
+  // Rows written before Fold had a second backend carry none, and are Fold Community's.
+  sourceBackend: "fold",
+  async open(space) {
+    const client = await getClientForSource(space);
+    if (!client) {
+      return { unavailable: NO_FOLD_CLIENT };
+    }
+    // Durable UUID wins so a Fold-side rename cannot silently break recall.
+    // Legacy discovered rows may still have only the slug.
+    const projectRef = foldSourceProjectRef(space);
+    if (!projectRef) {
+      return { unavailable: "the source carries no Fold project id or slug to search" };
+    }
+    return { backend: createFoldBackend(client, projectRef) };
+  },
+  save: INSTANCE_SAVE_SYSTEM,
+};

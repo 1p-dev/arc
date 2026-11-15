@@ -1,11 +1,11 @@
 /**
- * Bundled Fold as a source backend: the Fold server's search and file read
+ * Fold Community as a source backend: a Fold server's search and file read
  * for one project, with its hits put into the seam's shape.
  */
 
-import type { GateRunOptions } from "../infra/request-gate.js";
-import type { FoldClient, FoldSearchResult } from "../knowledge/fold-client.js";
-import type { SourceBackend, SourceHit, SourceHitSection, SourceSearchParams } from "./source-backend.js";
+import type { SourceBackend, SourceHit, SourceHitSection, SourceSearchParams } from "../../context-sources/source-backend.js";
+import type { GateRunOptions } from "../../infra/request-gate.js";
+import type { FoldClient, FoldSearchResult } from "../../knowledge/fold-client.js";
 
 /** What the backend needs of a Fold client. */
 export type FoldBackendClient = Pick<FoldClient, "search" | "readFile">;
@@ -41,8 +41,6 @@ export function hitFromFoldResult(result: FoldSearchResult): SourceHit {
 /** `projectRef` is the durable project id when the source has one, else its slug. */
 export function createFoldBackend(client: FoldBackendClient, projectRef: string): SourceBackend {
   return {
-    kind: "fold",
-    capabilities: { dateFilter: true },
     async search(params: SourceSearchParams, gate?: GateRunOptions): Promise<SourceHit[]> {
       const { results } = await client.search(projectRef, params, gate);
       return results.map(hitFromFoldResult);

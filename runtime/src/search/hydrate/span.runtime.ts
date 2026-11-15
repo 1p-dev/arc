@@ -11,7 +11,7 @@
  */
 
 import { getMemorySystemProvenanceByFoldSlug } from "../../context-sources/service.js";
-import { getBackendForSource } from "../../context-sources/source-backend-resolve.js";
+import { providerFor } from "../../memory-providers/registry.js";
 import {
   AgentProtectedPathError,
   dropKeptAgentProtectedPathPolicy,
@@ -85,12 +85,12 @@ export function createSpanReader(ctx: SpanReaderContext): (candidate: Candidate)
       if (!source) {
         return null;
       }
-      const backend = await getBackendForSource(source);
-      if (!backend) {
+      const opened = await providerFor(source).open(source);
+      if ("unavailable" in opened) {
         return null;
       }
       try {
-        return await backend.readFile(relativePath);
+        return await opened.backend.readFile(relativePath);
       } catch {
         return null;
       }
