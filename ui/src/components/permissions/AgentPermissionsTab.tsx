@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from "react";
 import { Link as RouterLink } from "react-router-dom";
-import * as RadioGroupPrimitive from "@radix-ui/react-radio-group";
 import {
   Ban,
   Check,
@@ -52,7 +51,6 @@ import {
   PERMISSION_MODES,
   PERMISSION_MODE_DESCRIPTIONS,
   PERMISSION_MODE_LABELS,
-  permissionModeLabel,
   permissionTabPath,
   type PermissionMode,
   type PermissionModeChoice,
@@ -64,7 +62,8 @@ import {
 import type { AgentExecutionKind } from "@/lib/agentExecutionKind";
 import { useAgentTools } from "@/monitors/hooks";
 import { cn } from "@/lib/utils";
-import { PERMISSION_MODE_TONES, PermissionModeBadge, PermissionModeIcon, ProgramIcon } from "./PermissionModeBadge";
+import { PermissionModeBadge, PermissionModeIcon, ProgramIcon } from "./PermissionModeBadge";
+import { PermissionModeTiles } from "./PermissionModeTiles";
 import type { AgentPermissions, ToolChanges } from "./useAgentPermissions";
 
 type PermissionsAgent = { id: string; name?: string; sandbox?: boolean; executionKind?: AgentExecutionKind };
@@ -285,44 +284,16 @@ function ModePermissions({ agent, permissions, agents }: Omit<Props, "onOpenTool
           }
         />
 
-        {/* A row of large tiles (ui-surfaces; the provider strip's track, ui-shell B61): one
-            recessed track in the sidebar tone holding flat tiles. The chosen tile lifts as a
-            surface card and wears its mode's ring and opaque tint (PERMISSION_MODE_TONES), so
-            how much the agent may do reads at a glance. Following the site default, the chosen
-            tile keeps its colour and greys its label. The track's 12px corners are the 9px
-            tiles' plus the 3px inset. */}
-        <RadioGroupPrimitive.Root
-          aria-label={`What ${name} can run`}
-          value={selected ?? ""}
+        {/* The level control, shared with Chat settings › All chats › Security. */}
+        <PermissionModeTiles
+          label={`What ${name} can run`}
+          choices={segments}
+          selected={selected}
+          inherited={inherited}
           disabled={saving}
-          className={cn(
-            "grid gap-0.5 rounded-[12px] bg-sidebar p-[3px]",
-            segments.length === 4 ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3",
-          )}
-        >
-          {segments.map((mode) => {
-            const checked = selected === mode;
-            return (
-              <RadioGroupPrimitive.Item
-                key={mode}
-                value={mode}
-                data-mode={mode}
-                data-inherited={checked && inherited ? "true" : "false"}
-                onClick={() => choose(mode)}
-                className={cn(
-                  "flex min-h-16 flex-col items-center justify-center gap-1 rounded-[9px] px-2 py-2.5 text-center text-xs",
-                  "transition-[background-color,box-shadow] duration-150 disabled:cursor-not-allowed",
-                  checked
-                    ? cn(PERMISSION_MODE_TONES[mode].selected, inherited ? "font-medium text-muted-foreground" : "font-semibold text-foreground")
-                    : "bg-transparent text-foreground hover:bg-accent dark:hover:bg-background",
-                )}
-              >
-                <PermissionModeIcon mode={mode} className="h-5 w-5" />
-                <span>{permissionModeLabel(mode, mode === "custom" ? view.mode : null)}</span>
-              </RadioGroupPrimitive.Item>
-            );
-          })}
-        </RadioGroupPrimitive.Root>
+          customFrom={view.mode}
+          onChoose={choose}
+        />
         <p className="text-sm text-muted-foreground">{description}</p>
 
         {view.mode === "most-things" ? <EverydayTools /> : null}

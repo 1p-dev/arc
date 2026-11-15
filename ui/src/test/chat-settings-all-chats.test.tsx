@@ -4,11 +4,11 @@
 // all the settings we have already (like compact mode for team chat, etc) - and some settings that we dont yet have
 // like a font-size setting for the chat"). Display: the chat's text size (new: Small, Default, Large, kept in the
 // instance's ui.prefs and on the document root), how messages between agents show (the operator's card), helper chats
-// inline and the working animation (this browser). Messages: the voice messages' playback speed and the warning
-// before sending a key (this browser). What the size does to a chat is measured in a browser
+// inline and the working animation (this browser). Messages: the voice messages' playback speed (this browser). The
+// warning before sending a key moved to Security (chat-settings-security.test.tsx). What the size does to a chat is measured in a browser
 // (e2e/chat-text-size.spec.ts).
 
-import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fake = vi.hoisted(() => {
@@ -44,8 +44,6 @@ import { ChatTextSizeSync } from "@/components/ChatTextSizeSync";
 import { SubagentInlineProvider } from "@/contexts/SubagentInlineContext";
 import { clearUiPrefsCache } from "@/gateway/uiPrefsCache";
 import type { GatewayClient } from "@/gateway/client";
-import { useApiKeyExposureWarning } from "@/hooks/useApiKeyExposureWarning";
-import { API_KEY_WARNING_DISABLED_STORAGE_KEY } from "@/lib/api-key-exposure";
 import { AUDIO_PLAYBACK_RATE_STORAGE_KEY, subscribeAudioPlaybackRate } from "@/lib/audio-playback-rate";
 import {
   CHAT_TEXT_SIZE_STORAGE_KEY,
@@ -181,26 +179,6 @@ describe("All chats › Messages", () => {
     expect(heard).toEqual([2]);
     expect(speed.getByRole("radio", { name: "2×" })).toHaveAttribute("aria-checked", "true");
     stop();
-  });
-
-  it("turns the warning before sending a key back on, so the next send that looks like one asks again", () => {
-    window.localStorage.setItem(API_KEY_WARNING_DISABLED_STORAGE_KEY, "1");
-    // The composer's hook, mounted before the change, as it is in an open chat.
-    const composer = renderHook(() => useApiKeyExposureWarning());
-    render(<AllChatsMessagesPage sessionKey={KEY} readOnly={false} />);
-    const warn = within(region("Warn about keys")).getByRole("switch", { name: "Warn about keys" });
-    expect(warn).toHaveAttribute("aria-checked", "false");
-
-    fireEvent.click(warn);
-    expect(warn).toHaveAttribute("aria-checked", "true");
-    expect(window.localStorage.getItem(API_KEY_WARNING_DISABLED_STORAGE_KEY)).toBeNull();
-
-    const send = vi.fn();
-    // Built in pieces, as the exposure test builds its keys, so no key-shaped literal sits in the source.
-    const keyish = `${["api", "key"].join("_")} = ${"r4nd0mvalue".repeat(4)}`;
-    act(() => composer.result.current.requestSend(keyish, send));
-    expect(send).not.toHaveBeenCalled();
-    expect(composer.result.current.open).toBe(true);
   });
 
   it("points to the voice options for recording and the voice an agent answers in", () => {

@@ -6,6 +6,7 @@ import {
   readAgentPermissions,
   type AgentPermissionView,
   type ApprovalsEdit,
+  type ExecApprovalsFile,
   type ExecApprovalsSnapshot,
 } from "@/gateway/execPermissions";
 import { setAgentTools, useAgentTools } from "@/monitors/hooks";
@@ -41,6 +42,8 @@ export type AgentPermissions = {
   error: string | null;
   saving: boolean;
   view: AgentPermissionView | null;
+  /** The whole approvals file as last read, for a change that reaches every agent (Chat settings' Set for all agents). */
+  file: ExecApprovalsFile | null;
   /** Tools allowed or denied on Advanced > Tools, when there are any. */
   toolChanges: ToolChanges | null;
   /** Blocked programs plus tool changes: what makes the mode Custom. */
@@ -156,6 +159,7 @@ export function useAgentPermissions(agentId: string, enabled: boolean): AgentPer
     error,
     saving,
     view,
+    file: enabled ? (snapshot?.file ?? null) : null,
     toolChanges,
     changeCount,
     display,
