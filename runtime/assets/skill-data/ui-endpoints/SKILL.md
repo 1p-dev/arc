@@ -46,7 +46,7 @@ Keys authorise external apps to use the endpoint. The operator creates and revok
 
 A seat key is a model key an agent had made for a seat it holds on a machine, so a coding harness running on that machine calls this instance's models with no sign-in there. Agents make them only while the operator's switch, **Let agents make seat keys**, is on; it starts off. The key opens the LLM endpoints and nothing else, its secret goes straight into a Vault item owned by the agent (the agent hands it to a command and never reads it), and it stops working for good when its seat is given back, times out or is broken, when the agent is halted, after a day, or when the switch is turned off.
 
-- Each row shows the machine, the agent and session holding the seat, its team and task, when it was made and expires, and **Revoke**. An ended one says why it stopped.
+- Each row shows the machine, the agent and session holding the seat, its division (the arc division the holder was in, when it was in an arc) and task, when it was made and expires, and **Revoke**. An ended one says why it stopped.
 - Seat keys are not listed among the operator's own model keys, and none can be reissued: revoke it, and the agent has a new one made.
 - Turning the switch off stops every seat key at once. Only the operator changes it; an agent's config write that touches it is refused.
 - What a seat key spent is in the call log under its key, like any key.
