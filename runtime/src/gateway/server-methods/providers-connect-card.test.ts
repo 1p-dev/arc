@@ -14,6 +14,7 @@ import {
   readProviders,
   setProvidersDbPathForTests,
 } from "../../agents/providers/store.js";
+import { newAccountPreview } from "../../catalog/new-account-preview.js";
 import { curatedProviderOffers } from "../../catalog/provider-offers.js";
 import { ErrorCodes } from "../protocol/index.js";
 import { connectCardFields, providersHandlers } from "./providers.js";
@@ -297,6 +298,10 @@ describe("providers.available, the connectable list", () => {
     expect(byId.get(api)?.kinds).toContain("chat");
     expect(byId.get(linked)).toMatchObject({ links: LINKED_PAGES, card: { keyHelp: { url: LINKED_PAGES.keys } } });
     expect(byId.get("custom")).not.toHaveProperty("card");
+    // Every row, the custom endpoint's too, says what a new key or sign-in would serve and how it would bill.
+    expect(byId.get(api)?.newAccount).toEqual(newAccountPreview(api));
+    expect(byId.get(plan)?.newAccount).toEqual(newAccountPreview(plan));
+    expect(byId.get("custom")?.newAccount).toEqual(newAccountPreview("custom"));
   });
 });
 

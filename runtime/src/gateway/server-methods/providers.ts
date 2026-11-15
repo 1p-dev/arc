@@ -55,6 +55,7 @@ import {
   curatedProviderPageLinks,
   type ProviderPageLinks,
 } from "../../catalog/curated-models.js";
+import { newAccountPreview } from "../../catalog/new-account-preview.js";
 import { curatedProviderOffers, type ProviderOfferKind } from "../../catalog/provider-offers.js";
 import { loadConfig } from "../../config/config.js";
 import { invalidateProviderUsageSummaryCache } from "../../infra/provider-usage.js";
@@ -1109,7 +1110,9 @@ export const providersHandlers: GatewayRequestHandlers = {
         }
       }
       for (const row of available) {
-        Object.assign(row, connectCardFields(String(row.id)));
+        // What a new key or sign-in would serve and how it would bill: the Add an account dialog groups and labels
+        // its cards by these, rather than working out a sign-in's kinds itself.
+        Object.assign(row, connectCardFields(String(row.id)), { newAccount: newAccountPreview(String(row.id)) });
       }
       available.sort((a, b) => String(a.label).localeCompare(String(b.label)));
       // The catch-all: any OpenAI-compatible or Ollama endpoint by URL + captured ref.
@@ -1119,6 +1122,7 @@ export const providersHandlers: GatewayRequestHandlers = {
         authKinds: ["api_key"],
         connectableByAgent: true,
         custom: true,
+        newAccount: newAccountPreview("custom"),
       });
       respond(true, { providers: available }, undefined);
     } catch (err) {
