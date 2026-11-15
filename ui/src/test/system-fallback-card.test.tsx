@@ -516,7 +516,7 @@ describe("the terminal all-models-failed card explains itself too", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Why am I seeing this/ }));
     expect(screen.getByText(/signed out, needs reconnecting/)).toBeInTheDocument();
-    expect(screen.getByText(/Reconnect the account under Settings/)).toBeInTheDocument();
+    expect(screen.getByText(/Reconnect the account under Admin → Accounts/)).toBeInTheDocument();
     // Rows replace the prose; the paragraph must not render beside them.
     expect(screen.queryByText(/^No model could serve this turn\. Tried/)).not.toBeInTheDocument();
   });
