@@ -1,6 +1,7 @@
 import type { SpeechProviderPlugin } from "player-one/plugin-sdk/core";
 import { curatedKindModels } from "player-one/plugin-sdk/curated-models";
 import { elevenLabsTTS, type SpeechVoiceOption } from "player-one/plugin-sdk/speech";
+import { testElevenLabsAccount } from "./account-test.js";
 
 function normalizeElevenLabsBaseUrl(baseUrl: string | undefined): string {
   const trimmed = baseUrl?.trim();
@@ -60,6 +61,7 @@ export function buildElevenLabsSpeechProvider(): SpeechProviderPlugin {
       return curatedKindModels("speech", "elevenlabs").map((row) => row.id);
     },
     listVoices: async (req) => listElevenLabsVoices(requireConnection(req.connection)),
+    testAccount: testElevenLabsAccount,
     synthesize: async (req) => {
       const { apiKey, baseUrl } = requireConnection(req.connection);
       const outputFormat =

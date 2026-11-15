@@ -21,6 +21,7 @@ import {
   wrapWebContent,
   writeCachedSearchPayload,
 } from "player-one/plugin-sdk/provider-web-search";
+import { testExaAccount } from "./exa-account-test.js";
 
 /** Exa's API root when the connection names none. */
 const EXA_DEFAULT_BASE_URL = "https://api.exa.ai";
@@ -532,6 +533,7 @@ export function createExaWebSearchProvider(): WebSearchProviderPlugin {
     hint: "Neural + keyword search with date filters and content extraction",
     connection: "exa",
     autoDetectOrder: 65,
+    testAccount: testExaAccount,
     applySelectionConfig: (config) => enablePluginInConfig(config, "exa").config,
     createTool: (ctx) =>
       createExaToolDefinition(

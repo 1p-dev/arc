@@ -1,6 +1,7 @@
 import { curatedDispatchModelId, curatedImageModelIdsForProvider } from "player-one/plugin-sdk/curated-models";
 import type { GeneratedImageAsset, ImageGenerationProvider } from "player-one/plugin-sdk/image-generation";
 import { imageConnection } from "player-one/plugin-sdk/image-generation-core";
+import { testFalAccount } from "./account-test.js";
 
 const DEFAULT_FAL_BASE_URL = "https://fal.run";
 const DEFAULT_FAL_EDIT_SUBPATH = "image-to-image";
@@ -211,6 +212,7 @@ export function buildFalImageGenerationProvider(): ImageGenerationProvider {
         resolutions: ["1K", "2K", "4K"],
       },
     },
+    testAccount: testFalAccount,
     async generateImage(req) {
       // The fal connection's key and endpoint, resolved by the runtime (plan one-provider-connection, phase 5).
       const { apiKey, baseUrl } = imageConnection(req, DEFAULT_FAL_BASE_URL);

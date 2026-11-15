@@ -1,5 +1,6 @@
 import { Type } from "@sinclair/typebox";
 import { enablePluginInConfig, type WebSearchProviderPlugin } from "player-one/plugin-sdk/provider-web-search";
+import { testTavilyAccount } from "./tavily-account-test.js";
 import { runTavilySearch } from "./tavily-client.js";
 
 const GenericTavilySearchSchema = Type.Object(
@@ -23,6 +24,7 @@ export function createTavilyWebSearchProvider(): WebSearchProviderPlugin {
     hint: "Structured results with domain filters and AI answer summaries",
     connection: "tavily",
     autoDetectOrder: 70,
+    testAccount: testTavilyAccount,
     applySelectionConfig: (config) => enablePluginInConfig(config, "tavily").config,
     createTool: () => ({
       description:

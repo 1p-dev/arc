@@ -3,6 +3,7 @@ import {
   transcribeOpenAiCompatibleAudio,
   type MediaUnderstandingProvider,
 } from "player-one/plugin-sdk/media-understanding";
+import { groqAccountTest } from "./account-test.js";
 
 const DEFAULT_GROQ_AUDIO_BASE_URL = "https://api.groq.com/openai/v1";
 
@@ -16,4 +17,5 @@ export const groqMediaUnderstandingProvider: MediaUnderstandingProvider = {
       defaultBaseUrl: DEFAULT_GROQ_AUDIO_BASE_URL,
       defaultModel: curatedDefaultFor("groq", "transcription"),
     }),
+  testAccount: groqAccountTest(DEFAULT_GROQ_AUDIO_BASE_URL),
 };

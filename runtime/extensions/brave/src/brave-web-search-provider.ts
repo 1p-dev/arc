@@ -23,6 +23,7 @@ import {
   wrapWebContent,
   writeCachedSearchPayload,
 } from "player-one/plugin-sdk/provider-web-search";
+import { testBraveAccount } from "./brave-account-test.js";
 
 /** Brave's API root when the connection names none; the paths below hang off it. */
 const BRAVE_DEFAULT_BASE_URL = "https://api.search.brave.com/res/v1";
@@ -605,6 +606,7 @@ export function createBraveWebSearchProvider(): WebSearchProviderPlugin {
     hint: "Structured results · country/language/time filters",
     connection: "brave",
     autoDetectOrder: 10,
+    testAccount: testBraveAccount,
     createTool: (ctx) =>
       createBraveToolDefinition(
         mergeScopedSearchConfig(
