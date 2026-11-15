@@ -21,6 +21,12 @@ describe("describeCronResultsDestination", () => {
     );
   });
 
+  it("names a recipient given without a channel", () => {
+    expect(describeCronResultsDestination(job({ delivery: { mode: "announce", to: "+15550001111" } }))).toBe(
+      "Each run's answer is sent to +15550001111.",
+    );
+  });
+
   it("names the task's own conversation for an unnamed announce", () => {
     expect(describeCronResultsDestination(job({ delivery: { mode: "announce" } }))).toContain(
       "the conversation this task belongs to",

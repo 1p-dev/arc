@@ -38,6 +38,9 @@ export function describeCronResultsDestination(job: CronResultsDestinationJob): 
     if (channel) {
       return `Each run's answer is sent on ${channel}.`;
     }
+    if (plan.to) {
+      return `Each run's answer is sent to ${plan.to}.`;
+    }
     return "Each run's answer is sent to the conversation this task belongs to, on the channel that conversation uses.";
   }
   if (target.startsWith("session:")) {

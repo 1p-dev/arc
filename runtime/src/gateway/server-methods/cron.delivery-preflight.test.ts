@@ -222,6 +222,20 @@ describe("cron.update delivery", () => {
     expect(updateMock).toHaveBeenCalledWith("job-1", expect.objectContaining({ delivery: { mode: "none" } }));
   });
 
+  it("keeps the edit's own settings and target spelling when its answers stay in the run history", async () => {
+    // Only the mode changes: a channel the task carried stays replaced by the
+    // one the edit gave, so a later announce does not revive the old target.
+    resolveDeliveryTargetMock.mockResolvedValue(CHAT_CANNOT_RECEIVE);
+    listMock.mockResolvedValue([{ ...STORED_JOB, delivery: { mode: "announce", channel: "telegram" } }]);
+
+    await updateJob({ delivery: { channel: "last", bestEffort: true } }).run();
+
+    expect(updateMock).toHaveBeenCalledWith(
+      "job-1",
+      expect.objectContaining({ delivery: expect.objectContaining({ mode: "none", channel: "last", bestEffort: true }) }),
+    );
+  });
+
   it("checks the job as it would be after the patch, not as it is stored", async () => {
     listMock.mockResolvedValue([CHAT_BOUND_JOB]);
 

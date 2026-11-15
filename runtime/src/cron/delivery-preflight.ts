@@ -48,13 +48,11 @@ function namesATarget(plan: { channel?: string; to?: string }): boolean {
 /**
  * The delivery a task that named no destination is given when its own
  * conversation cannot receive one: nothing is sent and each run's answer is
- * kept in the run log. A failure destination the task set still applies.
+ * kept in the run log. Everything else the task set is kept as it was, so an
+ * edit later naming a channel finds its other settings in place.
  */
 function keptInRunHistory(delivery: CronDelivery | undefined): CronDelivery {
-  return {
-    mode: "none",
-    ...(delivery?.failureDestination ? { failureDestination: delivery.failureDestination } : {}),
-  };
+  return { ...delivery, mode: "none" };
 }
 
 export async function checkCronDeliveryResolvable(params: {

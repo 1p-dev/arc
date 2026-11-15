@@ -49,7 +49,7 @@ describe("checkCronDeliveryResolvable", () => {
 
   it("keeps an unnamed task's answers in its run history when its chat cannot receive them", async () => {
     // An isolated task asked for in the web chat with no destination: never
-    // refused, nothing sent, and a failure destination it set still applies.
+    // refused, nothing sent, and the rest of what it set is kept.
     const resolveTarget = resolverReturning({ ok: false, message: "the conversation cannot receive one" });
     const failureDestination = { channel: "email" as const, to: "ops@example.com" };
 
@@ -64,7 +64,7 @@ describe("checkCronDeliveryResolvable", () => {
       resolveTarget,
     });
 
-    expect(result).toEqual({ ok: true, delivery: { mode: "none", failureDestination } });
+    expect(result).toEqual({ ok: true, delivery: { mode: "none", bestEffort: true, failureDestination } });
   });
 
   it("leaves an unnamed task's delivery alone when its own conversation resolves", async () => {
