@@ -122,8 +122,10 @@ const MEMORIES_ASSIST_DEF = defineAssist({
   summary:
     "The Memories page lists agent-owned and shared Memory Spaces in the selected project, with audience filters, " +
     "search, creation, rescan and recoverable trash. Open a Space for its contracts, files, Fold search indexing, " +
-    "access, sleep settings and project connections. The page updates live as memories and Spaces change.",
-  skills: ["ui-memories"],
+    "access, sleep settings and project connections. Under them, the memories connected from a memory account " +
+    "(Fold, or a Fold Community server) with where each is kept, and Add a memory provider. The page updates live " +
+    "as memories and Spaces change.",
+  skills: ["ui-memories", "memory-providers"],
   panel: {
     title: "Memories",
     placeholder: "Ask about what your assistant remembers…",
