@@ -45,7 +45,7 @@ export function ConnectMemorySheet({
     <Sheet open={open} onOpenChange={(next) => (next ? undefined : onClose())}>
       <SheetContent
         side="right"
-        className="flex w-full flex-col overflow-y-auto pb-[max(1.5rem,var(--safe-bottom))] sm:max-w-md [&>button]:flex [&>button]:h-11 [&>button]:w-11 [&>button]:items-center [&>button]:justify-center"
+        className="flex w-full flex-col overflow-y-auto pb-6 sm:max-w-md [&>button]:flex [&>button]:h-11 [&>button]:w-11 [&>button]:items-center [&>button]:justify-center"
       >
         {account ? (
           <ConnectMemoryForm

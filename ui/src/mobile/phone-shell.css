@@ -81,6 +81,18 @@ html[data-phone-shell] #root {
 }
 
 /*
+ * The layer every overlay opens in (components/ui/modal-portal-layer.tsx) is the frame's box on a phone, so a sheet's
+ * foot is the frame's foot and its heights are fractions of the frame's, from the one height the frame reads (section
+ * 01 of the mobile shell plan). `contain: layout` makes the layer the box its fixed children are placed in.
+ */
+html[data-phone-shell] [data-player-one-modal-layer] {
+  top: var(--debug-panel-h, 0px);
+  bottom: auto;
+  height: calc(var(--phone-frame-height) - var(--debug-panel-h, 0px));
+  contain: layout;
+}
+
+/*
  * One wash on a phone page with the top row: the frame wears it from the screen's top, behind the clock, the top row
  * and the page, and a page's own (PageShell, the chat page, the Dashboard) steps aside inside it. Two gradients
  * anchored to two boxes would meet in a seam under the top row, as on the Search page (index.css, .search-page).

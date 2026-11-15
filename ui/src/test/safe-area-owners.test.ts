@@ -40,15 +40,10 @@ const OWNERS: readonly RegExp[] = [
  * reaches them (the mobile shell's phase 3, one sheet). They use the tokens meanwhile. The list only shrinks.
  */
 const SHEETS_NOT_YET_ON_THE_PRIMITIVE = new Set<string>([
-  "src/components/RowActionsMenu.tsx",
-  "src/components/routing-list/EffortButton.tsx",
   "src/components/chat/model-picker/ModelUseBar.tsx",
-  "src/components/memory-providers/ConnectMemorySheet.tsx",
   "src/components/memory-providers/MemoryLastStep.tsx",
   "src/components/settings/used-for/AddProviderLastStep.tsx",
   "src/components/chat-settings/frame-layout.ts",
-  "src/pages/projects/FoldSourcesPanel.tsx",
-  "src/pages/Index.tsx",
   // The person's panel, which the Menu opens; lane 3 puts it on the sheet primitive with the account menu it replaced.
   "src/components/sidebar/account-panel/AccountPanel.tsx",
 ]);

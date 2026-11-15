@@ -72,7 +72,7 @@ export type RowAction = {
 export function RowActionSheet({ action, onClose }: { action: RowAction | null; onClose: () => void }) {
   return (
     <Drawer open={action !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DrawerContent className="flex max-h-[85vh] flex-col">
+      <DrawerContent>
         <DrawerHeader className={action?.sheetTitleHidden ? "sr-only" : "pb-2 text-left"}>
           <DrawerTitle>{action?.label.replace(/…$/, "")}</DrawerTitle>
         </DrawerHeader>
@@ -83,7 +83,7 @@ export function RowActionSheet({ action, onClose }: { action: RowAction | null; 
             reachable rather than cut off at the sheet's edge under a second,
             outer scroll (operator, 2026-09-13: "the last item of 'move to
             project' is broken and offscreen"). */}
-        <div className="flex min-h-0 flex-1 flex-col pb-[calc(var(--safe-bottom)+0.75rem)] [&>*]:flex [&>*]:min-h-0 [&>*]:w-full [&>*]:max-w-none [&>*]:flex-1 [&>*]:flex-col [&>*]:rounded-none [&_.overflow-y-auto]:min-h-0 [&_.overflow-y-auto]:max-h-none [&_.overflow-y-auto]:flex-1 [&_.overflow-y-auto]:pb-3">
+        <div className="flex min-h-0 flex-1 flex-col pb-3 [&>*]:flex [&>*]:min-h-0 [&>*]:w-full [&>*]:max-w-none [&>*]:flex-1 [&>*]:flex-col [&>*]:rounded-none [&_.overflow-y-auto]:min-h-0 [&_.overflow-y-auto]:max-h-none [&_.overflow-y-auto]:flex-1 [&_.overflow-y-auto]:pb-3">
           {action?.submenu?.(onClose)}
         </div>
       </DrawerContent>
@@ -344,7 +344,6 @@ export function RowActionsDropdown({
       <Drawer open={resolvedOpen} onOpenChange={handleOpenChange}>
         <DrawerTrigger asChild ref={focusReturn.setTrigger}>{trigger ?? defaultTrigger}</DrawerTrigger>
         <DrawerContent
-          className="flex max-h-[85vh] flex-col"
           // The sheet's own return goes to the trigger, which Hide or Move
           // may have taken away, and a picker sheet the item opened would
           // hand focus back to this sheet's item: the same return as the
@@ -357,7 +356,7 @@ export function RowActionsDropdown({
           <div
             role="menu"
             aria-label={sheetTitle}
-            className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-[calc(var(--safe-bottom)+0.75rem)]"
+            className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-3"
           >
             {items.map((action) => (
               <Fragment key={action.key}>

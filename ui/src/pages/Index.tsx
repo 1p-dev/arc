@@ -290,14 +290,14 @@ function AgentSelector({
           </button>
         </DrawerTrigger>
         </ComposerActionTooltip>
-        <DrawerContent className="max-h-[85vh]">
+        <DrawerContent>
           <DrawerHeader className="pb-2 text-left">
             <DrawerTitle>Switch agent</DrawerTitle>
             <DrawerDescription>Choose which agent to chat with.</DrawerDescription>
           </DrawerHeader>
           {searchBox}
           <div
-            className="overflow-y-auto pb-safe-bottom"
+            className="overflow-y-auto"
             onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}
           >
             {agentList}
@@ -429,7 +429,7 @@ function AgentPickerPanel({
         />
       </div>
       <div
-        className={cn("overflow-y-auto", isMobile ? "pb-safe-bottom" : "max-h-72 rounded-b-xl")}
+        className={cn("overflow-y-auto", !isMobile && "max-h-72 rounded-b-xl")}
         onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}
       >
         <div className="py-1">
@@ -534,7 +534,7 @@ function AgentNamePicker({
     return (
       <Drawer open={open} onOpenChange={setOpen}>
         <DrawerTrigger asChild>{trigger}</DrawerTrigger>
-        <DrawerContent className="max-h-[85vh]">
+        <DrawerContent>
           <DrawerHeader className="pb-2 text-left">
             <DrawerTitle>Switch agent</DrawerTitle>
             <DrawerDescription>Choose which agent to chat with.</DrawerDescription>

@@ -5,8 +5,27 @@ import * as React from "react";
 
 import { cn } from "@/lib/utils";
 import { ModalPortalLayer } from "@/components/ui/modal-portal-layer";
+import { useBackCloses } from "@/hooks/useBackCloses";
+import { useIsMobile } from "@/hooks/use-mobile";
 
-const Sheet = SheetPrimitive.Root;
+/**
+ * A sheet from a side or the bottom. On a phone the phone's own Back closes it (`useBackCloses`): the Menu and the
+ * person's panel are sheets from the side, and they close on Back the top one first. A sheet from the bottom or a side
+ * clears the home indicator by itself (`SheetContent`).
+ */
+const Sheet = ({ open: openProp, defaultOpen = false, onOpenChange, ...props }: React.ComponentProps<typeof SheetPrimitive.Root>) => {
+  const [openState, setOpenState] = React.useState(defaultOpen);
+  const open = openProp ?? openState;
+  const change = React.useCallback(
+    (next: boolean) => {
+      if (openProp === undefined) setOpenState(next);
+      onOpenChange?.(next);
+    },
+    [openProp, onOpenChange],
+  );
+  useBackCloses(open, () => change(false));
+  return <SheetPrimitive.Root open={open} onOpenChange={change} {...props} />;
+};
 
 const SheetTrigger = SheetPrimitive.Trigger;
 
@@ -62,22 +81,30 @@ interface SheetContentProps
 }
 
 const SheetContent = React.forwardRef<React.ElementRef<typeof SheetPrimitive.Content>, SheetContentProps>(
-  ({ side = "right", className, children, overlayClassName, overlayStyle, showCloseButton = true, ...props }, ref) => (
-    <SheetPortal>
-      <ModalPortalLayer>
-        <SheetOverlay className={overlayClassName} style={overlayStyle} />
-        <SheetPrimitive.Content ref={ref} className={cn(sheetVariants({ side }), className)} {...props}>
-          {children}
-          {showCloseButton ? (
-            <SheetPrimitive.Close className="absolute right-4 top-4 rounded-lg opacity-70 ring-offset-background transition-opacity data-[state=open]:bg-secondary hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none">
-              <X className="h-4 w-4" />
-              <span className="sr-only">Close</span>
-            </SheetPrimitive.Close>
-          ) : null}
-        </SheetPrimitive.Content>
-      </ModalPortalLayer>
-    </SheetPortal>
-  ),
+  ({ side = "right", className, children, overlayClassName, overlayStyle, showCloseButton = true, ...props }, ref) => {
+    const phone = useIsMobile();
+    return (
+      <SheetPortal>
+        <ModalPortalLayer>
+          <SheetOverlay className={overlayClassName} style={overlayStyle} />
+          <SheetPrimitive.Content ref={ref} className={cn(sheetVariants({ side }), className)} {...props}>
+            {children}
+            {phone && side !== "top" ? (
+              // The home indicator's room, under whatever the sheet holds, so no caller pads for it. On a phone only:
+              // elsewhere it is zero, and in a flex sheet with the base gap it would still add a gap.
+              <div aria-hidden data-sheet-foot className="h-safe-bottom shrink-0" />
+            ) : null}
+            {showCloseButton ? (
+              <SheetPrimitive.Close className="absolute right-4 top-4 rounded-lg opacity-70 ring-offset-background transition-opacity data-[state=open]:bg-secondary hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none">
+                <X className="h-4 w-4" />
+                <span className="sr-only">Close</span>
+              </SheetPrimitive.Close>
+            ) : null}
+          </SheetPrimitive.Content>
+        </ModalPortalLayer>
+      </SheetPortal>
+    );
+  },
 );
 SheetContent.displayName = SheetPrimitive.Content.displayName;
 
