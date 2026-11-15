@@ -75,7 +75,7 @@ async function checks(tab, tag, phone) {
     const root = document.querySelector("[data-gallery-page] [data-assist-surface]") ?? document.querySelector("[data-gallery-page]");
     const controls = [...root.querySelectorAll('button, a[href], input, [role="button"], [role="radio"], [role="switch"]')].filter(visible);
     const unnamed = controls
-      .filter((el) => !(el.tagName === "INPUT" ? el.getAttribute("aria-label") || el.id || el.closest("label") : named(el)))
+      .filter((el) => !(el.tagName === "INPUT" ? el.getAttribute("aria-label") || el.getAttribute("aria-labelledby") || el.closest("label") : named(el)))
       .map((el) => el.outerHTML.slice(0, 120));
     // A press reaches as far as the control's own box or its touch layer, whichever is taller. The house segmented
     // control is a 34 px track on every page and is left out, as on the Fold Community page.

@@ -87,11 +87,10 @@ export function PromptCaptureToggle() {
       data-prompt-capture
       help={
         <>
-          Writes every model call's full input (the whole system prompt, every tool schema and the message that
-          triggered it, around 150 to 200 KB a turn) into Player One's state directory for debugging, keeping the
-          newest 20 captures per agent. Off by default: leave it off unless you are looking at something, since it
-          costs disk on every turn. It takes effect at once, with no restart, and while it is on the Observe page and
-          the capture panels on an agent's Prompt tab come back.
+          Keeps every model call's full input (the system prompt, the tool schemas and the message, about 150 to 200
+          KB a turn) for debugging, the newest 20 per agent. Off by default, since it costs disk on every turn. It
+          applies at once, and while it is on the Observe page and the capture panels on an agent's Prompt tab come
+          back.
         </>
       }
       control={() => (

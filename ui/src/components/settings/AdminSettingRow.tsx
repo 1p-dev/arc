@@ -55,7 +55,8 @@ export function AdminSettingRow({
 export const ADMIN_ACTION_BUTTON_CLASS = "h-11 gap-1.5 px-3 text-xs sm:h-8";
 
 /**
- * A row's switch keeps its 24px look and takes a 44px press: a layer 10px round it, drawn by the switch's own
- * `::after`, so the press lands on the switch itself (ui-responsive, touch targets).
+ * A row's switch keeps its 24px look and takes a 44px press: a layer round it drawn by the switch's own `::after`,
+ * so the press lands on the switch itself (ui-responsive, touch targets). 12px, not 10, because the layer is placed
+ * from inside the switch's 2px border.
  */
-export const SWITCH_REACH_CLASS = "relative after:absolute after:-inset-[10px] after:content-['']";
+export const SWITCH_REACH_CLASS = "relative after:absolute after:-inset-[12px] after:content-['']";

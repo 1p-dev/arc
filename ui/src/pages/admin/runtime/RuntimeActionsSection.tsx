@@ -52,6 +52,7 @@ function FlushCachesRow() {
       title="Flush caches"
       help="Clears the model and provider caches (sign-ins, the catalogue, prices). No restart: the runtime reads them again on the next request. Try it when models or providers look out of date."
       data-runtime-flush
+      controlClassName="w-full sm:w-auto"
       control={() => (
         <Button
           type="button"
@@ -82,6 +83,7 @@ function RestartRow() {
         title="Restart runtime"
         help="A light restart: the runtime reloads its configuration and reconnects. This page drops for a moment and comes back on its own, and chats carry on. Use it to pick up a config change or clear a passing glitch."
         data-runtime-restart
+        controlClassName="w-full sm:w-auto"
         control={() => (
           <Button
             type="button"
