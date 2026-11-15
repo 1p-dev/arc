@@ -2,15 +2,15 @@ import { getKnownProvider } from "../agents/providers/known-providers.js";
 import { type ProviderAccessUse, resolveProviderAccess } from "../agents/providers/provider-access.js";
 import { curatedProviderIds } from "../catalog/curated-models.js";
 import { embeddingAdapter, resolveEmbeddingModel } from "./catalogue.js";
-import type { EmbeddingUnavailable } from "./unavailable.js";
 import { createGeminiEmbeddingProvider } from "./gemini.js";
 import { createMistralEmbeddingProvider } from "./mistral.js";
 import { createOpenAiEmbeddingProvider } from "./openai.js";
 import { createPerplexityEmbeddingProvider } from "./perplexity.js";
+import type { EmbeddingProviderOptions, EmbeddingProviderResult } from "./provider.js";
 import type { EmbeddingConnection } from "./remote-client.js";
 import { createRemoteEmbeddingProvider, resolveRemoteEmbeddingClient } from "./remote-provider.js";
+import type { EmbeddingUnavailable } from "./unavailable.js";
 import { createVoyageEmbeddingProvider } from "./voyage.js";
-import type { EmbeddingProviderOptions, EmbeddingProviderResult } from "./provider.js";
 
 export type RemoteEmbeddingCreated =
   | { ok: true; result: Omit<EmbeddingProviderResult, "requestedProvider"> }

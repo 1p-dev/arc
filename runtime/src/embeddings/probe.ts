@@ -3,8 +3,8 @@ import type { PlayerOneConfig } from "../config/config.js";
 import { TimeoutError, withTimeout } from "../infra/timeout.js";
 import { safeFailureMessage } from "../logging/safe-failure-message.js";
 import { embeddingAdapter } from "./catalogue.js";
-import { describeEmbeddingUnavailable, type EmbeddingUnavailable } from "./unavailable.js";
 import { createEmbeddingProvider } from "./provider.js";
+import { describeEmbeddingUnavailable, type EmbeddingUnavailable } from "./unavailable.js";
 
 /**
  * The Test button on Admin > Embedding Models: ONE tiny embedding call to ONE

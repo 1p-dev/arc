@@ -30,6 +30,8 @@ import {
 } from "../../catalog/curated-models.js";
 import { type PlayerOneConfig, loadConfig } from "../../config/config.js";
 import type { VoiceModelsConfig } from "../../config/types.agent-defaults.js";
+import { embeddingCatalogueProvider, REMOTE_EMBEDDING_PROVIDERS } from "../../embeddings/catalogue.js";
+import { embeddingKindOrder } from "../../embeddings/kind.js";
 import { imageGenerationProviderAccess } from "../../image-generation/access.js";
 import { imageGenerationKindOrder } from "../../image-generation/image-kind.js";
 import { getImageGenerationProvider } from "../../image-generation/provider-registry.js";
@@ -56,8 +58,6 @@ import {
 } from "../../media-understanding/recording-transcriber.js";
 import { resolveConfiguredEntries } from "../../media-understanding/resolve.js";
 import type { MediaUnderstandingProvider } from "../../media-understanding/types.js";
-import { embeddingCatalogueProvider, REMOTE_EMBEDDING_PROVIDERS } from "../../embeddings/catalogue.js";
-import { embeddingKindOrder } from "../../embeddings/kind.js";
 import type { SpeechProviderPlugin } from "../../plugins/types.js";
 import { sortWebSearchProvidersForAutoDetect } from "../../plugins/web-search-providers.shared.js";
 import { listSpeechProviders } from "../../tts/provider-registry.js";

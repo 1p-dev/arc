@@ -1,12 +1,12 @@
 import { parseGeminiAuth } from "../infra/gemini-auth.js";
 import type { SsrFPolicy } from "../infra/net/ssrf.js";
 import { embeddingModelRow, resolveEmbeddingModel } from "./catalogue.js";
-import type { EmbeddingInput } from "./inputs.js";
-import { sanitizeAndNormalizeEmbedding } from "./vectors.js";
 import { debugEmbeddingsLog } from "./debug.js";
-import type { EmbeddingConnection } from "./remote-client.js";
+import type { EmbeddingInput } from "./inputs.js";
 import type { EmbeddingProvider, EmbeddingProviderOptions } from "./provider.js";
+import type { EmbeddingConnection } from "./remote-client.js";
 import { buildRemoteBaseUrlPolicy, withRemoteHttpResponse } from "./remote-http.js";
+import { sanitizeAndNormalizeEmbedding } from "./vectors.js";
 
 export type GeminiEmbeddingClient = {
   baseUrl: string;

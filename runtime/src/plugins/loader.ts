@@ -12,11 +12,6 @@ import type { GatewayRequestHandler, GatewayRequestHandlers } from "../gateway/s
 import { openBoundaryFileSync } from "../infra/boundary-file-read.js";
 import { isGatewayProcess } from "../infra/gateway-process-context.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import {
-  clearMemoryPromptSection,
-  getMemoryPromptSectionBuilder,
-  restoreMemoryPromptSection,
-} from "./memory-prompt-section.js";
 import { resolveUserPath } from "../utils.js";
 import { inspectBundleMcpRuntimeSupport } from "./bundle-mcp.js";
 import { clearPluginCommands } from "./command-registry-state.js";
@@ -32,6 +27,11 @@ import { discoverPlayerOnePlugins } from "./discovery.js";
 import { initializeGlobalHookRunner } from "./hook-runner-global.js";
 import { clearPluginInteractiveHandlers } from "./interactive.js";
 import { loadPluginManifestRegistry } from "./manifest-registry.js";
+import {
+  clearMemoryPromptSection,
+  getMemoryPromptSectionBuilder,
+  restoreMemoryPromptSection,
+} from "./memory-prompt-section.js";
 import { safeStatSync } from "./path-safety.js";
 import { createEmptyPluginRegistry, createPluginRegistry, type PluginRecord, type PluginRegistry } from "./registry.js";
 import { resolvePluginCacheInputs } from "./roots.js";

@@ -1,8 +1,8 @@
 import type { SsrFPolicy } from "../infra/net/ssrf.js";
 import { resolveEmbeddingModel } from "./catalogue.js";
+import type { EmbeddingProvider, EmbeddingProviderOptions } from "./provider.js";
 import type { EmbeddingConnection } from "./remote-client.js";
 import { createRemoteEmbeddingProvider, resolveRemoteEmbeddingClient } from "./remote-provider.js";
-import type { EmbeddingProvider, EmbeddingProviderOptions } from "./provider.js";
 
 export type OpenAiEmbeddingClient = {
   baseUrl: string;

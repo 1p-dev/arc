@@ -4,8 +4,8 @@ import * as path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { LEGACY_CONFIG_VAULT_SOURCE_TYPE, normalizeLegacyVaultPrincipalId } from "../canon/legacy-names.js";
 import { resolveStateDir } from "../config/paths.js";
-import { createSubsystemLogger } from "../logging/subsystem.js";
 import { requireNodeSqlite } from "../infra/node-sqlite.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { copyStoreBeforeMigration, readSettingsSchema } from "../player-one-db/store-pre-migration-copy.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import {

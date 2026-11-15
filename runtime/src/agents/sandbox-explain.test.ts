@@ -52,14 +52,7 @@ describe("sandbox explain helpers", () => {
     };
 
     const policy = resolveSandboxToolPolicyForAgent(cfg, "work");
-    expect(policy.allow).toEqual([
-      "read",
-      "summarise_file",
-      "write",
-      "edit",
-      "apply_patch",
-      "image",
-    ]);
+    expect(policy.allow).toEqual(["read", "summarise_file", "write", "edit", "apply_patch", "image"]);
   });
 
   it("denies still win after group expansion", () => {

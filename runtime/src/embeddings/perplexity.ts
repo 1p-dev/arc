@@ -1,8 +1,8 @@
 import type { SsrFPolicy } from "../infra/net/ssrf.js";
 import { resolveEmbeddingModel } from "./catalogue.js";
-import { type EmbeddingConnection, remoteEmbeddingBearerClient } from "./remote-client.js";
-import type { EmbeddingProvider, EmbeddingProviderOptions } from "./provider.js";
 import { postJson } from "./post-json.js";
+import type { EmbeddingProvider, EmbeddingProviderOptions } from "./provider.js";
+import { type EmbeddingConnection, remoteEmbeddingBearerClient } from "./remote-client.js";
 
 export type PerplexityEmbeddingClient = {
   baseUrl: string;

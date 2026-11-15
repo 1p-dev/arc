@@ -391,9 +391,7 @@ describe("no usable provider: a value, never another provider", () => {
     const result = await createAutoProvider();
     expect(result.provider).toBeNull();
     expect(result.unavailable).toEqual({ reason: "no-provider" });
-    expect(result.providerUnavailableReason).toMatch(
-      /^No embedding provider is connected\./,
-    );
+    expect(result.providerUnavailableReason).toMatch(/^No embedding provider is connected\./);
     expect(result.providerUnavailableReason).toContain("Accounts page");
     expect(fetchMock).not.toHaveBeenCalled();
   });

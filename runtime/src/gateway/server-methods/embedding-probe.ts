@@ -1,8 +1,8 @@
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { loadConfig } from "../../config/config.js";
-import { redactSensitiveText } from "../../logging/redact.js";
 import { embeddingAdapter } from "../../embeddings/catalogue.js";
 import { probeEmbeddingModel } from "../../embeddings/probe.js";
+import { redactSensitiveText } from "../../logging/redact.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import type { GatewayRequestHandlers } from "./types.js";
 

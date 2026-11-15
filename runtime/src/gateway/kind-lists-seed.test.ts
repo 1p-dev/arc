@@ -274,7 +274,9 @@ describe("the old one-pick settings read into the kinds' lists", () => {
     });
 
     it("carries Ollama and a custom connection as rows of their own, and nothing for auto, a model-less Ollama or a local file", async () => {
-      expect(await seedKindListsFromConfig(embedding({ provider: "local", local: { modelPath: "/m.gguf" } }))).toEqual([]);
+      expect(await seedKindListsFromConfig(embedding({ provider: "local", local: { modelPath: "/m.gguf" } }))).toEqual(
+        [],
+      );
       await seedKindListsFromConfig(embedding({ provider: "ollama", model: "nomic-embed-text" }));
       expect(readKindLists("embedding").routable).toEqual(["ollama/nomic-embed-text"]);
       setRoutingDbPathForTests(":memory:");

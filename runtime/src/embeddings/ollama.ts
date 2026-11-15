@@ -3,9 +3,9 @@ import { resolveProviderAccess } from "../agents/providers/provider-access.js";
 import { formatErrorMessage } from "../infra/errors.js";
 import type { SsrFPolicy } from "../infra/net/ssrf.js";
 import { resolveEmbeddingModel } from "./catalogue.js";
-import { sanitizeAndNormalizeEmbedding } from "./vectors.js";
 import type { EmbeddingProvider, EmbeddingProviderOptions } from "./provider.js";
 import { buildRemoteBaseUrlPolicy, withRemoteHttpResponse } from "./remote-http.js";
+import { sanitizeAndNormalizeEmbedding } from "./vectors.js";
 
 export type OllamaEmbeddingClient = {
   baseUrl: string;

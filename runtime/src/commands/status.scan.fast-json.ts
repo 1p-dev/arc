@@ -8,11 +8,7 @@ import { runExec } from "../process/exec.js";
 import type { RuntimeEnv } from "../runtime.js";
 import { getAgentLocalStatuses } from "./status.agent-local.js";
 import type { StatusScanResult } from "./status.scan.js";
-import {
-  buildTailscaleHttpsUrl,
-  pickGatewaySelfPresence,
-  resolveGatewayProbeSnapshot,
-} from "./status.scan.shared.js";
+import { buildTailscaleHttpsUrl, pickGatewaySelfPresence, resolveGatewayProbeSnapshot } from "./status.scan.shared.js";
 import { getStatusSummary } from "./status.summary.js";
 import { getUpdateCheckResult } from "./status.update.js";
 

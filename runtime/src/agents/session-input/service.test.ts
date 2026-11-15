@@ -4,8 +4,8 @@ import {
   type MaintenanceScheduler,
   startMaintenanceScheduler,
 } from "../../gateway/maintenance-scheduler.js";
-import { __resetPeriodicTasksForTest } from "../../infra/periodic-tasks.js";
 import { requireNodeSqlite } from "../../infra/node-sqlite.js";
+import { __resetPeriodicTasksForTest } from "../../infra/periodic-tasks.js";
 import { migratePlayerOneDb } from "../../player-one-db/schema.js";
 import {
   createSessionInputDeliveryService,

@@ -11,6 +11,7 @@ import {
   retiredOnePicksOf,
 } from "../config/retired-one-pick-keys.js";
 import type { AgentModelConfig } from "../config/types.agents-shared.js";
+import { defaultEmbeddingModelFor, embeddingAdapter, embeddingModelToSend } from "../embeddings/catalogue.js";
 import { getImageGenerationProvider } from "../image-generation/provider-registry.js";
 import { formatErrorMessage } from "../infra/errors.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -18,7 +19,6 @@ import { defaultAudioModelFor, defaultImageModelFor, defaultVideoModelFor } from
 import { normalizeMediaProviderId } from "../media-understanding/provider-id.js";
 import { buildMediaUnderstandingRegistry } from "../media-understanding/provider-registry.js";
 import { resolveModelEntries } from "../media-understanding/resolve.js";
-import { defaultEmbeddingModelFor, embeddingAdapter, embeddingModelToSend } from "../embeddings/catalogue.js";
 import { normalizeSpeechProviderId } from "../tts/provider-registry.js";
 import { readTtsPrefsProvider, resolveTtsConfig, resolveTtsPrefsPath } from "../tts/tts.js";
 import type { ReaddFeature, RetiredSetting } from "./provider-readd-check.js";

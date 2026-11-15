@@ -564,9 +564,6 @@ describe("config help copy quality", () => {
     expect(/hides|hide/i.test(help)).toBe(true);
   });
 
-  it("includes concrete examples on path and interval fields", () => {
-  });
-
   it("documents cron deprecation, migration, and retention formats", () => {
     const legacy = FIELD_HELP["cron.webhook"];
     expect(/deprecated|legacy/i.test(legacy)).toBe(true);

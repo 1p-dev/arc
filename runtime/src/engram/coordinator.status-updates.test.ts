@@ -8,9 +8,9 @@ import {
   type MaintenanceScheduler,
   startMaintenanceScheduler,
 } from "../gateway/maintenance-scheduler.js";
+import { requireNodeSqlite } from "../infra/node-sqlite.js";
 import { __resetPeriodicTasksForTest } from "../infra/periodic-tasks.js";
 import { MEMORY_SPACE_BASELINE_VERSION } from "../memory-spaces/provider.js";
-import { requireNodeSqlite } from "../infra/node-sqlite.js";
 import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { clearEngramCoreBridgeForTest } from "./adapter-registry.js";
 import type { EngramProviderReadinessDecision } from "./capacity.js";

@@ -1,7 +1,7 @@
 import type { SsrFPolicy } from "../infra/net/ssrf.js";
+import type { EmbeddingProvider, EmbeddingProviderOptions } from "./provider.js";
 import { type EmbeddingConnection, remoteEmbeddingBearerClient } from "./remote-client.js";
 import { fetchRemoteEmbeddingVectors } from "./remote-fetch.js";
-import type { EmbeddingProvider, EmbeddingProviderOptions } from "./provider.js";
 
 export type RemoteEmbeddingClient = {
   baseUrl: string;

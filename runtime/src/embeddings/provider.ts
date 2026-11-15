@@ -2,15 +2,15 @@ import type { ProviderAccessUse } from "../agents/providers/provider-access.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { formatErrorMessage } from "../infra/errors.js";
 import type { RemoteEmbeddingProviderId } from "./catalogue.js";
+import type { GeminiEmbeddingClient, GeminiTaskType } from "./gemini.js";
 import type { EmbeddingInput } from "./inputs.js";
 import { embeddingKindOrder, embeddingRowTarget, offeredDimensions } from "./kind.js";
-import { describeEmbeddingUnavailable, type EmbeddingUnavailable } from "./unavailable.js";
-import type { GeminiEmbeddingClient, GeminiTaskType } from "./gemini.js";
 import type { MistralEmbeddingClient } from "./mistral.js";
 import { createOllamaEmbeddingProvider, type OllamaEmbeddingClient } from "./ollama.js";
 import { createRemoteEmbeddingOnConnection, type RemoteEmbeddingCreated } from "./on-connection.js";
 import type { OpenAiEmbeddingClient } from "./openai.js";
 import type { PerplexityEmbeddingClient } from "./perplexity.js";
+import { describeEmbeddingUnavailable, type EmbeddingUnavailable } from "./unavailable.js";
 import type { VoyageEmbeddingClient } from "./voyage.js";
 
 export type { GeminiEmbeddingClient } from "./gemini.js";
