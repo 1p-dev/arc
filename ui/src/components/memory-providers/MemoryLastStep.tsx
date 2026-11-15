@@ -3,7 +3,7 @@ import { UsedForList, UsedForRowLine } from "@/components/settings/used-for/Used
 import { Button } from "@/components/ui/button";
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useGateway } from "@/gateway/hooks";
-import { memoryAccountsApi, type MemoryAccount } from "@/gateway/memoryAccountsApi";
+import { memoryAccountsApi, useRefreshMemoryAccounts, type MemoryAccount } from "@/gateway/memoryAccountsApi";
 import { billingCanCost } from "@/lib/billingPhrase";
 import { MEMORY_USE_LINE, memoryKeptAt, memoryLeavesLine } from "@/lib/memory-providers";
 
@@ -27,6 +27,7 @@ export function MemoryLastStep({
   close?: ReactNode;
 }) {
   const gateway = useGateway();
+  const refreshAccounts = useRefreshMemoryAccounts();
   const canBill = billingCanCost(account.bills);
   // On where no plan covers Memory, which is always: the switch says what Done will do.
   const [on, setOn] = useState(true);
@@ -43,6 +44,7 @@ export function MemoryLastStep({
         place: which === "done" && on ? "automatic" : "when-picked",
         confirm: true,
       });
+      refreshAccounts();
       onFinished();
     } catch (err) {
       setSaving(null);

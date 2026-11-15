@@ -1,5 +1,5 @@
-import { useCallback } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useContext } from "react";
+import { QueryClientContext, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { GatewayClient } from "@/gateway/client";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
@@ -137,4 +137,15 @@ export function useMemoryAccounts() {
     retry: 1,
   });
   return { ...query, refresh };
+}
+
+/**
+ * Reads the memory accounts again wherever they are shown, after an account
+ * is added or its last step answered. The Add an account dialog also opens
+ * outside the app's query client (a setup gate, a gallery), where there is
+ * nothing to refresh.
+ */
+export function useRefreshMemoryAccounts(): () => void {
+  const queryClient = useContext(QueryClientContext);
+  return useCallback(() => void queryClient?.invalidateQueries({ queryKey: KEY }), [queryClient]);
 }

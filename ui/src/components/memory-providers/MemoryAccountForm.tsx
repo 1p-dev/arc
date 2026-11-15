@@ -5,7 +5,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useGateway } from "@/gateway/hooks";
-import { memoryAccountsApi, type MemoryAccount, type MemoryProviderChoice } from "@/gateway/memoryAccountsApi";
+import {
+  memoryAccountsApi,
+  useRefreshMemoryAccounts,
+  type MemoryAccount,
+  type MemoryProviderChoice,
+} from "@/gateway/memoryAccountsApi";
 import { createVaultApi, type VaultRef } from "@/gateway/vaultApi";
 import { BILLING_MEANINGS } from "@/lib/billingPhrase";
 import { memoryKeptAt, memoryLeavesLine } from "@/lib/memory-providers";
@@ -30,6 +35,7 @@ export function MemoryAccountForm({
 }) {
   const gateway = useGateway();
   const vault = useMemo(() => createVaultApi(gateway), [gateway]);
+  const refreshAccounts = useRefreshMemoryAccounts();
   const tokenAccount = provider.connect === "token";
   const [url, setUrl] = useState("");
   const [controlUrl, setControlUrl] = useState("");
@@ -83,6 +89,7 @@ export function MemoryAccountForm({
         ...(tokenAccount && controlUrl.trim() ? { controlUrl: controlUrl.trim() } : {}),
       });
       setKey("");
+      refreshAccounts();
       onAdded(account);
     } catch (err) {
       if (captured) await vault.delete(captured).catch(() => {});
