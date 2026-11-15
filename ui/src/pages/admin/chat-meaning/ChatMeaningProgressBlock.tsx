@@ -148,12 +148,13 @@ export function ChatMeaningProgressBlock({
               progress.kind === "paused" && "[&>div]:bg-[hsl(var(--tone-warning))]",
             )}
           />
-          <p className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
-            <span data-chat-meaning-count>
+          {/* The share keeps the right end at every width; the count wraps beside it. */}
+          <p className="flex items-baseline justify-between gap-3 text-xs text-muted-foreground">
+            <span className="min-w-0" data-chat-meaning-count>
               <span className="font-semibold tabular-nums text-foreground">{embedded.toLocaleString()}</span> of{" "}
               <span className="tabular-nums">{units.toLocaleString()}</span> chat titles and summaries embedded
             </span>
-            <span className="font-semibold tabular-nums text-foreground" data-chat-meaning-percent>
+            <span className="shrink-0 font-semibold tabular-nums text-foreground" data-chat-meaning-percent>
               {embeddedPercentLabel(units, embedded)}
             </span>
           </p>

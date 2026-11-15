@@ -42,6 +42,7 @@ vi.mock("@/gateway/store", async () => {
   return { GatewayContext: createContext(state.gateway) };
 });
 vi.mock("@/site-assist/SiteAssistContext", () => ({ useAssistDefinition: vi.fn() }));
+vi.mock("@/site-assist/AssistPrompt", () => ({ AssistExplainButton: () => null }));
 
 import AdminChatMeaning from "@/pages/admin/AdminChatMeaning";
 import { BUSY_POLL_MS } from "@/gateway/chatMeaningApi";

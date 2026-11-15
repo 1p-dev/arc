@@ -129,7 +129,13 @@ export default function AdminChatMeaning() {
         <AlertCircle aria-hidden="true" />
         <NoticeText>Couldn't read Search chats by meaning: {chatMeaning.error}</NoticeText>
         <NoticeEnd>
-          <Button type="button" size="sm" variant="outline" className="h-8 text-xs" onClick={() => void chatMeaning.refresh()}>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-11 text-xs sm:h-8"
+            onClick={() => void chatMeaning.refresh()}
+          >
             Try again
           </Button>
         </NoticeEnd>
