@@ -143,11 +143,8 @@ describe("a harness session's credential on /mcp", () => {
     expect(Object.keys(tools[1]?.inputSchema.properties ?? {})).toEqual(
       expect.arrayContaining(["action", "status", "kind", "scale", "urgency", "note", "files", "scope", "division"]),
     );
-    expect((tools[2]?.inputSchema.properties as Record<string, { enum?: unknown }>).action?.enum).toEqual([
-      "claim",
-      "release",
-      "status",
-    ]);
+    const lockProperties = (tools[2]?.inputSchema.properties ?? {}) as Record<string, { enum?: unknown }>;
+    expect(lockProperties.action?.enum).toEqual(["claim", "release", "status"]);
     expect(client.getInstructions()).toBe(harnessSessionInstructions());
     await client.close();
     expect(dispatch).not.toHaveBeenCalled();
