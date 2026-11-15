@@ -385,6 +385,48 @@ describe("provider-usage.load", () => {
     expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps an xAI sign-in's last good figures, marked old, when a later read fails", async () => {
+    let fail = false;
+    const mockFetch = createProviderUsageFetch(async (url) => {
+      expect(url).toContain("cli-chat-proxy.grok.com/v1/billing");
+      if (fail) {
+        return makeResponse(503, "unavailable");
+      }
+      return makeResponse(200, {
+        config: {
+          creditUsagePercent: 64,
+          currentPeriod: { start: "2026-11-10T00:00:00Z", end: "2026-11-17T00:00:00Z" },
+        },
+      });
+    });
+    const auth = { provider: "xai", token: "grok-sign-in", profileId: "xai:default" } as const;
+    const read = (now: number) =>
+      loadProviderUsageSummary({
+        now,
+        force: true,
+        auth: [auth],
+        fetch: mockFetch as unknown as typeof fetch,
+        config: { plugins: { enabled: false } } as never,
+      });
+
+    const first = await read(usageNow);
+    expect(first.providers[0]).toMatchObject({
+      provider: "xai",
+      profileId: "xai:default",
+      windows: [{ label: "Week", usedPercent: 64 }],
+      stale: false,
+    });
+
+    fail = true;
+    const later = await read(usageNow + 10 * 60_000);
+    expect(later.providers[0]).toMatchObject({
+      windows: first.providers[0]?.windows,
+      stale: true,
+      refreshIssue: { message: "HTTP 503" },
+    });
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+
   it("throws when fetch is unavailable", async () => {
     const previousFetch = globalThis.fetch;
     vi.stubGlobal("fetch", undefined);

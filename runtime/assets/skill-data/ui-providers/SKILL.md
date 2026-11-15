@@ -106,9 +106,11 @@ A subscription account whose sign-in has EXPIRED for good (the refresh token die
 
 Connecting an extra account appends it to the provider's account order automatically, so it is immediately visible (own usage chip) and part of the failover. If an account is connected but has NO chip and never takes traffic (possible on stores written by older builds), the account order predates it: fix with the `providers` tool's `set_order`, passing the full account list.
 
-## Extra usage on an Anthropic subscription
+## Extra usage on an Anthropic subscription, on-demand usage on an xAI sign-in
 
 An Anthropic subscription with **extra usage** switched on (paid credits once a window is full) keeps serving after its five-hour or weekly bar reads full, and Player One treats it that way: the account is not benched and a cooldown it had clears. The account's panels say which of three states it is in: an amber line with the amounts while a full window is being paid for by credits, a quiet line when credits are on but nothing is drawing on them, and an error line when the spend limit is reached, the one state where the account really stops serving until the provider lifts the limit. Nothing shows when extra usage is absent or off. So a bar at 100% on an account that is still answering is not a fault; a bar at 100% with the spend-limit line is.
+
+An **xAI sign-in** (SuperGrok, X Premium) reads the same way: its allowance is the bar (**Week** when the allowance is weekly, so the row shows its week bar), its **on-demand usage** (pay past the allowance, up to a cap the person sets with xAI) is the extra-usage line, and a prepaid credit balance shows when there is one. While on-demand usage has room under its cap, a full allowance does not bench the account; at the cap the spend-limit line shows and the account waits for the allowance to reset. xAI reads these figures from the endpoint its own Grok command-line tool uses, which xAI does not document, so a read that stops working shows the last figures as "Last known figures" until it recovers; chat on the account is unaffected. An **xAI API key** has no usage reading: xAI reports a key's remaining credit only through its Management API, which needs a separate management key, so its window has no Usage section and the person checks credit at console.x.ai.
 
 ## Where the credentials actually live
 

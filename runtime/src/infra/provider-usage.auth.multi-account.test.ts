@@ -171,6 +171,27 @@ describe("resolveProviderAuths multi-account fan-out", () => {
     ]);
   });
 
+  it("lists the xAI sign-in for its meter and never the xAI API key beside it", async () => {
+    // The plugin's single-token auth is bypassed for a sign-in provider, so the
+    // key cannot reach the billing read through it either.
+    resolveProviderUsageAuthWithPluginMock.mockResolvedValue({ token: "plugin-single-token" }); // secret-scan-ok: test fixture
+    seedStore({
+      version: 1,
+      profiles: {
+        "xai:default": { type: "token", provider: "xai", token: "grok-sign-in" },
+        "xai:api-key": { type: "api_key", provider: "xai", key: "xai-inference-key" },
+      },
+      accounts: { "xai:default": { email: "ada@example.com", planLabel: "SuperGrok" } },
+    } as AuthProfileStore);
+
+    const auths = await resolveProviderAuths({ providers: ["xai"], config: pluginsOff });
+
+    expect(auths).toEqual([
+      expect.objectContaining({ provider: "xai", profileId: "xai:default", token: "grok-sign-in" }),
+    ]);
+    expect(resolveProviderUsageAuthWithPluginMock).not.toHaveBeenCalled();
+  });
+
   it("does not fan out pure-API-key providers (zai stays single)", async () => {
     seedStore({
       version: 1,

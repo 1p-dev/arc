@@ -14,6 +14,7 @@ export {
   fetchKimiCodeUsage,
   fetchMinimaxUsage,
   fetchMoonshotUsage,
+  fetchXaiUsage,
   fetchZaiUsage,
 } from "../infra/provider-usage.fetch.js";
 export { clampPercent, PROVIDER_LABELS } from "../infra/provider-usage.shared.js";

@@ -12,6 +12,7 @@ export const usageProviders: UsageProviderId[] = [
   "minimax",
   "moonshot",
   "openai-codex",
+  "xai",
   "xiaomi",
   "zai",
 ];
@@ -27,10 +28,10 @@ export const usageProviders: UsageProviderId[] = [
  * `openai-codex` spelling -- this table is the human-facing half.
  *
  * DERIVED, not declared: `canon/provider-account-subject.ts` owns the consumer
- * label for every provider, including the ones with no usage reader (xAI has
- * none, which is how a dead xAI sign-in reached the operator's dashboard as
- * "default" on 2026-09-15). This view exists only because the usage surfaces
- * index by `UsageProviderId`.
+ * label for every provider, including the ones with no usage reader (xAI had
+ * none until 2026-11-15, which is how a dead xAI sign-in reached the
+ * operator's dashboard as "default" on 2026-09-15). This view exists only
+ * because the usage surfaces index by `UsageProviderId`.
  */
 export const PROVIDER_LABELS: Record<UsageProviderId, string> = Object.fromEntries(
   usageProviders.map((provider) => [provider, providerConsumerLabel(provider)]),

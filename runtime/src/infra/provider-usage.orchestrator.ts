@@ -114,6 +114,16 @@ export const PROVIDER_USAGE_POLICIES: Record<UsageProviderId, ProviderUsagePolic
     normalIntervalMs: 0,
     rateLimitBackoffMs: 0,
   },
+  // An undocumented billing read (the Grok CLI's), so read it gently and
+  // back off hard when it pushes back.
+  xai: {
+    enabled: true,
+    scheduled: true,
+    concurrency: 1,
+    minimumIntervalMs: 5 * MINUTE_MS,
+    normalIntervalMs: 5 * MINUTE_MS,
+    rateLimitBackoffMs: 15 * MINUTE_MS,
+  },
   xiaomi: {
     enabled: true,
     scheduled: false,
