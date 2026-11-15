@@ -344,63 +344,69 @@ describe("the sidebar's chat search", () => {
 
 const slot = () => document.querySelector<HTMLElement>("[data-sidebar-agent-switcher-slot]")!;
 const fieldBox = () => document.querySelector<HTMLElement>("label[data-sidebar-chat-search]")!;
-const isWide = () => fieldBox().classList.contains("w-[calc(100%-5px)]");
+const toggle = () => screen.getByRole("button", { name: SIDEBAR_CHAT_SEARCH_LABEL });
+const isOpen = () => fieldBox().classList.contains("visible");
 
 describe("the agent scope row", () => {
-  it("runs field, agent switcher, filter, in that order for focus too", () => {
+  it("runs agent switcher, search icon, filter, in that order for focus too, the field closed (Frank, 2026-11-16)", () => {
     render(<Column />);
     const row = document.querySelector<HTMLElement>("[data-sidebar-scope-row]")!;
-    const focusable = [...row.querySelectorAll<HTMLElement>("input, button")].map((el) => el.getAttribute("aria-label"));
-    expect(focusable).toEqual([SIDEBAR_CHAT_SEARCH_LABEL, "Switch agent (current: All agents)", "Filter chats (Lead)"]);
-  });
-
-  it("widens the field over the switcher while it is focused or holds text, never over the filter (Frank, 2026-11-16)", () => {
-    render(<Column />);
-    // At rest: about a third of the row, the switcher beside it and reachable.
-    expect(fieldBox()).toHaveClass("w-[40%]");
-    expect(slot()).not.toHaveAttribute("aria-hidden");
-    expect(slot()).not.toHaveAttribute("inert");
-
-    act(() => { field().focus(); });
-    expect(isWide()).toBe(true);
-    expect(slot()).toHaveAttribute("aria-hidden", "true");
-    expect(slot()).toHaveAttribute("inert");
-    // The filter is outside the area the field widens across, so it stays in reach.
+    const buttons = [...row.querySelectorAll<HTMLElement>("button")].map((el) => el.getAttribute("aria-label"));
+    expect(buttons).toEqual(["Switch agent (current: All agents)", SIDEBAR_CHAT_SEARCH_LABEL, "Filter chats (Lead)"]);
+    expect(toggle()).toHaveAttribute("aria-expanded", "false");
+    expect(isOpen()).toBe(false);
+    expect(fieldBox()).toHaveClass("invisible");
+    // The filter is outside the area the field opens across, so it stays in reach.
     const main = document.querySelector("[data-sidebar-scope-row-main]")!;
     expect(main.contains(screen.getByRole("button", { name: "Filter chats (Lead)" }))).toBe(false);
+  });
 
-    // Text keeps it wide when it lets go; emptied and let go, it narrows and the switcher comes back.
+  it("opens the field over the row from the search icon, with the caret, the switcher and the icon inert under it", () => {
+    render(<Column />);
+    fireEvent.click(toggle());
+    expect(isOpen()).toBe(true);
+    expect(fieldBox()).toHaveClass("w-[calc(100%-5px)]");
+    expect(document.activeElement).toBe(field());
+    expect(slot()).toHaveAttribute("aria-hidden", "true");
+    expect(slot()).toHaveAttribute("inert");
+    expect(document.querySelector("[data-sidebar-chat-search-toggle]")).toHaveAttribute("inert");
+    expect(document.querySelector("[data-sidebar-chat-search-toggle]")).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("closes on Escape when empty, giving the caret back to the icon, and on letting go while empty", () => {
+    render(<Column />);
+    fireEvent.click(toggle());
+    fireEvent.keyDown(field(), { key: "Escape" });
+    expect(isOpen()).toBe(false);
+    expect(document.activeElement).toBe(toggle());
+    expect(slot()).not.toHaveAttribute("inert");
+
+    fireEvent.click(toggle());
+    expect(isOpen()).toBe(true);
+    act(() => { field().blur(); });
+    expect(isOpen()).toBe(false);
+  });
+
+  it("stays open while it holds text, even let go; the × and a first Escape clear it and keep the caret, a second Escape closes it", () => {
+    render(<Column />);
+    fireEvent.click(toggle());
     fireEvent.change(field(), { target: { value: "lisbon" } });
     act(() => { field().blur(); });
-    expect(isWide()).toBe(true);
-    fireEvent.change(field(), { target: { value: "" } });
-    expect(isWide()).toBe(false);
-    expect(slot()).not.toHaveAttribute("inert");
-  });
+    expect(isOpen()).toBe(true);
 
-  it("narrows when the × is pressed by pointer, and keeps the caret when it is pressed from the keyboard", () => {
-    render(<Column />);
     act(() => { field().focus(); });
-    fireEvent.change(field(), { target: { value: "garden" } });
-    // Keyboard: Enter on the × is a click with no detail.
-    fireEvent.click(screen.getByRole("button", { name: "Clear search" }), { detail: 0 });
-    expect(document.activeElement).toBe(field());
-    expect(isWide()).toBe(true);
-
-    fireEvent.change(field(), { target: { value: "garden" } });
     fireEvent.click(screen.getByRole("button", { name: "Clear search" }), { detail: 1 });
     expect(field()).toHaveValue("");
-    expect(document.activeElement).not.toBe(field());
-    expect(isWide()).toBe(false);
-  });
+    expect(document.activeElement).toBe(field());
+    expect(isOpen()).toBe(true);
 
-  it("lets go on Escape when there is nothing to clear, so the switcher comes back", () => {
-    render(<Column />);
-    act(() => { field().focus(); });
-    expect(isWide()).toBe(true);
+    fireEvent.change(field(), { target: { value: "lisbon" } });
     fireEvent.keyDown(field(), { key: "Escape" });
-    expect(document.activeElement).not.toBe(field());
-    expect(isWide()).toBe(false);
+    expect(field()).toHaveValue("");
+    expect(isOpen()).toBe(true);
+    fireEvent.keyDown(field(), { key: "Escape" });
+    expect(isOpen()).toBe(false);
+    expect(document.activeElement).toBe(toggle());
   });
 });
 

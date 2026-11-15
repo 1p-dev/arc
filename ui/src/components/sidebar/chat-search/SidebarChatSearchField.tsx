@@ -1,5 +1,5 @@
 import { Search } from "lucide-react";
-import { useRef, type KeyboardEvent, type MouseEvent } from "react";
+import { useRef, type KeyboardEvent, type RefObject } from "react";
 import { cn } from "@/lib/utils";
 
 /** The field's accessible name: it has no placeholder (Frank, 2026-11-15: "no watermark"). */
@@ -30,8 +30,12 @@ export interface SidebarChatSearchFieldProps {
   /** The ×, and Escape while there is text. */
   onClear: () => void;
   disabled?: boolean;
-  /** Told as the field gains and loses focus: the row widens the field while it is focused or holds text. */
+  /** Told as the field gains and loses focus: the row closes an empty field that lets go. */
   onFocusChange?: (focused: boolean) => void;
+  /** Escape with nothing to clear: the row closes the field. Without it the key passes on. */
+  onCollapse?: () => void;
+  /** The input, for the row to give it the caret as it opens the field. */
+  inputRef?: RefObject<HTMLInputElement>;
   /** Where the row places the field (its share of the row and its offset from the column). */
   className?: string;
 }
@@ -39,10 +43,10 @@ export interface SidebarChatSearchFieldProps {
 /**
  * The sidebar's chat search field, under the agent scope row (Frank, 2026-11-15): an input, not a row. Filled
  * edge to edge it read as a selected chat (Frank, 2026-11-16: "by making it full width it looks like a selected
- * item"), so it is a 30px field with the inputs' hairline (--input) on no fill and the inputs' 8px corners. It
- * leads the agent scope row, before the agent switcher and the filter (Frank, 2026-11-16), its border 4px outside
- * the sidebar's left column so its 16px glyph stands on the column the headings and the rows' words start on
- * (17px in) and the typed text 10px after it. The glyph and the clear button's glyph sit 4px inside the border.
+ * item"), so it is a 30px field with the inputs' hairline (--input) on no fill and the inputs' 8px corners. The
+ * agent scope row's search icon opens it over the row (Frank, 2026-11-16), its border 4px outside the sidebar's
+ * left column so its 16px glyph stands on the column the headings and the rows' words start on (17px in) and the
+ * typed text 10px after it. The glyph and the clear button's glyph sit 4px inside the border.
  * No placeholder, and the clear button only while there is text. `gallery-shell-chat-search-frames.shoot.mjs`
  * measures the columns in a browser. Focused, by pointer or keyboard, the hairline
  * steps to the muted text tone at 45% on the sidebar and nothing else: the 2px ring standing 1px off read as a
@@ -50,21 +54,22 @@ export interface SidebarChatSearchFieldProps {
  * black ("the dark border is very dark, softer"). The step is about 1.9:1 on the sidebar, under the 3:1 the global
  * ring keeps; the caret marks the focused field as well.
  */
-export function SidebarChatSearchField({ value, onChange, onClear, disabled = false, onFocusChange, className }: SidebarChatSearchFieldProps) {
-  const inputRef = useRef<HTMLInputElement>(null);
-  const clear = (event: MouseEvent<HTMLButtonElement>) => {
+export function SidebarChatSearchField({ value, onChange, onClear, disabled = false, onFocusChange, onCollapse, inputRef: givenRef, className }: SidebarChatSearchFieldProps) {
+  const ownRef = useRef<HTMLInputElement>(null);
+  const inputRef = givenRef ?? ownRef;
+  const clear = () => {
     onClear();
-    // A press of the × by pointer is done with the search: the field lets go, narrows and gives the agent switcher
-    // back (Frank, 2026-11-16: clear the search to change the agent). From the keyboard (a click with no detail)
-    // the × leaves with the text, so focus goes back to the field rather than to the page.
-    if (event.detail === 0) inputRef.current?.focus();
-    else inputRef.current?.blur();
+    // The × leaves with the text and the field stays open, so focus goes back to it rather than to the page.
+    inputRef.current?.focus();
   };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key !== "Escape") return;
     if (!value) {
-      // Nothing to clear: the field lets go, and the key is left to whatever holds the sidebar.
-      event.currentTarget.blur();
+      // Nothing to clear: the row closes the field, or, with no row to close it, the key passes on.
+      if (!onCollapse) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onCollapse();
       return;
     }
     // Escape empties the field and keeps the caret.

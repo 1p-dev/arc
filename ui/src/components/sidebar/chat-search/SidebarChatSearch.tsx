@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { flushSync } from "react-dom";
+import { Search } from "lucide-react";
 import { SidebarScopeRow } from "@/components/sidebar/recent-chats/SidebarScopeRow";
 import { cn } from "@/lib/utils";
-import { SidebarChatSearchField } from "./SidebarChatSearchField";
+import { SIDEBAR_CHAT_SEARCH_LABEL, SidebarChatSearchField } from "./SidebarChatSearchField";
 import { SidebarChatSearchResults, type SidebarChatSearchResultsProps } from "./SidebarChatSearchResults";
 
 export interface SidebarChatSearchProps extends Omit<SidebarChatSearchResultsProps, "query"> {
@@ -17,7 +19,7 @@ export interface SidebarChatSearchProps extends Omit<SidebarChatSearchResultsPro
   pickingAgent: boolean;
   /** The sidebar's menu is above the row, so the row starts with its hairline (SidebarScopeRow). */
   afterMenu: boolean;
-  /** The agent switcher, beside the field at rest and under it while the field is widened. */
+  /** The agent switcher, at the row's left, under the field while the field is open. */
   rowPicker: ReactNode;
   /** The row's end, the filter's sliders, which the field never covers. */
   rowEnd: ReactNode;
@@ -37,8 +39,9 @@ export interface SidebarChatSearchProps extends Omit<SidebarChatSearchResultsPro
 }
 
 /**
- * The sidebar's chat search (Frank, 2026-11-15): the field at the head of the agent scope row, which this draws
- * (Frank, 2026-11-16: one row, the field, the agent switcher, the filter), and while it holds any text the results
+ * The sidebar's chat search (Frank, 2026-11-15): the agent scope row, which this draws (Frank, 2026-11-16: the
+ * agent switcher, then a search icon and the filter at the right), the field the icon opens over the row, and
+ * while the field holds any text the results
  * in place of everything below it, as the agent switcher's list takes the chat list's place. The row's other
  * controls arrive as `rowPicker` and `rowEnd`, elements from the list, so a key does not render them again either. Emptied by
  * its ×, by Escape or by deleting, it gives the list back.
@@ -62,13 +65,23 @@ export function SidebarChatSearch({
   ...results
 }: SidebarChatSearchProps) {
   const [value, setValue] = useState("");
-  const [focused, setFocused] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   // Spaces alone search for nothing, so they leave the list where it is.
   const open = enabled && value.trim() !== "";
-  // Focused or holding text, the field widens over the agent switcher, up to the filter (Frank, 2026-11-16: "the
-  // search should expand over the agents when its active ... the search doesnt expand over the read icon though").
-  // Empty and let go, it narrows back and the switcher returns.
-  const wide = focused || value !== "";
+  // The search icon opens the field over the row, up to the filter (Frank, 2026-11-16). It stays open while it holds
+  // text; Escape or letting go while it is empty closes it back to the icon.
+  const wide = expanded || value !== "";
+  const inputRef = useRef<HTMLInputElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const expand = useCallback(() => {
+    // The field must be drawn before it can take the caret.
+    flushSync(() => setExpanded(true));
+    inputRef.current?.focus();
+  }, []);
+  const collapse = useCallback((returnFocus: boolean) => {
+    flushSync(() => setExpanded(false));
+    if (returnFocus) toggleRef.current?.focus();
+  }, []);
 
   // The parent's callback is read through a ref, so `change` stays one function (as ProjectSelector reads its own).
   const openChange = useRef(onOpenChange);
@@ -105,36 +118,60 @@ export function SidebarChatSearch({
   if (!enabled) return <>{children}</>;
   return (
     <>
-      {/* One row (Frank, 2026-11-16): the field, the agent switcher, the filter's sliders, focus running the same
-          way. At rest the field is about a third of the row, its border 4px outside the sidebar's left column, and
-          the switcher has the rest up to the sliders. Widened, the field lies over the switcher, which fades and
-          goes inert and hidden from assistive technology, and stops short of the sliders. The field is anchored at
-          its left and grows to the right, so its glyph and its text never move; its width eases over 200 ms and
-          the switcher fades in 150 ms (none under reduced motion). */}
+      {/* One row (Frank, 2026-11-16): the agent switcher at the left, then the search icon and the filter's sliders
+          at the right, focus running the same way. The icon opens the field leftwards over the row, up to the
+          sliders, which stay in reach: its border 4px outside the sidebar's left column, so its glyph and text land
+          on the columns the headings and the rows' words use. While it is open the switcher and the icon underneath
+          are inert and hidden from assistive technology. The field's width eases over 200 ms, anchored at its right
+          where the icon is, and the switcher fades in 150 ms (none under reduced motion); collapsed, the field
+          is invisible, its last frame the icon's own box. */}
       <SidebarScopeRow afterMenu={afterMenu}>
-        <div data-sidebar-scope-row-main className="relative flex h-[30px] min-w-0 flex-1 items-center">
-          <SidebarChatSearchField
-            value={value}
-            onChange={change}
-            onClear={clear}
-            disabled={disabled}
-            onFocusChange={setFocused}
-            className={cn(
-              "absolute left-[5px] top-0 z-10 bg-sidebar transition-[width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
-              wide ? "w-[calc(100%-5px)]" : "w-[40%]",
-            )}
-          />
+        <div data-sidebar-scope-row-main className="relative flex h-[30px] min-w-0 flex-1 items-center gap-1">
           <div
             data-sidebar-agent-switcher-slot
             aria-hidden={wide || undefined}
             {...({ inert: wide ? "" : undefined } as Record<string, unknown>)}
             className={cn(
-              "flex h-full min-w-0 flex-1 items-center pl-[calc(40%+9px)] transition-opacity duration-150 ease-out motion-reduce:transition-none",
+              "flex h-full min-w-0 flex-1 items-center transition-opacity duration-150 ease-out motion-reduce:transition-none",
               wide ? "opacity-0" : "opacity-100",
             )}
           >
             {rowPicker}
           </div>
+          <button
+            ref={toggleRef}
+            type="button"
+            data-sidebar-chat-search-toggle
+            data-sidebar-touch-target
+            aria-label={SIDEBAR_CHAT_SEARCH_LABEL}
+            aria-expanded={wide}
+            disabled={disabled}
+            onClick={expand}
+            {...({ inert: wide ? "" : undefined } as Record<string, unknown>)}
+            // The filter's own trigger, beside it: 30px, 8px corners, the muted glyph that hover lifts.
+            className={cn(
+              "relative flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[8px] text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-ring disabled:cursor-default",
+              wide && "invisible",
+            )}
+          >
+            <Search className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+          </button>
+          <SidebarChatSearchField
+            inputRef={inputRef}
+            value={value}
+            onChange={change}
+            onClear={clear}
+            disabled={disabled}
+            onFocusChange={(focused) => {
+              if (!focused && value === "") setExpanded(false);
+            }}
+            onCollapse={() => collapse(true)}
+            // Collapsed it is the icon's box less 3px at the left, so its glyph sits where the icon's does.
+            className={cn(
+              "absolute right-0 top-0 z-10 bg-sidebar duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+              wide ? "visible w-[calc(100%-5px)] transition-[width]" : "invisible w-[27px] transition-[width,visibility]",
+            )}
+          />
         </div>
         {rowEnd}
       </SidebarScopeRow>

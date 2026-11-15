@@ -1292,13 +1292,15 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     );
   }
 
-  // The agent scope row's switcher, after the chat search's field (Frank,
-  // 2026-11-16: one row), which widens over it while it is focused or holds
-  // text: a compact 30px button, the scoped agent's 16px
+  // The agent scope row's switcher, at the row's left (Frank, 2026-11-16:
+  // "[All agents] ... [search] [read options]"): a compact 30px button, its
+  // avatar or label on the sidebar's column (17px in), the scoped agent's 16px
   // avatar (none for All agents), the 13px label, ellipsised, and a chevron
-  // down right after it; the full name is in its title. While it is disabled
-  // (agents loading, selection mode) the text greys rather than the button
-  // fading: nothing under text is dimmed by opacity.
+  // down right after it; the full name is in its title. What the row has left
+  // over falls to its right, before the search icon. The chat search's field
+  // covers it while open. While it is disabled (agents loading, selection
+  // mode) the text greys rather than the button fading: nothing under text is
+  // dimmed by opacity.
   const agentSwitcher = (
     <button
       ref={agentSwitcherRef}
@@ -1312,7 +1314,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
         setPickingAgent(!pickingAgent);
       }}
       data-sidebar-agent-switcher
-      className={`flex h-[30px] min-w-0 max-w-full items-center gap-1.5 rounded-[9px] px-2 text-sm font-normal text-sidebar-foreground transition-colors disabled:cursor-wait disabled:text-muted-foreground ${pickingAgent ? "bg-sidebar-accent" : "hover:bg-sidebar-accent"}`}
+      className={`flex h-[30px] min-w-0 max-w-full items-center gap-1.5 rounded-[9px] pl-[9px] pr-2 text-sm font-normal text-sidebar-foreground transition-colors disabled:cursor-wait disabled:text-muted-foreground ${pickingAgent ? "bg-sidebar-accent" : "hover:bg-sidebar-accent"}`}
       title={selectionMode ? "Cancel selection before switching agents" : `Agent: ${scopeLabel} — tap to switch`}
       aria-label={`Switch agent (current: ${scopeLabel})`}
     >

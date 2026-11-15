@@ -234,6 +234,7 @@ async function checkColumns(page, theme, reference = "[data-push-header] > *") {
       glyph: box(field.querySelector("svg")),
       text: box(field.querySelector("input")),
       switcher: box(document.querySelector("[data-sidebar-agent-switcher]")),
+      switcherStart: box(document.querySelector("[data-sidebar-agent-switcher] > *")),
     };
   }, reference);
   const misses = [];
@@ -241,6 +242,13 @@ async function checkColumns(page, theme, reference = "[data-push-header] > *") {
   near("glyph left / headings' column", m.glyph.left, m.heading.left);
   near("field border / 4px outside the headings' column", m.field.left, m.heading.left - 4);
   near("text start / 10px after the glyph", m.text.left, m.glyph.right + 10);
+  // The agent switcher at the left of what the field leaves: its avatar or label 10px after the field's border,
+  // as the field's text is 10px after its glyph (Frank, 2026-11-16: "the agents should be aligned left").
+  const fieldWide = m.field.right > m.switcher.left;
+  if (!fieldWide) {
+    near("switcher's start / 10px after the field", m.switcherStart.left, m.field.right + 10);
+    if (m.switcher.right > m.sliders.left - 8) misses.push(`${theme}: the switcher runs up to the filter (${m.switcher.right})`);
+  }
   if (m.pin && m.pin.width > 0) near("sliders' right / pins' right", m.sliders.right, m.pin.right);
   else if (reference.includes("push-header")) misses.push(`${theme}: no pinned chat to measure the sliders against`);
   console.log(JSON.stringify({ theme, columns: m }));
@@ -255,6 +263,7 @@ async function checkColumns(page, theme, reference = "[data-push-header] > *") {
   }, [
     [m.heading.left, "#2563eb"],
     [m.field.left, "#16a34a"],
+    [m.field.right + 10, "#2563eb"],
     [m.sliders.right, "#e11d48"],
   ]);
   return misses;
@@ -282,6 +291,10 @@ async function shootDesktop(theme) {
 
   await pickAgent(page, "Bookkeeping");
   await pressPage(page);
+  // This agent has no pinned chat to measure the sliders against; the rest holds.
+  failures.push(...(await checkColumns(page, theme)).filter((miss) => !/\bpin/.test(miss)));
+  await shot("0-columns-long-name", 0);
+  await clearGuides(page);
   const switcher = await page.locator(SWITCHER).evaluate((button) => ({ clipped: button.querySelector("span").scrollWidth > button.querySelector("span").clientWidth, title: button.getAttribute("title") }));
   if (!switcher.clipped) failures.push(`${theme}: the long agent name was not ellipsised`);
   if (!switcher.title?.includes("Bookkeeping and receipts assistant")) failures.push(`${theme}: the switcher's title lacks the full name`);
@@ -313,6 +326,25 @@ async function shootDesktop(theme) {
   await page.locator(FIELD).fill("zzzz");
   await page.waitForSelector("text=No results", { timeout: 10_000 });
   await shot("7-no-results");
+  // The switcher's list, its rows' faces on the sidebar's column with the field's glyph.
+  await page.getByRole("button", { name: "Clear search" }).click();
+  await pressPage(page);
+  await page.waitForTimeout(400);
+  await page.locator(SWITCHER).click();
+  await page.waitForSelector("[data-sidebar-agent-picker]", { timeout: 10_000 });
+  const faces = await page.evaluate(() => {
+    const aside = document.querySelector("aside[data-sidebar-navigation-scope]").getBoundingClientRect();
+    const glyph = document.querySelector("label[data-sidebar-chat-search] svg").getBoundingClientRect();
+    return {
+      glyph: glyph.left - aside.left,
+      rows: [...document.querySelectorAll("[data-sidebar-agent-picker] button")].map((row) => row.firstElementChild.getBoundingClientRect().left - aside.left),
+    };
+  });
+  console.log(JSON.stringify({ theme, pickerFaces: faces }));
+  for (const left of faces.rows) {
+    if (Math.abs(left - faces.glyph) > 0.5) failures.push(`${theme}: an agent row's face at ${left}, the glyph's column at ${faces.glyph}`);
+  }
+  await shot("8-agents-open");
   await ctx.close();
 }
 

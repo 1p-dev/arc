@@ -55,11 +55,17 @@ function extraProjects(count: number): typeof PROJECTS {
   }));
 }
 
+/** A pastel first-letter face, inline, as an uploaded avatar: the gallery has no `/__avatars__/` server for the generated ones. */
+function face(letter: string, fill: string): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="16" fill="${fill}"/><text x="16" y="21" text-anchor="middle" font-family="Inter, sans-serif" font-size="15" font-weight="600" fill="#3f3a33">${letter}</text></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
 const AGENTS = [
   { id: "main", name: "Mai", identity: { name: "Mai" } },
-  { id: "scout", name: "Scout", identity: { name: "Scout" } },
+  { id: "scout", name: "Scout", identity: { name: "Scout", avatarUrl: face("S", "#cfe3d4") } },
   // A long name, for the agent switcher's ellipsis in the sidebar's scope row.
-  { id: "books", name: "Bookkeeping and receipts assistant", identity: { name: "Bookkeeping and receipts assistant" } },
+  { id: "books", name: "Bookkeeping and receipts assistant", identity: { name: "Bookkeeping and receipts assistant", avatarUrl: face("B", "#e8d9c4") } },
 ];
 
 /** A chat row as `sidebar.chats.list` returns it, `hoursAgo` back from load. */
