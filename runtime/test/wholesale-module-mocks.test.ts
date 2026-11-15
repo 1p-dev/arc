@@ -99,7 +99,6 @@ const ALLOWED_WHOLESALE_MOCKS = new Set([
   "src/cli/daemon-cli/lifecycle.test.ts|config/config.js",
   "src/cli/devices-cli.test.ts|gateway/call.js",
   "src/cli/directory-cli.test.ts|config/config.js",
-  "src/cli/memory-cli.test.ts|config/config.js",
   "src/cli/nodes-cli.coverage.test.ts|config/config.js",
   "src/cli/nodes-cli.coverage.test.ts|gateway/call.js",
   "src/cli/nodes-cli/register.invoke.nodes-run-approval-timeout.test.ts|gateway/call.js",
