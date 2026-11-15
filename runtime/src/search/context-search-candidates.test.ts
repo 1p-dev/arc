@@ -1080,7 +1080,7 @@ describe("chats", () => {
 });
 
 /** The bucket each source declares (`sources/kinds/`). */
-function bucketOf(source: string): SourceBucket {
+function bucketOf(source: string): SourceBucket | undefined {
   if (source.startsWith("fold:")) {
     return "memory";
   }
@@ -1327,6 +1327,24 @@ describe("the bucket budget", () => {
       ...rows("forge_templates", 5),
     ];
     expect(fillBucketBudget(all, PLAN).sent.map((c) => c.id)).toContain("task_add");
+  });
+
+  it("puts a source it has never heard of in the bucket the source declares", () => {
+    const newcomer = Array.from({ length: 3 }, (_, index) => ({
+      ...candidate({ kind: "chat", id: `chat-meaning-${index + 1}`, source: "chat-meaning", bucket: "memory" }),
+      retrievalScore: 0.5,
+    }));
+    const { sent } = fillBucketBudget([...fiveFoldSources(), ...newcomer], { ...PLAN, total: 24 });
+    // It waits in memory beside the Fold sources, so its top two are in, as
+    // any memory source's are, and its third loses to better Fold rows.
+    expect(sent.map((c) => c.id)).toEqual(expect.arrayContaining(["chat-meaning-1", "chat-meaning-2"]));
+    expect(sent.map((c) => c.id)).not.toContain("chat-meaning-3");
+  });
+
+  it("lets a source that declares no bucket compete for spare places only", () => {
+    const { sent } = fillBucketBudget([...rows("fts5", 20), ...rows("stray", 5)], { ...PLAN, total: 17 });
+    expect(count(sent, (c) => c.budgetSource === "fts5")).toBe(16);
+    expect(count(sent, (c) => c.budgetSource === "stray")).toBe(1);
   });
 
   it("alternates the two sources of a shared bucket and still applies each source's own cap", () => {
