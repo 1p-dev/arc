@@ -1,7 +1,9 @@
+import { useRef } from "react";
 import { Activity, ExternalLink } from "lucide-react";
 import { MODEL_ROW_HOVER_FILL } from "@/components/model-row-surface";
 import { cn } from "@/lib/utils";
 import { DETAIL_CARD, DetailSection } from "./DetailSection";
+import { arrangeLinks, useLinkGridLayout } from "./link-grid";
 
 type PageLink = { key: string; label: string; href: string };
 
@@ -13,10 +15,11 @@ const LINK_TOUCH = "[@media(pointer:coarse)]:min-h-11";
  * the one above it: two where the card has room for two 8rem columns and the
  * 1rem gap between them (the modal's facts column, most phones), one where it
  * has not. The `max()` holds the count at two on a wider card, the way the
- * cards' tile grid holds its own count (ui-cards `Grid`). Cells align at
- * the top, so a one-line link beside a wrapped one sits on its first line.
+ * cards' tile grid holds its own count (ui-cards `Grid`). A link too wide
+ * for a column, and an odd one left over, spans both as a row of its own
+ * under the even rows (`link-grid.ts`), so no label wraps in a column.
  */
-const LINK_GRID = "grid grid-cols-[repeat(auto-fill,minmax(max(8rem,calc((100%_-_1rem)/2)),1fr))] items-start gap-x-4 gap-y-1 px-4 py-2.5";
+const LINK_GRID = "grid grid-cols-[repeat(auto-fill,minmax(max(8rem,calc((100%_-_1rem)/2)),1fr))] gap-x-4 gap-y-1 px-4 py-2.5";
 
 /**
  * What the provider says about itself, closing the modal's facts column: its
@@ -35,6 +38,8 @@ export function ProviderAbout({
   statusUrl?: string;
   links: PageLink[];
 }) {
+  const gridRef = useRef<HTMLDivElement>(null);
+  const layout = useLinkGridLayout(gridRef, links.map((link) => `${link.key}:${link.label}`).join("|"));
   if (!termsNote && !statusUrl && links.length === 0) return null;
   const statusHost = statusUrl?.replace(/^https?:\/\//, "").replace(/\/$/, "");
   return (
@@ -47,16 +52,21 @@ export function ProviderAbout({
           </p>
         ) : null}
         {links.length > 0 ? (
-          <div data-provider-links className={LINK_GRID}>
-            {links.map((link) => (
+          <div ref={gridRef} data-provider-links className={LINK_GRID}>
+            {arrangeLinks(links, layout).map(({ link, span }) => (
               <a
                 key={link.key}
                 href={link.href}
                 target="_blank"
                 rel="noopener noreferrer"
+                data-link-key={link.key}
+                data-link-span={span ? "" : undefined}
                 className={cn(
                   "inline-flex items-center justify-self-start rounded py-0.5 text-sm text-muted-foreground transition-colors hover:text-foreground",
                   LINK_TOUCH,
+                  span && "col-span-full",
+                  // One line while it fits a column, so its width is its label's; a wide link wraps only past the card's width.
+                  !layout.wide.has(link.key) && "whitespace-nowrap",
                 )}
               >
                 <LinkLabel label={link.label} />
@@ -92,8 +102,8 @@ export function ProviderAbout({
 }
 
 /**
- * A link's words, wrapping inside its column when they are long, with the
- * external-link icon bound to the last word so it never starts a line alone.
+ * A link's words, with the external-link icon bound to the last word so it
+ * never starts a line alone when a label is wider than the card itself.
  */
 function LinkLabel({ label }: { label: string }) {
   const cut = label.lastIndexOf(" ") + 1;

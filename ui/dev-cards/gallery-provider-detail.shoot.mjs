@@ -4,8 +4,8 @@
  * with its own name, a ChatGPT Plus sign-in, an OpenAI API key, a SuperGrok sign-in and a keyless Ollama endpoint),
  * the Claude one again with its name being renamed, and on the phone the Claude one scrolled to its end. The Claude
  * and ChatGPT ones are also scrolled to their About card and shot on their own (`-about`), with the card's link grid
- * measured: how many columns the links start in, whether any link's icon left its last word, and whether the service
- * status row is the card's last. Each shot logs what a person would notice: the dialog's width and column count,
+ * measured: how many columns the links start in, which links span both columns, whether any label wraps or any
+ * link's icon left its last word, and whether the service status row is the card's last. Each shot logs what a person would notice: the dialog's width and column count,
  * sideways scroll, page errors, and touch targets under 44 px. Run vite from `ui/` on a free port, then:
  *
  *   node dev-cards/gallery-provider-detail.shoot.mjs http://127.0.0.1:3434 /path/to/out
@@ -102,11 +102,22 @@ async function measureAbout(page) {
         return Math.abs(mid(line) - mid(box(icon))) > 6;
       })
       .map((a) => a.textContent.trim());
+    // A label wraps when its boxes start more than half a line apart (the icon sits a few px off the text).
+    const wrapped = anchors
+      .filter((a) => {
+        const range = document.createRange();
+        range.selectNodeContents(a);
+        const tops = Array.from(range.getClientRects(), (r) => r.top);
+        return Math.max(...tops) - Math.min(...tops) > 10;
+      })
+      .map((a) => a.textContent.trim());
     return {
       about: {
         cardWidth: Math.round(box(card).width),
         columnStarts: [...new Set(anchors.map((a) => Math.round(box(a).left)))].sort((x, y) => x - y),
         rows: new Set(anchors.map((a) => Math.round(box(a).top))).size,
+        spans: anchors.filter((a) => a.hasAttribute("data-link-span")).map((a) => a.textContent.trim()),
+        wrapped,
         iconApart,
         sideways: links.scrollWidth - links.clientWidth,
         rowsInCard: Array.from(card.children).map((row) =>
