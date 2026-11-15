@@ -26,7 +26,10 @@ export function isFailedRestartResume(params: {
   if (params.systemEntry?.type !== "gateway-restart") {
     return false;
   }
-  return isAcpSessionKey(params.sessionKey) || (params.classified.type === "api-error" && !params.classified.data.modelFailure);
+  return (
+    isAcpSessionKey(params.sessionKey) ||
+    (params.classified.type === "api-error" && !params.classified.data.modelFailure)
+  );
 }
 
 /** The restart's entry for a resume that failed: its own data, marked, with the failure. */

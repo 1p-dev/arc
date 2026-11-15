@@ -3,11 +3,11 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { DeliverSessionInputParams } from "../agents/session-input/types.js";
-import { setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { setLockServiceDepsForTests } from "../locks/service-state.js";
 import { claimLock, lockStatus } from "../locks/service.js";
 import { startLockService, stopLockService } from "../locks/sweeper.js";
 import { readLockClaim } from "../locks/validate.js";
+import { setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { releaseTrashedChatLocks } from "./chat-trash-locks.js";
 
 /**
@@ -64,10 +64,7 @@ describe("a chat moved to the Trash", () => {
     expect(await releaseTrashedChatLocks([trashed.toUpperCase(), "agent:main:aa:unrelated"])).toBe(2);
 
     const board = (await lockStatus()).map((entry) => [entry.resource, entry.sessionKey, entry.state].join(" "));
-    expect(board.toSorted()).toEqual([
-      "deploy-mai agent:main:aa:other held",
-      "lc-r55 agent:main:aa:other held",
-    ]);
+    expect(board.toSorted()).toEqual(["deploy-mai agent:main:aa:other held", "lc-r55 agent:main:aa:other held"]);
     // The waiter behind the trashed chat is told it has the lock; the trashed chat is told nothing.
     expect(delivered.map((params) => params.sessionKey)).toEqual(["agent:main:aa:other"]);
   });

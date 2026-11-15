@@ -19,13 +19,13 @@ import { isAcpSessionKey } from "../routing/session-key.js";
 import { readClientMessageId } from "../sessions/client-message-id.js";
 import type { InputSystemEntry } from "../sessions/system-entry.js";
 import { readMidTurnClientMessageId } from "../sessions/transcript-records.js";
+import { buildRestartResumeFailedEntry, isFailedRestartResume } from "./gateway-restart-resume-failed.js";
 import { appendInjectedUserMessageToTranscript } from "./server-methods/chat-transcript-inject.js";
 import {
   ensureAndBindSessionGeneration,
   resolveSessionGenerationIdentity,
   type SessionGenerationIdentity,
 } from "./session-generation-identity.js";
-import { buildRestartResumeFailedEntry, isFailedRestartResume } from "./gateway-restart-resume-failed.js";
 import { loadSessionEntry } from "./session-utils.js";
 import { classifyRunErrorToSystemEntry } from "./system-entry-classify.js";
 import { appendSystemEntryToTranscript, type AppendSystemEntryResult } from "./system-entry.js";
@@ -182,7 +182,11 @@ function persistChatRequestFailureToTranscript(
   const entry =
     params.systemEntry &&
     !params.stopped &&
-    isFailedRestartResume({ sessionKey: broadcastSessionKey ?? params.sessionKey, systemEntry: params.systemEntry, classified })
+    isFailedRestartResume({
+      sessionKey: broadcastSessionKey ?? params.sessionKey,
+      systemEntry: params.systemEntry,
+      classified,
+    })
       ? buildRestartResumeFailedEntry({
           systemEntry: params.systemEntry,
           rawError: params.rawError,
