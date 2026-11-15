@@ -17,6 +17,7 @@ import { resolveContextSearchSources } from "./context-search-scope.js";
 import { type FoldRootLocation } from "./context-search-shared.js";
 import { planSearch } from "./sources/plan.js";
 import { chatSearchScope, type FanOutRefused } from "./sources/policy.js";
+import { foldSourceTag } from "./sources/refs.js";
 import { runPlannedSources } from "./sources/run.js";
 import type { ContextSearchCallerPolicy, FanOutBucket, FanOutProfile, FanOutQuery } from "./sources/types.js";
 
@@ -41,11 +42,19 @@ export type FanOutRan = {
   ignoredSourceIds: string[];
   /** The one line saying so, and what the chat can search instead. */
   sourceNote?: string;
-  /** Whether the call's own pinned sources were searched (some were
-   *  reachable), rather than the chat's defaults. */
-  pinned: boolean;
+  /** The searched sources the call named in `sources`: their rows take the
+   *  result budget first, and the rest fill what they leave. */
+  namedSourceIds: ReadonlySet<string>;
+  /** Each Fold source's id with the name answers show it by (`foldSourceRef`). */
+  sourceRefs: ReadonlyMap<string, string>;
   resourceSnapshot: ContextSourceResourceSnapshot;
 };
+
+/** The row tags (`fold:<slug>`) of the searched sources the call named: a row
+ *  carrying one takes the result budget before every other row. */
+export function namedSourceTags(fan: Pick<FanOutRan, "foldSources" | "namedSourceIds">): ReadonlySet<string> {
+  return new Set(fan.foldSources.filter((source) => fan.namedSourceIds.has(source.id)).map(foldSourceTag));
+}
 
 export async function runContextSearchFanOut(
   agentId: string,
@@ -77,7 +86,8 @@ export async function runContextSearchFanOut(
     foldRoots: plan.foldRoots,
     ignoredSourceIds: plan.ignoredSourceIds,
     ...(plan.sourceNote ? { sourceNote: plan.sourceNote } : {}),
-    pinned: plan.pinned,
+    namedSourceIds: plan.namedSourceIds,
+    sourceRefs: plan.sourceRefs,
     resourceSnapshot: plan.resourceSnapshot,
   };
 }

@@ -1389,6 +1389,29 @@ describe("the bucket budget", () => {
     expect(count(sent, (c) => c.budgetSource === "stray")).toBe(2);
   });
 
+  it("sends every candidate of a source the call named first, out of its own bucket's share", () => {
+    // Roll 60 on mai: the named fold space scored below the caller's own Spaces.
+    const named = rows("fold:named", 15, { score: (i) => 0.2 - i / 100 }).map((c) => ({ ...c, named: true as const }));
+    const { sent, overBudget } = fillBucketBudget(
+      [...fiveFoldSources(), ...named, ...rows("fts5", 15), ...rows("tools", 10)],
+      PLAN,
+    );
+    expect(sent).toHaveLength(80);
+    expect(sent.slice(0, 15).map((c) => c.budgetSource)).toEqual(Array(15).fill("fold:named"));
+    expect(overBudget.some((c) => c.named)).toBe(false);
+    // The other buckets keep their shares: the named source took memory's.
+    expect(count(sent, (c) => c.budgetSource === "fts5")).toBe(15);
+    expect(count(sent, (c) => c.budgetSource === "tools")).toBe(10);
+  });
+
+  it("still holds a named source to its own cap, and a total smaller than what it found", () => {
+    const named = rows("fold:named", 20).map((c) => ({ ...c, named: true as const }));
+    expect(count(fillBucketBudget(named, PLAN).sent, (c) => c.named === true)).toBe(15);
+    const { sent, overBudget } = fillBucketBudget([...named, ...rows("fts5", 5)], { ...PLAN, total: 10 });
+    expect(sent.map((c) => c.budgetSource)).toEqual(Array(10).fill("fold:named"));
+    expect(count(overBudget, (c) => c.budgetSource === "fts5")).toBe(5);
+  });
+
   it("alternates the two sources of a shared bucket and still applies each source's own cap", () => {
     const { sent, overBudget } = fillBucketBudget([...rows("flows", 9), ...rows("triggers", 2)], { ...PLAN, total: 5 });
     expect(sent.map((c) => c.id)).toEqual(["flows-1", "triggers-1", "flows-2", "triggers-2", "flows-3"]);

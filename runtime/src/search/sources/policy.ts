@@ -29,6 +29,7 @@ import {
 } from "../context-search-scope.js";
 import type { FoldRootLocation } from "../context-search-shared.js";
 import { unreachableSourcesNote } from "../context-search-sources.js";
+import { foldSourceRefs, sourceIdsForNames } from "./refs.js";
 import type { ContextSearchCallerPolicy, FanOutQuery } from "./types.js";
 
 /** The call was refused before any source ran; `text` is the answer. */
@@ -46,7 +47,8 @@ export type PolicySources = {
   /** Allowed by the policy but not a registered Fold source. */
   unusableSourceIds: string[];
   /** Memories on an account set to "only when you pick it" that this call
-   *  did not name: never searched, and listed with the reason. */
+   *  did not name: never searched, and listed with the reason, each by the
+   *  name `sources` takes (`foldSourceRef`). */
   waitingForPick: string[];
   /** The searched sources a paying account serves because the call named them. */
   pickedSourceIds: ReadonlySet<string>;
@@ -56,9 +58,12 @@ export type PolicySources = {
   ignoredSourceIds: string[];
   /** The one line saying so, and what the chat can search instead. */
   sourceNote?: string;
-  /** Whether the call's own pinned sources were searched (some were
-   *  reachable), rather than the chat's defaults. */
-  pinned: boolean;
+  /** The searched sources the call named in `sources`. They take the result
+   *  budget first, and the rest fill what they leave; empty when the call
+   *  named none, or none it named was reachable. */
+  namedSourceIds: ReadonlySet<string>;
+  /** Each registered Fold source's id with the name answers show it by. */
+  sourceRefs: ReadonlyMap<string, string>;
 };
 
 /** The scope a search from this chat runs under: the registered sources, the
@@ -112,15 +117,20 @@ export function resolvePolicySources(
     };
   }
   const { registeredSources, projectScope, resourceSnapshot, own: ownSourceIds } = chatSearchScope(agentId, projectId);
+  // A call names a source by its id or by the `fold:<slug>` its rows, its
+  // memory card and the Skipped line show; from here on, ids only.
+  const named = params.sources ? sourceIdsForNames(params.sources, registeredSources) : undefined;
+  const sourceRefs = foldSourceRefs(registeredSources);
+  const shownAs = (id: string) => sourceRefs.get(id) ?? id;
 
   // Explicit `sources` only narrows the structurally available set. It never
   // bypasses project/global policy, primary ownership or legacy direct grants.
   let dynamicSourceIds: string[];
   let ignoredSourceIds: string[] = [];
   let sourceNote: string | undefined;
-  let pinned = !!params.sources && params.sources.length > 0;
+  let pinned = !!named && named.length > 0;
   if (callerPolicy.kind === "operator_memory") {
-    const pinnedIds = params.sources ?? [];
+    const pinnedIds = named ?? [];
     if (pinnedIds.length !== 1 || pinnedIds[0] !== callerPolicy.sourceId) {
       return {
         kind: "refused",
@@ -141,11 +151,11 @@ export function resolvePolicySources(
       agentId,
       registeredSources,
       projectScope,
-      params.sources ? { kind: "explicit", sourceIds: params.sources } : { kind: "automatic" },
+      named ? { kind: "explicit", sourceIds: named } : { kind: "automatic" },
       resourceSnapshot,
     );
     dynamicSourceIds = resolution.allowedSourceIds;
-    if (params.sources && resolution.rejected.length > 0) {
+    if (named && resolution.rejected.length > 0) {
       // Operator ruling: a pinned source this chat cannot search is ignored,
       // never fatal and never searched. The rest of the pin is searched, or
       // the chat's own sources when none of it is reachable, and one line says
@@ -158,10 +168,11 @@ export function resolvePolicySources(
         resourceSnapshot,
       );
       ignoredSourceIds = resolution.rejected.map((entry) => entry.sourceId);
-      sourceNote = unreachableSourcesNote(resolution, [...new Set([...ownSourceIds, ...automatic.allowedSourceIds])], {
-        projectId,
-        snapshot: resourceSnapshot,
-      });
+      sourceNote = unreachableSourcesNote(
+        resolution,
+        [...new Set([...ownSourceIds, ...automatic.allowedSourceIds])].map(shownAs),
+        { projectId, snapshot: resourceSnapshot, shownAs },
+      );
       if (resolution.allowedSourceIds.length === 0) {
         dynamicSourceIds = automatic.allowedSourceIds;
         pinned = false;
@@ -194,7 +205,7 @@ export function resolvePolicySources(
   // A memory on an account set to "only when you pick it" is searched only
   // when the call names it (section 03, "No surprise bills"), and leaves no
   // gap in the limit of eight below for the others.
-  const { kept, waitingForPick, picked } = withoutUnpicked(foldSources, params.sources);
+  const { kept, waitingForPick, picked } = withoutUnpicked(foldSources, named);
   foldSources.splice(0, foldSources.length, ...kept);
 
   // Source-count ceiling. An explicitly pinned oversized list is the caller's
@@ -224,12 +235,13 @@ export function resolvePolicySources(
     ownSourceIds: ownFoldIds,
     trimmedSources,
     unusableSourceIds,
-    waitingForPick,
+    waitingForPick: waitingForPick.map(shownAs),
     pickedSourceIds: picked,
     foldRoots,
     ignoredSourceIds,
     ...(sourceNote ? { sourceNote } : {}),
-    pinned,
+    namedSourceIds: new Set(pinned ? foldSources.filter((source) => named?.includes(source.id)).map((s) => s.id) : []),
+    sourceRefs,
   };
 }
 

@@ -26,6 +26,7 @@ export function foldSearchSource(caller: SearchCaller, source: ContextSource): S
   const deadlineMs = caller.profile.timeout ?? DEFAULT_FOLD_TIMEOUT_MS;
   return {
     ref: source.id,
+    ...(caller.sourceRefs.get(source.id) !== source.id ? { shownAs: caller.sourceRefs.get(source.id) } : {}),
     provider: providerFor(source).name,
     bucket: "memory",
     limitName: "fold",

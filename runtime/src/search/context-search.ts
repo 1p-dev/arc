@@ -12,14 +12,9 @@
 import type { PlayerOneConfig } from "../config/config.js";
 import { getSessionProjectId } from "../projects/store.js";
 import { PUBLIC_CHATS_PARAM, PUBLIC_CHATS_PARAM_DESCRIPTION } from "../sessions/public-chat.js";
-import { runContextSearchFanOut } from "./context-search-fanout.js";
+import { namedSourceTags, runContextSearchFanOut } from "./context-search-fanout.js";
 import { formatError, formatResults } from "./context-search-format.js";
-import {
-  foldSourceProjectRef,
-  foldSourceSlug,
-  fullTextWorkspaceHeaders,
-  RAW_FOLD_CEILINGS,
-} from "./context-search-providers.js";
+import { foldSourceProjectRef, fullTextWorkspaceHeaders, RAW_FOLD_CEILINGS } from "./context-search-providers.js";
 import {
   aggregateQueryBuckets,
   allocateGroupedSessionResults,
@@ -71,6 +66,7 @@ import {
   handleSync,
 } from "./context-search-sources.js";
 import { pointersOnly, readHydrateOptions } from "./hydrate/options.js";
+import { foldSourceTag } from "./sources/refs.js";
 import type { ContextSearchCallerPolicy } from "./sources/types.js";
 
 export {
@@ -522,21 +518,23 @@ export async function handleSearchWithHits(
       7 + foldSources.length * providerDefaults.fold,
       explicitProviderCaps.length > 0 ? explicitSum + agentsHeadroom : 0,
     );
-  // A source the caller PINNED goes to the front of the round-robin. Fold
-  // strands are pushed last, so five unpinned groups filled `limit: 5` and the
-  // one source the call actually named fell outside the cap -- the measured
-  // cause of #676 on the tenant. Only the explicit form gets this: an
-  // automatic project fan-out has asked for nothing in particular.
-  const pinnedProviderBases = fan.pinned ? new Set(["fold"]) : undefined;
+  // The sources the call NAMED take the budget first: their rows lead the
+  // round-robin and no Fold cap cuts them, and the rest (the caller's own
+  // Memory Spaces, the catalogues, full text) fill what is left. Fold strands
+  // are pushed last, so five unnamed groups filled `limit: 5` and the one
+  // source the call named fell outside the cap (#676); on mai the six-row
+  // Fold cap went to two own Spaces and dropped the named fold space (roll
+  // 60). An automatic fan-out has named nothing.
+  const named = namedSourceTags(fan);
   for (const b of buckets) {
     const deduped = deduplicateResults(b.results);
-    b.results = allocateGroupedSessionResults(interleaveResults(deduped, pinnedProviderBases), perBucketLimit);
+    b.results = allocateGroupedSessionResults(interleaveResults(deduped, named), perBucketLimit);
   }
   const aggregatedResults = hasQuery2
     ? aggregateQueryBuckets(buckets.map((bucket) => bucket.results))
     : (buckets[0]?.results ?? []);
   const results = capSessionResultsPerChat(
-    orderAndCapForgeTemplateResults(orderAndCapFoldResults(filterFoldFallbackResults(aggregatedResults))),
+    orderAndCapForgeTemplateResults(orderAndCapFoldResults(filterFoldFallbackResults(aggregatedResults, named), named)),
   );
 
   // The two accounting lines the answer owes, in the order the strands ran.
@@ -557,16 +555,18 @@ export async function handleSearchWithHits(
   // slug, and the two are not always the same string (a manual source's id is
   // `manual-fold:<name>`). Comparing the label against the displayed tags
   // directly would report every such source as dropped on every search.
-  const providerTagByLabel = new Map(foldSources.map((source) => [source.id, `fold:${foldSourceSlug(source)}`]));
+  const providerTagByLabel = new Map(foldSources.map((source) => [source.id, foldSourceTag(source)]));
+  // Each line names a source the way `sources` takes it back (`foldSourceRef`).
+  const shownAs = (id: string) => fan.sourceRefs.get(id) ?? id;
   const displayedStrands = new Set(results.flatMap((result) => result.provider.split("+")));
   const emptyStrands: string[] = [];
   const droppedStrands: string[] = [];
   for (const label of strandRan) {
     if (!strandReturnedRows.has(label)) {
       const projectRef = foldProjectRefById.get(label);
-      emptyStrands.push(projectRef ? `${label} (fold project ${projectRef})` : label);
+      emptyStrands.push(projectRef ? `${shownAs(label)} (fold project ${projectRef})` : shownAs(label));
     } else if (!displayedStrands.has(providerTagByLabel.get(label) ?? label)) {
-      droppedStrands.push(label);
+      droppedStrands.push(shownAs(label));
     }
   }
 
@@ -584,7 +584,7 @@ export async function handleSearchWithHits(
     elapsed,
     agentId,
     backpressureSkips,
-    trimmedSources,
+    trimmedSources: trimmedSources.map(shownAs),
     searchedSourceCount,
     foldRoots,
     workspaceHeaders,

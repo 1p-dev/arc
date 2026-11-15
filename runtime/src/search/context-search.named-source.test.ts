@@ -1,0 +1,231 @@
+/**
+ * A source a `context_search` call names takes the result places first, and
+ * goes by the name its rows carry. Roll 60 on mai: a fold space connected
+ * from a paying account was named in `sources`, matched, and was then cut by
+ * the six-row Fold cap in favour of the caller's own Memory Spaces, which the
+ * call had not named, even with `limit: 60`. And its card said
+ * `fold:docs-vgeipx2t` while the search only took `manual-fold:<uuid>`.
+ *
+ * Every backend is stubbed at its lowest seam, as in the raw pin
+ * (`context-search.raw-pin.test.ts`), so the plan, the run, the interleave,
+ * the Fold caps and the answer's lines all run for real.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const stubs = vi.hoisted(() => ({ getClientForSource: vi.fn() }));
+
+vi.mock("./search-indexer.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./search-indexer.js")>()),
+  querySearchIndex: async (params: { q: string }) => ({ hits: [], query: params.q, processingTimeMs: 1 }),
+}));
+vi.mock("../agents/skills/sync.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/skills/sync.js")>()),
+  searchSkills: async () => [],
+}));
+vi.mock("../agents/tools/registry/catalog.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/tools/registry/catalog.js")>()),
+  searchTools: () => [],
+}));
+vi.mock("../agents/tools/registry/toolsets.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/tools/registry/toolsets.js")>()),
+  searchToolsets: () => [],
+}));
+vi.mock("../flowdown/search.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../flowdown/search.js")>()),
+  searchFlows: () => [],
+}));
+vi.mock("../flowdown/runtime-search.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../flowdown/runtime-search.js")>()),
+  searchFlowRuntime: async () => [],
+}));
+vi.mock("../agents/forge/template-search.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/forge/template-search.js")>()),
+  searchForgeTemplates: async () => [],
+  listForgeTemplatesByCategory: async () => new Map(),
+}));
+vi.mock("../agents/registry/profiles.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/registry/profiles.js")>()),
+  getAllAgentProfiles: () => [],
+}));
+vi.mock("../agents/policy/local-resource-principal.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/policy/local-resource-principal.js")>()),
+  resolveAgentLocalResourcePrincipal: () => "local",
+}));
+vi.mock("../agents/skills/agent-skill-role.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/skills/agent-skill-role.js")>()),
+  resolveAgentSkillRole: () => null,
+}));
+vi.mock("../agents/prompt-config/config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/prompt-config/config.js")>()),
+  resolveEffectiveHintedSkills: async () => new Set<string>(),
+}));
+vi.mock("../projects/store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../projects/store.js")>()),
+  getSessionProjectId: () => undefined,
+}));
+vi.mock("../workspaces/manager.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../workspaces/manager.js")>()),
+  workspaceGetDefault: async () => ({ id: "ws-global", localPath: "/ws/global" }),
+  workspaceGet: async () => null,
+  getAgentWorkspaceIdSync: () => "ws-agent",
+}));
+// The fold space's account is set to "only when you pick it".
+vi.mock("../memory-providers/accounts/store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../memory-providers/accounts/store.js")>()),
+  memoryAccountPlaces: () => new Map([["fold-community:docs", "when-picked"]]),
+}));
+
+function foldSource(id: string, slug: string, extra: Record<string, unknown> = {}) {
+  return {
+    id,
+    type: "fold",
+    name: slug,
+    description: null,
+    config: { slug, projectId: `project-${slug}`, ...extra },
+    createdAt: "2026-11-01T00:00:00.000Z",
+    updatedAt: "2026-11-01T00:00:00.000Z",
+  };
+}
+
+const DOCS_ID = "manual-fold:1c2cb132-9bf7-4573-90d9-e1dd33702d7b";
+const SOURCES = [
+  // The caller's own Memory Spaces: always searched, never named here.
+  foldSource("fold:own-notes", "own-notes"),
+  foldSource("fold:own-journal", "own-journal"),
+  // A memory connected from an account, kept under a source id of its own.
+  foldSource(DOCS_ID, "docs-vgeipx2t", {
+    memory: { account: "fold-community:docs", everyProject: true, access: "use" },
+  }),
+];
+
+function ownBinding(sourceId: string) {
+  return { sourceId, primaryOwner: true, legacyOwnerOverlay: false, searchAccess: true };
+}
+
+vi.mock("../context-sources/service.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../context-sources/service.js")>()),
+  listSources: () => SOURCES,
+  getSource: (id: string) => SOURCES.find((source) => source.id === id),
+  getContextSourceResourceSnapshot: () => ({
+    memories: [ownBinding("fold:own-notes"), ownBinding("fold:own-journal")],
+    workspaces: [],
+    memoryProvenanceByFoldSlug: new Map(),
+  }),
+  getClientForSource: stubs.getClientForSource,
+}));
+vi.mock("./context-search-scope.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./context-search-scope.js")>()),
+  buildContextSearchResourceScope: () => ({}),
+  resolveContextSearchSources: (
+    _agentId: string,
+    sources: ReadonlyArray<{ id: string }>,
+    _projectScope: unknown,
+    selection: { kind: string; sourceIds?: string[] },
+  ) => {
+    const known = (id: string) => sources.some((source) => source.id === id);
+    const asked = selection.kind === "explicit" ? (selection.sourceIds ?? []) : sources.map((source) => source.id);
+    return {
+      allowedSourceIds: asked.filter(known),
+      rejected: asked
+        .filter((id) => !known(id))
+        .map((sourceId) => ({ sourceId, reason: "unknown_source", projectRelations: [] })),
+    };
+  },
+}));
+
+import { createContextSearchTool } from "./context-search.js";
+
+function foldHit(id: string, score: number, file: string) {
+  return {
+    id,
+    title: id,
+    content: `About ${id}.`,
+    snippet: "",
+    score,
+    strength: 1,
+    combined_score: score,
+    metadata: { file_path: file },
+    line_start: 1,
+    line_end: 10,
+    created_at: "2026-11-10T08:00:00.000Z",
+  };
+}
+
+/** Each own Space finds four strong rows; the fold space two weaker ones. */
+function foldAnswer(project: string) {
+  if (project === "project-own-notes") {
+    return [1, 2, 3, 4].map((n) => foldHit(`notes-${n}`, 0.9 - n / 100, `notes/${n}.md`));
+  }
+  if (project === "project-own-journal") {
+    return [1, 2, 3, 4].map((n) => foldHit(`journal-${n}`, 0.85 - n / 100, `journal/${n}.md`));
+  }
+  if (project === "project-docs-vgeipx2t") {
+    return [foldHit("docs-sleep", 0.41, "spaces/sleep.md"), foldHit("docs-wake", 0.38, "spaces/wake.md")];
+  }
+  return [];
+}
+
+const tool = createContextSearchTool("main", "/ws/agent", "agent:main:aa:named-source");
+
+async function run(params: Record<string, unknown>): Promise<string> {
+  return (await tool.execute("call-1", { query: "how a space sleeps", ...params, raw: true })) as unknown as string;
+}
+
+beforeEach(() => {
+  vi.spyOn(performance, "now").mockReturnValue(1000);
+  stubs.getClientForSource.mockReset().mockImplementation(async () => ({
+    search: async (project: string) => ({ results: foldAnswer(project) }),
+  }));
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("a source a search names takes the result places first", () => {
+  for (const name of ["fold:docs-vgeipx2t", DOCS_ID]) {
+    it(`keeps every row of the named fold space, named as ${name}`, async () => {
+      for (const limit of [undefined, 60]) {
+        const out = await run({ sources: [name], ...(limit ? { limit } : {}) });
+        expect(out).toContain("spaces/sleep.md");
+        expect(out).toContain("spaces/wake.md");
+        expect(out).not.toMatch(/Not shown \(result cap\):[^\n]*(docs-vgeipx2t|manual-fold)/);
+        expect(out).not.toContain("Not searchable from this chat");
+        // The caller's own memory is still searched, and fills the four Fold
+        // places the named rows leave, best first.
+        expect(out).toContain("notes/1.md");
+        expect(out).toContain("Not shown (result cap): fold:own-journal --");
+      }
+    });
+  }
+
+  it("puts the named rows ahead of the rest when the limit is small", async () => {
+    const out = await run({ sources: ["fold:docs-vgeipx2t"], limit: 2 });
+    expect(out).toContain("spaces/sleep.md");
+    expect(out).toContain("spaces/wake.md");
+    expect(out).not.toContain("notes/1.md");
+    expect(out).toContain("Not shown (result cap): fold:own-notes, fold:own-journal");
+  });
+
+  it("caps the Fold rows nobody named as before", async () => {
+    const out = await run({});
+    // Six Fold rows at most, the best scores, and the unpicked space not searched.
+    expect((out.match(/(notes|journal)\/\d\.md/g) ?? []).length).toBe(6);
+    expect(out).not.toContain("spaces/sleep.md");
+  });
+});
+
+describe("the name a search shows a source by", () => {
+  it("lists an unpicked memory by the name `sources` takes", async () => {
+    const out = await run({});
+    expect(out).toContain("fold:docs-vgeipx2t (only when you pick it: name it in `sources` to search it)");
+    expect(out).not.toContain(DOCS_ID);
+  });
+
+  it("still refuses a name no source answers to, with the sources this chat can search by name", async () => {
+    const out = await run({ sources: ["fold:nothing-here"] });
+    expect(out.split("\n")[0]).toBe(
+      "Not searchable from this chat: fold:nothing-here (unknown source). Searchable here: fold:own-notes, fold:own-journal, fold:docs-vgeipx2t.",
+    );
+  });
+});

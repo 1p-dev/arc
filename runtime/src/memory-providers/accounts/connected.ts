@@ -8,6 +8,7 @@ import { listSources, type ContextSource } from "../../context-sources/service.j
 import { listFoldSourceProjectLinks } from "../../context-sources/store.js";
 import { FoldSourcesError } from "../../knowledge/fold-sources/types.js";
 import type { RouteMemory } from "../../memory-save/types.js";
+import { foldSourceRef } from "../../search/sources/refs.js";
 import { memoryProvider, providerFor } from "../registry.js";
 import { savesFromAgents, type MemoryAccountFacts, type MemoryProviderId } from "../types.js";
 import { memoryConnectionOf, type MemoryConnection } from "./connection.js";
@@ -19,7 +20,9 @@ export type ConnectedMemoryView = MemoryAccountFacts & {
   /** Agents can save to it from Player One now (`savesFromAgents`). */
   savesFromAgents: boolean;
   sourceId: string;
-  /** What an agent names it by in a search or a read: `fold:<slug>`. */
+  /** What an agent names it by in a search or a read, and what searches
+   *  show it as: `fold:<slug>`, or its source id when another source shares
+   *  that tag (`foldSourceRef`). */
   ref: string;
   name: string;
   /** The space's id at the provider. */
@@ -33,7 +36,11 @@ export type ConnectedMemoryView = MemoryAccountFacts & {
   access: MemoryConnection["access"];
 };
 
-function viewOf(source: ContextSource, connection: MemoryConnection): ConnectedMemoryView | null {
+function viewOf(
+  source: ContextSource,
+  connection: MemoryConnection,
+  registered: readonly ContextSource[],
+): ConnectedMemoryView | null {
   let account;
   try {
     account = requireStoredMemoryAccount(connection.account);
@@ -60,7 +67,7 @@ function viewOf(source: ContextSource, connection: MemoryConnection): ConnectedM
     ...accountFacts,
     savesFromAgents: savesFromAgents(provider, accountFacts),
     sourceId: source.id,
-    ref: `fold:${slug}`,
+    ref: foldSourceRef(source, registered),
     name: source.name,
     space: source.foldProjectId ?? slug,
     account: { id: account.id, name: account.name, place: account.place, stepOpen: !account.confirmed },
@@ -75,9 +82,10 @@ function viewOf(source: ContextSource, connection: MemoryConnection): ConnectedM
 
 /** Every memory connected from an account, for the Memories page. */
 export function listConnectedMemories(): ConnectedMemoryView[] {
-  return listSources().flatMap((source) => {
+  const registered = listSources();
+  return registered.flatMap((source) => {
     const connection = memoryConnectionOf(source.config);
-    return connection ? (viewOf(source, connection) ?? []) : [];
+    return connection ? (viewOf(source, connection, registered) ?? []) : [];
   });
 }
 

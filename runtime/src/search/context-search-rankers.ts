@@ -619,6 +619,10 @@ export function candidateFolder(candidate: Candidate): string | undefined {
  *      phrases (#855, whatever they scored), by score.
  *   3. The band between the thresholds, by score.
  *
+ * Steps 2 and 3 run first for the rows a source the call named found
+ * (`Candidate.named`), then for the rest: the sources it asked for are not
+ * cut for the ones it did not.
+ *
  * An exact match is never held back by the variety cap, though it counts
  * towards it.
  */
@@ -658,16 +662,17 @@ export function selectShown(
     taken.add(entry);
     return true;
   };
+  const upper = (entry: RankedCandidate) =>
+    entry.candidate.exact === "phrase" || (!entry.candidate.exact && entry.probability >= thresholds.upper);
+  const band = (entry: RankedCandidate) =>
+    !entry.candidate.exact && entry.probability < thresholds.upper && entry.probability >= thresholds.lower;
+  const named = (entry: RankedCandidate) => entry.candidate.named === true;
   const tiers = [
     ranked.filter((entry) => entry.candidate.exact === "name"),
-    ranked.filter(
-      (entry) =>
-        entry.candidate.exact === "phrase" || (!entry.candidate.exact && entry.probability >= thresholds.upper),
-    ),
-    ranked.filter(
-      (entry) =>
-        !entry.candidate.exact && entry.probability < thresholds.upper && entry.probability >= thresholds.lower,
-    ),
+    ranked.filter((entry) => named(entry) && upper(entry)),
+    ranked.filter((entry) => named(entry) && band(entry)),
+    ranked.filter((entry) => !named(entry) && upper(entry)),
+    ranked.filter((entry) => !named(entry) && band(entry)),
   ];
   for (const tier of tiers) {
     for (const entry of tier) {

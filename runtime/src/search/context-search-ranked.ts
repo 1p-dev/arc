@@ -26,9 +26,8 @@ import {
   type UnjudgeableHit,
 } from "./context-search-candidates.js";
 import { HEADER_EXPLANATION, ignoredParameterKey } from "./context-search-explained.js";
-import { runContextSearchFanOut, type FanOutRan } from "./context-search-fanout.js";
+import { namedSourceTags, runContextSearchFanOut, type FanOutRan } from "./context-search-fanout.js";
 import { foldProjectSlugFromProvider } from "./context-search-format.js";
-import { foldSourceSlug } from "./context-search-providers.js";
 import {
   assignCandidateKeys,
   buildRankedSearchLog,
@@ -52,6 +51,7 @@ import {
 } from "./context-search-rankers.js";
 import { ALL_FTS5_TYPES, resultCap, type ContextSearchParams } from "./context-search-shared.js";
 import { fillBucketBudget, mergeDuplicateCandidates, mergeQueryAngles } from "./sources/merge.js";
+import { foldSourceTag } from "./sources/refs.js";
 import type { FanOutProfile } from "./sources/types.js";
 
 // ---------------------------------------------------------------------------
@@ -314,7 +314,7 @@ export function searchedNote(params: {
 export function searchedNoteOf(fan: FanOutRan, shown: readonly RankedCandidate[]): string | null {
   const failed = new Set(fan.rejectedLabels);
   const ran = (label: string) => fan.strandRan.has(label) && !failed.has(label);
-  const sourceIdByTag = new Map(fan.foldSources.map((source) => [`fold:${foldSourceSlug(source)}`, source.id]));
+  const sourceIdByTag = new Map(fan.foldSources.map((source) => [foldSourceTag(source), source.id]));
   const counts = new Map<string, number>();
   for (const { candidate } of shown) {
     const groups = new Set(
@@ -334,7 +334,7 @@ export function searchedNoteOf(fan: FanOutRan, shown: readonly RankedCandidate[]
   return searchedNote({
     fold: fan.foldSources
       .filter((source) => ran(source.id))
-      .map((source) => ({ id: source.id, shown: counts.get(source.id) ?? 0 })),
+      .map((source) => ({ id: fan.sourceRefs.get(source.id) ?? source.id, shown: counts.get(source.id) ?? 0 })),
     ...(ran("fts5") ? { fullText: counts.get("full-text") ?? 0 } : {}),
     ...(catalogueRan ? { catalogues: counts.get("catalogues") ?? 0 } : {}),
   });
@@ -345,12 +345,14 @@ export function searchedNoteOf(fan: FanOutRan, shown: readonly RankedCandidate[]
  * same reason share it: `fold:a, fold:b (no natural-language query -- ...)`
  * rather than the reason once per source.
  */
-export function notSearchedNote(fan: Pick<FanOutRan, "buckets" | "skipped" | "trimmedSources">): string | null {
+export function notSearchedNote(
+  fan: Pick<FanOutRan, "buckets" | "skipped" | "trimmedSources"> & Partial<Pick<FanOutRan, "sourceRefs">>,
+): string | null {
   const items = [
     ...new Set([
       ...fan.buckets.flatMap((bucket) => bucket.errors),
       ...fan.skipped,
-      ...fan.trimmedSources.map((id) => `${id} (past the source limit)`),
+      ...fan.trimmedSources.map((id) => `${fan.sourceRefs?.get(id) ?? id} (past the source limit)`),
     ]),
   ];
   const grouped: Array<{ names: string[]; reason?: string }> = [];
@@ -553,8 +555,14 @@ export async function gatherRankedCandidates(
     memorySpaceRoots: workspaceIds.length > 0 ? deps.memorySpaceRoots() : [],
     memorySpaceSlugs: new Set(fan.resourceSnapshot.memoryProvenanceByFoldSlug.keys()),
   });
+  // A candidate a named source found takes the budget first, and is shown
+  // before the rest of what the ranker keeps.
+  const named = namedSourceTags(fan);
   const budgeted = fillBucketBudget(
-    prioritiseNameMatches(mergeDuplicateCandidates(candidates), params.keywords?.trim() || params.query),
+    prioritiseNameMatches(mergeDuplicateCandidates(candidates), params.keywords?.trim() || params.query).map(
+      (candidate): Candidate =>
+        candidate.sources.some((tag) => named.has(tag)) ? { ...candidate, named: true } : candidate,
+    ),
     { buckets: RANKED_BUCKETS, total: RANKED_TOTAL_BUDGET, capOf: rankedSourceCap },
   );
   const overBudget = budgeted.overBudget;

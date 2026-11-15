@@ -3,7 +3,10 @@
  * space is kept under its own id (`docs-vgeipx2t`), which Fold makes once and
  * never changes, while a Fold Community project is kept only under its UUID.
  * Both ways in are covered: the Fold Sources connect and a memory connected
- * from a memory account. Only the network and the vault are stood in for.
+ * from a memory account. Then the search's source policy, on the same rows:
+ * the memory goes by the name its card shows, and a call that names it, by
+ * that name or its source id, searches it. Only the network and the vault
+ * are stood in for.
  */
 
 import fs from "node:fs";
@@ -41,6 +44,7 @@ const { getFoldSourcesService } = await import("../../knowledge/fold-sources/def
 const { foldSourcesRefusal } = await import("../../knowledge/fold-sources/store-errors.js");
 const { saveStoredMemoryAccount } = await import("./store.js");
 const { connectMemory } = await import("./memories.js");
+const { resolvePolicySources } = await import("../../search/sources/policy.js");
 
 const QUERY = "https://query.fold.example";
 const SPACE = "docs-vgeipx2t";
@@ -125,5 +129,44 @@ describe("connecting a fold space", () => {
       account: { id: account.id, place: "when-picked" },
     });
     expect(listFoldSourceProjectLinks(memory.sourceId).map((link) => link.projectId)).toEqual([project.id]);
+  });
+});
+
+describe("searching a memory connected from an account set to only when you pick it", () => {
+  it("waits for a pick under the card's name, and is searched when a call names it either way", async () => {
+    const project = createProject({ name: "Launches" });
+    const account = await saveStoredMemoryAccount({
+      id: "fold-cloud:1",
+      provider: "fold-cloud",
+      name: "Fold",
+      url: QUERY,
+      credentialRef: REF,
+      place: "when-picked",
+      confirmed: true,
+    });
+    const memory = await connectMemory({ account: account.id, space: SPACE, title: "Docs", projects: [project.id] });
+    expect(memory.ref).toBe(`fold:${SPACE}`);
+    expect(memory.sourceId).not.toBe(memory.ref);
+
+    const unnamed = resolvePolicySources("main", {}, project.id, { kind: "agent" });
+    if (unnamed.kind !== "allowed") {
+      throw new Error(unnamed.text);
+    }
+    expect(unnamed.waitingForPick).toEqual([memory.ref]);
+    expect(unnamed.foldSources.map((source) => source.id)).not.toContain(memory.sourceId);
+
+    for (const name of [memory.ref, memory.sourceId]) {
+      const named = resolvePolicySources("main", { sources: [name] }, project.id, { kind: "agent" });
+      if (named.kind !== "allowed") {
+        throw new Error(named.text);
+      }
+      expect(named.sourceNote).toBeUndefined();
+      expect(named.ignoredSourceIds).toEqual([]);
+      expect(named.foldSources.map((source) => source.id)).toContain(memory.sourceId);
+      expect([...named.namedSourceIds]).toEqual([memory.sourceId]);
+      expect([...named.pickedSourceIds]).toEqual([memory.sourceId]);
+      expect(named.waitingForPick).toEqual([]);
+      expect(named.sourceRefs.get(memory.sourceId)).toBe(memory.ref);
+    }
   });
 });

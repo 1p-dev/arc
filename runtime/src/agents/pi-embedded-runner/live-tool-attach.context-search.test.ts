@@ -72,7 +72,8 @@ function fakeFan(): FanOutRan {
     searchedSourceCount: 1,
     foldRoots: new Map(),
     ignoredSourceIds: [],
-    pinned: false,
+    namedSourceIds: new Set(),
+    sourceRefs: new Map(),
     resourceSnapshot: { memoryProvenanceByFoldSlug: new Map() } as unknown as FanOutRan["resourceSnapshot"],
   };
 }

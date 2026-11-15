@@ -16,7 +16,7 @@ A space connected from an account is a Fold source made through the Fold Sources
 
 ## Search and saves
 
-`context_search` searches connected memories as the `memory` source kind. A memory on a `when-picked` account is left out of a search that does not pin its source id, and listed under "Not searched" with the reason. `save_memory`'s route places connected memories connected as `update`, on an automatic account and kept by a provider with a save entry, as the project's own memory or as one every project reads, under their provider's system. Fold has no save entry yet: it gains one when its adapter writes a note.
+`context_search` searches connected memories as the `memory` source kind. A Fold source goes by `fold:<slug>`, the tag its hits carry, wherever a search, a card or a line names it, unless another source answers to that tag, when it goes by its source id; `sources` takes either (`search/sources/refs.ts`). A memory on a `when-picked` account is left out of a search that does not name it, and listed as not searched with the reason. The sources a call names take the result budget first: in raw mode their rows lead and no Fold cap cuts them, and in ranked mode their candidates are budgeted and shown before the rest. The caller's own Memory Spaces and the other sources are still searched, and fill what is left. `save_memory`'s route places connected memories connected as `update`, on an automatic account and kept by a provider with a save entry, as the project's own memory or as one every project reads, under their provider's system. Fold has no save entry yet: it gains one when its adapter writes a note.
 
 ## Runtime methods
 

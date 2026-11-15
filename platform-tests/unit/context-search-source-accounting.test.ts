@@ -525,7 +525,9 @@ describe("the interleave gives a pinned source the first slot", () => {
   });
 
   it("keeps it when the caller pinned that source", () => {
-    const kept = allocateGroupedSessionResults(interleaveResults(tenantShape(), new Set(["fold"])), 5);
+    // The priority is the named source's row tag, so the caller's other Fold
+    // sources (its own Memory Spaces) do not ride in with it.
+    const kept = allocateGroupedSessionResults(interleaveResults(tenantShape(), new Set(["fold:player-one-docs"])), 5);
     expect(kept.map((result) => result.provider)).toContain("fold:player-one-docs");
     // The unpinned strands keep their own order behind it; only the group the
     // caller asked for moves.

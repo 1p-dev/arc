@@ -78,9 +78,11 @@ export type SourceHit = UnifiedResult & { bucket?: SourceBucket };
 
 /** One thing a search can ask: a catalogue, the instance's index, one Fold source. */
 export type SearchSource = {
-  /** What an agent pins and what "Searched" and "Not searched" name: `fts5`,
-   *  `skills`, a Fold source's id. */
+  /** The strand's key: `fts5`, `skills`, a Fold source's id. */
   ref: string;
+  /** What answers name it by, and `sources` takes, when that is not `ref`: a
+   *  Fold source's `fold:<slug>` (`foldSourceRef`). */
+  shownAs?: string;
   /** Who answers, as people read it: "this instance", "Fold Community", "Fold". */
   provider: string;
   bucket: SourceBucket;
@@ -125,6 +127,8 @@ export type SearchCaller = {
   ownSourceIds: ReadonlySet<string>;
   /** The sources a paying account serves, searched because the call named them. */
   pickedSourceIds: ReadonlySet<string>;
+  /** Each Fold source's id with the name answers show it by (`foldSourceRefs`). */
+  sourceRefs: ReadonlyMap<string, string>;
   resourceSnapshot: ContextSourceResourceSnapshot;
 };
 

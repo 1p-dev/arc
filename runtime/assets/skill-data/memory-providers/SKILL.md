@@ -37,7 +37,7 @@ From an account's row (or the Memories page), the operator connects one of its s
 
 ## Searching
 
-`context_search` searches connected memories with the Memory Spaces, under the same project rules. A memory whose account is "only when you pick it" is listed under **Not searched** as `only when you pick it`, with its source id: when the operator or your brief asks for it, pin that id in `sources` and it is searched. Fold cannot bound a search by date, so a dated search lists fold spaces as not searched; search again without the dates when they matter. Read a hit as usual with its `fold:<slug>` reference.
+`context_search` searches connected memories with the Memory Spaces, under the same project rules. Each goes by the name its card, its hits and the search's lines show, `fold:<slug>` (its source id works too). A memory whose account is "only when you pick it" is listed as not searched, `only when you pick it`, under that name: when the operator or your brief asks for it, name it in `sources` and it is searched. What you name in `sources` comes first: its hits take the result places before anything else, and the rest (your own memory among them) fill what is left. Fold cannot bound a search by date, so a dated search lists fold spaces as not searched; search again without the dates when they matter. Read a hit as usual with its `fold:<slug>` reference.
 
 ## What leaves the instance
 

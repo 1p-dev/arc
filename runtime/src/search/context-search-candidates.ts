@@ -86,6 +86,10 @@ export type Candidate = {
   contentKey?: string;
   /** Set by `prioritiseNameMatches` when the name carries every search word. */
   nameMatch?: boolean;
+  /** Found by a source the call named in `sources`: it takes the budget
+   *  before the rest (`fillBucketBudget`) and is shown before the rest of
+   *  the rows the ranker kept (`selectShown`). */
+  named?: true;
   /** Chats: its text is a visitor's, an external sender's or a public chat's,
    *  so its label and the ranker's text are fenced as untrusted. */
   untrusted?: boolean;

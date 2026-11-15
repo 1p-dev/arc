@@ -43,9 +43,10 @@ export type SearchPlan = {
   ignoredSourceIds: string[];
   /** The one line saying so, and what the chat can search instead. */
   sourceNote?: string;
-  /** Whether the call's own pinned sources were searched (some were
-   *  reachable), rather than the chat's defaults. */
-  pinned: boolean;
+  /** The searched sources the call named in `sources` (`PolicySources`). */
+  namedSourceIds: ReadonlySet<string>;
+  /** Each Fold source's id with the name answers show it by. */
+  sourceRefs: ReadonlyMap<string, string>;
   resourceSnapshot: ContextSourceResourceSnapshot;
 };
 
@@ -73,6 +74,7 @@ export async function planSearch(
     foldSources,
     ownSourceIds: policy.ownSourceIds,
     pickedSourceIds: policy.pickedSourceIds,
+    sourceRefs: policy.sourceRefs,
     resourceSnapshot: policy.resourceSnapshot,
   };
   const sources = inPolicyOrder(
@@ -84,6 +86,7 @@ export async function planSearch(
   const planned: PlannedSource[] = [];
   const skipped: string[] = [];
   const unusable = unusableSourceIds.map((id) => `${id} (not a registered Fold source)`);
+  const shown = (source: SearchSource) => source.shownAs ?? source.ref;
   const policyIds = new Set(foldSources.map((source) => source.id));
   for (const source of sources) {
     // Ids the policy allowed but could not run are listed where the policy's
@@ -98,11 +101,11 @@ export async function planSearch(
       continue;
     }
     if (source.unavailable) {
-      skipped.push(`${source.ref} (${source.unavailable})`);
+      skipped.push(`${shown(source)} (${source.unavailable})`);
       continue;
     }
     if (hasTimeFilter && !source.dateFilter) {
-      skipped.push(`${source.ref} (no timestamp support)`);
+      skipped.push(`${shown(source)} (no timestamp support)`);
       continue;
     }
     if (source.needs === "query" && !params.query) {
@@ -111,13 +114,13 @@ export async function planSearch(
       // ANSWER did not, so a caller who sent only `keywords` read an empty
       // Memory Space as an empty search. It stays planned: a `query2` angle
       // is natural language, and the run asks it there.
-      skipped.push(`${source.ref} (no natural-language query -- semantic sources need \`query\`)`);
+      skipped.push(`${shown(source)} (no natural-language query -- semantic sources need \`query\`)`);
     }
     planned.push({ source, limit });
   }
   skipped.push(...unusable);
   skipped.push(
-    ...policy.waitingForPick.map((id) => `${id} (only when you pick it: name it in \`sources\` to search it)`),
+    ...policy.waitingForPick.map((ref) => `${ref} (only when you pick it: name it in \`sources\` to search it)`),
   );
 
   const angles: SourceQuery[] = [
@@ -146,7 +149,8 @@ export async function planSearch(
     foldRoots: policy.foldRoots,
     ignoredSourceIds: policy.ignoredSourceIds,
     ...(policy.sourceNote ? { sourceNote: policy.sourceNote } : {}),
-    pinned: policy.pinned,
+    namedSourceIds: policy.namedSourceIds,
+    sourceRefs: policy.sourceRefs,
     resourceSnapshot: policy.resourceSnapshot,
   };
 }

@@ -82,7 +82,7 @@ export async function runPlannedSources(planned: readonly PlannedSource[], angle
     if ((outcome.reason as { name?: unknown } | null | undefined)?.name === "GateSkippedError") {
       run.backpressureSkips++;
     }
-    buckets[angle].errors.push(describeStrandFailure(source.ref, outcome.reason, source.deadlineMs));
+    buckets[angle].errors.push(describeStrandFailure(source.shownAs ?? source.ref, outcome.reason, source.deadlineMs));
   });
   return run;
 }

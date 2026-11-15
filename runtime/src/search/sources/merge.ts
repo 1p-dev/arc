@@ -201,12 +201,15 @@ function memoryOrder(queues: ReadonlyArray<readonly Candidate[]>): Candidate[] {
 
 /**
  * The budget, in two levels (operator's steer, 2026-09-25). Each source is cut
- * to its own cap in its own order, which already has name matches first. Each
- * bucket then takes up to its share: the memory bucket in `memoryOrder`, a
- * bucket of two sources alternating between them, any other in its source's
- * order. What the shares leave of the total goes round the buckets that still
- * have candidates, one place each in turn, until the total is reached or
- * nothing is left. Whatever does not fit is returned, for the drop log.
+ * to its own cap in its own order, which already has name matches first. The
+ * candidates of the sources the call named (`Candidate.named`) go first,
+ * alternating between those sources, and count against their bucket's share
+ * and the total. Each bucket then takes up to what is left of its share: the
+ * memory bucket in `memoryOrder`, a bucket of two sources alternating between
+ * them, any other in its source's order. What the shares leave of the total
+ * goes round the buckets that still have candidates, one place each in turn,
+ * until the total is reached or nothing is left. Whatever does not fit is
+ * returned, for the drop log.
  */
 export function fillBucketBudget(
   candidates: readonly Candidate[],
@@ -224,11 +227,22 @@ export function fillBucketBudget(
     bySource.set(candidate.budgetSource, queue);
   }
 
+  // What the call named, first: never cut for a source it did not name.
+  const named = alternate(
+    [...bySource.values()].map((queue) => queue.filter((candidate) => candidate.named)).filter((q) => q.length > 0),
+  );
+  const namedSent = named.slice(0, plan.total);
+  overBudget.push(...named.slice(plan.total));
+
   // Each queue waits in the bucket its source declared. A hit from no
   // planned source, which declared none, still competes, for spare places only.
   const buckets: Array<{ name: string; share: number }> = [...plan.buckets, { name: "other", share: 0 }];
   const sourcesOf = buckets.map(() => [] as Candidate[][]);
-  for (const queue of bySource.values()) {
+  for (const whole of bySource.values()) {
+    const queue = whole.filter((candidate) => !candidate.named);
+    if (queue.length === 0) {
+      continue;
+    }
     const index = plan.buckets.findIndex((bucket) => bucket.name === queue[0].bucket);
     sourcesOf[index === -1 ? buckets.length - 1 : index].push(queue);
   }
@@ -237,9 +251,10 @@ export function fillBucketBudget(
   );
 
   const taken = queues.map(() => 0);
-  let left = plan.total;
+  let left = plan.total - namedSent.length;
   buckets.forEach((bucket, index) => {
-    const share = Math.min(bucket.share, queues[index].length, left);
+    const namedHere = namedSent.filter((candidate) => candidate.bucket === bucket.name).length;
+    const share = Math.min(Math.max(0, bucket.share - namedHere), queues[index].length, left);
     taken[index] = share;
     left -= share;
   });
@@ -257,5 +272,5 @@ export function fillBucketBudget(
     overBudget.push(...queue.slice(taken[index]));
   }
   // Sent round the buckets, so the head of the list mixes kinds.
-  return { sent: alternate(chosen), overBudget };
+  return { sent: [...namedSent, ...alternate(chosen)], overBudget };
 }

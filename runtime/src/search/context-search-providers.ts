@@ -67,6 +67,7 @@ import {
 } from "./context-search-shared.js";
 import { filterSearchHitsForProject } from "./project-membership.js";
 import { querySearchIndex, type SearchQueryResult } from "./search-indexer.js";
+import { foldSourceSlug } from "./sources/refs.js";
 
 // ---------------------------------------------------------------------------
 // Provider implementations
@@ -639,10 +640,8 @@ export function foldLineRange(r: { line_start?: number; line_end?: number }): st
   return "";
 }
 
-export function foldSourceSlug(source: ContextSource): string {
-  const config = source.config as { slug?: string };
-  return config.slug?.trim() || source.name.trim();
-}
+// One definition, beside the names a search shows a source by.
+export { foldSourceSlug };
 
 // Kept exported from here for the callers that name the project in an answer.
 export { foldSourceProjectRef };

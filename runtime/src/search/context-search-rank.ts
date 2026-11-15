@@ -269,18 +269,31 @@ export function bestResultScore(result: UnifiedResult): number | null {
 }
 
 /**
+ * Whether a row came from a source the call named in `sources`: one of the
+ * provider tags it carries (`fold:<slug>`, merged rows carry several) is in
+ * `named`.
+ */
+export function fromNamedSource(result: UnifiedResult, named: ReadonlySet<string> | undefined): boolean {
+  return !!named && named.size > 0 && result.provider.split("+").some((tag) => named.has(tag));
+}
+
+const byBestScore = (a: UnifiedResult, b: UnifiedResult) => (bestResultScore(b) ?? -1) - (bestResultScore(a) ?? -1);
+
+/**
  * One provider's rows on the merged result, best score first and capped. The
  * per-source caps run inside each query bucket, so two queries could carry
  * two bucketfuls in q1, q2, q1 order; here the rows that only this provider
  * found are ordered by their best score across both queries and cut at the
  * cap, in the position the first of them held. Rows other providers also
- * found keep their place.
+ * found keep their place. Rows from a source the call named come first and
+ * are never cut: they count towards the cap, and the others fill what is left.
  */
 export function orderAndCapProviderRows(
   results: UnifiedResult[],
   isProviderOnly: (result: UnifiedResult) => boolean,
   cap: number,
   minScore?: number,
+  named?: ReadonlySet<string>,
 ): UnifiedResult[] {
   const rows = results.filter(isProviderOnly);
   if (rows.length === 0) {
@@ -295,7 +308,9 @@ export function orderAndCapProviderRows(
           const score = bestResultScore(row);
           return score == null || score >= minScore;
         });
-  const ordered = kept.toSorted((a, b) => (bestResultScore(b) ?? -1) - (bestResultScore(a) ?? -1)).slice(0, cap);
+  const asked = kept.filter((row) => fromNamedSource(row, named)).toSorted(byBestScore);
+  const others = kept.filter((row) => !fromNamedSource(row, named)).toSorted(byBestScore);
+  const ordered = [...asked, ...others.slice(0, Math.max(0, cap - asked.length))];
   const out: UnifiedResult[] = [];
   let placed = false;
   for (const result of results) {
@@ -316,9 +331,10 @@ function isFoldOnlyResult(result: UnifiedResult): boolean {
   return providers.length > 0 && providers.every((provider) => provider.startsWith("fold:"));
 }
 
-/** Fold-only rows by best score, at most FOLD_FINAL_CAP. */
-export function orderAndCapFoldResults(results: UnifiedResult[]): UnifiedResult[] {
-  return orderAndCapProviderRows(results, isFoldOnlyResult, FOLD_FINAL_CAP);
+/** Fold-only rows by best score, at most FOLD_FINAL_CAP, except that a named
+ *  source's rows are all kept, first. */
+export function orderAndCapFoldResults(results: UnifiedResult[], named?: ReadonlySet<string>): UnifiedResult[] {
+  return orderAndCapProviderRows(results, isFoldOnlyResult, FOLD_FINAL_CAP, undefined, named);
 }
 
 /** Forge template rows at or above FORGE_TEMPLATES_MIN_SCORE, by best score,
@@ -335,8 +351,9 @@ export function orderAndCapForgeTemplateResults(results: UnifiedResult[]): Unifi
 }
 
 /** Weak Fold-only rows fill a bounded fallback budget after full cross-query
- * deduplication. Strong, unscored and mixed-provider rows are protected. */
-export function filterFoldFallbackResults(results: UnifiedResult[]): UnifiedResult[] {
+ * deduplication. Strong, unscored and mixed-provider rows are protected, and
+ * so is every row from a source the call named. */
+export function filterFoldFallbackResults(results: UnifiedResult[], named?: ReadonlySet<string>): UnifiedResult[] {
   const protectedFoldResults: UnifiedResult[] = [];
   const weakFoldResults: Array<{ result: UnifiedResult; score: number; index: number }> = [];
   results.forEach((result, index) => {
@@ -346,7 +363,7 @@ export function filterFoldFallbackResults(results: UnifiedResult[]): UnifiedResu
     const providers = result.provider.split("+");
     const foldOnly = providers.length > 0 && providers.every((provider) => provider.startsWith("fold:"));
     const score = bestResultScore(result);
-    if (!foldOnly || score === null || score >= FOLD_STRONG_SCORE) {
+    if (!foldOnly || score === null || score >= FOLD_STRONG_SCORE || fromNamedSource(result, named)) {
       protectedFoldResults.push(result);
       return;
     }
@@ -493,26 +510,37 @@ export function allocateGroupedSessionResults(results: UnifiedResult[], limit: n
 }
 
 /**
- * Round-robin across providers, priority groups first.
+ * The rows the sources the call named returned, then the rest, each part
+ * round-robin across its groups.
  *
- * `priorityBases` names provider bases the caller explicitly asked for. They
- * take the first slots of every round, because the round-robin hands one slot
- * per group per round and the group order is the order the strands were
- * pushed -- Fold is pushed last. On the tenant in #676 that arithmetic dropped
- * the ONLY source the call named: five unpinned groups (fts5, skills, tools,
- * flows, triggers) took the five slots of `limit: 5`, and the pinned Memory
- * Space's single hit sat in the sixth group (measured on the tenant,
- * 2026-09-03). A source the caller pinned is not a garnish to be trimmed by
- * strands they did not ask for.
+ * `named` holds the row tags (`fold:<slug>`) of the sources the call named in
+ * `sources`. Their rows take the first places, round-robin between the named
+ * sources, and the other strands fill what the limit leaves. The round-robin
+ * alone hands one slot per group per round in the order the strands were
+ * pushed, Fold last: on the tenant in #676 five unnamed groups (fts5, skills,
+ * tools, flows, triggers) took the five slots of `limit: 5`, and the pinned
+ * Memory Space's single hit sat in the sixth (measured on the tenant,
+ * 2026-09-03). A source the caller named is not a garnish to be trimmed by
+ * strands they did not ask for, its own Memory Spaces among them.
  */
-export function interleaveResults(results: UnifiedResult[], priorityBases?: ReadonlySet<string>): UnifiedResult[] {
-  // Group by base provider (fold:x -> fold, fts5:session -> fts5, etc.)
+export function interleaveResults(results: UnifiedResult[], named?: ReadonlySet<string>): UnifiedResult[] {
+  const asked = results.filter((result) => fromNamedSource(result, named));
+  const rest = results.filter((result) => !fromNamedSource(result, named));
+  return [
+    ...roundRobin(asked, (result) => result.provider.split("+").find((tag) => named?.has(tag)) ?? result.provider),
+    // By base provider: fold:x -> fold, fts5:session -> fts5, and so on.
+    ...roundRobin(rest, (result) => result.provider.split("+")[0].split(":")[0]),
+  ];
+}
+
+/** One row from each group in turn, each group best score first, the groups in the order they first appear. */
+function roundRobin(results: readonly UnifiedResult[], groupOf: (result: UnifiedResult) => string): UnifiedResult[] {
   const groups = new Map<string, UnifiedResult[]>();
   for (const r of results) {
-    const base = r.provider.split("+")[0].split(":")[0];
-    const group = groups.get(base) ?? [];
+    const key = groupOf(r);
+    const group = groups.get(key) ?? [];
     group.push(r);
-    groups.set(base, group);
+    groups.set(key, group);
   }
 
   // Sort each group by score descending
@@ -520,15 +548,8 @@ export function interleaveResults(results: UnifiedResult[], priorityBases?: Read
     group.sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
   }
 
-  // Round-robin
   const out: UnifiedResult[] = [];
-  const groupArrays =
-    priorityBases && priorityBases.size > 0
-      ? // A stable sort, so groups keep their push order within each half.
-        [...groups.entries()]
-          .toSorted(([left], [right]) => Number(priorityBases.has(right)) - Number(priorityBases.has(left)))
-          .map(([, group]) => group)
-      : [...groups.values()];
+  const groupArrays = [...groups.values()];
   let idx = 0;
   while (groupArrays.some((g) => g.length > 0)) {
     const group = groupArrays[idx % groupArrays.length];
