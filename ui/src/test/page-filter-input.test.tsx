@@ -56,6 +56,7 @@ const ROWS: Array<[path: string, placeholder: string, drawn: boolean]> = [
   ["/admin/skills", "Search Skills...", true],
   ["/admin/fold", "Search Fold Community...", true],
   ["/admin/webhooks", "Search Webhooks...", true],
+  ["/admin/api-keys/mcp", "Search API keys...", true],
   ["/activity", "Search Messages...", true],
   ["/workspaces/ws-1", "Search Files... (* and ? wildcards)", false],
   ["/workspaces", "Search Workspaces...", true],
