@@ -29,19 +29,15 @@
 
     <!-- Safari/iOS PWA -->
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <!-- The iPhone app's status-bar style, and the one line that switches it
-         (private-repo/1p/plans/mobile-shell/, the status-bar question waits
-         on Frank). black-translucent: iOS draws no status-bar material of its
-         own, only a white clock over the page, in both themes, since iOS keeps
-         the style the web clip was installed with. The phone's frame keeps its
-         top strip one solid colour under it: the page's in the dark theme, the
-         warm near-black in the light theme, where white would not read
-         (src/lib/installed-app.ts marks it, src/mobile/phone-shell.css paints
-         it). "default" lets iOS pick a clock that reads, and the strip is then
-         the page's colour in every theme with nothing else to change; an
-         installed copy takes a new style only once added to the Home Screen
-         again. -->
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <!-- The iPhone app's status-bar style: default (Frank, 2026-11-15,
+         private-repo/1p/plans/mobile-shell/decisions/2026-nov/01-full-screen.md).
+         The page starts below the clock's band, iOS draws that band in the
+         page's colour with a clock that reads on it, and the page paints
+         nothing there; theme-color follows the app's theme
+         (src/lib/theme-colour.ts). iOS keeps the style an icon was added
+         with, so an installed copy takes this one only once removed from the
+         Home Screen and added again. -->
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Player One" />
     <!-- apple-touch-icon re-pointed at runtime by generate-icon.ts: the site's
          hosted icon, the product's PNG, or a generated initial (data: URL) -->
@@ -75,11 +71,10 @@
     <style id="app-loader-style">
       #app-loader {
         position: fixed;
-        /* Below the status bar, whose clock is white under the
-           black-translucent style over the strip html paints there (#873): a
-           white splash across it would hide the clock. The phone's value, not
-           the token: index.css has not loaded when this paints. */
-        inset: env(safe-area-inset-top, 0px) 0 0 0;
+        /* The whole page: under the default status-bar style it starts
+           below the clock's band, so the splash covers nothing of the
+           phone's own. */
+        inset: 0;
         z-index: 2147483647;
         display: flex;
         align-items: center;

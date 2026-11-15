@@ -81,9 +81,10 @@ describe("the page under the status bar", () => {
   const indexCss = read("src/index.css");
   const sheet = read("src/components/ui/sheet.tsx");
 
-  it("asks iOS for black-translucent until Frank decides, in one line of index.html", () => {
+  // Frank, 2026-11-15: the top of the iPhone app is the page's colour, with a clock that reads on it in each theme.
+  it("asks iOS for the default status-bar style, in one line of index.html", () => {
     const styles = [...indexHtml.matchAll(/<meta name="apple-mobile-web-app-status-bar-style" content="([^"]+)" \/>/g)];
-    expect(styles.map((m) => m[1])).toEqual(["black-translucent"]);
+    expect(styles.map((m) => m[1])).toEqual(["default"]);
   });
 
   it("gives theme-color the page neutral in light and dark mode", () => {
@@ -105,8 +106,10 @@ describe("the page under the status bar", () => {
     );
   });
 
-  it("keeps the boot splash below the strip", () => {
-    expect(indexHtml).toMatch(/#app-loader \{[^}]*inset: env\(safe-area-inset-top, 0px\) 0 0 0;/);
+  // Under the default style the page starts below the clock's band, so the splash has nothing of the phone's to clear.
+  it("covers the whole page with the boot splash, reading none of the phone's room", () => {
+    expect(indexHtml).toMatch(/#app-loader \{[^}]*inset: 0;/);
+    expect(indexHtml).not.toContain("env(safe-area-inset");
   });
 
   it("starts side sheets below the strip", () => {

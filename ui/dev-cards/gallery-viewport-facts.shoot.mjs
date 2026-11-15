@@ -7,8 +7,8 @@
  * - `view`: the screen as it opens; `edges`: with Mark the edges on; `card`: the whole card.
  *
  * Each case also reads into `result.json` what the card prints and checks it against what the browser was told: the
- * insets, the window's height, 100dvh, the fixed box, nothing wider than the screen, and the status-bar switch moving
- * the page's tag. It exits 1 when a check fails. Console errors and uncaught exceptions are listed at the end.
+ * insets, the window's height, 100dvh, the fixed box, nothing wider than the screen, and the status-bar style tag the
+ * page is served with. It exits 1 when a check fails. Console errors and uncaught exceptions are listed at the end.
  *
  * Run vite from `ui/` on a free port first (`VITE_NO_HTTPS=1 npx vite --port 3437 --strictPort --host 127.0.0.1`),
  * then:
@@ -91,9 +91,6 @@ for (const [phoneName, theme, app] of CASES) {
   await page.getByRole("switch", { name: "Mark the edges" }).click();
   await page.waitForTimeout(150);
   await page.screenshot({ path: path.join(outDir, `${name}-edges.png`) });
-  await page.getByRole("radio", { name: "default" }).click();
-  await page.waitForTimeout(150);
-  const after = await page.evaluate(read);
   // The card scrolls inside the stand-in page, so the window is made as tall as the card for its picture.
   const cardHeight = await page.evaluate(() => document.querySelector("[data-viewport-facts]").scrollHeight);
   await page.setViewportSize({ width: phone.width, height: Math.ceil(cardHeight) + 200 });
@@ -111,12 +108,11 @@ for (const [phoneName, theme, app] of CASES) {
   expect("window.innerHeight", before.rows["window.innerHeight"], String(phone.height));
   expect("100dvh", before.rows["100dvh"], String(phone.height));
   expect("fixed box", before.rows["A fixed inset: 0 box"], `0 to ${phone.height}, ${phone.height} tall`);
-  expect("tag before", before.tag, "black-translucent");
-  expect("tag after", after.tag, "default");
-  expect("row for the tag after", after.rows["Status-bar style tag"], "default");
+  expect("tag", before.tag, "default");
+  expect("row for the tag", before.rows["Status-bar style tag"], "default");
   expect("installed class", before.rows["Installed-app class on html"], app === "installed" ? "true" : "false");
   expect("sideways overflow", before.sideways, false);
-  results.push({ name, before, after });
+  results.push({ name, before });
   await context.close();
 }
 

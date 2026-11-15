@@ -127,24 +127,15 @@ for (const phone of PHONES) {
 
 const FRANK = PHONES.find((entry) => entry.name === "iphone-14-pro-max")!;
 
-// iOS writes a white clock under the black-translucent style (ui/index.html), so in a Home Screen app the strip under
-// it is the warm near-black in the light theme, one solid colour still; the page's own in the dark theme.
-test("under a white clock the strip is one solid dark colour in the light theme, and the page's in the dark", async ({ page }) => {
-  await open(page, FRANK, "page=chat&app=installed&ios=1");
-  const light = await tones(page);
-  expect(light.strip).not.toBe("rgba(0, 0, 0, 0)");
-  expect(light.strip).toBe(await page.evaluate(() => {
-    const probe = document.createElement("span");
-    probe.style.backgroundColor = "hsl(var(--primary))";
-    document.body.appendChild(probe);
-    const colour = getComputedStyle(probe).backgroundColor;
-    probe.remove();
-    return colour;
-  }));
-  await open(page, FRANK, "page=chat&app=installed&ios=1&theme=dark");
-  const dark = await tones(page);
-  expect(dark.strip).toBe("rgba(0, 0, 0, 0)");
-  expect(dark.frame).toBe(dark.page);
+// Under the default status-bar style (ui/index.html) iOS picks a clock that reads on the page, so in an iPhone's Home
+// Screen app the strip under it paints nothing of its own in either theme: the frame's ground, which is the page's.
+test("in an iPhone's Home Screen app the strip under the clock is the page's colour in the light theme and the dark", async ({ page }) => {
+  for (const theme of ["light", "dark"]) {
+    await open(page, FRANK, `page=chat&app=installed&ios=1${theme === "dark" ? "&theme=dark" : ""}`);
+    const t = await tones(page);
+    expect(t.strip).toBe("rgba(0, 0, 0, 0)");
+    expect(t.frame).toBe(t.page);
+  }
 });
 
 test("the keyboard closes the bar's row and the home indicator's room, so the composer sits on the frame's foot", async ({ page }) => {

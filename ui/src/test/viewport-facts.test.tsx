@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({ copyText: vi.fn() }));
 vi.mock("@/lib/copy-text", () => ({ copyText: mocks.copyText }));
 
 import { ViewportFactsCard } from "@/components/settings/ViewportFactsCard";
-import { applyStatusBarStyle, readStatusBarStyle, STATUS_BAR_STYLE_META } from "@/lib/status-bar-style";
+import { STATUS_BAR_STYLE_META } from "@/lib/status-bar-style";
 import { readViewportFacts } from "@/lib/viewport-facts";
 import { formatViewportFacts } from "@/lib/viewport-facts-text";
 
@@ -38,30 +38,13 @@ function stubInstalledIphone() {
   });
 }
 
-beforeEach(() => serveTag("black-translucent"));
+beforeEach(() => serveTag("default"));
 
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   Reflect.deleteProperty(window.navigator, "standalone");
   mocks.copyText.mockReset();
-});
-
-describe("the status-bar style switch", () => {
-  it("points the page's tag at a style and puts the served one back", () => {
-    const restore = applyStatusBarStyle("default");
-    expect(readStatusBarStyle()).toBe("default");
-    restore();
-    expect(readStatusBarStyle()).toBe("black-translucent");
-  });
-
-  it("adds a tag to a page without one, and takes it away again", () => {
-    serveTag(null);
-    const restore = applyStatusBarStyle("default");
-    expect(readStatusBarStyle()).toBe("default");
-    restore();
-    expect(readStatusBarStyle()).toBeNull();
-  });
 });
 
 describe("the viewport facts", () => {
@@ -78,7 +61,7 @@ describe("the viewport facts", () => {
     expect(facts.insets).toEqual({ top: 59, right: 0, bottom: 34, left: 0 });
     expect(facts.displayMode).toBe("standalone");
     expect(facts.navigatorStandalone).toBe(true);
-    expect(facts.statusBarStyle).toBe("black-translucent");
+    expect(facts.statusBarStyle).toBe("default");
     expect(facts.root).toEqual({ top: 0, bottom: 932, height: 932 });
     // The shell is the outermost box under #root that holds <main>, whatever lies between.
     expect(facts.shell).toEqual({ top: 59, bottom: 932, height: 873 });
@@ -91,7 +74,7 @@ describe("the viewport facts", () => {
     const text = formatViewportFacts(readViewportFacts());
     expect(text).toMatch(/^Viewport facts, \d{4}-/);
     expect(text).toContain("Display mode: standalone");
-    expect(text).toContain("Status-bar style tag: black-translucent");
+    expect(text).toContain("Status-bar style tag: default");
     expect(text).toContain("Top: 59");
     expect(text).toContain("Bottom: 34");
     expect(text).toContain("The bottom bar: not on this page");
@@ -99,19 +82,22 @@ describe("the viewport facts", () => {
 });
 
 describe("the Viewport card", () => {
-  it("switches the tag for a look, and the tag is the served one again once the card goes", () => {
-    const { unmount } = render(<ViewportFactsCard />);
-    fireEvent.click(screen.getByRole("radio", { name: "default" }));
-    expect(readStatusBarStyle()).toBe("default");
-    expect(screen.getByRole("radio", { name: "default" })).toHaveAttribute("aria-checked", "true");
-    unmount();
-    expect(readStatusBarStyle()).toBe("black-translucent");
+  // No page can read the clock's colour, so the card says how to look, beside the two settings that might pick it.
+  it("shows the app's theme and the phone's setting, and the steps to see which picks the clock", () => {
+    render(<ViewportFactsCard />);
+    expect(screen.getByText("App theme")).toBeInTheDocument();
+    expect(screen.getByText("Phone's light or dark setting")).toBeInTheDocument();
+    const check = screen.getByRole("region", { name: "The clock on an iPhone" });
+    expect(check).toHaveTextContent("Add to Home Screen");
+    expect(check).toHaveTextContent("Set the phone to dark");
+    // The style is decided, so the card no longer switches it.
+    expect(screen.queryByRole("radio")).toBeNull();
   });
 
   it("copies the facts it shows, and marks the edges for a screenshot", () => {
     render(<ViewportFactsCard />);
     fireEvent.click(screen.getByRole("button", { name: "Copy" }));
-    expect(mocks.copyText).toHaveBeenCalledWith(expect.stringContaining("Status-bar style tag: black-translucent"), "Viewport facts");
+    expect(mocks.copyText).toHaveBeenCalledWith(expect.stringContaining("Status-bar style tag: default"), "Viewport facts");
     expect(document.querySelector("[data-viewport-edge-marks]")).toBeNull();
     fireEvent.click(screen.getByRole("switch", { name: "Mark the edges" }));
     expect(document.querySelector("[data-viewport-edge-marks]")).not.toBeNull();

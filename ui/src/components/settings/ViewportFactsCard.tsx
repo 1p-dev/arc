@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useState } from "react"
 import { createPortal } from "react-dom";
 import { Copy, RefreshCw, Smartphone } from "lucide-react";
 
-import { StatusBarStyleLook } from "@/components/settings/StatusBarStyleLook";
+import { StatusBarClockCheck } from "@/components/settings/StatusBarClockCheck";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
@@ -144,7 +144,7 @@ export function ViewportFactsCard() {
           </div>
         ) : null}
         {facts ? <p className="break-all text-xs text-muted-foreground">{facts.userAgent}</p> : null}
-        <StatusBarStyleLook address={facts?.address ?? ""} onChange={measure} />
+        <StatusBarClockCheck address={facts?.address ?? ""} />
       </CardContent>
       {edges && facts ? <EdgeMarks insets={facts.insets} /> : null}
     </Card>

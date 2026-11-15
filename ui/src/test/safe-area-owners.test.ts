@@ -13,10 +13,11 @@ import { describe, expect, it } from "vitest";
  */
 
 /**
- * Where the phone's own value is read: the tokens; the boot splash, which paints before index.css has loaded; and the
- * Viewport card's measure on Development Testing, which reads the insets only to print them.
+ * Where the phone's own value is read: the tokens, and the Viewport card's measure on Development Testing, which reads
+ * the insets only to print them. The boot splash in index.html once did too; under the default status-bar style it
+ * covers the whole page and reads none.
  */
-const READS_THE_PHONE = new Set(["src/index.css", "index.html", "src/lib/viewport-facts.ts"]);
+const READS_THE_PHONE = new Set(["src/index.css", "src/lib/viewport-facts.ts"]);
 
 /** The three kinds of code that place things against the phone's room (section 02), and the token file. */
 const OWNERS: readonly RegExp[] = [

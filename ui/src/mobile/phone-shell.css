@@ -81,16 +81,6 @@ html[data-phone-shell] #root {
 }
 
 /*
- * Where iOS writes a white clock (an app added to the Home Screen under the `black-translucent` status-bar style,
- * marked on <html> by lib/installed-app.ts), the light theme's page is too light for it, so the strip takes the warm
- * near-black instead: one solid colour, still with nothing scrolling under it. The `default` style lets iOS pick a
- * clock that reads, and then the strip is the page's colour in every theme. The style is one line, in ui/index.html.
- */
-html[data-status-bar-clock="white"]:not(.dark) .phone-frame__strip {
-  background: hsl(var(--primary));
-}
-
-/*
  * One wash on a phone page with the top row: the frame wears it from the screen's top, behind the clock, the top row
  * and the page, and a page's own (PageShell, the chat page, the Dashboard) steps aside inside it. Two gradients
  * anchored to two boxes would meet in a seam under the top row, as on the Search page (index.css, .search-page).

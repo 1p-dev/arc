@@ -15,7 +15,7 @@
  * - `theme=dark`.
  * - `app=installed`: `<html>` carries the installed app's class, as main.tsx sets it (lib/installed-app.ts).
  * - `ios=1`: the page reports `navigator.standalone`, as an app added to an iPhone's Home Screen does, so the rules
- *   for its status bar apply: the strip under a white clock, and the floor under the clock (lib/installed-app.ts).
+ *   for its status bar apply: the floor under the clock (lib/installed-app.ts).
  * - `scrolled=1`: the Accounts page starts scrolled, so its sticky header stands over the list.
  */
 /* eslint-disable react-refresh/only-export-components */

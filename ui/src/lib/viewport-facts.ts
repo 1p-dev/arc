@@ -3,7 +3,7 @@
  * card on Development Testing (private-repo/1p/plans/mobile-shell/, phase 1).
  * What iOS does in the installed app cannot be reproduced on a dev machine, so
  * these numbers, read on Frank's iPhone, decide where the phone's frame takes
- * its height and which status-bar style ships.
+ * its height, and show the two settings that might pick the clock's colour.
  *
  * A measuring tool, not layout: it is the one place outside the shell that
  * reads the safe-area insets, and it reads them only to print them.

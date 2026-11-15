@@ -7,7 +7,6 @@ import {
   markInstalledApp,
   markStatusBar,
   statusBarFloorPx,
-  writesWhiteClock,
 } from "@/lib/installed-app";
 
 /**
@@ -46,22 +45,11 @@ function fakeWindow(opts: {
 
 const read = (file: string) => readFileSync(path.join(process.cwd(), file), "utf8");
 
-function setStatusBarStyle(content: string | null): void {
-  document.head.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')?.remove();
-  if (content === null) return;
-  const meta = document.createElement("meta");
-  meta.setAttribute("name", "apple-mobile-web-app-status-bar-style");
-  meta.setAttribute("content", content);
-  document.head.appendChild(meta);
-}
-
 afterEach(() => {
   const html = document.documentElement;
   html.classList.remove(INSTALLED_APP_CLASS);
-  html.removeAttribute("data-status-bar-clock");
   html.removeAttribute("data-status-bar-floor");
   html.style.removeProperty("--status-bar-floor");
-  setStatusBarStyle(null);
 });
 
 describe("installed-app scoping", () => {
@@ -171,35 +159,18 @@ describe("the phone's frame holds the phone's room", () => {
     expect(block('.phone-frame[data-keyboard="open"]')).toContain("--safe-bottom: 0px;");
   });
 
-  it("paints nothing of its own in the clock's room, the frame's ground showing, and dark only under a white clock in the light theme", () => {
+  // Under the default status-bar style iOS picks a clock that reads on the page, so nothing paints a strip for it.
+  it("paints nothing of its own in the clock's room, in any theme, the frame's ground showing", () => {
     expect(block(".phone-frame__strip")).toContain("height: var(--safe-top);");
-    expect(block(".phone-frame__strip")).not.toMatch(/background/);
     expect(block(".phone-frame")).toContain("background-color: hsl(var(--background));");
-    expect(block('html[data-status-bar-clock="white"]:not(.dark) .phone-frame__strip')).toContain(
-      "background: hsl(var(--primary));",
-    );
+    // No rule that names the strip, under any theme or marker on <html>, gives it a colour.
+    const stripRules = [...frame.matchAll(/([^{}]*\.phone-frame__strip[^{}]*)\{([^}]*)\}/g)];
+    expect(stripRules.length).toBeGreaterThan(0);
+    for (const [, , body] of stripRules) expect(body).not.toMatch(/background/);
   });
 });
 
 describe("the iPhone's status bar", () => {
-  it("writes a white clock only in a Home Screen app under black-translucent", () => {
-    setStatusBarStyle("black-translucent");
-    expect(writesWhiteClock(document, fakeWindow({ standalone: true }))).toBe(true);
-    // A browser tab, Android's installed app (no navigator.standalone) and the default style do not.
-    expect(writesWhiteClock(document, fakeWindow({}))).toBe(false);
-    expect(writesWhiteClock(document, fakeWindow({ displayModeStandalone: true }))).toBe(false);
-    setStatusBarStyle("default");
-    expect(writesWhiteClock(document, fakeWindow({ standalone: true }))).toBe(false);
-  });
-
-  it("marks <html> for the strip under a white clock, and not otherwise", () => {
-    setStatusBarStyle("black-translucent");
-    markStatusBar(document, fakeWindow({}));
-    expect(document.documentElement.getAttribute("data-status-bar-clock")).toBeNull();
-    markStatusBar(document, fakeWindow({ standalone: true }));
-    expect(document.documentElement.getAttribute("data-status-bar-clock")).toBe("white");
-  });
-
   // WebKit bug 301994: from iOS 26.1 an installed app's top inset could read 0 with the status bar still drawn.
   it("keeps a floor for the clock where a Home Screen app's page is the whole screen", () => {
     const facts = { standalone: true, innerWidth: 430, innerHeight: 932, screenWidth: 430, screenHeight: 932 };
