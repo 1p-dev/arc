@@ -91,6 +91,8 @@ An existing Vault key goes only to its provider's own endpoints. A custom endpoi
 - embeddings: the Test button on Admin > Embedding Models sends the model one tiny request on the provider's connection (`embedding.probe`); the operator presses it;
 - transcription: no call of yours can test it. `models list kind=transcription` says usable, and their next voice note proves it.
 
+The operator can also press **Test** on the account's row on Accounts: it runs that provider's own check of the key (Deepgram's projects, ElevenLabs' voices, a 1-result Brave search) and says which it ran, so it proves a key no call of yours can reach.
+
 Decision models, web search, image generation, transcription and voice read the connection on every call, so they work at once.
 
 Report in one message: what works (proven), what is connected but not yet proven and how it will be, which key you linked where you chose between two, and what is left and why. A feature with no provider because none was ever set (automatic embeddings with nothing connected, no retired setting found) is optional: say so once.

@@ -31,6 +31,8 @@ Each account has one use, **Memory**, and one switch:
 
 Removing an account disconnects its memories here. Nothing at the provider is deleted, and the key stays in the vault.
 
+**Test** on an added account's row lists the spaces or projects its key can reach, the check adding it made, and says how many or the provider's refusal ("Fold refused the token ..."). It is the first thing to ask the operator for when a connected memory stops answering.
+
 ## Connecting a memory
 
 From an account's row (or the Memories page), the operator connects one of its spaces to some projects or to every project, as **Use** (searched and read) or **Use and update** (agents may also save to it; only where the provider takes saves). It then shows on the Memories page under **From your memory accounts**, with a card saying where it is kept and what leaves the instance. A connected memory is a Fold source underneath, so it also appears among the project's Fold sources.

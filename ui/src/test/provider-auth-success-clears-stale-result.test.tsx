@@ -140,30 +140,19 @@ describe("ProvidersSection credential changes", () => {
       if (method === "routing.flagships") {
         return { ok: true, payload: { flagships: {} } };
       }
-      if (method === "models.list") {
-        return {
-          ok: true,
-          payload: {
-            // `testModel: true` is what models.list stamps on the ONE model per
-            // provider the canon derivation nominates for connectivity tests
-            // (#500, 95e738916). `pickTestModel` requires the stamp, so a
-            // fixture without it makes the UI find no model, skip the probe
-            // entirely, and fail these tests for a reason unrelated to what
-            // they assert. The mock has to mirror the payload the contract
-            // now produces.
-            models: [
-              { id: "gpt-test", provider: "openai-codex", testModel: true },
-            ],
-          },
-        };
-      }
-      if (method === "providers.probe") {
+      if (method === "providers.testAccount") {
         return {
           ok: true,
           payload: {
             result: {
-              status: "error",
-              error: "refresh failed",
+              ok: false,
+              provider: "openai-codex",
+              account: "openai-codex:default",
+              via: "chat",
+              method: "Sent a one-line chat to openai-codex/gpt-test",
+              latencyMs: 40,
+              reason: "auth",
+              message: "refresh failed",
               issue: {
                 reason: "auth",
                 severity: "error",
@@ -220,10 +209,9 @@ describe("ProvidersSection credential changes", () => {
     fireEvent.click(screen.getByRole("button", { name: "Test" }));
 
     await waitFor(() => {
-      expect(state.request).toHaveBeenCalledWith("providers.probe", {
+      expect(state.request).toHaveBeenCalledWith("providers.testAccount", {
         provider: "openai-codex",
-        model: "openai-codex/gpt-test",
-        profileId: "openai-codex:default",
+        account: "openai-codex:default",
       });
     });
   });

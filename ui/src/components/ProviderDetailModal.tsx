@@ -3,6 +3,7 @@ import { X } from "lucide-react";
 import { Dialog, DialogClose, DialogContent, DialogDescription } from "@/components/ui/dialog";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { AccountKindLabel } from "@/components/AccountKindLabel";
+import { AccountTestControl } from "@/components/account-test/AccountTestControl";
 import { PANEL_BAND_BUTTON } from "@/components/panels/panel-controls-slot";
 import { ShellTouchReach } from "@/components/shell/corner-segments";
 import type { AccountKind } from "@/lib/accountKind";
@@ -78,7 +79,9 @@ function CloseButton() {
  * surface card (ui-surfaces), and a section with nothing to say is left out.
  *
  * Callers: the Accounts page (a row's details, with the rename and the
- * account's Used for answer) and the header's usage chips (read only).
+ * account's Used for answer) and the header's usage chips (read only). With a
+ * `profileId` the header carries the account's Test, the same call as the
+ * row's (`providers.testAccount`).
  */
 export function ProviderDetailModal({
   open,
@@ -216,6 +219,15 @@ export function ProviderDetailModal({
               <PlanTag plan={badge} />
               {subtitle.length === 0 && !accountKind && !badge ? <span>{credential?.authType ?? "Provider details"}</span> : null}
             </DialogDescription>
+            {profileId ? (
+              /* The account's own test, as on its row: the way its provider is tested, and what it found. */
+              <AccountTestControl
+                provider={providerId}
+                account={profileId}
+                label={`Test ${resolvedCustomName ?? defaultName ?? title}`}
+                className="-ml-2.5 mt-1.5 flex min-w-0 items-start gap-1"
+              />
+            ) : null}
           </div>
           <CloseButton />
         </div>

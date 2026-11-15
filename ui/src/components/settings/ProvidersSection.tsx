@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { ChevronDown, Loader2, Plus, Trash2, Key, Zap, Check, X, RefreshCw, ChevronLeft, SlidersHorizontal, Snowflake, Image as ImageIcon, Scale, UserX, Ban, Power, PowerOff, LogIn } from "lucide-react";
+import { ChevronDown, Loader2, Plus, Trash2, Key, Zap, Check, X, RefreshCw, ChevronLeft, SlidersHorizontal, Snowflake, UserX, Ban, Power, PowerOff, LogIn } from "lucide-react";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 // The tile of an account's actions panel, shared with the kind pages' row options.
 import { RowOptionTile as ProviderAccountActionItem } from "@/components/row-options/RowOptions";
@@ -16,6 +16,7 @@ import {
   type ProviderIssue,
 } from "@/gateway/providerUsage";
 import { useProviderCooldowns, useProviderHealth, useProviderUsage } from "@/gateway/jobsApi";
+import { accountTestFailureTitle, accountTestPassLine, testAccount } from "@/gateway/accountTest";
 import { ProviderDetailModal } from "@/components/ProviderDetailModal";
 import { AddAccountDialog, type AddAccountOpening } from "@/components/add-account/AddAccountDialog";
 import { setupIdForProvider } from "@/components/setup/provider-defs";
@@ -180,29 +181,14 @@ function describeLastSignIn(attempt: LastSignIn): string {
 }
 
 type TestResult = {
-  // "media" => a specialist provider with no chat model to probe -- fal's image
-  // generation, TypeSafe's decision models. The chat credential test does not
-  // apply; the API is NOT called. `verifyHint` names the honest next step, and
-  // `specialist` says which kind so the icon and tooltip match.
-  status: "idle" | "testing" | "ok" | "fail" | "media";
-  specialist?: "media" | "judgement";
-  model?: string;
-  reply?: string;
-  latencyMs?: number;
+  // The account's own test, as its provider defines it (providers.testAccount):
+  // `method` says which test ran, pass or fail, and `line` is a pass in one line.
+  status: "idle" | "testing" | "ok" | "fail";
+  method?: string;
+  line?: string;
+  title?: string;
   error?: string;
   issue?: ProviderIssue;
-  verifyHint?: string;
-};
-
-type ModelEntry = {
-  id: string;
-  provider: string;
-  name?: string;
-  /** Stamped by models.list: this provider's derived connectivity-test pick
-   *  (canon test-model.ts owns the derivation; at most one row per provider). */
-  testModel?: boolean;
-  /** Curated role grades; chat:"unsupported" rows can't serve a probe turn. */
-  capabilities?: Record<string, "native" | "limited" | "unsupported">;
 };
 
 /**
@@ -251,12 +237,6 @@ const QUICK_ADD_PROVIDERS: { setupId: string; name: string; logo: string }[] = [
 ];
 
 const PROVIDER_REFRESH_DEBOUNCE_MS = 150;
-
-/** Credential-compatible aliases, tried only when the exact provider has no models. */
-const PROVIDER_FALLBACKS: Record<string, string[]> = {
-  google: ["gemini"],
-  gemini: ["google"],
-};
 
 /** Keep manual OAuth refresh account-scoped. Provider alone is ambiguous once
  *  more than one subscription of the same provider is connected. */
@@ -339,27 +319,7 @@ function accountIdentity(info: ProviderInfo, grouped: boolean): string | undefin
   return parts.length > 0 ? parts.join(" · ") : undefined;
 }
 
-/** Find a model from the given provider to probe for the connectivity test.
- *
- *  The choice is a catalogue DERIVATION owned server-side (canon
- *  test-model.ts, #500 operator ruling: lowest cost, quickest, text able, no
- *  hardcoding): models.list stamps exactly one row per provider with
- *  `testModel: true`, and this function reads the verdict off the wire. The
- *  old UI-side pick (tier + oldest-id + chat-capability rules) migrated into
- *  that derivation, which also excludes fault-injection fixtures -- the
- *  echo-error pick that made dev-fake Tests fail by design. Only the
- *  credential-alias fallback chain stays here. */
-function pickTestModel(models: ModelEntry[], provider: string): ModelEntry | undefined {
-  for (const p of [provider, ...(PROVIDER_FALLBACKS[provider] ?? [])]) {
-    const stamped = models.find(
-      (m) => m.provider.toLowerCase() === p.toLowerCase() && m.testModel === true,
-    );
-    if (stamped) return stamped;
-  }
-  return undefined;
-}
-
-/** Every line the Test button produces -- probing, ok, failed, media-only --
+/** Every line the Test button produces -- probing, ok, failed --
  *  is the same kind of statement in the same place, so it is one typography
  *  with the colour varying. It used to be four independent choices at 11px,
  *  which showed the moment the failure line grew to read properly and the
@@ -483,7 +443,6 @@ export function ProvidersSection({
   // look like a stack trace. Per-account, so opening one does not open all.
   const [testDetailOpen, setTestDetailOpen] = useState<Record<string, boolean>>({});
   const [detailProvider, setDetailProvider] = useState<ProviderInfo | null>(null);
-  const modelsRef = useRef<ModelEntry[] | null>(null);
   // Per-account cooldowns (keyed by profileId == ProviderInfo.id), polled from
   // the cheap cooldowns.list RPC. A cooled account shows a tag in place of its
   // Test button; the engine skips it until it recovers.
@@ -987,92 +946,34 @@ export function ProvidersSection({
 
   const handleTest = useCallback(async (p: ProviderInfo) => {
     setTestResults(prev => ({ ...prev, [p.id]: { status: "testing" } }));
-
     try {
-      if (!modelsRef.current) {
-        const modelsRes = await gw.request("models.list", {});
-        if (!modelsRes.ok) throw new Error("Failed to fetch models");
-        const payload = modelsRes.payload as { models?: ModelEntry[] };
-        modelsRef.current = payload.models ?? [];
-      }
-
-      const model = pickTestModel(modelsRef.current, p.provider);
-      if (!model) {
-        // A MEDIA-ONLY provider (e.g. fal) has models, but none are chat-capable,
-        // so pickTestModel finds nothing to probe and the API is NOT called.
-        // Report the honest "configured" state (not "connected") and name the real
-        // check. The server-side derivation applies the same chat-capability gate.
-        const providerModels = modelsRef.current.filter(
-          (m) => m.provider.toLowerCase() === p.provider.toLowerCase(),
-        );
-        const mediaOnly =
-          providerModels.length > 0 &&
-          providerModels.every((m) => m.capabilities?.chat === "unsupported");
-        // A decision model provider's key is proven with the provider at connect time
-        // (the runtime refuses to link one it rejects), so "verified" is honest
-        // here in a way it is not for a media provider, whose key is first
-        // exercised by generating something.
-        const judgementOnly =
-          mediaOnly && providerModels.some((m) => m.capabilities?.judgement === "native");
-        setTestResults(prev => ({
-          ...prev,
-          [p.id]: judgementOnly
-            ? {
-                status: "media",
-                specialist: "judgement",
-                verifyHint: "Key verified when it was connected: ask an agent to decide something to try it",
-              }
-            : mediaOnly
-              ? { status: "media", specialist: "media", verifyHint: "Configured: generate media to verify" }
-              : { status: "fail", error: `No models found for ${providerDisplayName(p.provider)}` },
-        }));
-        return;
-      }
-
-      const probeRes = await gw.request("providers.probe", {
+      // The provider decides how its account is tested; a row with no stored
+      // account (a legacy environment key, a keyless endpoint) names none.
+      const result = await testAccount(gw, {
         provider: p.provider,
-        model: `${model.provider}/${model.id}`,
-        ...(p.source === "profile" ? { profileId: p.id } : {}),
+        ...(p.source === "profile" ? { account: p.id } : {}),
       });
-      if (!probeRes.ok) {
-        throw new Error(probeRes.error?.message ?? "Provider test failed");
-      }
-      const result = (probeRes.payload as {
-        result?: {
-          status?: string;
-          model?: string;
-          latencyMs?: number;
-          error?: string;
-          issue?: ProviderIssue;
-        };
-      }).result;
-      if (!result) {
-        throw new Error("Provider test returned no result");
-      }
-      if (result.status !== "ok") {
-        const message = result.issue
-          ? `${result.issue.title}: ${result.issue.message}`
-          : result.error || "Provider test failed";
-        setTestResults(prev => ({
-          ...prev,
-          [p.id]: { status: "fail", error: message, issue: result.issue },
-        }));
-        invalidateProviderUsage();
-        return;
-      }
       setTestResults(prev => ({
         ...prev,
-        [p.id]: {
-          status: "ok",
-          model: result.model ?? `${model.provider}/${model.id}`,
-          latencyMs: result.latencyMs,
-        },
+        [p.id]: result.ok
+          ? { status: "ok", method: result.method, line: accountTestPassLine(result) }
+          : {
+              status: "fail",
+              method: result.method,
+              title: accountTestFailureTitle(result),
+              error: result.message,
+              issue: result.issue,
+            },
       }));
       invalidateProviderUsage();
     } catch (err) {
       setTestResults(prev => ({
         ...prev,
-        [p.id]: { status: "fail", error: err instanceof Error ? err.message : String(err) },
+        [p.id]: {
+          status: "fail",
+          title: "The test could not run",
+          error: err instanceof Error ? err.message : String(err),
+        },
       }));
     }
   }, [gw]);
@@ -1190,7 +1091,6 @@ export function ProvidersSection({
   // A connect or a sign-in went through: the dialog moves on to the last step
   // itself, and the page reads its accounts again.
   const handleConnected = useCallback(() => {
-    modelsRef.current = null;
     // Provider tests are point-in-time results tied to the old credential.
     // OAuth reconnect can replace a credential without remounting this page,
     // so discard those results at the same boundary as the usage/account
@@ -1763,28 +1663,14 @@ export function ProvidersSection({
                                 />
                               ) : (
                                 <ProviderAccountActionItem
-                                  icon={
-                                    test.status === "ok"
-                                      ? Check
-                                      : test.status === "fail"
-                                        ? X
-                                        : test.status === "media"
-                                          ? test.specialist === "judgement"
-                                            ? Scale
-                                            : ImageIcon
-                                          : Zap
-                                  }
+                                  icon={test.status === "ok" ? Check : test.status === "fail" ? X : Zap}
                                   title={test.status === "testing" ? "Testing…" : "Test"}
                                   description={
-                                    test.status === "media"
-                                      ? test.specialist === "judgement"
-                                        ? "Decision-model-only provider; checked when the key was connected."
-                                        : "Media-only provider; verify by generating media instead."
-                                      : test.status === "ok"
-                                        ? "Last check passed. Run it again any time."
-                                        : test.status === "fail"
-                                          ? "Last check failed. Try again."
-                                          : "Check the credential works right now."
+                                    test.status === "ok"
+                                      ? "Last check passed. Run it again any time."
+                                      : test.status === "fail"
+                                        ? "Last check failed. Try again."
+                                        : "Check this account works right now."
                                   }
                                   onClick={() => {
                                     void handleTest(p);
@@ -1930,7 +1816,7 @@ export function ProvidersSection({
                   {/* Test result row -- animates into view */}
                   <div
                     className="grid transition-[grid-template-rows] duration-150 ease-out"
-                    style={{ gridTemplateRows: test.status === "testing" || test.status === "ok" || test.status === "fail" || test.status === "media" ? "1fr" : "0fr" }}
+                    style={{ gridTemplateRows: test.status === "testing" || test.status === "ok" || test.status === "fail" ? "1fr" : "0fr" }}
                   >
                     <div className="overflow-hidden">
                       <div className="flex items-center gap-2 px-3 py-2 border-t border-border">
@@ -1938,15 +1824,16 @@ export function ProvidersSection({
                           <div className="flex min-w-0 flex-1 items-center gap-1.5">
                             <Loader2 className="h-3 w-3 shrink-0 animate-spin text-muted-foreground" />
                             <span className={`${TEST_RESULT_LINE_CLASSES} text-muted-foreground`}>
-                              Testing connection...
+                              Testing this account…
                             </span>
                           </div>
                         )}
                         {test.status === "ok" && (
                           <div className="flex min-w-0 flex-1 items-center gap-1.5">
                             <Check className="h-3 w-3 shrink-0 text-green-500" />
-                            <span className={`${TEST_RESULT_LINE_CLASSES} text-green-600`}>
-                              {test.model} &middot; {test.latencyMs}ms
+                            {/* Which test ran, what it found and how long it took, in the provider's own terms. */}
+                            <span className={`${TEST_RESULT_LINE_CLASSES} text-green-600`} title={test.line}>
+                              {test.line}
                             </span>
                           </div>
                         )}
@@ -1961,7 +1848,7 @@ export function ProvidersSection({
                              once, put the human sentence in body text, and
                              fold the machine string away. */
                           const issue = test.issue;
-                          const title = issue?.title ?? "Provider test failed";
+                          const title = issue?.title ?? test.title ?? "The test failed";
                           const message = issue?.message ?? test.error ?? "";
                           /* Suppress the title only when the row above is
                              ACTUALLY carrying it -- same account, same words,
@@ -2014,6 +1901,12 @@ export function ProvidersSection({
                                   </button>
                                 )}
                               </div>
+                              {test.method && (
+                                /* Which test ran, so a failure says what was tried as well as what went wrong. */
+                                <div className="ml-[1.125rem] text-xs text-muted-foreground" data-account-test-method>
+                                  {test.method}
+                                </div>
+                              )}
                               {detail && detailOpen && (
                                 <div className="ml-[1.125rem] break-words rounded bg-muted/60 px-1.5 py-1 font-mono text-[11px] leading-snug text-muted-foreground">
                                   {detail}
@@ -2022,24 +1915,6 @@ export function ProvidersSection({
                             </div>
                           );
                         })()}
-                        {/* Media-only provider (e.g. fal): no chat probe runs, so
-                            the API was NOT called. Report the honest "configured"
-                            state and name the real check (verifyHint), rather than
-                            implying the credential is verified. */}
-                        {test.status === "media" && (
-                          <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                            {test.specialist === "judgement" ? (
-                              <Scale className="h-3 w-3 shrink-0 text-emerald-500" />
-                            ) : (
-                              <ImageIcon className="h-3 w-3 shrink-0 text-sky-500" />
-                            )}
-                            <span
-                              className={`${TEST_RESULT_LINE_CLASSES} ${test.specialist === "judgement" ? "text-emerald-600" : "text-sky-600"}`}
-                            >
-                              {test.verifyHint ?? "Configured: generate media to verify"}
-                            </span>
-                          </div>
-                        )}
                       </div>
                     </div>
                   </div>

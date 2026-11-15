@@ -168,23 +168,23 @@ describe("providers: a failing account says it once", () => {
       }
       if (method === "config.get") return { ok: true, payload: { config: {} } };
       if (method === "routing.flagships") return { ok: true, payload: { flagships: {} } };
-      if (method === "models.list") {
-        // `testModel: true` is the stamp pickTestModel requires (#500); without
-        // it the probe never runs and every assertion below fails for an
-        // unrelated reason.
+      if (method === "providers.testAccount") {
+        // A chat test that failed: the runtime presents the failure as an issue.
         return {
           ok: true,
           payload: {
-            models: [
-              { id: "gpt-test", provider: "openai-codex", testModel: true },
-            ],
+            result: {
+              ok: false,
+              provider: "openai-codex",
+              account: PROFILE_ID,
+              via: "chat",
+              method: "Sent a one-line chat to openai-codex/gpt-test",
+              latencyMs: 40,
+              reason: "rate_limit",
+              message: "probe failed",
+              issue: state.probeIssue,
+            },
           },
-        };
-      }
-      if (method === "providers.probe") {
-        return {
-          ok: true,
-          payload: { result: { status: "error", error: "probe failed", issue: state.probeIssue } },
         };
       }
       return { ok: true, payload: {} };
@@ -270,20 +270,20 @@ describe("providers: a failing account says it once", () => {
       }
       if (method === "config.get") return { ok: true, payload: { config: {} } };
       if (method === "routing.flagships") return { ok: true, payload: { flagships: {} } };
-      if (method === "models.list") {
+      if (method === "providers.testAccount") {
         return {
           ok: true,
           payload: {
-            models: [
-              { id: "gpt-test", provider: "openai-codex", testModel: true },
-            ],
+            result: {
+              ok: true,
+              provider: "openai-codex",
+              account: PROFILE_ID,
+              via: "chat",
+              method: "Sent a one-line chat to openai-codex/gpt-test",
+              model: "openai-codex/gpt-test",
+              latencyMs: 42,
+            },
           },
-        };
-      }
-      if (method === "providers.probe") {
-        return {
-          ok: true,
-          payload: { result: { status: "ok", model: "openai-codex/gpt-test", latencyMs: 42 } },
         };
       }
       return { ok: true, payload: {} };

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { AccountTestControl } from "@/components/account-test/AccountTestControl";
 import { AddAccountDialog, type AddAccountOpening } from "@/components/add-account/AddAccountDialog";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { BillingChip } from "@/components/routing-list/BillingChip";
@@ -212,6 +213,15 @@ function MemoryAccountRow({
           </div>
         )}
       </div>
+      {account.own ? null : (
+        /* Its provider's own check, the one adding it made: it lists what the key can reach. */
+        <AccountTestControl
+          provider={account.provider}
+          account={account.id}
+          label={`Test ${account.name}`}
+          className="-ml-2.5 mt-2 flex min-w-0 items-start gap-1"
+        />
+      )}
       <AlertDialog open={asking !== null} onOpenChange={(open) => (!open && !busy ? setAsking(null) : undefined)}>
         <AlertDialogContent>
           {asking === "bill" ? (
