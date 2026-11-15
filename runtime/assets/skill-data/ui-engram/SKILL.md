@@ -1,7 +1,7 @@
 ---
 name: ui-engram
 description: "The Engram page (/admin/engram): Memory Space sleep status, the durable queue, run history, scheduling, health checks, the safety cooldown and operator-only circuit recovery. Load when the operator asks whether memory consolidation ran, why it is paused, or wants a sleep run queued."
-tags: [engram, coordinator, sleep, consolidation, memory-space, global, queue, run-history, schedule, health, cooldown, circuit, recovery, memory-system-sleep-trigger, paused, paused-memory-spaces, resume-now]
+tags: [engram, coordinator, sleep, consolidation, memory-space, global, queue, run-history, schedule, health, cooldown, circuit, recovery, memory-system-sleep-trigger, paused, paused-memory-spaces, resume-now, clear-cooldown, re-enable-engram, queue-now, resume-anyway, health-watchdog, failure-streak]
 parent: ui-admin
 metadata:
   player-one:
@@ -19,7 +19,7 @@ Every section on a tab is headed by its name, with its count beside it where it 
 
 - **Overview** shows the current global safety state, active and queued runs, failure streak, next scan and each Memory Space's schedule. It reports that state and does not change it: clearing a cooldown early, resuming a paused Memory Space and re-enabling a safety-locked coordinator are on **Settings**. **Queue now** requests a manual run; it still obeys the coordinator's start floor, capacity, cooldown and safety circuit. When the low-capacity reserve pauses new starts, **Resume anyway** switches that safeguard off for every Memory Space until the operator turns it back on in Settings.
 - **History** is the durable record of verified outcomes. Select one Memory Space to compare daily inbox progress, duration and outcomes. Expand a run to inspect its exact admitted, cleared and remaining work, cleanup result and structured fault classification. An error is the exact reason recorded by the coordinator.
-- **Settings** controls concurrency, scan and start intervals, health checks, resource and provider-capacity pauses, and each Memory Space's file/time thresholds. Its safety section lists every paused Memory Space under **Paused Memory Spaces**, with its failure and how many times in a row it failed, and **Resume now**, which lifts that one early. A resumed Space pauses itself again if the cause is still there, and still waits while Engram's safety cooldown is on. Model choice lives on the Engram agent page through normal Model Routing.
+- **Settings** has the **Engram enabled** and **Pause new starts** switches, the maximum concurrent runs, the scan interval, the minimum time between starts, the resource-pressure and low-model-capacity pauses (with the capacity reserve), and each Memory Space's file and time thresholds under **Memory Space schedules**. The health watchdog shows there as a fixed boundary (ask after 10 minutes, fault the run after 5 more without a checkpoint), not a setting. Its **Safety circuit** section shows the failure streak out of seven, the 24-hour safety cooldown with **Clear cooldown**, **Re-enable Engram** for a safety lock, and every paused Memory Space under **Paused Memory Spaces**, with its failure and how many times in a row it failed, and **Resume now**, which lifts that one early. A resumed Space pauses itself again if the cause is still there, and still waits while Engram's safety cooldown is on. Model choice lives on the Engram agent page through normal Model Routing.
 
 The page updates live when the coordinator scans, queues, starts, checks or settles a run.
 

@@ -26,7 +26,7 @@ The web UI's main areas, one line each, with their assist coverage. This is the 
 | Admin > User (`/admin/user`) | A link to the operator's contact card (their name, line, picture, timezone and notes for agents), plus the browser-local light/dark theme. Was a tab on Branding | partial | `ui-site` |
 | Admin > Runtime (`/admin/gateway`) | The running runtime: connection and live status, the Advanced and Development toggles, Flush Caches, the single Restart Runtime, and read-only component versions | partial | `ui-gateway` |
 | Admin > Tasks (`/admin/background-tasks`, the page titled Background Tasks) | The runtime's scheduled maintenance tasks, one row each with its last and next run, status, and counts and timings, under a row for the scheduler, with Pause, Resume and Run now on each | partial | -- |
-| Admin > Accounts (`/admin/accounts`) | Connected AI services, signed-in accounts, provider order | partial | `ui-providers` |
+| Admin > Accounts (`/admin/accounts`) | Connected AI services, signed-in accounts, what each account is used for and what can bill, provider order | partial | `ui-providers` |
 | Admin > Agent Models (`/admin/models`) | Model routing: Default, Effort (`/admin/models/effort`), Advanced Routing (`/admin/models/routing`), Simulate (`/admin/models/simulate`) and Web Search (`/admin/models/web-search`), each its own route | full | `ui-models` |
 | Admin > Decision Models (`/admin/decision-models`) | The model the decide tool answers with when a call names none | partial | `ui-decision-models` |
 | Admin > Image Models (`/admin/images`) | Generation, the image-generation model; Vision (`/admin/images/vision`), the models that describe the images, videos and PDFs agents are sent | partial | `ui-images` |

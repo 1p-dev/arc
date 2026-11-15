@@ -1,7 +1,7 @@
 ---
 name: ui-endpoints
 description: "Three Admin pages for external apps: LLM Endpoints (/admin/endpoints), API keys (/admin/api-keys, harness keys on /admin/api-keys/mcp), and the API call log (/admin/usage/calls). Load when the operator asks to call Player One from another app, create, reissue or revoke a key, or see what an app called."
-tags: [endpoints, llm-endpoint, mcp, harness, harness-keys, mcp-tab, llm-endpoints-tab, coding-harness, claude-code, codex, cursor, openai-compatible, anthropic-compatible, base-url, raw-paths, model-names, quickstart, copy, api, api-key, keys, authenticate, one-time, expiry, revocation, reissue, lost-key, call-log, calls, usage, prompt, tokens, cost, outcome, external-app, security, informational, harness-key, new-harness-key, owner, connect-a-harness, vs-code, vscode, key-picker, never-used, seat-key, seat-keys, machine, agent-made-key]
+tags: [endpoints, llm-endpoint, mcp, harness, harness-keys, mcp-tab, llm-endpoints-tab, coding-harness, claude-code, codex, cursor, openai-compatible, anthropic-compatible, base-url, raw-paths, model-names, quickstart, copy, api, api-key, keys, authenticate, one-time, expiry, revocation, reissue, lost-key, call-log, calls, usage, prompt, tokens, cost, outcome, external-app, security, informational, harness-key, new-harness-key, owner, connect-a-harness, vs-code, vscode, key-picker, never-used, seat-key, seat-keys, machine, agent-made-key, change-a-chats-model, model-scope, permissions, it-may]
 parent: ui-admin
 metadata:
   player-one:
@@ -56,7 +56,7 @@ A seat key is a model key an agent had made for a seat it holds on a machine, so
 The API keys page has two tabs, each its own route: **LLM endpoints** (the bare path) for the keys above, and **MCP**, whose **Harness access (MCP)** section holds harness keys: the key a coding harness (Claude Code, Codex, Cursor, VS Code) uses to connect to Player One over MCP at `<this instance>/mcp`. It is not a model key and opens no LLM endpoint, and harness keys are listed only on this tab, not among the model keys. Each row shows the key's prefix, its permissions, when it was made and expires, when it was last used ("never used" until the harness first connects), and **Revoke**.
 
 - **New harness key** opens the same key picker as the MCP page: create a key, or choose an existing one and paste the key the operator saved or reissue it. Once the dialog holds a key it shows it masked with Show and Copy, and below it how to connect a harness with it filled in (Claude Code first; **Let the agent do it** or **Do it myself**). Closing the dialog forgets the key.
-- **What it may do** is set per key as toggles: Read (agents, chats and the decisions waiting for the operator), Chat (start chats and add messages), Decide (answer those decisions), Notify (send the operator a notification), Memory (search and read what Player One knows). All five start on. The harness sees only the tools its permissions allow.
+- **It may** is set per key as toggles: Read (agents, chats and the decisions waiting for the operator), Chat (start chats and add messages), Decide (answer those decisions), Notify (send the operator a notification), Memory (search and read what Player One knows), and **Change a chat's model** (a message that is only `/model provider/model` sets the model of a chat the harness started or was given; it needs Chat). The first five start on; Change a chat's model starts off. The harness sees only the tools its permissions allow.
 - **Owner** starts off and needs Chat. With it on, agents treat the harness's messages with the operator's authority, owner-only tools included. Recommend it only for a harness the operator trusts as themselves.
 - A lost harness key is reissued rather than replaced: the same key, contact and history get a new secret, and the old one stops working at once, so every place still using it needs the new one.
 - Each harness key is a contact of its own, an agent on channel `mcp`, so what the harness says is attributed to it and never shown as the operator's words. Revoking the key leaves the contact, so its history stays attributed.
@@ -64,12 +64,12 @@ The API keys page has two tabs, each its own route: **LLM endpoints** (the bare 
 
 ## Call log (Admin > Usage > API calls, `/admin/usage/calls`)
 
-The spend column on the API keys page says what a key has cost. The call log says what it actually did: one row per call, newest first, with the model, how big the prompt was and a short excerpt of it, the tokens, the cost, how long it took and whether it succeeded. Filter by key, model or outcome. It is a tab of Usage, not part of the API keys page.
+The cost shown at the right of each key's row on the API keys page (the last 30 days) says what a key has spent. The call log says what it actually did: one row per call, newest first, with the model, how big the prompt was and a short excerpt of it, the tokens, the cost, how long it took and whether it succeeded. Filter by key, model or outcome. It is a tab of Usage, not part of the API keys page.
 
 - Use it to trace a spend spike to the calls behind it, or to audit what a key did before revoking it.
 - Failed and aborted calls appear with no tokens and no cost. They billed nothing, and are shown because a key that is failing is exactly what an operator needs to see.
 - Requests on the API keys page still count every authentication, including model listings, so it is legitimately higher than the number of calls in this log.
-- The excerpt is a short piece of the last user message and never any part of the answer. It is on by default and can be turned off per key by an operator; counts, cost and the prompt fingerprint are recorded either way.
+- The excerpt is a short piece of the last user message and never any part of the answer. It is stored by default; a call from a key that stores none shows "No excerpt stored", and the API keys page has no switch for it. Counts, cost and the prompt fingerprint are recorded either way.
 - Rows age out after a rolling window. The daily spend totals behind the API keys page and Admin > Usage are kept permanently, so an old figure stays readable after its individual calls have gone.
 
 If the page says the runtime does not support endpoints, the instance needs a newer runtime. A disabled endpoint or zero model count is a platform/provider configuration issue, not something an API key fixes.
@@ -82,8 +82,8 @@ If the page says the runtime does not support endpoints, the instance needs a ne
 - API call log -- `/admin/usage/calls`
 - LLM Endpoints -- `/admin/endpoints`
 - Accounts -- `/admin/accounts`
-- Model defaults -- `/admin/models`
-- Model routing -- `/admin/models/routing`
+- Agent Models, the default chain -- `/admin/models`
+- Advanced routing rules -- `/admin/models/routing`
 
 The `page.navigate` panel command can take the operator to these places when asked. The `web-ui-pages` skill is the authority for any route not listed here.
 

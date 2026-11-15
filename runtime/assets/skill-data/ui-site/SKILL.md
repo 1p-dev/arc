@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 # Admin → Branding and Admin → User
 
-Two separate pages, because they answer different questions. **Branding** (`/admin/branding`) is how the installation looks to everyone: its name and description, and its two brand images. **User** (`/admin/user`) holds the light or dark **theme**, browser-local and changing nothing anyone else sees, and a link to the operator's own contact card: since 2026-09-23 their name, the line under it and their picture live on that card in Contacts (moved there once from Branding), and both pages link to it rather than editing them.
+Two separate pages, because they answer different questions. **Branding** (`/admin/branding`) is how the installation looks to everyone: its name and description, and its two brand images. **User** (`/admin/user`) holds the **theme** (Light, Dark or System), browser-local and changing nothing anyone else sees, and a link to the operator's own contact card: since 2026-09-23 their name, the line under it and their picture live on that card in Contacts (moved there once from Branding), and both pages link to it rather than editing them.
 
 They were one page with two tabs until 2026-08-17. The old `/admin/branding/user` redirects to `/admin/user`, so links already written into transcripts still land, but say **User** when telling an operator where to go. The Advanced and Development toggles, Flush Caches, Restart Runtime and the component versions are on **Admin → Runtime**, not on either.
 

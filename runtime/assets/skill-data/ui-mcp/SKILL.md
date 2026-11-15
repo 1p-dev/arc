@@ -25,7 +25,7 @@ In the sidebar: Admin → Communications → MCP. The page where a coding harnes
 
 Closed panels:
 
-- **What a harness can do**: the MCP tools grouped by the permission that opens each, with `setup` open to every key. With **Change a chat's model** on (it needs Chat), a message that is only `/model provider/model` sets the model of a chat the harness started or was given, and Player One answers with one line in the chat. With **Owner** on, agents treat the harness's messages with the operator's authority, owner-only tools included; it needs Chat.
+- **What a harness can do**: the MCP tools grouped by the permission that opens each, with `setup` open to every key. With **Change a chat's model** on (it needs Chat), a message that is only `/model provider/model` sets the model of a chat the harness started or was given (`/model` alone reads it), and Player One answers with one line in the chat; no other command in a message is run. With **Owner** on, agents treat the harness's messages with the operator's authority, owner-only tools included; it needs Chat.
 - **The Player One skill**: the file `setup` hands over, with its version, to download or copy, and where each harness keeps it.
 - **Stdio-only clients**: the config for a client that runs only local servers, such as Claude Desktop, which bridges to Player One through `mcp-remote` and needs Node.js.
 

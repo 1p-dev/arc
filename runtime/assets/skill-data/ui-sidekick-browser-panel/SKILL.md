@@ -8,12 +8,9 @@ metadata:
   player-one:
     emoji: "🧩"
 disable-model-invocation: true
-# dev (not loaded -- frontmatter comment): sidekick-bridge. The "Until the next release" paragraph under the title, and the app's own labels below that still read Sidekick, change when the Sidekick release that renames the app's own strings ships (plan, Phase D).
 ---
 
 # The Sidekick panel in a person's browser
-
-Until the next release, the app, its tray or menu bar menu, the browser extension and the download page still show the name "Sidekick": when you point a person at something on their screen, use the name they will see there.
 
 A standing line that reads `Sidekick **in**` means they are in a Chromium browser with the Sidekick extension, and this skill is the frame around their chat: the controls they can press and what each one decides. What you can do **through** that browser, and every refusal you might meet, is the `sidekick-use` skill; this is the part they are looking at.
 
