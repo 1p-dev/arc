@@ -5,6 +5,7 @@ import {
   COMPACTION_SUMMARY_TOKENS_RANGE,
   COMPACTION_TRIGGER_PERCENT_RANGE,
 } from "../../../config/compaction-settings.js";
+import { TEAM_CHAT_DISPLAY_MODES } from "../../../infra/team-chat-display.js";
 import { MESSAGE_ORIGINS } from "../../../sessions/message-origin.js";
 import { NonEmptyString, SessionLabelString } from "./primitives.js";
 
@@ -272,6 +273,12 @@ export const SessionsPatchParamsSchema = Type.Object(
      * so every field takes the configuration's default again.
      */
     compaction: Type.Optional(Type.Union([CompactionSettingsPatchSchema, Type.Null()])),
+    /**
+     * How this chat alone draws its messages between agents (show, compact or
+     * hide), over the operator's value for every chat. `null` clears it, so the
+     * chat follows that value again.
+     */
+    teamChatDisplay: Type.Optional(Type.Union([Type.String({ enum: [...TEAM_CHAT_DISPLAY_MODES] }), Type.Null()])),
   },
   { additionalProperties: false },
 );

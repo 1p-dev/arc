@@ -36,6 +36,7 @@ import {
 import { applyCompactionSettingsPatch } from "../config/compaction-settings.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { CURRENT_PLAYER_ONE_SESSION_VERSION, isSessionLabelTaken, type SessionEntry } from "../config/sessions.js";
+import { isTeamChatDisplayMode, TEAM_CHAT_DISPLAY_MODES } from "../infra/team-chat-display.js";
 import {
   isAcpSessionKey,
   isSubagentSessionKey,
@@ -849,6 +850,20 @@ export async function applySessionsPatchToStore(params: {
       next.compaction = applied.settings;
     } else {
       delete next.compaction;
+    }
+  }
+
+  // The chat's own display of its messages between agents, over the
+  // operator's value for every chat. `null` goes back to following that value.
+  if ("teamChatDisplay" in patch) {
+    const raw = patch.teamChatDisplay;
+    if (raw === null) {
+      delete next.teamChatDisplay;
+    } else if (raw !== undefined) {
+      if (!isTeamChatDisplayMode(raw)) {
+        return invalid(`invalid teamChatDisplay (use ${TEAM_CHAT_DISPLAY_MODES.map((mode) => `"${mode}"`).join("|")})`);
+      }
+      next.teamChatDisplay = raw;
     }
   }
 

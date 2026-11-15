@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import type { Skill } from "@earendil-works/pi-coding-agent/core/skills";
 import type { ChatType } from "../../channels/chat-type.js";
 import type { ChannelId } from "../../channels/plugins/types.js";
+import type { TeamChatDisplayMode } from "../../infra/team-chat-display.js";
 import type { MessageOrigin } from "../../sessions/message-origin.js";
 import type { DeliveryContext } from "../../utils/delivery-context.js";
 import type { CompactionSettings } from "../compaction-settings.js";
@@ -353,6 +354,15 @@ export type SessionEntry = {
    * `resolveCompactionSettings` (agents/compaction-settings.ts).
    */
   compaction?: CompactionSettings;
+  /**
+   * How this chat draws its messages between agents, when the operator chose
+   * for this chat alone (Chat settings, This chat, Messages): it wins over the
+   * operator's one value for every chat (`teamChatDisplay` on their contact
+   * card). Absent when the chat follows that one. Written only by
+   * `sessions.patch`; a display fact the UI reads off `session_index.get`, it
+   * changes nothing the agent sees.
+   */
+  teamChatDisplay?: TeamChatDisplayMode;
   /**
    * What the session's last measured turn was, so a compaction with no turn
    * running can repeat its request after a restart, and idle can be timed from

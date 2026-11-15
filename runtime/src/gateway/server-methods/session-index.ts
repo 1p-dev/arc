@@ -49,8 +49,10 @@ import { refreshAuthoritativeSessionTitleCache } from "../../sessions/session-ti
 import { restoreTrashedChatLabels } from "../../trash/chat-trash-label.js";
 import { CHAT_TRASH_TYPE, trashChatFinalizeAlreadyAbsentTree, trashChatSubtreeKeys } from "../../trash/chat-trash.js";
 import { getTrashItem } from "../../trash/store.js";
+import { chatDisplayFacts } from "../chat-display-facts.js";
 import { startSessionIndexRebuild } from "../session-index-rebuild.js";
 import { loadSessionGroup, readChatDescriptions } from "../session-utils.js";
+import { loadSessionEntry } from "../session-utils.lookup.js";
 import { readSessionKeyParam } from "./session-key-param.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
@@ -696,7 +698,12 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
     }
     try {
       const row = sessionIndexGet(sessionKey);
-      respond(true, { session: row ? withChatTrashState(row) : row });
+      // How the chat draws its messages between agents, from its own record.
+      respond(true, {
+        session: row
+          ? { ...withChatTrashState(row), ...chatDisplayFacts(row.sessionKey, loadSessionEntry(row.sessionKey).entry) }
+          : row,
+      });
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to get session from index" });
     }

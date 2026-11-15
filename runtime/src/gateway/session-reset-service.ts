@@ -492,6 +492,8 @@ export async function performGatewaySessionReset(params: {
       sendPolicy: currentEntry?.sendPolicy,
       // The chat's own compaction settings stay with it, as its effort does.
       ...(currentEntry?.compaction ? { compaction: currentEntry.compaction } : {}),
+      // And so does how it draws its messages between agents.
+      ...(currentEntry?.teamChatDisplay ? { teamChatDisplay: currentEntry.teamChatDisplay } : {}),
       subagentRoutingScope: currentEntry?.subagentRoutingScope,
       label: currentEntry?.label,
       // The position's place in arc's teams and its role, as its label is (`sessions/arc-team.ts`).

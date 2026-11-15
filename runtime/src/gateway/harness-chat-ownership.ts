@@ -1,6 +1,6 @@
 import { MCP_CHANNEL_ID } from "../canon/channel-ids.js";
 import { buildAgentPeerSessionKey, DEFAULT_ACCOUNT_ID } from "../routing/session-key.js";
-import { mcpHarnessPeerId } from "../sessions/remote-author.js";
+import { isMcpHarnessPeerId, mcpHarnessPeerId } from "../sessions/remote-author.js";
 import { parseAgentSessionKey } from "../sessions/session-key-utils.js";
 
 /**
@@ -47,4 +47,18 @@ export function harnessOwnsChat(params: {
     agentId !== undefined &&
     harnessChannelChatKey(agentId, params.keyId).toLowerCase() === params.sessionKey.trim().toLowerCase()
   );
+}
+
+/**
+ * Is this some coding harness's own chat, whichever harness: one a harness
+ * started with `chat_start` (its `startedBy` is a harness peer id), or a
+ * harness's `mcp` chat with an agent. What is said there is the harness and
+ * the agent talking, the conversation itself, so the UI never folds it as
+ * messages between agents (`session_index.get`'s `harnessChat`).
+ */
+export function isHarnessChat(params: { sessionKey: string; startedBy: string | undefined }): boolean {
+  if (isMcpHarnessPeerId(params.startedBy)) {
+    return true;
+  }
+  return parseAgentSessionKey(params.sessionKey)?.rest.startsWith(`${MCP_CHANNEL_ID}:`) === true;
 }
