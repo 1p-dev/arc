@@ -22,14 +22,16 @@ function paramsOf(params: unknown): Record<string, unknown> {
 }
 
 const accounts = () => import("../../memory-providers/accounts/service.js");
+const views = () => import("../../memory-providers/accounts/views.js");
+const connected = () => import("../../memory-providers/accounts/connected.js");
 const memories = () => import("../../memory-providers/accounts/memories.js");
 
 export const memoryAccountsHandlers: GatewayRequestHandlers = {
   "memory_accounts.list": async ({ respond }) => {
     try {
       const [{ listMemoryAccounts, listMemoryProviderChoices }, { listConnectedMemories }] = await Promise.all([
-        accounts(),
-        memories(),
+        views(),
+        connected(),
       ]);
       respond(true, {
         accounts: listMemoryAccounts(),

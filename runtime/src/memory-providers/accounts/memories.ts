@@ -8,22 +8,19 @@
  * Memories page.
  */
 
-import { listSources, type ContextSource } from "../../context-sources/service.js";
 import {
   findFoldSourceByIdentity,
   listFoldSourceProjectLinks,
   setFoldSourceMemoryConnection,
 } from "../../context-sources/store.js";
 import { FoldSourcesError } from "../../knowledge/fold-sources/types.js";
-import type { RouteMemory } from "../../memory-save/types.js";
 import { getProject } from "../../projects/store.js";
 import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import type { VaultRef } from "../../vault/types.js";
-import { memoryProvider, providerFor } from "../registry.js";
-import type { MemoryAccountFacts, MemoryProviderId } from "../types.js";
+import { memoryProvider } from "../registry.js";
+import { listConnectedMemories, requireConnectedMemory, type ConnectedMemoryView } from "./connected.js";
 import { isMemoryConnectionAccess, memoryConnectionOf, type MemoryConnection } from "./connection.js";
-import { requireStoredMemoryAccount } from "./service.js";
-import type { MemoryAccountPlace } from "./store.js";
+import { requireStoredMemoryAccount } from "./views.js";
 
 export type ConnectMemoryInput = {
   account: unknown;
@@ -37,23 +34,6 @@ export type ConnectMemoryInput = {
   everyProject?: unknown;
   /** "use" or "update". */
   access?: unknown;
-};
-
-/** One connected memory, as the Memories page draws its card. */
-export type ConnectedMemoryView = MemoryAccountFacts & {
-  sourceId: string;
-  /** What an agent names it by in a search or a read: `fold:<slug>`. */
-  ref: string;
-  name: string;
-  /** The space's id at the provider. */
-  space: string;
-  account: { id: string; name: string; place: MemoryAccountPlace; stepOpen: boolean };
-  provider: MemoryProviderId;
-  providerName: string;
-  host: string;
-  projectIds: string[];
-  everyProject: boolean;
-  access: MemoryConnection["access"];
 };
 
 const UI = { actor: "ui" } as const;
@@ -213,96 +193,4 @@ export async function disconnectMemory(sourceId: unknown): Promise<{ disconnecte
     UI,
   );
   return { disconnected: current.sourceId };
-}
-
-function viewOf(source: ContextSource, connection: MemoryConnection): ConnectedMemoryView | null {
-  let account;
-  try {
-    account = requireStoredMemoryAccount(connection.account);
-  } catch {
-    return null;
-  }
-  const provider = providerFor(source);
-  const facts = provider.added;
-  if (!facts) {
-    return null;
-  }
-  const slug =
-    typeof (source.config as { slug?: unknown }).slug === "string"
-      ? (source.config as { slug: string }).slug
-      : source.id;
-  const { connect: _connect, ...accountFacts } = facts;
-  let host = account.url;
-  try {
-    host = new URL(account.url).host;
-  } catch {
-    // Shown as stored.
-  }
-  return {
-    ...accountFacts,
-    sourceId: source.id,
-    ref: `fold:${slug}`,
-    name: source.name,
-    space: source.foldProjectId ?? slug,
-    account: { id: account.id, name: account.name, place: account.place, stepOpen: !account.confirmed },
-    provider: provider.id,
-    providerName: provider.name,
-    host,
-    projectIds: listFoldSourceProjectLinks(source.id).map((link) => link.projectId),
-    everyProject: connection.everyProject,
-    access: connection.access,
-  };
-}
-
-/** Every memory connected from an account, for the Memories page. */
-export function listConnectedMemories(): ConnectedMemoryView[] {
-  return listSources().flatMap((source) => {
-    const connection = memoryConnectionOf(source.config);
-    return connection ? (viewOf(source, connection) ?? []) : [];
-  });
-}
-
-function requireConnectedMemory(sourceId: unknown): ConnectedMemoryView {
-  const id = typeof sourceId === "string" ? sourceId.trim() : "";
-  const memory = listConnectedMemories().find((entry) => entry.sourceId === id);
-  if (!memory) {
-    throw new FoldSourcesError("memory_not_found", "That connected memory was not found.");
-  }
-  return memory;
-}
-
-/**
- * The connected memories a save from this agent in this project may go to:
- * connected as "Use and update" to the project or to every project, on an
- * account used automatically (one set to "only when you pick it" is not
- * offered), kept by a provider that declares how it takes saves, and never
- * for a sandboxed agent. `save_memory`'s route orders them with the Memory
- * Spaces and names each one's system once.
- */
-export async function connectedSaveMemories(
-  agentId: string | undefined,
-  projectId: string | undefined,
-): Promise<RouteMemory[]> {
-  if (!agentId || !projectId) {
-    return [];
-  }
-  const { agentHasLocalResourcePrincipal } = await import("../../agents/policy/local-resource-principal.js");
-  if (!agentHasLocalResourcePrincipal(agentId)) {
-    return [];
-  }
-  return listConnectedMemories().flatMap((memory): RouteMemory[] => {
-    const save = memoryProvider(memory.provider).save;
-    const reaches = memory.everyProject || memory.projectIds.includes(projectId);
-    if (!save || !memory.takesSaves || memory.access !== "update" || memory.account.place !== "automatic" || !reaches) {
-      return [];
-    }
-    return [
-      {
-        space: memory.sourceId,
-        description: `${memory.name}, kept at ${memory.providerName}`,
-        system: save,
-        everyProject: memory.everyProject,
-      },
-    ];
-  });
 }

@@ -155,7 +155,7 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
         // server) that this project may update, each under its provider's own
         // save system. Never a reason to fail the tool: without them the route
         // is the Memory Spaces' alone.
-        const memories = await import("../../memory-providers/accounts/memories.js")
+        const memories = await import("../../memory-providers/accounts/connected.js")
           .then(({ connectedSaveMemories }) => connectedSaveMemories(agentId, projectId))
           .catch(() => []);
         const routeOf = (spaces: readonly MemorySystemRow[], withMemories = true) =>

@@ -37,8 +37,8 @@ vi.mock("../../knowledge/fold-source-credentials.js", () => ({
 
 vi.mock("../../context-sources/service.js", () => ({ listSources: () => [] }));
 
-const { addMemoryAccount, listMemoryAccounts, setMemoryAccountPlace, removeMemoryAccount } =
-  await import("./service.js");
+const { addMemoryAccount, setMemoryAccountPlace, removeMemoryAccount } = await import("./service.js");
+const { listMemoryAccounts } = await import("./views.js");
 const { FoldSourcesError } = await import("../../knowledge/fold-sources/types.js");
 
 const TOKEN = { source: "vault", provider: "player-one", id: "item-1" } as const;
