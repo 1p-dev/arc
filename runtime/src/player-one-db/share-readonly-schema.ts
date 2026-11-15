@@ -55,7 +55,9 @@ export function ensureShareReadonlyTable(db: DatabaseSync): void {
  */
 function ensureShareReadonlyFollowColumns(db: DatabaseSync): void {
   const columns = new Set(
-    (db.prepare("PRAGMA table_info(share_readonly_copies)").all() as Array<{ name: string }>).map((column) => column.name),
+    (db.prepare("PRAGMA table_info(share_readonly_copies)").all() as Array<{ name: string }>).map(
+      (column) => column.name,
+    ),
   );
   const add = (name: string, ddl: string) => {
     if (!columns.has(name)) {

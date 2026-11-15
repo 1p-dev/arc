@@ -61,12 +61,13 @@ export function attachmentPicks(messages: readonly unknown[]): ReadonlyFilePick[
     if (kind !== "operator" && kind !== "owner") {
       continue;
     }
-    const text =
-      typeof message.content === "string"
-        ? message.content
-        : Array.isArray(message.content)
-          ? message.content.map((block) => (asRecord(block)?.type === "text" ? String(asRecord(block)?.text ?? "") : "")).join("\n")
-          : "";
+    const blocks = typeof message.content === "string" ? [{ type: "text", text: message.content }] : message.content;
+    const text = (Array.isArray(blocks) ? blocks : [])
+      .map((block) => {
+        const record = asRecord(block);
+        return record?.type === "text" && typeof record.text === "string" ? record.text : "";
+      })
+      .join("\n");
     for (const ref of extractAttachmentManifestFromText(text).attachments) {
       picks.push({ workspaceId: ref.workspaceId, path: ref.path });
     }
@@ -98,7 +99,8 @@ export function agentWrittenPicks(
         continue;
       }
       const args = asRecord(call.arguments ?? call.input) ?? {};
-      const target = typeof args.path === "string" ? args.path : typeof args.file_path === "string" ? args.file_path : "";
+      const target =
+        typeof args.path === "string" ? args.path : typeof args.file_path === "string" ? args.file_path : "";
       if (!target) {
         continue;
       }

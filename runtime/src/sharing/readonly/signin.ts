@@ -61,7 +61,11 @@ function prune(map: Map<string, Grant>, now: number): void {
 export function mintReadonlySigninCode(copy: { localId: string; linkGeneration: number }, now: number): string {
   prune(codes, now);
   const code = randomBytes(32).toString("base64url");
-  remember(codes, MAX_CODES, code, { localId: copy.localId, generation: copy.linkGeneration, expiresAt: now + CODE_TTL_MS });
+  remember(codes, MAX_CODES, code, {
+    localId: copy.localId,
+    generation: copy.linkGeneration,
+    expiresAt: now + CODE_TTL_MS,
+  });
   return code;
 }
 

@@ -316,8 +316,14 @@ export function normalizeShareRequestChange(raw: Record<string, unknown>): Norma
         const live = raw.live === undefined ? false : raw.live;
         const access = raw.access === undefined ? "anyone" : raw.access;
         const includeFiles = raw.includeFiles === undefined ? false : raw.includeFiles;
-        if (typeof live !== "boolean" || typeof includeFiles !== "boolean" || (access !== "anyone" && access !== "signed_in")) {
-          return refuse("a read-only copy is Live or a copy, open to anyone or to people signed in here, with files or not");
+        if (
+          typeof live !== "boolean" ||
+          typeof includeFiles !== "boolean" ||
+          (access !== "anyone" && access !== "signed_in")
+        ) {
+          return refuse(
+            "a read-only copy is Live or a copy, open to anyone or to people signed in here, with files or not",
+          );
         }
         // The files are fixed on the card, so what the operator approves is what is published, whatever tabs open later.
         const rawFiles = raw.files === undefined ? [] : raw.files;

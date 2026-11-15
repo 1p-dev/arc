@@ -24,8 +24,8 @@ import { externalSenderLabel } from "../../sessions/chat-row-speaker.js";
 import { scrubExactValues } from "../../vault/exact-scrub.js";
 import { shareAgentName } from "../self-profile.js";
 import type { ShareRefusal } from "../types.js";
-import { buildReadonlyItems } from "./snapshot-build.js";
 import { admitReadonlyFiles, panelFilePicks } from "./files.js";
+import { buildReadonlyItems } from "./snapshot-build.js";
 import { chatAgentAccess, stageReadonlyFiles } from "./snapshot-media.js";
 import {
   commitReadonlyStage,

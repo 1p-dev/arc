@@ -50,7 +50,7 @@ const deps: TakeReadonlyDeps = {
   workspaceRoot: async () => workspace,
   access: async () => undefined,
   panelFiles: () => [{ workspaceId: "ws-1", path: "docs/plan.md" }],
-  admitFiles: async (picks) => picks,
+  admitFiles: async (picks) => [...picks],
 };
 
 function say(role: "user" | "assistant", text: string) {
@@ -134,7 +134,9 @@ describe("Live", () => {
   it("Live to Copy freezes it at that moment, and a turn ending later changes nothing", async () => {
     const copy = await made({ live: true });
     say("assistant", "Said before the freeze.");
-    expect(await updateReadonlyShare(PERSON, { shareId: copy.id, live: false }, tick(), deps)).toMatchObject({ ok: true });
+    expect(await updateReadonlyShare(PERSON, { shareId: copy.id, live: false }, tick(), deps)).toMatchObject({
+      ok: true,
+    });
     say("assistant", "Said after the freeze.");
     await refreshLiveReadonlyCopy(copy.id, tick(), deps);
     const body = await page(copy.path);
@@ -148,7 +150,9 @@ describe("Live", () => {
     const copy = await made();
     expect(await page(copy.path)).not.toContain('http-equiv="refresh"');
     say("assistant", "Said while it was a copy.");
-    expect(await updateReadonlyShare(PERSON, { shareId: copy.id, live: true }, tick(), deps)).toMatchObject({ ok: true });
+    expect(await updateReadonlyShare(PERSON, { shareId: copy.id, live: true }, tick(), deps)).toMatchObject({
+      ok: true,
+    });
     expect(await page(copy.path)).toContain("Said while it was a copy.");
   });
 
@@ -239,7 +243,9 @@ describe("Include files", () => {
     if (!result.ok || !result.link) {
       throw new Error("no copy");
     }
-    expect(admitted).toEqual([{ picks: [{ workspaceId: "ws-1", path: "docs/plan.md" }], caller: { agentId: "general", sessionKey: CHAT } }]);
+    expect(admitted).toEqual([
+      { picks: [{ workspaceId: "ws-1", path: "docs/plan.md" }], caller: { agentId: "general", sessionKey: CHAT } },
+    ]);
     expect((await get(`${new URL(result.link).pathname}/p/0`)).status).toBe(404);
   });
 
@@ -311,7 +317,12 @@ describe("Only people signed in to this instance", () => {
       },
     });
     const written: { status?: number } = {};
-    const req = { url: copy.path, method: "GET", headers, socket: { remoteAddress: "127.0.0.1" } } as unknown as IncomingMessage;
+    const req = {
+      url: copy.path,
+      method: "GET",
+      headers,
+      socket: { remoteAddress: "127.0.0.1" },
+    } as unknown as IncomingMessage;
     const res = {
       writeHead(status: number) {
         written.status = status;

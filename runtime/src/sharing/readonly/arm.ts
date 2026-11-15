@@ -25,6 +25,7 @@ import { expiryFromDays } from "../decide.js";
 import { emitSharesChanged } from "../events.js";
 import type { ShareAuthority, ShareRefusal, ShareView } from "../types.js";
 import { deriveReadonlyLink, mintReadonlyDigest } from "./link.js";
+import { forgetReadonlySessions } from "./signin.js";
 import { deleteReadonlySnapshot, removeReadonlyLeftovers } from "./snapshot-store.js";
 import {
   deleteReadonlyCopyRow,
@@ -35,7 +36,6 @@ import {
   type ReadonlyCopyRecord,
 } from "./store.js";
 import { takeReadonlySnapshot, type TakeReadonlyDeps } from "./take.js";
-import { forgetReadonlySessions } from "./signin.js";
 import type { ReadonlyAccess, ReadonlyFilePick, ReadonlyOperatorLabel } from "./types.js";
 
 export type ReadonlyResult<T> = ({ ok: true } & T) | ShareRefusal;

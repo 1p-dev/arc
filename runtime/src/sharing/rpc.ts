@@ -361,7 +361,11 @@ export function createSharesHandlers(): GatewayRequestHandlers {
       const path = readonlySigninPath(p.token, Date.now());
       return path
         ? { ok: true, path }
-        : ({ ok: false, code: "share_not_found", message: "No read-only copy with that link here." } satisfies ShareRefusal);
+        : ({
+            ok: false,
+            code: "share_not_found",
+            message: "No read-only copy with that link here.",
+          } satisfies ShareRefusal);
     }),
     [M.sendsList]: handler(M.sendsList, PARAMS.sendsList, async (p) => {
       const sessionKey = sessionKeyOf(p.sessionKey);

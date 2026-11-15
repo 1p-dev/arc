@@ -28,12 +28,12 @@
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { resolveA2aClientAddress } from "../../a2a/http/client-address.js";
-import { resolveA2aExpectedOrigin } from "../../a2a/http/request-url.js";
 import {
   A2A_PEER_RATE_LIMIT_SCOPES,
   chargeA2aPeerRateLimit,
   checkA2aPeerRateLimit,
 } from "../../a2a/http/peer-rate-limit.js";
+import { resolveA2aExpectedOrigin } from "../../a2a/http/request-url.js";
 import { createAuthRateLimiter, type AuthRateLimiter } from "../../gateway/auth-rate-limit.js";
 import { buildContentDisposition } from "../../gateway/player-one-http/content-disposition.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
