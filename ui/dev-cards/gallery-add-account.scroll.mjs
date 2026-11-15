@@ -49,6 +49,9 @@ const VARIANT_CSS = {
   "no-mask": `:has(> ${LIST}) { mask-image: none !important; -webkit-mask-image: none !important; }`,
   "opaque-no-mask": `:has(> ${LIST}) { background-color: hsl(var(--background)) !important; mask-image: none !important; -webkit-mask-image: none !important; }`,
   "no-shadow": `[data-provider-card] { box-shadow: none !important; transition: none !important; }`,
+  "no-isolate": `:has(> ${LIST}) { isolation: auto !important; }`,
+  clear: `:has(> ${LIST}) { background-color: transparent !important; }`,
+  "clear-no-isolate": `:has(> ${LIST}) { background-color: transparent !important; isolation: auto !important; }`,
 };
 const VARIANTS = (process.env.SCROLL_VARIANTS ?? "as-is").split(",").filter((name) => name in VARIANT_CSS);
 
@@ -85,6 +88,7 @@ async function inspect(page, cdp) {
     return {
       scrollHeight: list.scrollHeight,
       clientHeight: list.clientHeight,
+      box: [list.offsetWidth, list.offsetHeight],
       cards: document.querySelectorAll("[data-provider-card]").length,
       overflowY: style.overflowY,
       overscroll: style.overscrollBehaviorY,
@@ -113,11 +117,19 @@ async function inspect(page, cdp) {
     );
     setTimeout(() => resolve([]), 4000);
   });
-  const own = layers.filter((layer) => layer.backendNodeId === node.backendNodeId);
+  // The list's own scroll layer: one that names the list, or (a layer often carries no node) one composited for
+  // overflow scrolling at the list's size.
+  const [width, height] = styles?.box ?? [0, 0];
+  const own = [];
   const reasons = [];
-  for (const layer of own) {
+  for (const layer of layers) {
     const answer = await cdp.send("LayerTree.compositingReasons", { layerId: layer.layerId }).catch(() => ({}));
-    reasons.push(...(answer.compositingReasonIds ?? answer.compositingReasons ?? []));
+    const ids = answer.compositingReasonIds ?? answer.compositingReasons ?? [];
+    const sized = Math.abs(layer.width - width) <= 2 && Math.abs(layer.height - height) <= 2;
+    if (layer.backendNodeId === node.backendNodeId || (sized && ids.includes("OverflowScrolling"))) {
+      own.push(layer);
+      reasons.push(...ids);
+    }
   }
   await cdp.send("LayerTree.disable");
   const listeners = [];

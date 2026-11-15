@@ -11,6 +11,8 @@
  */
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
+type Layer = { layerId: string; backendNodeId?: number; width: number; height: number; scrollRects?: Array<{ type: string; rect: { width: number; height: number } }> };
+
 /** What the browser made of a scroller: its paint, whether it has its own compositor layer, and what lies around it. */
 async function scrollerFacts(page: Page, scroller: Locator) {
   const styles = await scroller.evaluate((el) => {
@@ -20,6 +22,7 @@ async function scrollerFacts(page: Page, scroller: Locator) {
     for (let node = el.parentElement; node; node = node.parentElement) if (scrolling(node)) outer += 1;
     return {
       overflows: el.scrollHeight > el.clientHeight,
+      box: [(el as HTMLElement).offsetWidth, (el as HTMLElement).offsetHeight],
       background: style.backgroundColor,
       mask: style.maskImage || style.webkitMaskImage || "none",
       scrollingAncestors: outer,
@@ -32,8 +35,8 @@ async function scrollerFacts(page: Page, scroller: Locator) {
   await scroller.evaluate((el) => ((window as unknown as { __scroller: Element }).__scroller = el));
   const target = await cdp.send("Runtime.evaluate", { expression: "window.__scroller" });
   const { node } = await cdp.send("DOM.describeNode", { objectId: target.result.objectId });
-  const layers = await new Promise<Array<{ backendNodeId?: number }>>((resolve) => {
-    cdp.on("LayerTree.layerTreeDidChange", (event) => event.layers && resolve(event.layers));
+  const layers = await new Promise<Layer[]>((resolve) => {
+    cdp.on("LayerTree.layerTreeDidChange", (event) => event.layers && resolve(event.layers as Layer[]));
     void cdp.send("LayerTree.enable").then(() =>
       // A settled page commits nothing: move the scroller a pixel and back so the layer tree is reported.
       scroller.evaluate((el) => {
@@ -43,8 +46,21 @@ async function scrollerFacts(page: Page, scroller: Locator) {
     );
     setTimeout(() => resolve([]), 5000);
   });
+  // Its scroll layer names it, or (a layer often carries no node) is composited for overflow scrolling at its size.
+  const [width, height] = styles.box;
+  const sized = (box: { width: number; height: number }) => Math.abs(box.width - width) <= 2 && Math.abs(box.height - height) <= 2;
+  let composited = false;
+  for (const layer of layers) {
+    if (layer.backendNodeId === node.backendNodeId) composited = true;
+    else if (sized(layer)) {
+      const { compositingReasonIds = [] } = await cdp.send("LayerTree.compositingReasons", { layerId: layer.layerId });
+      if (compositingReasonIds.includes("OverflowScrolling")) composited = true;
+    }
+  }
+  // Chrome's own flag for a scroller it has to paint again on every frame of a scroll.
+  const repaintsOnScroll = layers.some((layer) => (layer.scrollRects ?? []).some((rect) => rect.type === "RepaintsOnScroll" && sized(rect.rect)));
   await cdp.detach();
-  return { ...styles, layers: layers.length, composited: layers.some((layer) => layer.backendNodeId === node.backendNodeId) };
+  return { ...styles, layers: layers.length, composited, repaintsOnScroll };
 }
 
 function expectCompositedScroller(facts: Awaited<ReturnType<typeof scrollerFacts>>) {
@@ -53,6 +69,7 @@ function expectCompositedScroller(facts: Awaited<ReturnType<typeof scrollerFacts
   expect(facts.background, "the scroller paints an opaque tone").toMatch(/^rgb\(/);
   expect(facts.mask).toBe("none");
   expect(facts.scrollingAncestors, "nothing around it scrolls too").toBe(0);
+  expect(facts.repaintsOnScroll, "Chrome does not paint the scroller again on each frame").toBe(false);
   expect(facts.composited, "the scroller has its own compositor layer").toBe(true);
 }
 
