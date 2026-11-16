@@ -1,6 +1,6 @@
 import { loadConfig } from "../config/config.js";
 import type { PlayerOneConfig } from "../config/config.js";
-import { getAgentRunContext, onAgentEvent } from "../infra/agent-events.js";
+import { getAgentRunContext, isQueuedLifecycleEvent, onAgentEvent } from "../infra/agent-events.js";
 import { emitDiagnosticEvent } from "../infra/diagnostic-events.js";
 import { startPeriodicTask } from "../infra/periodic-tasks.js";
 import {
@@ -398,8 +398,12 @@ export function startDiagnosticHeartbeat(config?: PlayerOneConfig) {
     return;
   }
   // Every agent event is progress for its session: tool steps and lifecycle
-  // steps here, provider events through the stream wrapper's own hook.
+  // steps here, provider events through the stream wrapper's own hook. A run
+  // still waiting in a lane has done nothing yet, so its `queued` is not.
   stopProgressListener = onAgentEvent((evt) => {
+    if (isQueuedLifecycleEvent(evt)) {
+      return;
+    }
     const sessionKey = evt.sessionKey ?? getAgentRunContext(evt.runId)?.sessionKey;
     if (sessionKey) {
       noteDiagnosticSessionProgress({ sessionKey });

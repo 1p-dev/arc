@@ -7,6 +7,7 @@ import {
   clearAutoContinuationPending,
   markAutoContinuationPending,
 } from "../../agents/announce-suppression/auto-bump.js";
+import { noteRunQueued, resetQueuedRunsForTest } from "../../agents/pi-embedded-runner/queued-runs.js";
 import { peekSystemEvents, resetSystemEventsForTest } from "../../infra/system-events.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import { resolveTurnSurface } from "../../routing/turn-surface.js";
@@ -118,7 +119,9 @@ vi.mock("../../agents/agent-scope.js", () => ({
     cfg?.agents?.list?.find((entry) => entry?.default)?.id ?? cfg?.agents?.list?.[0]?.id ?? "main",
 }));
 
-vi.mock("../../infra/agent-events.js", () => ({
+vi.mock("../../infra/agent-events.js", async (importOriginal) => ({
+  // The queued-run record names its lifecycle phase from here.
+  QUEUED_LIFECYCLE_PHASE: (await importOriginal<typeof import("../../infra/agent-events.js")>()).QUEUED_LIFECYCLE_PHASE,
   registerAgentRunContext: mocks.registerAgentRunContext,
   emitAgentEvent: mocks.emitAgentEvent,
   onAgentEvent: mocks.onAgentEvent,
@@ -2815,5 +2818,51 @@ describe("gateway agent handler", () => {
         message: expect.stringContaining("malformed session key"),
       }),
     );
+  });
+});
+
+describe("agent.wait", () => {
+  async function invokeAgentWait(runId: string) {
+    const respond = vi.fn();
+    await agentHandlers["agent.wait"]({
+      params: { runId, timeoutMs: 1 },
+      respond: respond as never,
+      context: makeContext(),
+      req: { type: "req", id: `wait-${runId}`, method: "agent.wait" },
+      client: null,
+      isWebchatConnect: () => false,
+    });
+    return respond;
+  }
+
+  it("says a run still waiting in a lane is queued, and behind how many now", async () => {
+    // Protocol test 3: the wait expired for 91 s with no reason while the turn
+    // sat behind four runs on `main`.
+    resetQueuedRunsForTest();
+    noteRunQueued({
+      runId: "run-queued",
+      sessionKey: "agent:main:subagent:worker",
+      lane: "main",
+      info: { queuedAhead: 3, activeCount: 4, current: () => ({ queuedAhead: 1, activeCount: 4 }) },
+      now: 1_000,
+    });
+    try {
+      const respond = await invokeAgentWait("run-queued");
+
+      expect(respond).toHaveBeenCalledWith(true, {
+        runId: "run-queued",
+        status: "timeout",
+        waitExpired: true,
+        queued: { lane: "main", queuedAhead: 1, activeCount: 4, queuedAt: 1_000 },
+      });
+    } finally {
+      resetQueuedRunsForTest();
+    }
+  });
+
+  it("CONTROL: a wait on a run that is not waiting in a lane expires as before", async () => {
+    const respond = await invokeAgentWait("run-not-queued");
+
+    expect(respond).toHaveBeenCalledWith(true, { runId: "run-not-queued", status: "timeout", waitExpired: true });
   });
 });

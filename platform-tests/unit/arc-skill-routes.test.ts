@@ -359,10 +359,13 @@ describe("arc skill routes", () => {
     expect(ombudsman).toContain("A fault in what a manager wrote, such as two briefs that disagree, is a work question; a fault in how a manager works, such as ignoring reports, is yours.");
   });
 
-  it("sends a stop to a session running or with a session running under it, and none to one that is done with nothing running under it", () => {
+  // Protocol test 3 (2026-11-16): a session whose turn waits for a slot read
+  // `done`; the tree now says `queued`, and such a session is about to run.
+  it("sends a stop to a session running or queued or with one under it, and none to one that is done with nothing running under it", () => {
     const stopping = read("skill-data/arc-stopping");
-    expect(stopping).toContain("- [ ] The stop sent only to the sessions directly below you still on a task, read from `oc_subagents({ action: \"list\", below: 8 })`: a session whose row says `running`, or that has a `running` row anywhere under it.");
-    expect(stopping).toContain("One in any other state, `done` or `idle` included, with nothing running under it, gets nothing, since a message only wakes it; with nothing below you running at all, say so to whoever asked and stop there.");
+    expect(stopping).toContain("- [ ] The stop sent only to the sessions directly below you still on a task, read from `oc_subagents({ action: \"list\", below: 8 })`: a session whose row says `running` or `queued` (a message waiting for a free slot, so it is about to run), or that has such a row anywhere under it.");
+    expect(stopping).toContain("One in any other state, `done` or `idle` included, with nothing running or queued under it, gets nothing, since a message only wakes it; with nothing below you running at all, say so to whoever asked and stop there.");
+    expect(read("skill-data/arc-manager")).toContain("One shown as `queued` has a message waiting for a free slot on a busy instance: it will run, so a quiet `queued` session is no reason to nudge or replace it.");
   });
 
   // 2026-11-12, the operator: workers work together like an office, so a

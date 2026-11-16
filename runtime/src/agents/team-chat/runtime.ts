@@ -24,6 +24,7 @@ import {
   teamChatHopLimitReached,
 } from "../../sessions/team-chat.js";
 import { resolveAgentProjectScope } from "../agent-project-scope.js";
+import type { QueuedRunState } from "../pi-embedded-runner/queued-runs.js";
 import { applySessionHandOver } from "../session-hand-over-apply.js";
 import { resolveNamedEffortChoice } from "../session-model-authority.js";
 import { jsonResult, textResult } from "../tools/common.js";
@@ -151,12 +152,13 @@ async function waitForRunStatus(params: {
   deps: TeamChatRuntimeDeps;
   runId: string;
   timeoutMs: number;
-}): Promise<{ status: string; error?: string; endedAt?: number }> {
+}): Promise<{ status: string; error?: string; endedAt?: number; queued?: QueuedRunState }> {
   try {
     const wait = await params.deps.callGateway<{
       status?: string;
       error?: string;
       endedAt?: number;
+      queued?: QueuedRunState;
     }>({
       method: "agent.wait",
       params: { runId: params.runId, timeoutMs: params.timeoutMs },
@@ -166,6 +168,8 @@ async function waitForRunStatus(params: {
       status: wait?.status ?? "error",
       error: wait?.error,
       endedAt: wait?.endedAt,
+      // A turn still waiting for a slot says so, and behind how many.
+      ...(wait?.queued ? { queued: wait.queued } : {}),
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

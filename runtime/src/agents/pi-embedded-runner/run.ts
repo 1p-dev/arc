@@ -20,7 +20,7 @@ import {
   prepareProviderRuntimeAuth,
 } from "../../plugins/provider-runtime.js";
 import type { PluginHookBeforeAgentStartResult } from "../../plugins/types.js";
-import { CommandLaneWithdrawnError, enqueueCommandInLane } from "../../process/command-queue.js";
+import { CommandLaneWithdrawnError, enqueueCommandInLane, type LaneQueuedInfo } from "../../process/command-queue.js";
 import { withTurnSlot } from "../../process/turn-budget.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { stampInputProvenanceOrigin } from "../../sessions/input-provenance.js";
@@ -121,6 +121,7 @@ import { resolveEmbeddedContextEngineForAgent } from "./context-engine-policy.js
 import { resolveGlobalLane, resolveSessionLane, turnClassForRun } from "./lanes.js";
 import { log } from "./logger.js";
 import { resolveModelAsync } from "./model.js";
+import { clearRunQueued, noteRunQueued } from "./queued-runs.js";
 import { runEmbeddedAttempt } from "./run/attempt.js";
 import { storeCompactOnlyCheckpoint } from "./run/compact-only-store.js";
 import { decideCompactOnlyRoute, type CompactOnlyOutcome } from "./run/compact-only.js";
@@ -444,6 +445,8 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   const trackedOnAgentEvent: EmbeddedAgentEventCallback = (event) => {
     if (event.stream === "lifecycle" && event.data.phase === "start") {
       lastAttemptError = undefined;
+      // Started: no longer queued (queued-runs.ts).
+      clearRunQueued(params.runId);
     } else if (
       event.stream === "lifecycle" &&
       event.data.phase === "attempt_error" &&
@@ -477,6 +480,11 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   const releaseTurnOrigin = holdRunTurnOrigin(params.runId, turnOrigin, params.sessionKey);
   // The operator's own words, for a tool that checks an agent was told to choose a model (agents/agent-model-choice.ts).
   const releaseOperatorText = holdRunOperatorText(params.runId, operatorTextOfRun(params));
+  // A run that cannot start at once in a lane says so (queued-runs.ts): its
+  // session reads as queued rather than done, and a wait on it says what it is
+  // behind. The record goes when the run starts or ends.
+  const queuedIn = (lane: string) => (info: LaneQueuedInfo) =>
+    noteRunQueued({ runId: params.runId, sessionKey: params.sessionKey, sessionId: params.sessionId, lane, info });
   // The session lane is where a turn typed during another turn actually waits
   // (#481). Forward the lane's enqueue-time signal so the surface that sent it
   // can say so; the lane fires this only when the turn cannot start at once.
@@ -3104,6 +3112,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             }
           },
         ),
+        // The global lane is where a turn waits behind other sessions' runs:
+        // `main` is a few wide and FIFO (protocol test 3: 82 s behind four).
+        { onQueued: queuedIn(globalLane) },
       );
       if (!terminalLifecycleObserved) {
         const terminalError = resolveResolvedRunTerminalError(queuedResult, lastAttemptError);
@@ -3127,10 +3138,14 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
       // (round LOG + issue #481): the webchat queued-row and take-back controls
       // were built, found unreachable by hand -- a message typed mid-turn takes
       // the STEER path and joins the running turn rather than queueing here --
-      // and removed. Do not assume this state is surfaced anywhere. onQueued is
-      // threaded end to end and currently unset by every caller; wiring a
-      // consumer means supplying it, not re-plumbing.
-      onQueued: params.onQueued,
+      // and removed. The caller's onQueued is threaded end to end and unset by
+      // every caller; wiring a consumer means supplying it, not re-plumbing.
+      // The runner's own record (queued-runs.ts) is the one reader: the session
+      // tree and agent.wait say a waiting turn is queued, and behind what.
+      onQueued: (info) => {
+        queuedIn(sessionLane)(info);
+        params.onQueued?.(info);
+      },
       // Withdrawal is DISARMED on purpose. Passing params.abortSignal here would
       // arm it for EVERY run type -- cron, subagents, teammates, chat -- and
       // change what an abort does while a turn waits: today it starts and aborts
@@ -3144,6 +3159,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
       signal: params.withdrawSignal,
     },
   ).finally(() => {
+    clearRunQueued(params.runId);
     noteIdleTurnEnded(params);
     releaseTurnOrigin();
     releaseOperatorText();

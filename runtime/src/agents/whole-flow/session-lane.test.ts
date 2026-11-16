@@ -20,7 +20,7 @@
  * it holds).
  */
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   clearCommandLane,
   CommandLaneClearedError,
@@ -105,6 +105,31 @@ describe("session lane lifecycle (#481 mechanics, pins-current)", () => {
     // ...and still fires only at dequeue.
     expect(onWaitAt).not.toBeNull();
     expect(onWaitAt!).toBeGreaterThanOrEqual(firstEndAt!);
+  });
+
+  it("L2c: the live signal says where the turn stands now, and nothing once it has left the queue", async () => {
+    const lane = freshLane("live-position");
+    let readPosition: (() => { queuedAhead: number; activeCount: number } | undefined) | undefined;
+    let secondStarted = false;
+
+    const first = enqueueCommandInLane(lane, () => sleep(30));
+    const second = enqueueCommandInLane(lane, async () => {
+      secondStarted = true;
+      await sleep(150);
+    });
+    const third = enqueueCommandInLane(lane, async () => {}, {
+      onQueued: (info) => {
+        readPosition = info.current;
+      },
+    });
+
+    expect(readPosition?.()).toEqual({ queuedAhead: 1, activeCount: 1 });
+    await first;
+    await vi.waitFor(() => expect(secondStarted).toBe(true), { interval: 5 });
+    // The turn ahead of it started: one fewer ahead, still one running.
+    expect(readPosition?.()).toEqual({ queuedAhead: 0, activeCount: 1 });
+    await Promise.all([second, third]);
+    expect(readPosition?.()).toBeUndefined();
   });
 
   it("L2b: a turn that starts immediately gets NO queued signal", async () => {

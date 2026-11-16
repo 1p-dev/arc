@@ -5044,9 +5044,15 @@ export function useChatSync(
 
       // Filter: only events for our session
       if (p.sessionKey !== sessionKey) return;
-      lastWsEventRef.current = Date.now();
-      // Any event of the run is progress: a stuck notice goes at once.
-      setReplyStuck(false);
+      // A run still waiting in a lane to start (lifecycle `queued`, runtime
+      // queued-runs.ts) has done nothing yet: it is no progress for a turn
+      // ahead of it that looks stuck.
+      const isQueuedNotice = p.stream === "lifecycle" && p.data?.phase === "queued";
+      if (!isQueuedNotice) {
+        lastWsEventRef.current = Date.now();
+        // Any event of the run is progress: a stuck notice goes at once.
+        setReplyStuck(false);
+      }
 
       // Debug: log every event for this session
       const evtLabel = p.stream === "lifecycle" || p.stream === "tool"

@@ -58,6 +58,16 @@ export function isGatewayDrainingError(error: unknown): boolean {
 // low-risk parallelism (e.g. cron jobs) without interleaving stdin / logs for
 // the main auto-reply workflow.
 
+/** Where a task that could not start at once stands in its lane. */
+export type LaneQueuedInfo = {
+  /** Tasks ahead of it in the lane's queue, at enqueue. */
+  queuedAhead: number;
+  /** Tasks the lane was running, at enqueue. */
+  activeCount: number;
+  /** The same two numbers now; undefined once the task has left the queue (started, withdrawn or cleared). */
+  current: () => { queuedAhead: number; activeCount: number } | undefined;
+};
+
 type QueueEntry = {
   task: () => Promise<unknown>;
   resolve: (value: unknown) => void;
@@ -65,7 +75,7 @@ type QueueEntry = {
   enqueuedAt: number;
   warnAfterMs: number;
   onWait?: (waitMs: number, queuedAhead: number) => void;
-  onQueued?: (info: { queuedAhead: number; activeCount: number }) => void;
+  onQueued?: (info: LaneQueuedInfo) => void;
   /** Unhooks the withdrawal AbortSignal listener; set only when a signal was passed. */
   detachAbort?: () => void;
 };
@@ -100,7 +110,7 @@ export type EnqueueCommandOptions = {
    * construction (it fires at dequeue). Not fired for tasks that start at
    * once: a false "you are queued" is the inverse defect of the silence.
    */
-  onQueued?: (info: { queuedAhead: number; activeCount: number }) => void;
+  onQueued?: (info: LaneQueuedInfo) => void;
   /**
    * Caller-scoped withdrawal, the second half of #481. Aborting while the
    * task is QUEUED removes it and rejects its promise with
@@ -556,7 +566,14 @@ export function enqueueCommandInLane<T>(
     const stillQueuedAt = state.queue.indexOf(entry);
     if (stillQueuedAt !== -1 && entry.onQueued) {
       try {
-        entry.onQueued({ queuedAhead: stillQueuedAt, activeCount: state.activeTaskIds.size });
+        entry.onQueued({
+          queuedAhead: stillQueuedAt,
+          activeCount: state.activeTaskIds.size,
+          current: () => {
+            const at = state.queue.indexOf(entry);
+            return at === -1 ? undefined : { queuedAhead: at, activeCount: state.activeTaskIds.size };
+          },
+        });
       } catch (err) {
         diag.error(`lane onQueued callback failed: lane=${cleaned} error="${String(err)}"`);
       }

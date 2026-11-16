@@ -130,6 +130,18 @@ function isTerminalErrorEvent(event: AgentEventInput): boolean {
   return event.stream === "lifecycle" && event.data.phase === "error" && event.data.fallbackPending !== true;
 }
 
+/** The lifecycle phase of a run waiting in a command lane to start (agents/pi-embedded-runner/queued-runs.ts). */
+export const QUEUED_LIFECYCLE_PHASE = "queued";
+
+/**
+ * A run's `queued` event says where it waits, not that it did anything, so it
+ * is no progress for its session: a hung turn ahead of it on the same session
+ * stays hung.
+ */
+export function isQueuedLifecycleEvent(event: { stream: string; data: Record<string, unknown> }): boolean {
+  return event.stream === "lifecycle" && event.data.phase === QUEUED_LIFECYCLE_PHASE;
+}
+
 /**
  * The run's last lifecycle event: it ended (finished or aborted) or failed for
  * good. An attempt error with a model fallback still pending is not one.

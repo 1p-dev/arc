@@ -798,11 +798,35 @@ describe("agent chat runtime", () => {
     });
 
     expect(result.details).toMatchObject({ status: "timeout", endedAt: 1234 });
+    expect(result.details).not.toHaveProperty("queued");
     expect(gateway).toHaveBeenCalledTimes(1);
     expect(gateway.mock.calls[0]?.[0]).toMatchObject({
       method: "agent.wait",
       params: { runId: "timed-out-run", timeoutMs: 1_000 },
     });
+  });
+
+  it("says a waited-on turn is still queued for a slot, and behind how many", async () => {
+    // Protocol test 3: a turn sat 82 s behind four runs on `main` and every
+    // wait on it came back a bare timeout.
+    const thread = openPair();
+    recordTeamChatRun(thread.threadId, "queued-run");
+    const queued = { lane: "main", queuedAhead: 2, activeCount: 4, queuedAt: 1234 };
+    const gateway = vi.fn(async (request: { method: string }) => {
+      if (request.method === "agent.wait") {
+        return { status: "timeout", waitExpired: true, queued };
+      }
+      throw new Error(`unexpected method ${request.method}`);
+    });
+    const execute = createAgentChatRuntime({
+      agentSessionKey: "agent:main:main",
+      config: config(),
+      callGateway: gateway as never,
+    });
+
+    const result = await execute({ action: "wait", threadId: thread.threadId, timeoutSeconds: 1 });
+
+    expect(result.details).toMatchObject({ status: "timeout", queued });
   });
 
   it("rejects send and post to the calling session", async () => {

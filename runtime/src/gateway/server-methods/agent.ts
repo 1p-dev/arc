@@ -6,6 +6,7 @@ import { isAuthorizedAcpSession } from "../../acp/runtime/session-authority.js";
 import { isRegisteredAgentId } from "../../agents/agent-scope.js";
 import type { AgentInternalEvent } from "../../agents/internal-events.js";
 import type { ModelPinRefusal } from "../../agents/model-selection.js";
+import { readQueuedRun } from "../../agents/pi-embedded-runner/queued-runs.js";
 import type { AgentModelNotInCatalogueRefusal } from "../../agents/session-model-authority.js";
 import {
   resolveSessionOwnerAuthority,
@@ -1974,10 +1975,14 @@ export const agentHandlers: GatewayRequestHandlers = {
     }
 
     if (!snapshot) {
+      // A run still waiting in a lane to start says so, and behind how many:
+      // without this the wait expired with no reason (protocol test 3, 91 s).
+      const queued = readQueuedRun(runId);
       respond(true, {
         runId,
         status: "timeout",
         waitExpired: true,
+        ...(queued ? { queued } : {}),
       });
       return;
     }

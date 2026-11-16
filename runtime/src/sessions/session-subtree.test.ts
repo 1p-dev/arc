@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { noteRunQueued, resetQueuedRunsForTest } from "../agents/pi-embedded-runner/queued-runs.js";
 import { __testing as runsTesting, setActiveEmbeddedRun } from "../agents/pi-embedded-runner/runs.js";
 import { closeChatCatalogDbForTests, getChatCatalogDb, setChatCatalogDbPathForTests } from "../chat-catalog/store.js";
 import type { SessionEntry } from "../config/sessions/types.js";
@@ -98,6 +99,29 @@ function activeHandle() {
 }
 
 describe("listSessionsBelow", () => {
+  // Protocol test 3: a manager whose next turn waited 91 s for a slot read
+  // `done` the whole time.
+  it("shows a session whose turn waits in a lane as queued, not as its last run ended", () => {
+    seedTeams();
+    entries.set(MANAGER, { sessionId: "sid-manager", updatedAt: 1, status: "done" } as SessionEntry);
+    entries.set(SIBLING, { sessionId: "sid-sibling", updatedAt: 1, status: "done" } as SessionEntry);
+    noteRunQueued({
+      runId: "run-waiting",
+      sessionKey: MANAGER,
+      lane: "main",
+      info: { queuedAhead: 3, activeCount: 4, current: () => ({ queuedAhead: 3, activeCount: 4 }) },
+    });
+    try {
+      const below = listSessionsBelow({ sessionKey: MAIN });
+      expect(below.nodes.map((node) => [node.key, node.state])).toEqual([
+        [MANAGER, "queued"],
+        [SIBLING, "done"],
+      ]);
+    } finally {
+      resetQueuedRunsForTest();
+    }
+  });
+
   it("lists one level below by default", () => {
     seedTeams();
     const below = listSessionsBelow({ sessionKey: MAIN });
@@ -279,6 +303,11 @@ describe("sessionTreeKind and sessionTreeState", () => {
     [{ status: "done", runActive: true }, "running"],
     [{ status: "killed", runActive: false }, "killed"],
     [{ runActive: false }, "idle"],
+    // A turn waiting in a lane is where the session stands, not its last run's
+    // outcome (protocol test 3: a manager read `done` for 91 s).
+    [{ status: "done", runActive: false, runQueued: true }, "queued"],
+    [{ status: "done", runActive: true, runQueued: true }, "running"],
+    [{ acpState: "idle", runActive: false, runQueued: true }, "idle"],
   ] as const)("the state of %o is %s", (input, state) => {
     expect(sessionTreeState(input)).toBe(state);
   });

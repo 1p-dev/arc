@@ -8525,6 +8525,34 @@ describe("stuck reply notice (#778)", () => {
     expect(gateway.request.mock.calls.some(([method]) => method === "chat.abort")).toBe(false);
   });
 
+  it("keeps the notice when a later turn queued behind the stuck one says it is waiting", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:stuck-reply-queued";
+    gateway.historyPayload = {
+      messages: [],
+      status: "running",
+      activeRunId: "run-stuck",
+      sessionActivity: runningActivity(sessionKey, true),
+    };
+    const { result } = renderHook(() => useChatSync(sessionKey, { agentId: "test" }), {
+      wrapper: createWrapper(gateway),
+    });
+
+    await waitFor(() => expect(result.current.replyStuck).toBe(true));
+
+    act(() => {
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "run-sent-again",
+        stream: "lifecycle",
+        data: { phase: "queued", lane: `session:${sessionKey}`, queuedAhead: 0, activeCount: 1 },
+      });
+    });
+
+    // Waiting behind the stuck turn is no progress of that turn's.
+    expect(result.current.replyStuck).toBe(true);
+  });
+
   it("reads the notice as soon as the runtime says a reply is stuck, and takes it down when it clears", async () => {
     vi.useFakeTimers();
     try {

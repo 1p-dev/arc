@@ -1,3 +1,4 @@
+import { isSessionRunQueued } from "../agents/pi-embedded-runner/queued-runs.js";
 import { isEmbeddedPiRunActive } from "../agents/pi-embedded-runner/runs.js";
 import {
   readSessionTeamBranch,
@@ -37,8 +38,12 @@ export const MAX_SUBTREE_DEPTH = MAX_LINEAGE_DEPTH;
 /** What a session is: a harness turn, a Player One helper, or a chat. */
 export type SessionTreeKind = "acp" | "subagent" | "chat";
 
-/** Where a session's work stands, as far as this instance can see it. */
-export type SessionTreeState = "running" | "idle" | "done" | "failed" | "killed" | "timeout" | "error";
+/**
+ * Where a session's work stands, as far as this instance can see it. `queued`
+ * is a turn accepted for it and waiting in a lane to start: its last run's
+ * outcome is not where it stands.
+ */
+export type SessionTreeState = "running" | "queued" | "idle" | "done" | "failed" | "killed" | "timeout" | "error";
 
 export type SessionTreeNode = {
   key: string;
@@ -99,19 +104,25 @@ const STORED_STATES: readonly NonNullable<SessionEntry["status"]>[] = [
 
 /**
  * Where a session's work stands. A harness reports its own state; otherwise a
- * live run is running whatever the record says, and a session with no run and
- * no stored status it recognises is idle.
+ * live run is running whatever the record says, a turn waiting in a lane is
+ * queued whatever the last run left in the record (protocol test 3: a manager
+ * read `done` for the 91 s a message to it waited), and a session with no run
+ * and no stored status it recognises is idle.
  */
 export function sessionTreeState(input: {
   status?: string;
   acpState?: "idle" | "running" | "error";
   runActive: boolean;
+  runQueued?: boolean;
 }): SessionTreeState {
   if (input.acpState) {
     return input.acpState;
   }
   if (input.runActive) {
     return "running";
+  }
+  if (input.runQueued) {
+    return "queued";
   }
   return STORED_STATES.find((state) => state === input.status) ?? "idle";
 }
@@ -135,6 +146,7 @@ function toNode(row: SessionTeamRow, parentKey: string | null, depth: number): S
       status: row.status,
       acpState: row.acp?.state,
       runActive: Boolean(row.sessionId && isEmbeddedPiRunActive(row.sessionId)),
+      runQueued: isSessionRunQueued({ sessionKey: row.key, sessionId: row.sessionId }),
     }),
     ...(description ? { description } : {}),
     ...(statusLine ? { statusLine } : {}),

@@ -246,6 +246,23 @@ describe("stuck-turn notice (#778)", () => {
     expect(handle.abort).not.toHaveBeenCalled();
   });
 
+  it("is not taken down by a later turn queued behind the stuck one", () => {
+    vi.advanceTimersByTime(FIVE_MINUTES + 30_000);
+    expect(getStuckTurnNotice(sessionKey)).not.toBeNull();
+
+    // The operator sends again: that turn waits on the session's lane behind
+    // the stuck one and says so, which is no progress of the stuck turn's.
+    emitAgentEvent({
+      runId: "queued-behind",
+      sessionKey,
+      stream: "lifecycle",
+      data: { phase: "queued", lane: `session:${sessionKey}`, queuedAhead: 0, activeCount: 1 },
+    });
+
+    expect(getStuckTurnNotice(sessionKey)).not.toBeNull();
+    expect(noticesOf("chat.reply.stuck.cleared")).toHaveLength(0);
+  });
+
   it("never calls a turn stuck while it keeps making progress, however long it runs", () => {
     // A provider event every four minutes (thinking, say) for forty minutes.
     for (let index = 0; index < 10; index += 1) {
