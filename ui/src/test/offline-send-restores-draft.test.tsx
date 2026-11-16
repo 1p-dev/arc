@@ -54,16 +54,11 @@ vi.mock("@/lib/voice-media-store", () => ({ getVoiceMediaStore: () => ({
   open: vi.fn().mockResolvedValue(undefined), getJob: vi.fn(), createJob: vi.fn().mockResolvedValue({ id: "j" }),
   finaliseJob: vi.fn(), checkpointJob: vi.fn(), reconstructBlob: vi.fn(), deleteJob: vi.fn(),
 }) }));
-vi.mock("@/contexts/ChatModelContext", () => ({
-  useChatModelSendRef: () => ({ current: null }),
-  useChatModelChatStartedRef: () => state.chatStartedRef,
-  useChatModelSessionSettingsQueueRef: () => ({ current: null }),
-  useChatModelSessionKeyRef: () => ({ current: null }),
-  useChatModelSessionSettingsCancelRef: () => ({ current: null }),
-  useChatModel: () => ({ restoreModel: vi.fn(), restorePinActor: vi.fn(), restoreSettings: vi.fn(), restoreFallback: vi.fn(),
-    notifyRunState: vi.fn(), activeModel: null, consumePendingSessionSettings: () => ({}),
-    awaitPendingSessionSettings: async () => true, applyQueuedSessionSettings: vi.fn() }),
-}));
+vi.mock("@/contexts/ChatModelContext", async () =>
+  (await import("@/test/helpers/chat-model-context")).chatModelContextMock({
+    chatStartedRef: () => state.chatStartedRef,
+  }),
+);
 vi.mock("@/contexts/AudioRecordingContext", () => ({ AudioRecordingProvider: ({ children }: { children: ReactNode }) => children }));
 vi.mock("@/hooks/useWakeLock", () => ({ useWakeLock: () => undefined }));
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));

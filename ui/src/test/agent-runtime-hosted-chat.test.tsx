@@ -94,24 +94,9 @@ vi.mock("@/lib/message-converter", () => ({
 vi.mock("@/lib/voice-media-store", () => ({ getVoiceMediaStore: () => ({ open: async () => undefined }) }));
 vi.mock("@/lib/chat-attachment-adapter", () => ({ ChatAttachmentAdapter: class {} }));
 
-vi.mock("@/contexts/ChatModelContext", () => ({
-  useChatModelSendRef: () => ({ current: null }),
-  useChatModelChatStartedRef: () => ({ current: false }),
-  useChatModelSessionSettingsQueueRef: () => ({ current: null }),
-  useChatModelSessionKeyRef: () => ({ current: null }),
-  useChatModelSessionSettingsCancelRef: () => ({ current: null }),
-  useChatModel: () => ({
-    restoreModel: vi.fn(),
-    restorePinActor: vi.fn(),
-    restoreSettings: vi.fn(),
-    restoreFallback: vi.fn(),
-    notifyRunState: vi.fn(),
-    activeModel: null,
-    consumePendingSessionSettings: () => ({}),
-    awaitPendingSessionSettings: async () => true,
-    applyQueuedSessionSettings: vi.fn(),
-  }),
-}));
+vi.mock("@/contexts/ChatModelContext", async () =>
+  (await import("@/test/helpers/chat-model-context")).chatModelContextMock(),
+);
 
 vi.mock("@/contexts/AudioRecordingContext", () => ({
   AudioRecordingProvider: ({ children }: { children: ReactNode }) => children,
