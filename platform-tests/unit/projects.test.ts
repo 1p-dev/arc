@@ -536,7 +536,7 @@ describe("project-aware creation", () => {
   it("returns project counts through the agent-facing project_list tool", async () => {
     const project = createProject({ name: "Tool Project" });
     linkEntity("workspace", "workspace-tool", project.id);
-    const result = await createProjectListTool().execute();
+    const result = await createProjectListTool().execute("c", {});
     const body = JSON.parse(result.content[0]!.text) as { projects: Array<{ id: string; counts: { workspace: number } }> };
     expect(body.projects[0]?.id).toBe(DEFAULT_PROJECT_ID);
     expect(body.projects.find((item) => item.id === project.id)?.counts.workspace).toBe(1);
