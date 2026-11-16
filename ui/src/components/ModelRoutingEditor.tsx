@@ -5,6 +5,7 @@ import { NOT_AGENTIC_INFO } from "@/components/ModelCapabilityBadges";
 import { ModelInfoModal } from "@/components/ModelInfoModal";
 import { ModelPickerModal } from "@/components/ModelPickerModal";
 import { EffortButton } from "@/components/routing-list/EffortButton";
+import { NeedsOkBadge, needsOkReason } from "@/components/routing-list/NeedsOkAllow";
 import { RoutingList } from "@/components/routing-list/RoutingList";
 import type { RoutingRow } from "@/components/routing-list/types";
 import { collapseProviderRows, displayModelName, providerRow, resolveProviderFamily } from "@/components/modelProviders";
@@ -17,6 +18,7 @@ import { formatChainEntry, isChainEntryThinkingLevel, splitTrailingThinkingLevel
 import {
   chatModelKey,
   chatModelLevel,
+  chatModelNeedsOk,
   providerKeptOut,
   usedAutomatically,
   type ChatModelRow,
@@ -284,6 +286,8 @@ export function ModelRoutingEditor({
     // A row the chain uses by itself whose model Player One may not: greyed, with the switch as its fix.
     const automaticHere = chainKind === "default" || index > 0;
     const keptBack = automaticHere && level !== undefined && level !== "off" && !usedAutomatically(level);
+    // Allowed, but its account bills and was never allowed for chat: it waits for the operator's OK (canon `needsOk`).
+    const needsOk = model !== undefined && chatModelNeedsOk(model, { switches: current });
     const chips = state.chips.map((chip, chipIndex) => (
       <span
         key={chipIndex}
@@ -296,8 +300,9 @@ export function ModelRoutingEditor({
     ));
     // The badges sit in the row's right-hand cluster before the effort control (Frank, 16 Nov), not on a line under it.
     const badges =
-      chips.length > 0 || roleGrade || notConnected ? (
+      chips.length > 0 || roleGrade || notConnected || needsOk ? (
         <>
+          {needsOk && <NeedsOkBadge />}
           {notConnected && (
             <span
               data-not-connected
@@ -342,6 +347,23 @@ export function ModelRoutingEditor({
               </button>
             ),
           }
+        : needsOk && onSetSwitch && model
+          ? {
+              // Allowing it again is the account's yes too: the runtime places its account for chat when a model is
+              // allowed and none of its provider's accounts is on for chat (4.0.34), after the same ask-once dialog.
+              reason: needsOkReason("chat"),
+              action: (
+                <button
+                  type="button"
+                  data-needs-ok-allow
+                  className="text-xs font-medium text-foreground underline underline-offset-2 hover:no-underline"
+                  disabled={saving || writing || asking.writing}
+                  onClick={() => asking.run(model, "always", () => setRefusal(null))}
+                >
+                  Allow
+                </button>
+              ),
+            }
         : keptBack && onSetSwitch && model
           ? {
               reason:

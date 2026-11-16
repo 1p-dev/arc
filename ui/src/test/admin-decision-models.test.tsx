@@ -92,6 +92,7 @@ beforeEach(() => {
         return { ok: true, payload: { ok: true } };
       case "routing.model.setSwitch":
       case "routing.kind.reset":
+      case "providers.setAccountPlace":
         return { ok: true, payload: { ok: true } };
       case "judge.probe":
         return state.probe;
@@ -115,6 +116,39 @@ describe("Admin > Decision Models", () => {
     expect(within(rowOf(LEAD.key)).getByText("Pay per use")).toBeTruthy();
     // There are no arrows: a row moves by its grip, its menu, or its options across the line.
     expect(screen.queryByRole("button", { name: /^Move up/ })).toBeNull();
+  });
+
+  // Frank, 2026-11-16: nothing that can bill is used automatically until the operator said yes, for that use. mai had a
+  // model allowed for a kind on a key never allowed for it; the runtime holds it out of the routable list (`needsOk`).
+  it("draws a row allowed on a key never allowed for decisions as Needs your OK, below the line, and Allow asks then writes the key's place", async () => {
+    const HELD = listRow({ ...SECOND, key: "fixture-media/judge-h", id: "judge-h", name: "Judge H", decidedBy: "account", switch: "always", needsOk: true, needsOkAccount: "fixture-media:key" });
+    setLists(kindLists([LEAD], [HELD, LIMITED]));
+    renderPage();
+    await waitFor(() => routable());
+    expect(keysIn(routable())).toEqual([LEAD.key]);
+    expect(keysIn(lowerList())).toContain(HELD.key);
+    const held = rowOf(HELD.key);
+    expect(within(held).getByText("Needs your OK")).toBeTruthy();
+    expect(within(held).getByText(/its account is not allowed for decisions yet, and it bills/)).toBeTruthy();
+    expect(within(rightNow()).queryByText(/Judge H/)).toBeNull();
+    fireEvent.click(within(held).getByRole("button", { name: "Allow" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(calls("providers.setAccountPlace")).toEqual([]);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Use for decisions" }));
+    await waitFor(() =>
+      expect(calls("providers.setAccountPlace")).toEqual([{ profileId: "fixture-media:key", kind: "judgement", place: "routable" }]),
+    );
+    expect(calls("routing.model.setSwitch")).toEqual([]);
+  });
+
+  it("writes nothing when the operator keeps a held row for when they pick it", async () => {
+    const HELD = listRow({ ...SECOND, key: "fixture-media/judge-h", id: "judge-h", name: "Judge H", decidedBy: "account", switch: "always", needsOk: true, needsOkAccount: "fixture-media:key" });
+    setLists(kindLists([LEAD], [HELD]));
+    renderPage();
+    await waitFor(() => routable());
+    fireEvent.click(within(rowOf(HELD.key)).getByRole("button", { name: "Allow" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: /Keep it/ }));
+    expect(calls("providers.setAccountPlace")).toEqual([]);
   });
 
   it("says what answers right now, and what takes over when it cannot", async () => {

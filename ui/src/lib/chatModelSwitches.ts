@@ -82,6 +82,23 @@ export function chatModelOff(model: ChatModelRow, ignored?: ReadonlySet<string>)
   return availability?.state === "unavailable" && availability.source === "operator";
 }
 
+/**
+ * Whether an allowed model waits for the operator's OK (the runtime's canon `needsOk`; Frank, 2026-11-16: nothing
+ * that can bill is used automatically until the operator said yes, for that use): it is allowed, but its account bills
+ * and was never allowed for chat. The runtime's `models.list` mark is the answer; the page derives none. A switch the
+ * page has just written to "always" also places the account (4.0.34), and the next `models.list` clears the mark.
+ */
+export function chatModelNeedsOk(
+  model: ChatModelRow,
+  context: { switches: ChatSwitches; ignored?: ReadonlySet<string> },
+): boolean {
+  return (
+    model.notRoutable?.needsOk === true &&
+    !chatModelOff(model, context.ignored) &&
+    context.switches.allowed.has(chatModelKey(model))
+  );
+}
+
 /** The rule, in its order, on what the page knows now. */
 export function chatModelLevel(
   model: ChatModelRow,
@@ -89,6 +106,8 @@ export function chatModelLevel(
 ): DecidingLevel {
   const key = chatModelKey(model);
   if (chatModelOff(model, context.ignored)) return "off";
+  // An allow lifts a kept-out account only when that account cannot bill: one that can waits for the operator's OK.
+  if (chatModelNeedsOk(model, context)) return "account";
   if (context.switches.allowed.has(key)) return "allowed";
   if (context.keptOut) return "account";
   if (context.switches.blocked.has(key)) return "blocked";

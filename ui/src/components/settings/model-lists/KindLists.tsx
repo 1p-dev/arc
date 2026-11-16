@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { AddProviderButton } from "@/components/add-account/AddProviderButton";
 import { BillingConfirmDialog } from "@/components/routing-list/BillingConfirmDialog";
+import { NeedsOkAllow } from "@/components/routing-list/NeedsOkAllow";
 import { purposeInSentence } from "@/components/routing-list/copy";
 import { RoutingList } from "@/components/routing-list/RoutingList";
 import type { RoutingMove, RoutingRow } from "@/components/routing-list/types";
@@ -71,7 +72,27 @@ export function KindLists(props: Props) {
 
   const shown = useMemo(() => shownListRows(lists), [lists]);
   const byKey = useMemo(() => new Map(shown.map((entry) => [entry.row.key, entry.row] as const)), [shown]);
-  const rows = useMemo(() => pending ?? shown.map((entry) => toRoutingRow(entry.row, entry.place)), [pending, shown]);
+  // A row held for the operator's OK offers Allow, which asks once and writes its account's place for the kind.
+  const rows = useMemo(
+    () =>
+      pending ??
+      shown.map((entry) =>
+        toRoutingRow(entry.row, entry.place, {
+          kind,
+          allow: (row) => (
+            <NeedsOkAllow
+              kind={kind}
+              profileId={row.needsOkAccount}
+              biller={listRowProviderTitle(row)}
+              name={row.name}
+              phrase={rowBilling(row)}
+              onAllowed={refresh}
+            />
+          ),
+        }),
+      ),
+    [pending, shown, kind, refresh],
+  );
   const anyHidden = useMemo(
     () => [...(lists?.routable ?? []), ...(lists?.notRoutable ?? [])].some((row) => !hasAccount(row)),
     [lists],

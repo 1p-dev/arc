@@ -12,6 +12,12 @@
 export interface ModelNotRoutable {
   level: "account" | "model";
   reason: string;
+  /**
+   * The operator allowed the model, but its account bills and was never allowed for chat, so Player One does not use
+   * it by itself until they allow the account (the runtime's canon `needsOk`). `needsOkAccount` names that account.
+   */
+  needsOk?: true;
+  needsOkAccount?: string;
 }
 
 export interface NotRoutablePresentation {

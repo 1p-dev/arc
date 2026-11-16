@@ -1,7 +1,10 @@
+import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { NeedsOkBadge, needsOkReason } from "@/components/routing-list/NeedsOkAllow";
 import type { RoutingPlace, RoutingRow } from "@/components/routing-list/types";
 import type { PurposeListRow, PurposeLists } from "@/gateway/modelPurposesApi";
 import { billingPhraseFromWire, type BillingPhrase } from "@/lib/billingPhrase";
+import type { RoutingKind } from "@/lib/provider-kinds";
 import { listRowProviderTitle, unusableText } from "./purposes";
 
 /**
@@ -69,11 +72,38 @@ export function needsNoAccount(row: PurposeListRow): boolean {
   return row.accountKind === undefined && rowBilling(row) === "free";
 }
 
-/** One row of the routing list for a row of a kind's list. */
-export function toRoutingRow(row: PurposeListRow, place: RoutingPlace): RoutingRow {
+/**
+ * One row of the routing list for a row of a kind's list. A row the runtime holds for the operator's OK (`needsOk`:
+ * allowed, on an account that bills and was never allowed for the kind) is in the lower list with the badge and the
+ * way to allow its account, which `allow` draws.
+ */
+export function toRoutingRow(
+  row: PurposeListRow,
+  place: RoutingPlace,
+  options: { kind?: RoutingKind; allow?: (row: PurposeListRow) => ReactNode } = {},
+): RoutingRow {
   const title = listRowProviderTitle(row);
   const billing = rowBilling(row);
   const keyless = needsNoAccount(row);
+  if (row.needsOk && options.kind) {
+    return {
+      id: row.key,
+      place,
+      name: row.name,
+      provider: row.provider,
+      ...(title !== row.name ? { account: title } : {}),
+      ...(row.accountKind ? { accountKind: row.accountKind } : {}),
+      ...(billing ? { billing } : {}),
+      badges: <NeedsOkBadge />,
+      note: (
+        <span className="inline-flex flex-wrap items-center gap-x-2">
+          <span data-needs-ok-reason>{needsOkReason(options.kind)}</span>
+          {options.allow?.(row)}
+        </span>
+      ),
+      fix: fixOf(row),
+    };
+  }
   return {
     id: row.key,
     place,

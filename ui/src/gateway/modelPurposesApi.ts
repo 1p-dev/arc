@@ -134,6 +134,13 @@ export type PurposeListRow = {
    * (`voice/voice-list-uses.ts`), read through `voiceUseLabels`, which drops one this build does not know.
    */
   uses?: string[];
+  /**
+   * The operator allowed the row, but its account bills and was never allowed for the kind, so nothing uses it by
+   * itself: drawn as "Needs your OK", with Allow for `needsOkAccount` (the runtime's canon `needsOk`).
+   */
+  needsOk?: true;
+  /** The account (an account id) the row's Allow asks to use for the kind. */
+  needsOkAccount?: string;
 };
 
 /** The levels of the routing rule, in the order they are asked (the runtime's canon `model-routability.ts`). */
