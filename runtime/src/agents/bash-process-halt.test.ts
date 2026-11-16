@@ -43,6 +43,17 @@ vi.mock("./session-input/system-delivery.js", () => ({
   }),
 }));
 
+// These tests are about the halt, not the exec memory guard. Exec admission
+// reads the host's available memory and refuses a command that does not fit,
+// with status "failed" and before anything starts. A loaded CI host does that:
+// the v4.0.34 battery's runtime-agents 2/3 lost five tests to it, 5 ms each.
+// Admission is stood in for, so the commands run unguarded, as they do on a
+// machine with no cgroup.
+vi.mock("../infra/resource-exec-budget.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../infra/resource-exec-budget.js")>()),
+  reserveExecMemoryBudgetWithWait: vi.fn(async () => ({ allowed: true as const, budget: null })),
+}));
+
 /**
  * A manager's halt ends the background commands of the sessions it halts
  * (Frank, 2026-11-10). Real commands, the real registry, supervisor, exit
