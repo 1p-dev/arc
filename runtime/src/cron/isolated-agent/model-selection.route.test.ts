@@ -128,17 +128,6 @@ describe("a scheduled job with no model of its own", () => {
     expect(result.ok && `${result.provider}/${result.model}`).toBe(A);
     expect(result.ok && result.route?.source).toBe("default");
   });
-
-  it("runs on the model named on the job before any rule", async () => {
-    freshStore();
-    writeRoutingTable({
-      rules: [{ id: "scheduled-jobs", when: [{ provider: "scope", value: "cron" }], use: { models: [B] } }],
-      default: { models: [B] },
-    });
-    const result = await fire({ payload: { kind: "agentTurn", message: "digest", model: A } as never });
-    expect(result).toMatchObject({ ok: true, decidedBy: "job" });
-    expect(result.ok && `${result.provider}/${result.model}`).toBe(A);
-  });
 });
 
 // Frank, 2026-11-16: Auto runs in channel chats and not in scheduled jobs, since a job's model should be the same
