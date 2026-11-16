@@ -32,7 +32,9 @@ const CAUSE_TEXT: Record<SkippedModelCause, string> = {
 
 /** The one announcement for an order's skipped models, or undefined when none were skipped. */
 export function skippedModelsProblem(skipped: readonly SkippedModel[]): string | undefined {
-  if (skipped.length === 0) return undefined;
+  if (skipped.length === 0) {
+    return undefined;
+  }
   const list = skipped.map((entry) => `${entry.key} (${CAUSE_TEXT[entry.cause]})`).join(", ");
   return `skipping ${skipped.length} ${skipped.length === 1 ? "model" : "models"}: ${list}`;
 }
