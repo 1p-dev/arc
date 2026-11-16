@@ -41,7 +41,9 @@ vi.mock("../../sessions/session-lineage-stamp.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../sessions/session-lineage-stamp.js")>()),
   readLeadEntryFromStore: (key: string) => {
     const entry = entries.get(key);
-    return entry ? { spawnedBy: entry.spawnedBy, parentSessionKey: entry.parentSessionKey } : undefined;
+    return entry
+      ? { reportsTo: entry.reportsTo, spawnedBy: entry.spawnedBy, parentSessionKey: entry.parentSessionKey }
+      : undefined;
   },
 }));
 
@@ -257,6 +259,15 @@ describe("sessions_list lists the caller's own tree by default", () => {
     getChatCatalogDb().prepare(`UPDATE session_index SET leadKey = ? WHERE sessionKey = ?`).run(DIV_A, B_W1);
     const result = await listFor(DIV_A).tool.execute("p1", {});
     expect(listedKeys(result)).toEqual([A_W1, A_W2, A_W1_HELPER].toSorted());
+  });
+
+  it("follows a move: a session moved to another manager is listed under the new one, not the old", async () => {
+    // B_W1 was started by DIV_B and now reports to DIV_A, as a move stores it.
+    entries.set(B_W1, { ...entries.get(B_W1)!, reportsTo: DIV_A });
+    getChatCatalogDb().prepare(`UPDATE session_index SET leadKey = ? WHERE sessionKey = ?`).run(DIV_A, B_W1);
+    const underNew = await listFor(DIV_A).tool.execute("mv1", {});
+    expect(listedKeys(underNew)).toEqual([A_W1, A_W2, A_W1_HELPER, B_W1].toSorted());
+    expect(listedKeys(await listFor(DIV_B).tool.execute("mv2", {}))).toEqual([]);
   });
 
   it("asks the gateway nothing when nothing hangs below an indexed chat, and points to the instance", async () => {
