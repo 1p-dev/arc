@@ -79,7 +79,7 @@ describe("image description's list", () => {
     expect(placed.placedFirst?.key).toBe(other!.row.key);
   });
 
-  it("asks the account's place for describing images: a key placed out is kept out, an allowed row is not", () => {
+  it("asks the account's place for describing images: a key placed out is kept out, and so is an allowed row on it", () => {
     const store = {
       version: 1,
       profiles: { "openai:default": { type: "api_key", provider: "openai", key: "fixture-key" } }, // secret-scan-ok: inert fixture
@@ -90,13 +90,19 @@ describe("image description's list", () => {
     expect(kept.notRoutable.find((state) => state.row.provider === "openai")?.kept).toEqual({
       drop: "account_not_routable",
     });
+    // The key bills and was never allowed for describing images: allowing its model is not that yes (Frank,
+    // 2026-11-16), so the row waits for the operator's OK until the key is allowed for the kind.
     const key = `openai/${defaultImageModelFor("openai")}`;
+    const allowed = { routable: [key], notRoutable: [], allowed: [key] };
+    const held = order("image-description", { connected: ["openai"], authStore: store, stored: allowed });
+    expect(held.candidates).toEqual([]);
+    expect(held.notRoutable.find((state) => state.row.key === key)).toMatchObject({ needsOk: true });
+    const placed = {
+      ...store,
+      accountKindPlaces: { "openai:default": { places: { "image-description": "routable" } } },
+    } as unknown as AuthProfileStore;
     expect(
-      order("image-description", {
-        connected: ["openai"],
-        authStore: store,
-        stored: { routable: [key], notRoutable: [], allowed: [key] },
-      }).candidates[0]?.key,
+      order("image-description", { connected: ["openai"], authStore: placed, stored: allowed }).candidates[0]?.key,
     ).toBe(key);
   });
 });
@@ -107,7 +113,7 @@ describe("image description's list, a key beside a plan account", () => {
       ? { type, provider, key: "fixture-key" } // secret-scan-ok: inert fixture
       : { type, provider, access: "fixture-access", refresh: "fixture-refresh", expires: Date.now() + 3_600_000 }; // secret-scan-ok: inert fixture
 
-  it("keeps a key placed out when it was added beside the plan, and keeps an allowed row in", () => {
+  it("keeps a key placed out when it was added beside the plan, and an allowed row on it waits for the operator's OK", () => {
     const store = {
       version: 1,
       profiles: { "openai:default": profile("openai", "api_key"), "anthropic:max": profile("anthropic", "oauth") },
@@ -119,13 +125,31 @@ describe("image description's list, a key beside a plan account", () => {
       drop: "account_not_routable",
     });
     const key = `openai/${defaultImageModelFor("openai")}`;
-    expect(
-      order("image-description", {
-        connected: ["openai", "anthropic"],
-        authStore: store,
-        stored: { routable: [key], notRoutable: [], allowed: [key] },
-      }).candidates[0]?.key,
-    ).toBe(key);
+    const held = order("image-description", {
+      connected: ["openai", "anthropic"],
+      authStore: store,
+      stored: { routable: [key], notRoutable: [], allowed: [key] },
+    });
+    expect(providers(held.candidates)).toEqual(["anthropic"]);
+    expect(held.notRoutable.find((state) => state.row.key === key)).toMatchObject({ needsOk: true, switch: "always" });
+  });
+
+  it("lifts a plan account kept out of describing images for a model the operator allowed: it cannot bill", () => {
+    const store = {
+      version: 1,
+      profiles: { "anthropic:max": profile("anthropic", "oauth") },
+      accountKindPlaces: { "anthropic:max": { places: { "image-description": "not_routable" } } },
+    } as unknown as AuthProfileStore;
+    const out = order("image-description", { connected: ["anthropic"], authStore: store });
+    expect(out.candidates).toEqual([]);
+    const key = out.notRoutable.find((state) => state.row.provider === "anthropic")?.row.key ?? "";
+    const allowed = order("image-description", {
+      connected: ["anthropic"],
+      authStore: store,
+      stored: { routable: [], notRoutable: [], allowed: [key] },
+    });
+    expect(allowed.candidates.map((row) => row.key)).toContain(key);
+    expect(allowed.routable.find((state) => state.row.key === key)).toMatchObject({ decidedBy: "allowed" });
   });
 
   it("decides nothing on the call: a key never placed out stays automatic beside a plan", () => {

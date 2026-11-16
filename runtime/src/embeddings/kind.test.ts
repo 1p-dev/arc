@@ -107,12 +107,26 @@ describe("a key kept out of embeddings", () => {
     });
   });
 
-  it("builds on it once the operator allows the model", () => {
-    const order = embeddingKindOrder({
+  // Frank, 2026-11-16: nothing that can bill is used automatically until the operator said yes for that use.
+  it("never builds on it when only the model is allowed, and builds on it once the key is allowed for embeddings", () => {
+    const allowed = sources({ stored: { routable: [], notRoutable: [], allowed: [openaiLead] } });
+    const held = embeddingKindOrder({
       cfg: {},
-      sources: sources({ stored: { routable: [], notRoutable: [], allowed: [openaiLead] } }),
+      sources: allowed,
       blockOf: connected("openai", "google"),
       authStore: store,
+    });
+    expect(held.candidates.map((row) => row.provider)).toEqual(["google"]);
+    expect(held.notRoutable.find((state) => state.row.key === openaiLead)).toMatchObject({ needsOk: true });
+    const placed = {
+      ...store,
+      accountKindPlaces: { "openai:default": { places: { embedding: "routable" } } },
+    } as unknown as AuthProfileStore;
+    const order = embeddingKindOrder({
+      cfg: {},
+      sources: allowed,
+      blockOf: connected("openai", "google"),
+      authStore: placed,
     });
     expect(order.candidates[0]?.key).toBe(openaiLead);
   });

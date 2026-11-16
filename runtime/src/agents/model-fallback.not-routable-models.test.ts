@@ -7,7 +7,7 @@ import type { AuthProfileStore } from "./auth-profiles/types.js";
 import { FailoverError } from "./failover-error.js";
 import { passOverNotRoutableFallbacks } from "./model-fallback-routable.js";
 import { runWithModelFallback } from "./model-fallback.js";
-import { chatAccountReasonFromStore, chatRowJudge } from "./routing/chat-row-routability.js";
+import { chatAccountFactsFromStore, chatRowJudge } from "./routing/chat-row-routability.js";
 import { setModelNotRoutable } from "./routing/store.js";
 import { makeModelFallbackCfg, resetModelFallbackFixture } from "./test-helpers/model-fallback-config-fixture.js";
 
@@ -19,7 +19,7 @@ const HOUR = 60 * 60 * 1000;
 
 /** The one rule over a store and the blocked models, as the walk reads it. */
 function judgeOf(store: AuthProfileStore | null, blocked: string[] = []) {
-  return chatRowJudge({ accountReason: chatAccountReasonFromStore(store), blocked: new Set(blocked) });
+  return chatRowJudge({ ...chatAccountFactsFromStore(store), blocked: new Set(blocked) });
 }
 
 const accounts: AuthProfileStore = {

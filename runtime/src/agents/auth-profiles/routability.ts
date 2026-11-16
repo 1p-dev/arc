@@ -225,10 +225,34 @@ export function partitionRoutableProfiles(params: {
   return { routable: [...params.order], keptOut: [] };
 }
 
-/** A provider's answer for an automatic choice. */
+/**
+ * A provider's answer for an automatic choice. Kept out, `canBill` says whether any account that keeps it out can add
+ * to a bill (canon `phraseCanBill`): an allowed model lifts only an account that cannot (canon `resolveRowRoutability`).
+ */
 export type ProviderRoutability =
   | { routable: true }
-  | { routable: false; reason: NotRoutableReason; keptOut: string[] };
+  | { routable: false; reason: NotRoutableReason; keptOut: string[]; canBill: boolean };
+
+/** How one stored account bills: its kind's phrase, free for a local endpoint's stand-in key. */
+export function billingPhraseOfStoredProfile(store: AuthProfileStore, profileId: string): BillingPhrase {
+  return billingPhraseOfRow({
+    accountKind: accountKindOfStoredProfile(store, profileId),
+    keyless: isKeylessStoredProfile(store, profileId),
+  });
+}
+
+/**
+ * The account the operator's OK would allow for a kind, for a provider kept out of it: the first of the accounts that
+ * keep it out that can bill, in store order. Undefined when the provider is not kept out or nothing there bills.
+ */
+export function needsOkAccountOf(store: AuthProfileStore, answer: ProviderRoutability): string | undefined {
+  return answer.routable ? undefined : answer.keptOut.find((profileId) => storedProfileCanBill(store, profileId));
+}
+
+/** Whether one stored account can add to a bill. An account the store does not hold is read as one that can. */
+export function storedProfileCanBill(store: AuthProfileStore, profileId: string): boolean {
+  return store.profiles?.[profileId] ? phraseCanBill(billingPhraseOfStoredProfile(store, profileId)) : true;
+}
 
 /**
  * Whether Player One may pick this provider by itself: it has no account the
@@ -243,9 +267,10 @@ export function providerRoutability(params: {
   kind: RoutableKind;
   now?: number;
 }): ProviderRoutability {
-  // A fixture provider has no account to judge and is never used by itself (canon/fixture-providers.ts).
+  // A fixture provider has no account to judge and is never used by itself (canon/fixture-providers.ts). It bills
+  // nothing, so a model the operator allows of it is used automatically.
   if (isFixtureProvider(params.provider)) {
-    return { routable: false, reason: "placed_not_routable", keptOut: [] };
+    return { routable: false, reason: "placed_not_routable", keptOut: [], canBill: false };
   }
   const verdicts = resolveProviderAccountRoutability(params);
   for (const profileId of verdicts.keys()) {
@@ -257,13 +282,15 @@ export function providerRoutability(params: {
     return { routable: true };
   }
   const keptOut: string[] = [];
+  let canBill = false;
   for (const [profileId, verdict] of verdicts) {
     if (verdict.routable) {
       return { routable: true };
     }
     keptOut.push(profileId);
+    canBill ||= storedProfileCanBill(params.store, profileId);
   }
-  return { routable: false, reason: "placed_not_routable", keptOut };
+  return { routable: false, reason: "placed_not_routable", keptOut, canBill };
 }
 
 /**
@@ -483,8 +510,7 @@ export function accountUsedFor(params: {
     return undefined;
   }
   const stepOpen = isPlaceStepOpen(store, profileId);
-  const accountKind = accountKindForCredential(credential.provider, credential);
-  const phrase = billingPhraseOfRow({ accountKind, keyless: isKeylessStoredProfile(store, profileId) });
+  const phrase = billingPhraseOfStoredProfile(store, profileId);
   const canBill = phraseCanBill(phrase);
   const proposals = stepOpen
     ? new Map(newAccountPlacements({ store, profileId, now: params.now }).map((entry) => [entry.kind, entry.proposed]))

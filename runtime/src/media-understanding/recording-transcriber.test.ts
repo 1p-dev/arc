@@ -8,6 +8,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installFixtureCatalogue } from "../../test/helpers/models.js";
+import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import { FailoverError } from "../agents/failover-error.js";
 import { curatedProviderIds } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
@@ -104,6 +105,28 @@ describe("resolveRecordingTranscriber", () => {
     );
     expect(chain.find((row) => row.provider === SECOND)).toMatchObject({ onPurpose: true });
     expect(chain.find((row) => row.provider === FIRST)?.onPurpose).toBeUndefined();
+  });
+
+  // Frank, 2026-11-16: nothing that can bill is used automatically until the operator said yes for that use.
+  it("never sends a recording to an allowed row whose key bills and was never allowed for transcription", () => {
+    const key = transcriptionKindOrder({}, deps()).candidates.find((row) => row.provider === SECOND)?.key ?? "";
+    const stored = () => ({ routable: [key], notRoutable: [], allowed: [key] });
+    const keyStore = (place: "routable" | "not_routable") =>
+      ({
+        version: 1,
+        profiles: { [`${SECOND}:default`]: { type: "api_key", provider: SECOND, key: "fixture-key" } }, // secret-scan-ok: inert fixture
+        accountKindPlaces: { [`${SECOND}:default`]: { places: { transcription: place } } },
+      }) as unknown as AuthProfileStore;
+    const heldDeps = deps({ stored, authStore: keyStore("not_routable") });
+    expect(resolveRecordingTranscribers({}, heldDeps).map((row) => row.provider)).not.toContain(SECOND);
+    expect(transcriptionKindOrder({}, heldDeps).notRoutable.find((state) => state.row.key === key)).toMatchObject({
+      needsOk: true,
+    });
+    // Once the key is allowed for transcription, the allowed row is first and chosen on purpose.
+    expect(resolveRecordingTranscriber({}, deps({ stored, authStore: keyStore("routable") }))).toMatchObject({
+      provider: SECOND,
+      onPurpose: true,
+    });
   });
 
   it("with nothing configured, takes the connected provider the operator's order puts first", () => {

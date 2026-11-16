@@ -96,11 +96,27 @@ describe("a key kept out of live calls", () => {
     });
   });
 
-  it("starts a call on it once the operator allows the row, which is then a choice on purpose", () => {
+  // Frank, 2026-11-16: nothing that can bill is used automatically until the operator said yes for that use.
+  it("never starts a call on it when only the row is allowed: the key bills and waits for the operator's OK", () => {
     const order = liveVoiceKindOrder({
       sources: sources({ routable: ["openai"], notRoutable: [], allowed: ["openai"] }),
       connected: both,
       authStore: store,
+    });
+    expect(chooseLiveVoiceProvider(order)).toBe("elevenlabs");
+    expect(liveVoiceRowAllowed(order, "openai")).toBe(false);
+    expect(order.notRoutable.find((state) => state.row.key === "openai")).toMatchObject({ needsOk: true });
+  });
+
+  it("starts a call on it once the key is allowed for live calls, the allowed row then a choice on purpose", () => {
+    const placed = {
+      ...store,
+      accountKindPlaces: { "openai:default": { places: { "live-voice": "routable" } } },
+    } as unknown as AuthProfileStore;
+    const order = liveVoiceKindOrder({
+      sources: sources({ routable: ["openai"], notRoutable: [], allowed: ["openai"] }),
+      connected: both,
+      authStore: placed,
     });
     expect(chooseLiveVoiceProvider(order)).toBe("openai");
     expect(liveVoiceRowAllowed(order, "openai")).toBe(true);
@@ -139,14 +155,15 @@ describe("an ElevenLabs key switched off for live calls", () => {
     });
   });
 
-  it("still serves a call that names it: the operator's choice on purpose", () => {
-    // A call that names its provider (an agent with a voice of its own) does not ask the list; allowing the row is the other way in.
+  it("is not started by allowing the row alone: the key bills and was never allowed for live calls", () => {
+    // A call that names its provider (an agent with a voice of its own) does not ask the list. Allowing the row is no
+    // way in while the key is off for live calls (Frank, 2026-11-16).
     const order = liveVoiceKindOrder({
       sources: sources({ routable: ["elevenlabs"], notRoutable: [], allowed: ["elevenlabs"] }, ["elevenlabs"]),
       connected: both,
       authStore: store,
     });
-    expect(chooseLiveVoiceProvider(order)).toBe("elevenlabs");
-    expect(liveVoiceRowAllowed(order, "elevenlabs")).toBe(true);
+    expect(chooseLiveVoiceProvider(order)).toBe("openai");
+    expect(liveVoiceRowAllowed(order, "elevenlabs")).toBe(false);
   });
 });

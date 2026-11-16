@@ -24,7 +24,7 @@ import {
 import { normalizeProviderId } from "../provider-id.js";
 import { readProviders } from "../providers/store.js";
 import { isTestHarnessProviderEnabled, TEST_HARNESS_PROVIDER_ID } from "../test-harness/catalog.js";
-import { type ChatRowJudge, chatRowJudge, readChatAccountReason } from "./chat-row-routability.js";
+import { type ChatRowJudge, chatRowJudge, noteChatNeedsOk, readChatAccountFacts } from "./chat-row-routability.js";
 import { emitRouteEvent } from "./events.js";
 import { type KeptOutProviders, resetKeptOutProviderCache, resolveKeptOutProviders } from "./kept-out-providers.js";
 import { migrateLegacyRoutingIntoStore } from "./migrate.js";
@@ -1262,11 +1262,14 @@ export function orderConnectedProviders(connectedIds: string[], providerOrder?: 
  * own place, and the switches as of this compile.
  */
 function routerChatJudge(compiled: CompiledRoutes, keptOut: () => KeptOutProviders): ChatRowJudge {
-  const profileReason = readChatAccountReason();
+  const named = readChatAccountFacts();
   return chatRowJudge({
-    accountReason: (row) => (row.profileId ? profileReason(row) : keptOut().get(row.provider)),
+    accountReason: (row) => (row.profileId ? named.accountReason(row) : keptOut().get(row.provider)?.reason),
+    accountCanBill: (row) =>
+      row.profileId ? named.accountCanBill(row) : (keptOut().get(row.provider)?.canBill ?? true),
     allowed: compiled.allowedModels,
     blocked: compiled.notRoutableModels,
+    noteNeedsOk: noteChatNeedsOk,
   });
 }
 

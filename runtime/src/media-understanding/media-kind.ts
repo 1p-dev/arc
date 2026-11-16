@@ -10,7 +10,7 @@ import {
   type KindStoredLists,
 } from "../agents/routing/kind-resolver.js";
 import {
-  kindAccountReason,
+  kindAccountFacts,
   productionKindSources,
   type KindSources,
   splitKindKey,
@@ -52,7 +52,7 @@ import type { MediaUnderstandingProvider } from "./types.js";
  *   and the provider's switch applies; video description and transcription
  *   take a key from the provider's connection, so the provider access seam
  *   decides.
- * - The account: the place it holds for the kind (`kindAccountReason`), stored
+ * - The account: the place it holds for the kind (`kindAccountFacts`), stored
  *   once when it was added and by the 4.0.29 upgrade for the accounts already
  *   connected. A key added beside a plan that describes images is kept out of
  *   describing them, and its place for chat is no answer here. A model the
@@ -205,7 +205,7 @@ export function mediaKindOrder(kind: MediaListKind, params: { cfg: PlayerOneConf
       providerOrder: sources.providerOrder(),
       providerBlock: (row) => blockOf(row.provider),
       ignored: (row) => ignored.has(row.key),
-      accountReason: kindAccountReason({ kind, authStore: params.authStore, agentDir }),
+      ...kindAccountFacts({ kind, authStore: params.authStore, agentDir }),
     },
   });
 }

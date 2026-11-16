@@ -3,7 +3,7 @@ import { modelKey } from "../agents/model-key.js";
 import { providerAccessStatus } from "../agents/providers/provider-access.js";
 import { resolveKindOrder, type KindOrder, type KindRow } from "../agents/routing/kind-resolver.js";
 import {
-  kindAccountReason,
+  kindAccountFacts,
   productionKindSources,
   splitKindKey,
   type KindSources,
@@ -34,7 +34,7 @@ import {
  * or the operator has placed it.
  *
  * A provider whose every key the operator kept out of embeddings is in the
- * lower list (`kindAccountReason`, the account's stored place), so nothing
+ * lower list (`kindAccountFacts`, the account's stored place), so nothing
  * embeds on it by itself: it can bill (routing experience; Frank, 2026-11-14).
  * An index that is built follows its own binding, whatever the list says.
  */
@@ -101,7 +101,7 @@ export function embeddingKindOrder(params: { cfg: PlayerOneConfig; agentDir?: st
         const parts = splitKindKey(row.key);
         return parts !== undefined && ignored.has(modelKey(row.provider, parts.model));
       },
-      accountReason: kindAccountReason({ kind: "embedding", authStore: params.authStore, agentDir: params.agentDir }),
+      ...kindAccountFacts({ kind: "embedding", authStore: params.authStore, agentDir: params.agentDir }),
     },
   });
 }

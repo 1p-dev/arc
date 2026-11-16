@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   DECIDING_LEVELS,
   describeModelNotRoutableReason,
+  describeNeedsOk,
   isModelSwitch,
   MODEL_SWITCHES,
   resolveRowRoutability,
@@ -39,16 +40,63 @@ describe("the routable-model rule (canon): a row is a model on an account, and t
     ).toMatchObject({ routable: false, level: "account", decidedBy: "account", drop: "account_not_routable" });
   });
 
-  it("is routable for an allowed model even when its account is kept out: allowed answers before the account", () => {
+  it("is routable for an allowed model when its kept-out account cannot bill: allowed answers before the account", () => {
     expect(
       resolveRowRoutability({
         kind: "chat",
         modelKey: "openai/gpt-6-mini",
         accountReason: "placed_not_routable",
+        accountCanBill: false,
         allowedModels: allowed,
         blockedModels: blocked,
       }),
     ).toEqual({ routable: true, decidedBy: "allowed" });
+  });
+
+  // Frank, 2026-11-16: nothing that can bill is used automatically until the operator said yes for that use.
+  it("holds an allowed model for the operator's OK when its kept-out account can bill", () => {
+    expect(
+      resolveRowRoutability({
+        kind: "image-generation",
+        modelKey: "openai/gpt-6-mini",
+        accountReason: "placed_not_routable",
+        accountCanBill: true,
+        allowedModels: allowed,
+      }),
+    ).toEqual({
+      routable: false,
+      level: "account",
+      decidedBy: "account",
+      reason: "placed_not_routable",
+      drop: "account_not_routable",
+      needsOk: true,
+    });
+    expect(describeNeedsOk("image-generation")).toBe("account not allowed for image-generation");
+  });
+
+  it("fails closed: a kept-out account that does not say whether it bills is read as one that can", () => {
+    expect(
+      resolveRowRoutability({
+        kind: "judgement",
+        modelKey: "openai/gpt-6-mini",
+        accountReason: "placed_not_routable",
+        allowedModels: allowed,
+      }),
+    ).toMatchObject({ routable: false, needsOk: true });
+  });
+
+  it("asks nothing of billing for an allowed model whose account is routable, nor marks a plain kept-out row", () => {
+    expect(
+      resolveRowRoutability({
+        kind: "chat",
+        modelKey: "openai/gpt-6-mini",
+        accountCanBill: true,
+        allowedModels: allowed,
+      }),
+    ).toEqual({ routable: true, decidedBy: "allowed" });
+    expect(
+      resolveRowRoutability({ kind: "chat", modelKey: "anthropic/opus", accountReason: "placed_not_routable" }),
+    ).not.toHaveProperty("needsOk");
   });
 
   it("reports the account before a block: the account is the broader level", () => {
@@ -66,15 +114,16 @@ describe("the routable-model rule (canon): a row is a model on an account, and t
   it.each([
     { allowed: true, account: true, blocked: true, expected: "allowed" },
     { allowed: true, account: false, blocked: true, expected: "allowed" },
+    { allowed: true, account: true, blocked: true, bills: true, expected: "account" },
     { allowed: false, account: true, blocked: true, expected: "account" },
     { allowed: false, account: true, blocked: false, expected: "account" },
     { allowed: false, account: false, blocked: true, expected: "blocked" },
     { allowed: false, account: false, blocked: false, expected: "nothing" },
-  ])("decides by %j", ({ allowed: isAllowed, account, blocked: isBlocked, expected }) => {
+  ])("decides by %j", ({ allowed: isAllowed, account, blocked: isBlocked, bills, expected }) => {
     const verdict = resolveRowRoutability({
       kind: "spoken-replies",
       modelKey: "p/m",
-      ...(account ? { accountReason: "placed_not_routable" as const } : {}),
+      ...(account ? { accountReason: "placed_not_routable" as const, accountCanBill: bills === true } : {}),
       allowedModels: new Set(isAllowed ? ["p/m"] : []),
       blockedModels: new Set(isBlocked ? ["p/m"] : []),
     });

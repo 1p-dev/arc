@@ -246,12 +246,12 @@ describe("a model's own switch: allowed, the account, blocked (canon order)", ()
     });
   });
 
-  it("serves an allowed row although its account is kept out, saying the allowed level decided", () => {
+  it("serves an allowed row although its account is kept out, when that account cannot bill", () => {
     const order = resolveKindOrder({
       kind: "judgement",
       rows,
       stored: { routable: [], notRoutable: [], allowed: ["b/1"] },
-      facts: facts(accountOut(["b/1"])),
+      facts: facts({ ...accountOut(["b/1"]), accountCanBill: () => false }),
     });
     expect(keys(order.routable)).toEqual(["a/1", "b/1", "c/1"]);
     expect(order.candidates.map((candidate) => candidate.key)).toContain("b/1");
@@ -259,7 +259,46 @@ describe("a model's own switch: allowed, the account, blocked (canon order)", ()
       decidedBy: "allowed",
       placed: true,
     });
+    expect(order.routable.find((state) => state.row.key === "b/1")).not.toHaveProperty("needsOk");
     expect(order.customised).toBe(true);
+  });
+
+  // Frank, 2026-11-16: nothing that can bill is used automatically until the operator said yes for that use.
+  it("never picks an allowed row whose kept-out account bills: it waits in the lower list for the operator's OK", () => {
+    const held: string[] = [];
+    const order = resolveKindOrder({
+      kind: "image-generation",
+      rows,
+      stored: { routable: ["b/1"], notRoutable: [], allowed: ["b/1"] },
+      facts: facts({
+        ...accountOut(["b/1"]),
+        accountCanBill: () => true,
+        noteNeedsOk: (candidate) => held.push(candidate.key),
+      }),
+    });
+    expect(order.candidates.map((candidate) => candidate.key)).toEqual(["a/1", "c/1"]);
+    expect(order.notRoutable.find((state) => state.row.key === "b/1")).toMatchObject({
+      decidedBy: "account",
+      switch: "always",
+      needsOk: true,
+      kept: { drop: "account_not_routable" },
+    });
+    expect(order.passedOver.map((entry) => [entry.row.key, entry.drop])).toContainEqual([
+      "b/1",
+      "account_not_routable",
+    ]);
+    expect(held).toEqual(["b/1"]);
+  });
+
+  it("holds an allowed row on a kept-out account when the caller cannot say whether it bills", () => {
+    const order = resolveKindOrder({
+      kind: "transcription",
+      rows,
+      stored: { routable: [], notRoutable: [], allowed: ["b/1"] },
+      facts: facts(accountOut(["b/1"])),
+    });
+    expect(order.candidates.map((candidate) => candidate.key)).not.toContain("b/1");
+    expect(order.notRoutable.find((state) => state.row.key === "b/1")).toMatchObject({ needsOk: true });
   });
 
   it("serves a row offered only on purpose once it is allowed, and not by ordering alone being a switch", () => {

@@ -8,7 +8,7 @@ import { FailoverError } from "./failover-error.js";
 import { formatKeyThatCouldServeSentence, presentTerminalModelFailure } from "./model-fallback-failure.js";
 import { passOverNotRoutableFallbacks, resolveKeysThatCouldServe } from "./model-fallback-routable.js";
 import { runWithModelFallback } from "./model-fallback.js";
-import { chatAccountReasonFromStore, chatRowJudge } from "./routing/chat-row-routability.js";
+import { chatAccountFactsFromStore, chatRowJudge } from "./routing/chat-row-routability.js";
 import { makeModelFallbackCfg, resetModelFallbackFixture } from "./test-helpers/model-fallback-config-fixture.js";
 
 // Routable model lists, phase 1, the fallback walk: a subscription at its limit
@@ -19,7 +19,7 @@ const HOUR = 60 * 60 * 1000;
 
 /** The one rule over a store, as the walk reads it. */
 function judgeOf(store: AuthProfileStore | null) {
-  return chatRowJudge({ accountReason: chatAccountReasonFromStore(store) });
+  return chatRowJudge(chatAccountFactsFromStore(store));
 }
 const SUB = "anthropic:max";
 const KEY = "anthropic:work";
@@ -153,6 +153,60 @@ describe("the walk's failover targets", () => {
         { provider: "anthropic", model: "claude-opus-5" },
       ],
       judge: judgeOf(accounts),
+    });
+    expect(candidates).toHaveLength(2);
+  });
+
+  // Frank, 2026-11-16: nothing that can bill is used automatically until the operator said yes for that use. A model's
+  // "Use automatically" is not that yes while its key was never allowed for chat.
+  it("passes over a fallback the operator allowed while its key bills and was never allowed for chat", () => {
+    const candidates = [
+      { provider: "anthropic", model: "claude-opus-5" },
+      { provider: "openai", model: "gpt-6-sol" },
+    ];
+    const allowed = new Set(["openai/gpt-6-sol"]);
+    const keptOut = store({ accountPlace: { "openai:key": "not_routable" } }, false);
+    const held = passOverNotRoutableFallbacks({
+      candidates,
+      judge: chatRowJudge({ ...chatAccountFactsFromStore(keptOut), allowed }),
+    });
+    expect(held.candidates.map((c) => `${c.provider}/${c.model}`)).toEqual(["anthropic/claude-opus-5"]);
+    expect(held.passedOver).toEqual([{ ref: "openai/gpt-6-sol", outcome: "skipped", reason: "account_not_routable" }]);
+    // Allowed for chat: the same fallback is taken.
+    const placed = store({ accountPlace: { "openai:key": "routable" } }, false);
+    expect(
+      passOverNotRoutableFallbacks({
+        candidates,
+        judge: chatRowJudge({ ...chatAccountFactsFromStore(placed), allowed }),
+      }).candidates,
+    ).toEqual(candidates);
+  });
+
+  it("takes a fallback the operator allowed on a plan kept out of chat: it cannot bill", () => {
+    const candidates = [
+      { provider: "anthropic", model: "claude-opus-5" },
+      { provider: "openai-codex", model: "gpt-6-sol" },
+    ];
+    const keptOut = store({ accountPlace: { "openai-codex:me": "not_routable" } }, false);
+    expect(
+      passOverNotRoutableFallbacks({ candidates, judge: judgeOf(keptOut) }).candidates.map((c) => c.provider),
+    ).toEqual(["anthropic"]);
+    expect(
+      passOverNotRoutableFallbacks({
+        candidates,
+        judge: chatRowJudge({ ...chatAccountFactsFromStore(keptOut), allowed: new Set(["openai-codex/gpt-6-sol"]) }),
+      }).candidates,
+    ).toEqual(candidates);
+  });
+
+  it("keeps the model asked for whatever its key, though it waits for the operator's OK: the pick is the consent", () => {
+    const keptOut = store({ accountPlace: { "openai:key": "not_routable" } }, false);
+    const { candidates } = passOverNotRoutableFallbacks({
+      candidates: [
+        { provider: "openai", model: "gpt-6-sol" },
+        { provider: "anthropic", model: "claude-opus-5" },
+      ],
+      judge: chatRowJudge({ ...chatAccountFactsFromStore(keptOut), allowed: new Set(["openai/gpt-6-sol"]) }),
     });
     expect(candidates).toHaveLength(2);
   });

@@ -3,7 +3,7 @@ import { modelKey } from "../agents/model-key.js";
 import { normalizeProviderId } from "../agents/model-selection.js";
 import { resolveKindOrder, type KindOrder, type KindRow } from "../agents/routing/kind-resolver.js";
 import {
-  kindAccountReason,
+  kindAccountFacts,
   productionKindSources,
   type KindSources,
   withHandWrittenRows,
@@ -30,7 +30,7 @@ import type { ImageGenerationProvider } from "./types.js";
  * The three levels are asked here, once, for every caller: the provider's
  * switch and connection (the seam's reason; a sign-in adapter is asked for its
  * switch as well, which it never was), the model ignore, and the account: the
- * place its account holds for making images (`kindAccountReason`), stored once
+ * place its account holds for making images (`kindAccountFacts`), stored once
  * when the account was added and by the 4.0.29 upgrade for the keys already
  * connected. A key added beside the ChatGPT sign-in is kept out of the kind,
  * and stays out if the sign-in goes; only the operator moves it. A model the
@@ -129,7 +129,7 @@ export function imageGenerationKindOrder(
         return access.ok ? undefined : access.reason;
       },
       ignored: (row) => ignored.has(row.key),
-      accountReason: kindAccountReason({
+      ...kindAccountFacts({
         kind: "image-generation",
         authStore: params.authStore,
         agentDir: params.agentDir,

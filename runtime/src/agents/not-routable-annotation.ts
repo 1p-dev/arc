@@ -18,7 +18,7 @@ import type { NotRoutableReason } from "../canon/account-routability.js";
 import { type BillingPhrase, billingPhraseOfRow } from "../canon/billing-phrase.js";
 import { isFixtureProvider } from "../canon/fixture-providers.js";
 import { type DecidingLevel, type ModelNotRoutableReason, resolveRowRoutability } from "../canon/model-routability.js";
-import { providerRoutability } from "./auth-profiles/routability.js";
+import { needsOkAccountOf, providerRoutability } from "./auth-profiles/routability.js";
 import { ensureAuthProfileStore } from "./auth-profiles/store.js";
 import { accountKindServingKind } from "./model-billing.js";
 import { modelKey } from "./model-key.js";
@@ -26,16 +26,21 @@ import { normalizeProviderIdForAuth } from "./provider-id.js";
 import { readAllowedModelKeys, readNotRoutableModelKeys } from "./routing/store.js";
 
 export type NotRoutableAnnotation =
-  /** The provider's accounts are all kept out. */
-  | { level: "account"; reason: NotRoutableReason }
+  /**
+   * The provider's accounts are all kept out. `needsOk`: the operator allowed the model, but those accounts bill and
+   * were never allowed for chat, so it waits for the operator's OK (canon `resolveRowRoutability`).
+   */
+  | { level: "account"; reason: NotRoutableReason; needsOk?: true; needsOkAccount?: string }
   /** The model is in the Not routable list on Agent Models. */
   | { level: "model"; reason: ModelNotRoutableReason };
 
 /** The verdict for a provider's models, or, given a model id, for that model on it. */
 export type NotRoutableLookup = (provider: string, modelId?: string) => NotRoutableAnnotation | undefined;
 
+type AccountAnswer = { reason: NotRoutableReason; canBill: boolean; needsOkAccount?: string };
+
 export function collectNotRoutableAnnotations(params?: { agentDir?: string; now?: number }): NotRoutableLookup {
-  let accountFor: (provider: string) => NotRoutableAnnotation | undefined = () => undefined;
+  let accountFor: (provider: string) => AccountAnswer | undefined = () => undefined;
   let notRoutableModels: ReadonlySet<string> = new Set();
   let allowedModels: ReadonlySet<string> = new Set();
   try {
@@ -46,16 +51,19 @@ export function collectNotRoutableAnnotations(params?: { agentDir?: string; now?
   }
   try {
     const store = ensureAuthProfileStore(params?.agentDir);
-    const memo = new Map<string, NotRoutableAnnotation | undefined>();
+    const memo = new Map<string, AccountAnswer | undefined>();
     accountFor = (provider) => {
       const key = normalizeProviderIdForAuth(provider);
       if (memo.has(key)) {
         return memo.get(key);
       }
-      let annotation: NotRoutableAnnotation | undefined;
+      let annotation: AccountAnswer | undefined;
       try {
         const answer = providerRoutability({ store, provider, kind: "chat", now: params?.now });
-        annotation = answer.routable ? undefined : { level: "account", reason: answer.reason };
+        const okAccount = needsOkAccountOf(store, answer);
+        annotation = answer.routable
+          ? undefined
+          : { reason: answer.reason, canBill: answer.canBill, ...(okAccount ? { needsOkAccount: okAccount } : {}) };
       } catch {
         annotation = undefined;
       }
@@ -71,7 +79,7 @@ export function collectNotRoutableAnnotations(params?: { agentDir?: string; now?
     const verdict = resolveRowRoutability({
       kind: "chat",
       modelKey: modelId ? modelKey(provider, modelId) : "",
-      ...(account?.level === "account" ? { accountReason: account.reason } : {}),
+      ...(account ? { accountReason: account.reason, accountCanBill: account.canBill } : {}),
       allowedModels,
       blockedModels: notRoutableModels,
     });
@@ -79,7 +87,12 @@ export function collectNotRoutableAnnotations(params?: { agentDir?: string; now?
       return undefined;
     }
     return verdict.level === "account"
-      ? { level: "account", reason: verdict.reason }
+      ? {
+          level: "account",
+          reason: verdict.reason,
+          ...(verdict.needsOk ? { needsOk: true as const } : {}),
+          ...(verdict.needsOk && account?.needsOkAccount ? { needsOkAccount: account.needsOkAccount } : {}),
+        }
       : { level: "model", reason: verdict.reason };
   };
 }

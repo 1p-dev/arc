@@ -98,6 +98,16 @@ export type KindFacts = {
   ignored?: (row: KindRow) => boolean;
   /** The account level's verdict for the row's provider, when the kind reads an account's place. */
   accountReason?: (row: KindRow) => NotRoutableReason | undefined;
+  /**
+   * Whether the accounts that keep the row's provider out can add to a bill. An allowed row is lifted above a kept-out
+   * account only when this answers false (canon `resolveRowRoutability`): absent, an allowed row on a kept-out account
+   * waits for the operator's OK.
+   */
+  accountCanBill?: (row: KindRow) => boolean;
+  /** The account the operator's OK would allow for the kind, for a row held for it: what the page's Allow asks about. */
+  needsOkAccount?: (row: KindRow) => string | undefined;
+  /** Told of each allowed row held for the operator's OK: production logs it once per boot (`consent-held.ts`). */
+  noteNeedsOk?: (row: KindRow) => void;
 };
 
 /**
@@ -129,6 +139,13 @@ export type KindRowState = {
    * (or was turned off before this was kept): turned back on, it follows its account again.
    */
   offFrom?: Exclude<ModelSwitch, "off">;
+  /**
+   * The operator allowed the row, but its account was never allowed for the kind and can bill, so it is in the lower
+   * list until the operator allows the account for the kind: the page shows "Needs your OK" with Allow.
+   */
+  needsOk?: true;
+  /** For a row held for the operator's OK: the account its Allow asks about (an account id). */
+  needsOkAccount?: string;
 };
 
 export type KindOrder = {
@@ -214,7 +231,9 @@ function unique(rows: readonly KindRow[]): KindRow[] {
  * addition that is this resolver's: a row offered only on purpose
  * (`offeredOnly`) is in the lower list until the operator orders it or allows
  * it. Blocked rows and rows kept out by their account are in the lower list,
- * each saying why.
+ * each saying why. An allowed row whose kept-out account can bill is one of
+ * them (`needsOk`): it is never a candidate until the account is allowed for
+ * the kind.
  */
 export function resolveKindOrder(params: {
   kind: RoutingKind;
@@ -260,14 +279,21 @@ export function resolveKindOrder(params: {
   const switchOf = (key: string): ModelSwitch | undefined =>
     allowedKeys.has(key) ? "always" : blockedKeys.has(key) ? "never" : undefined;
   const stateOf = (row: KindRow): { state: KindRowState; accountOut: boolean } => {
+    const accountReason = facts.accountReason?.(row);
     const verdict = resolveRowRoutability({
       kind,
       modelKey: row.key,
-      accountReason: facts.accountReason?.(row),
+      accountReason,
+      ...(accountReason && facts.accountCanBill ? { accountCanBill: facts.accountCanBill(row) } : {}),
       allowedModels: allowedKeys,
       blockedModels: lowerKeys,
     });
     const accountOut = !verdict.routable && verdict.drop === "account_not_routable";
+    const needsOk = !verdict.routable && verdict.level === "account" && verdict.needsOk === true;
+    const needsOkAccount = needsOk ? facts.needsOkAccount?.(row) : undefined;
+    if (needsOk) {
+      facts.noteNeedsOk?.(row);
+    }
     const blocked = facts.providerBlock?.(row);
     const off = blocked ? ({ drop: "provider_unavailable", detail: blocked } as const) : undefined;
     const ignored = facts.ignored?.(row) ? ({ drop: "model_ignored" } as const) : undefined;
@@ -285,6 +311,8 @@ export function resolveKindOrder(params: {
               ? "nothing"
               : verdict.decidedBy,
         ...(kept ? { kept } : {}),
+        ...(needsOk ? { needsOk: true as const } : {}),
+        ...(needsOkAccount ? { needsOkAccount } : {}),
       },
       accountOut,
     };

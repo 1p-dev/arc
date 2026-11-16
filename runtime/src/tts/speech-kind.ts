@@ -3,7 +3,7 @@ import { modelKey } from "../agents/model-key.js";
 import { getKnownProvider } from "../agents/providers/known-providers.js";
 import { providerAccessStatus, type ProviderAccessReason } from "../agents/providers/provider-access.js";
 import { resolveKindOrder, type KindDrop, type KindOrder, type KindRow } from "../agents/routing/kind-resolver.js";
-import { kindAccountReason, productionKindSources, type KindSources } from "../agents/routing/kind-sources.js";
+import { kindAccountFacts, productionKindSources, type KindSources } from "../agents/routing/kind-sources.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { SpeechProviderPlugin } from "../plugins/types.js";
 import { defaultVoiceModelFor } from "../voice/voice-models.js";
@@ -23,7 +23,7 @@ import type { ResolvedTtsConfig } from "./tts.js";
  * draws the page from the same order.
  *
  * A row's account is asked for the place it holds for spoken replies
- * (`kindAccountReason`): a key kept out of the kind is in the lower list, and
+ * (`kindAccountFacts`): a key kept out of the kind is in the lower list, and
  * the voice that needs no key has no account to keep out.
  *
  * An agent with a voice of its own, and a provider a call names, are chosen on
@@ -101,7 +101,7 @@ export function speechKindOrder(
         const key = provider ? speechModelKey(cfg, provider) : undefined;
         return key !== undefined && ignored.has(key);
       },
-      accountReason: kindAccountReason({ kind: "spoken-replies", authStore: params.authStore }),
+      ...kindAccountFacts({ kind: "spoken-replies", authStore: params.authStore }),
     },
   });
 }

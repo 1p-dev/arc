@@ -10,7 +10,7 @@ import { modelKey } from "../model-key.js";
 import { isProviderSwitchedOff } from "../providers/provider-access.js";
 import { resolveKindOrder, type KindOrder, type KindRow } from "../routing/kind-resolver.js";
 import {
-  kindAccountReason,
+  kindAccountFacts,
   productionKindSources,
   splitKindKey,
   type KindSources,
@@ -39,7 +39,7 @@ import { resolveDefaultModelRef } from "./model-config.helpers.js";
  *
  * The levels: a PDF runs on chat's own dispatch, so a sign-in serves it and the
  * provider's switch holds (off); the account's place for reading PDFs, which
- * the upgrade took from describing images (`kindAccountReason`); the model's
+ * the upgrade took from describing images (`kindAccountFacts`); the model's
  * switch. An ignored model serves nothing.
  */
 
@@ -123,7 +123,7 @@ export function pdfReadingKindOrder(params: { cfg: PlayerOneConfig } & PdfKindDe
       providerOrder: sources.providerOrder(),
       providerBlock: (row) => blockOf(row.provider),
       ignored: (row) => ignored.has(row.key),
-      accountReason: kindAccountReason({ kind: "pdf-reading", authStore: params.authStore, agentDir: params.agentDir }),
+      ...kindAccountFacts({ kind: "pdf-reading", authStore: params.authStore, agentDir: params.agentDir }),
     },
   });
 }

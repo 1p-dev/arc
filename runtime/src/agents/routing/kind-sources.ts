@@ -1,9 +1,10 @@
 import type { NotRoutableReason } from "../../canon/account-routability.js";
 import type { RoutingKind } from "../../canon/routing-kinds.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
-import { providerRoutability } from "../auth-profiles/routability.js";
+import { needsOkAccountOf, type ProviderRoutability, providerRoutability } from "../auth-profiles/routability.js";
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
+import { noteNeedsOk } from "./consent-held.js";
 import { isTurnedOff, type KindRow, type ListedKind, type KindStoredLists } from "./kind-resolver.js";
 import { readKindLists, readOperatorIgnoredModelKeys, readRoutingTable } from "./store.js";
 
@@ -81,12 +82,24 @@ export function withHandWrittenRows(
   return all;
 }
 
+/** The account level of a kind's rows, as the kind resolver takes it (`KindFacts`). */
+export type KindAccountFacts = {
+  accountReason: (row: Pick<KindRow, "provider">) => NotRoutableReason | undefined;
+  accountCanBill: (row: Pick<KindRow, "provider">) => boolean;
+  /** The account the operator's OK would allow for the kind, for a row held for it. */
+  needsOkAccount: (row: Pick<KindRow, "provider">) => string | undefined;
+  noteNeedsOk: (row: Pick<KindRow, "key">) => void;
+};
+
 /**
  * THE account level of every kind's rows (routing experience, lane 3): whether
  * the row's provider has an account Player One may use by itself for `kind`,
- * from the place stored for that kind (`providerRoutability`, the one reader).
- * A kind's file never computes the verdict itself: it hands this to the kind
- * resolver as `accountReason`, and an allowed model is lifted above it there.
+ * from the place stored for that kind (`providerRoutability`, the one reader),
+ * and whether the accounts that keep it out can add to a bill. A kind's file
+ * never computes the verdict itself: it spreads these into the kind resolver's
+ * facts, and an allowed model is lifted above a kept-out account there only
+ * when that account cannot bill (canon `resolveRowRoutability`); one that can
+ * waits for the operator's OK, logged once per boot (`noteNeedsOk`).
  *
  * A provider with no stored account (a keyless endpoint, the platform's own
  * transcriber, the voice that needs no key) has nothing to keep out. A store
@@ -94,12 +107,12 @@ export function withHandWrittenRows(
  * an instance of its providers: the provider access seam still refuses the
  * call. Read once for each provider and call.
  */
-export function kindAccountReason(params: {
+export function kindAccountFacts(params: {
   kind: RoutingKind;
   /** The credential store in hand. Absent: the agent's own, read when first asked. */
   authStore?: AuthProfileStore;
   agentDir?: string;
-}): (row: Pick<KindRow, "provider">) => NotRoutableReason | undefined {
+}): KindAccountFacts {
   let store: AuthProfileStore | null | undefined = params.authStore;
   const readStore = (): AuthProfileStore | undefined => {
     if (store === undefined) {
@@ -113,15 +126,32 @@ export function kindAccountReason(params: {
     }
     return store ?? undefined;
   };
-  const verdicts = new Map<string, NotRoutableReason | undefined>();
-  return (row) => {
-    if (!verdicts.has(row.provider)) {
+  const verdicts = new Map<string, ProviderRoutability | undefined>();
+  const verdictOf = (provider: string): ProviderRoutability | undefined => {
+    if (!verdicts.has(provider)) {
       const accounts = readStore();
-      const answer = accounts
-        ? providerRoutability({ store: accounts, provider: row.provider, kind: params.kind })
-        : undefined;
-      verdicts.set(row.provider, answer && !answer.routable ? answer.reason : undefined);
+      verdicts.set(
+        provider,
+        accounts ? providerRoutability({ store: accounts, provider, kind: params.kind }) : undefined,
+      );
     }
-    return verdicts.get(row.provider);
+    return verdicts.get(provider);
+  };
+  return {
+    accountReason: (row) => {
+      const answer = verdictOf(row.provider);
+      return answer && !answer.routable ? answer.reason : undefined;
+    },
+    // Asked only of a kept-out row, whose answer was read: anything else is read as an account that can bill.
+    accountCanBill: (row) => {
+      const answer = verdictOf(row.provider);
+      return answer && !answer.routable ? answer.canBill : true;
+    },
+    needsOkAccount: (row) => {
+      const accounts = readStore();
+      const answer = verdictOf(row.provider);
+      return accounts && answer ? needsOkAccountOf(accounts, answer) : undefined;
+    },
+    noteNeedsOk: (row) => noteNeedsOk(params.kind, row.key),
   };
 }

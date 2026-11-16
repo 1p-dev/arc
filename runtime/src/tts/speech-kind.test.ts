@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
 import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
+import { CUSTOM_LOCAL_AUTH_MARKER } from "../agents/model-auth-markers.js";
 import type { KindSources } from "../agents/routing/kind-sources.js";
 import type { SpeechProviderPlugin } from "../plugins/types.js";
 import {
@@ -28,9 +29,15 @@ const MICROSOFT = provider("microsoft", { isConfigured: ({ config }) => config.e
 const ALL = [OPENAI, ELEVEN, MICROSOFT];
 
 const sources = (
-  over: Partial<{ routable: string[]; notRoutable: string[]; order: string[]; ignored: string[] }> = {},
+  over: Partial<{
+    routable: string[];
+    notRoutable: string[];
+    allowed: string[];
+    order: string[];
+    ignored: string[];
+  }> = {},
 ): KindSources => ({
-  stored: () => ({ routable: over.routable ?? [], notRoutable: over.notRoutable ?? [] }),
+  stored: () => ({ routable: over.routable ?? [], notRoutable: over.notRoutable ?? [], allowed: over.allowed ?? [] }),
   providerOrder: () => over.order ?? [],
   ignored: () => new Set(over.ignored ?? []),
 });
@@ -109,6 +116,39 @@ describe("the account's place for spoken replies", () => {
       kept: { drop: "account_not_routable" },
       decidedBy: "account",
     });
+  });
+
+  // Frank, 2026-11-16: nothing that can bill is used automatically until the operator said yes for that use.
+  it("never speaks on a key that bills and was never allowed for spoken replies, though its row is allowed", () => {
+    const account = { type: "api_key", provider: "openai", key: "fixture-key" }; // secret-scan-ok: inert fixture
+    const storeWith = (place: "routable" | "not_routable") =>
+      ({
+        version: 1,
+        profiles: { "openai:default": account },
+        accountKindPlaces: { "openai:default": { places: { "spoken-replies": place } } },
+      }) as unknown as AuthProfileStore;
+    const stored = { routable: ["openai"], allowed: ["openai"] };
+    const held = order({ stored, authStore: storeWith("not_routable") });
+    expect(speechCandidates(held, ALL).map((entry) => entry.id)).toEqual(["elevenlabs", "microsoft"]);
+    expect(held.notRoutable.find((state) => state.row.key === "openai")).toMatchObject({
+      decidedBy: "account",
+      switch: "always",
+      needsOk: true,
+    });
+    // Allowed for spoken replies (the last step, the card or its Used for switch): it speaks first, as placed.
+    const allowed = order({ stored, authStore: storeWith("routable") });
+    expect(speechCandidates(allowed, ALL).map((entry) => entry.id)).toEqual(["openai", "elevenlabs", "microsoft"]);
+  });
+
+  it("still speaks on a free account kept out of spoken replies when its row is allowed: it cannot bill", () => {
+    // A local endpoint's stand-in key bills nothing (canon billing-phrase: Free).
+    const store = {
+      version: 1,
+      profiles: { "openai:local": { type: "api_key", provider: "openai", key: CUSTOM_LOCAL_AUTH_MARKER } },
+      accountKindPlaces: { "openai:local": { places: { "spoken-replies": "not_routable" } } },
+    } as unknown as AuthProfileStore;
+    const result = order({ stored: { routable: ["openai"], allowed: ["openai"] }, authStore: store });
+    expect(speechCandidates(result, ALL)[0]?.id).toBe("openai");
   });
 });
 

@@ -2,7 +2,7 @@ import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import { resolveKindOrder, type KindOrder, type KindRow } from "../agents/routing/kind-resolver.js";
 import {
   isTurnedOffForKind,
-  kindAccountReason,
+  kindAccountFacts,
   productionKindSources,
   type KindSources,
 } from "../agents/routing/kind-sources.js";
@@ -23,7 +23,7 @@ import { curatedProviderIds } from "../catalog/curated-models.js";
  * chooses, then starts the call with that provider as it always started one.
  *
  * A provider whose every key the operator kept out of live calls is in the
- * lower list (`kindAccountReason`, the account's stored place), so a call never
+ * lower list (`kindAccountFacts`, the account's stored place), so a call never
  * starts on it by itself (routing experience; Frank, 2026-11-14). One the
  * operator turned off for live calls is in neither list, and no new call starts
  * on it, the agent's own voice included ({@link liveVoiceTurnedOff}).
@@ -72,7 +72,7 @@ export function liveVoiceKindOrder(deps: LiveVoiceDeps): KindOrder {
     facts: {
       providerOrder: sources.providerOrder(),
       providerBlock: (row) => (connected.has(row.provider) ? undefined : "not-connected"),
-      accountReason: kindAccountReason({ kind: "live-voice", authStore: deps.authStore }),
+      ...kindAccountFacts({ kind: "live-voice", authStore: deps.authStore }),
     },
   });
 }

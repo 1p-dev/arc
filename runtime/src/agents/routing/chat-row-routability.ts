@@ -7,12 +7,14 @@
  *
  * A chooser gathers nothing and tests no set of its own. It asks a
  * {@link ChatRowJudge} for a row's verdict, and the judge hands the canon the
- * three facts it reads: the row's account's place for chat (through
- * `auth-profiles/routability.ts`, the one reader), and the operator's allowed
- * and blocked chat models (the routing store's switches). The verdict says
- * which level decided, so a caller that keeps a row on purpose (the first
- * model of a rule the operator wrote) can tell a blocked model from a kept-out
- * account.
+ * facts it reads: the row's account's place for chat (through
+ * `auth-profiles/routability.ts`, the one reader) and whether the accounts that
+ * keep it out can bill, and the operator's allowed and blocked chat models (the
+ * routing store's switches). The verdict says which level decided, so a caller
+ * that keeps a row on purpose (the first model of a rule the operator wrote)
+ * can tell a blocked model from a kept-out account. An allowed model whose
+ * kept-out account bills is held for the operator's OK (canon `needsOk`), and
+ * the production judges log it once per boot (`consent-held.ts`).
  *
  * Reads fail open: a credential store or a routing store that cannot be read
  * keeps nothing out, so trouble in a store never strips an instance of its
@@ -23,10 +25,11 @@ import type { NotRoutableReason } from "../../canon/account-routability.js";
 import { resolveRowRoutability, type RowRoutability } from "../../canon/model-routability.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { profileRoutabilityOfKind, providerRoutability } from "../auth-profiles/routability.js";
+import { profileRoutabilityOfKind, providerRoutability, storedProfileCanBill } from "../auth-profiles/routability.js";
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { modelKey } from "../model-key.js";
+import { noteNeedsOk } from "./consent-held.js";
 import { readModelSwitches } from "./store.js";
 
 const log = createSubsystemLogger("model-router");
@@ -40,48 +43,84 @@ export type ChatRowJudge = (row: ChatRow) => RowRoutability;
 /** The account level's answer for a row: why its account is kept out of chat, or undefined when it is not. */
 export type ChatAccountReason = (row: ChatRow) => NotRoutableReason | undefined;
 
+/** Whether the accounts that keep a row out of chat can add to a bill. */
+export type ChatAccountCanBill = (row: ChatRow) => boolean;
+
+/** The account level of a chat row, as the judge takes it. */
+export type ChatAccountFacts = { accountReason: ChatAccountReason; accountCanBill: ChatAccountCanBill };
+
 const NONE: ReadonlySet<string> = new Set();
 
 /**
  * The judge over facts the caller already holds: the account level's answer
- * and the operator's switches for chat. Pure.
+ * and the operator's switches for chat. Pure, but for `noteNeedsOk`, which is
+ * told of each allowed row held for the operator's OK. `accountCanBill` absent
+ * reads every kept-out account as one that can bill.
  */
 export function chatRowJudge(facts: {
   accountReason: ChatAccountReason;
+  accountCanBill?: ChatAccountCanBill;
   allowed?: ReadonlySet<string>;
   blocked?: ReadonlySet<string>;
+  noteNeedsOk?: (row: ChatRow) => void;
 }): ChatRowJudge {
-  return (row) =>
-    resolveRowRoutability({
+  return (row) => {
+    const accountReason = facts.accountReason(row);
+    const verdict = resolveRowRoutability({
       kind: "chat",
       modelKey: modelKey(row.provider, row.model),
-      accountReason: facts.accountReason(row),
+      accountReason,
+      ...(accountReason && facts.accountCanBill ? { accountCanBill: facts.accountCanBill(row) } : {}),
       allowedModels: facts.allowed ?? NONE,
       blockedModels: facts.blocked ?? NONE,
     });
+    if (!verdict.routable && verdict.level === "account" && verdict.needsOk) {
+      facts.noteNeedsOk?.(row);
+    }
+    return verdict;
+  };
 }
 
 /**
  * The account level read from a credential store in hand. A row that names
- * its account is judged by that account's own place; any other by its
- * provider's (kept out only when every account of it is). Each answer is kept
- * for the judge's life, which is one decision.
+ * its account is judged by that account's own place, and bills as that
+ * account does; any other by its provider's (kept out only when every account
+ * of it is, and billing when any of those can). Each answer is kept for the
+ * judge's life, which is one decision. With no store nothing is kept out.
  */
-export function chatAccountReasonFromStore(store: AuthProfileStore | null, now?: number): ChatAccountReason {
+export function chatAccountFactsFromStore(store: AuthProfileStore | null, now?: number): ChatAccountFacts {
   if (!store) {
-    return () => undefined;
+    return { accountReason: () => undefined, accountCanBill: () => true };
   }
-  const byProvider = new Map<string, NotRoutableReason | undefined>();
-  return (row) => {
-    if (row.profileId && store.profiles?.[row.profileId]) {
-      const answer = profileRoutabilityOfKind({ store, profileId: row.profileId, kind: "chat" });
-      return answer && !answer.routable ? answer.reason : undefined;
+  const named = (row: ChatRow): string | undefined =>
+    row.profileId && store.profiles?.[row.profileId] ? row.profileId : undefined;
+  const byProvider = new Map<string, ReturnType<typeof providerRoutability>>();
+  const providerAnswer = (provider: string) => {
+    let answer = byProvider.get(provider);
+    if (!answer) {
+      answer = providerRoutability({ store, provider, kind: "chat", now });
+      byProvider.set(provider, answer);
     }
-    if (!byProvider.has(row.provider)) {
-      const answer = providerRoutability({ store, provider: row.provider, kind: "chat", now });
-      byProvider.set(row.provider, answer.routable ? undefined : answer.reason);
-    }
-    return byProvider.get(row.provider);
+    return answer;
+  };
+  return {
+    accountReason: (row) => {
+      const profileId = named(row);
+      if (profileId) {
+        const answer = profileRoutabilityOfKind({ store, profileId, kind: "chat" });
+        return answer && !answer.routable ? answer.reason : undefined;
+      }
+      const answer = providerAnswer(row.provider);
+      return answer.routable ? undefined : answer.reason;
+    },
+    accountCanBill: (row) => {
+      const profileId = named(row);
+      if (profileId) {
+        return storedProfileCanBill(store, profileId);
+      }
+      const answer = providerAnswer(row.provider);
+      return answer.routable ? true : answer.canBill;
+    },
   };
 }
 
@@ -107,9 +146,15 @@ function readAuthProfileStoreSafely(): AuthProfileStore | null {
 }
 
 /** The account level read from the runtime's credential store, on the first row that asks. */
-export function readChatAccountReason(now?: number): ChatAccountReason {
-  let reason: ChatAccountReason | undefined;
-  return (row) => (reason ??= chatAccountReasonFromStore(readAuthProfileStoreSafely(), now))(row);
+export function readChatAccountFacts(now?: number): ChatAccountFacts {
+  let facts: ChatAccountFacts | undefined;
+  const read = () => (facts ??= chatAccountFactsFromStore(readAuthProfileStoreSafely(), now));
+  return { accountReason: (row) => read().accountReason(row), accountCanBill: (row) => read().accountCanBill(row) };
+}
+
+/** Log an allowed chat row held for the operator's OK, once per boot. */
+export function noteChatNeedsOk(row: ChatRow): void {
+  noteNeedsOk("chat", modelKey(row.provider, row.model));
 }
 
 /**
@@ -118,9 +163,26 @@ export function readChatAccountReason(now?: number): ChatAccountReason {
  * outside the router, which reads these once for its decision.
  */
 export function readChatRowJudge(params?: { store?: AuthProfileStore | null; now?: number }): ChatRowJudge {
-  const accountReason =
+  const account =
     params?.store !== undefined
-      ? chatAccountReasonFromStore(params.store, params.now)
-      : readChatAccountReason(params?.now);
-  return chatRowJudge({ accountReason, ...readChatModelSwitches() });
+      ? chatAccountFactsFromStore(params.store, params.now)
+      : readChatAccountFacts(params?.now);
+  return chatRowJudge({ ...account, ...readChatModelSwitches(), noteNeedsOk: noteChatNeedsOk });
+}
+
+/**
+ * The chat models the operator allowed that wait for the operator's OK now (canon `needsOk`), each noted once per
+ * boot by the judge: the startup check's chat half (`gateway/needs-ok-boot-check.ts`). Reads fail open, as the judge's.
+ */
+export function heldChatRows(): string[] {
+  const switches = readChatModelSwitches();
+  const judge = readChatRowJudge();
+  return [...switches.allowed].filter((key) => {
+    const slash = key.indexOf("/");
+    if (slash <= 0) {
+      return false;
+    }
+    const verdict = judge({ provider: key.slice(0, slash), model: key.slice(slash + 1) });
+    return !verdict.routable && verdict.level === "account" && verdict.needsOk === true;
+  });
 }

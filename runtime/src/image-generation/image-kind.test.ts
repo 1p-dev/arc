@@ -169,11 +169,13 @@ describe("image generation's lists", () => {
     expect(kept.notRoutable.find((state) => state.row.provider === "openai")?.kept).toEqual({
       drop: "account_not_routable",
     });
-    const placed = order({
-      connected,
-      authStore: keyAccount("openai"),
-      stored: { routable: [leading("openai")], notRoutable: [], allowed: [leading("openai")] },
-    });
+    // Allowing the row is not allowing the key: the key bills and was never allowed for images, so it waits for the
+    // operator's OK (Frank, 2026-11-16). Allowing the key for images puts the row first.
+    const allowed = { routable: [leading("openai")], notRoutable: [], allowed: [leading("openai")] };
+    const held = order({ connected, authStore: keyAccount("openai"), stored: allowed });
+    expect(held.candidates.map((row) => row.provider)).toEqual(["openai-codex"]);
+    expect(held.notRoutable.find((state) => state.row.key === leading("openai"))).toMatchObject({ needsOk: true });
+    const placed = order({ connected, authStore: keyAccounts({ openai: { images: "routable" } }), stored: allowed });
     expect(placed.candidates.map((row) => row.key)).toEqual([leading("openai"), leading("openai-codex")]);
     // Ordering the row is not allowing it: the key stays out.
     const ordered = order({
@@ -184,23 +186,36 @@ describe("image generation's lists", () => {
     expect(ordered.candidates.map((row) => row.provider)).toEqual(["openai-codex"]);
   });
 
-  it("on an install with a ChatGPT sign-in beside a Google key and a switched-off OpenRouter key: the old xAI pick first, the sign-in's row routable, the keys in Not routable", () => {
+  // 2026-11-16: the xAI image model was allowed ("Use automatically") while the xAI key was never allowed for
+  // making images, so it could bill without the operator's yes for that use (Frank: nothing that can bill is used
+  // automatically until the operator said yes, for that use).
+  it("on an install with a ChatGPT sign-in beside an xAI key never allowed for images whose model is allowed: the xAI pick waits for the operator's OK, the sign-in's row serves", () => {
     const pick = leading("xai");
     // The upgrade stored every key's place for making images while the sign-in served: out, the OpenRouter key that
     // was switched off at the phase 1 upgrade included. The xAI pick is an allowed model.
-    const answer = order({
-      connected: { xai: true, "openai-codex": true, openai: true, google: true, openrouter: "switched-off" },
-      stored: { routable: [pick], notRoutable: [], allowed: [pick] },
-      authStore: keyAccounts({
-        xai: { images: "not_routable" },
-        openai: { images: "not_routable" },
-        google: { images: "not_routable" },
-        openrouter: { images: "not_routable" },
-      }),
-    });
+    const keysOut = {
+      xai: { images: "not_routable" },
+      openai: { images: "not_routable" },
+      google: { images: "not_routable" },
+      openrouter: { images: "not_routable" },
+    } as const;
+    const connected = { xai: true, "openai-codex": true, openai: true, google: true, openrouter: "switched-off" };
+    const stored = { routable: [pick], notRoutable: [], allowed: [pick] };
+    const answer = order({ connected, stored, authStore: keyAccounts(keysOut) });
     // A provider with no account at all (fal here) has no place to keep it out: its row stays above the line, off.
-    expect(keys(answer.routable).slice(0, 2)).toEqual([pick, leading("openai-codex")]);
-    expect(answer.candidates.map((row) => row.key)).toEqual([pick, leading("openai-codex")]);
+    expect(keys(answer.routable)[0]).toBe(leading("openai-codex"));
+    expect(answer.candidates.map((row) => row.key)).toEqual([leading("openai-codex")]);
+    expect(answer.notRoutable.find((state) => state.row.key === pick)).toMatchObject({
+      decidedBy: "account",
+      switch: "always",
+      needsOk: true,
+      kept: { drop: "account_not_routable" },
+    });
+    // The operator allows the xAI key for making images (the last step, the card or its Used for switch): the pick
+    // they allowed is used automatically, first, as they ordered it.
+    const allowed = order({ connected, stored, authStore: keyAccounts({ ...keysOut, xai: { images: "routable" } }) });
+    expect(allowed.candidates.map((row) => row.key)).toEqual([pick, leading("openai-codex")]);
+    expect(allowed.routable.find((state) => state.row.key === pick)).not.toHaveProperty("needsOk");
     const lower = keys(answer.notRoutable);
     for (const provider of ["google", "openai", "openrouter"]) {
       expect(lower).toContain(leading(provider));

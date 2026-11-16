@@ -45,6 +45,13 @@ export type PurposeListRow = {
   placed: boolean;
   /** A voice list's row (Speech, Transcription, Live calls): what it can be used for (`voice/voice-list-uses.ts`). */
   uses?: VoiceUse[];
+  /**
+   * The operator allowed the row, but its account bills and was never allowed for the kind, so nothing uses it by
+   * itself: the page shows "Needs your OK" and its Allow asks about `needsOkAccount` (canon `needsOk`).
+   */
+  needsOk?: true;
+  /** The account (an account id) the row's Allow asks to use for the kind. */
+  needsOkAccount?: string;
 };
 
 export type PurposeLists = {
@@ -97,6 +104,8 @@ function rowOf(
     ...(state.kept?.drop === "model_ignored" ? { ignored: true as const } : {}),
     placed: state.placed,
     ...(uses ? { uses } : {}),
+    ...(state.needsOk ? { needsOk: true as const } : {}),
+    ...(state.needsOkAccount ? { needsOkAccount: state.needsOkAccount } : {}),
   };
 }
 

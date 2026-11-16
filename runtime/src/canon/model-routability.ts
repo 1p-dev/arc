@@ -26,7 +26,8 @@
  *      switch, `agents/routing/kind-resolver.ts`), since it is not a place;
  *      {@link DecidingLevel} names it so a row can say it decided.
  *   2. ALLOWED: the operator allowed this model: automatic, even when its
- *      account is kept out for the kind.
+ *      account is kept out for the kind, as long as that account cannot bill
+ *      (below: an account that bills needs its own yes for the kind).
  *   3. ACCOUNT: its account is kept out for the kind: only when picked, and the
  *      reason is the account's.
  *   4. BLOCKED: the operator blocked this model: only when picked, and the
@@ -37,6 +38,20 @@
  * account first: an allowed model on a kept-out key is chosen by Auto. A model
  * both allowed and blocked is read as allowed, but the store holds one switch
  * for a model, so it cannot be both.
+ *
+ * NOTHING THAT CAN BILL IS USED AUTOMATICALLY UNTIL THE OPERATOR SAID YES FOR
+ * THAT USE (Frank, 2026-11-16). The yes for a use is the account's place for
+ * the kind: the last step of adding it, the `account-place` card, or its Used
+ * for switch. A model's "always" switch lifts a kept-out account only when that
+ * account cannot add to a bill (a plan, an included account, a free or fixture
+ * provider): an allowed model whose kept-out account bills is NOT routable, at
+ * the account level, and the verdict says `needsOk` so every surface shows
+ * "Needs your OK" with the way to allow the account for the kind. Allowing a
+ * model places its account from 4.0.34, so this holds the switches stored
+ * before that (mai's xAI image row) and any other way the two came apart. An
+ * answer that does not say whether the account can bill is read as one that
+ * can: the guarantee fails closed. A model chosen on purpose for one call (a
+ * pin, a named model) is not asked this: that choice is the consent for it.
  *
  * The switch is the operator's alone. Unlike an account's, it is never decided
  * on the operator's behalf. Moving a model UP makes per-token use possible, so
@@ -78,7 +93,18 @@ export type DecidingLevel = (typeof DECIDING_LEVELS)[number];
 
 export type RowRoutability =
   | { routable: true; decidedBy: "allowed" | "nothing" }
-  | { routable: false; level: "account"; decidedBy: "account"; reason: NotRoutableReason; drop: "account_not_routable" }
+  | {
+      routable: false;
+      level: "account";
+      decidedBy: "account";
+      reason: NotRoutableReason;
+      drop: "account_not_routable";
+      /**
+       * The operator allowed the model, but its account was never allowed for the kind and it can bill: held until
+       * the operator allows the account for the kind ("Needs your OK"). Absent for a plain kept-out account.
+       */
+      needsOk?: true;
+    }
   | {
       routable: false;
       level: "model";
@@ -93,19 +119,22 @@ export type NotRoutableDropReason = "account_not_routable" | "model_not_routable
 /**
  * May Player One pick this row by itself, for this kind? `accountReason` is the
  * account level's answer for the row's provider and kind (absent: routable),
- * `allowedModels` and `blockedModels` the operator's switches for the kind, as
- * `provider/model` keys (a kind whose rows are not models keys them as its
- * resolver does). Off is the caller's, before this: a model switched "off" for
- * the kind never reaches it.
+ * `accountCanBill` whether the accounts that keep it out can add to a bill
+ * (absent: read as they can), `allowedModels` and `blockedModels` the
+ * operator's switches for the kind, as `provider/model` keys (a kind whose rows
+ * are not models keys them as its resolver does). Off is the caller's, before
+ * this: a model switched "off" for the kind never reaches it.
  */
 export function resolveRowRoutability(params: {
   kind: RoutingKind;
   modelKey: string;
   accountReason?: NotRoutableReason;
+  accountCanBill?: boolean;
   allowedModels?: ReadonlySet<string>;
   blockedModels?: ReadonlySet<string>;
 }): RowRoutability {
-  if (params.allowedModels?.has(params.modelKey)) {
+  const allowed = params.allowedModels?.has(params.modelKey) === true;
+  if (allowed && (!params.accountReason || params.accountCanBill === false)) {
     return { routable: true, decidedBy: "allowed" };
   }
   if (params.accountReason) {
@@ -115,6 +144,7 @@ export function resolveRowRoutability(params: {
       decidedBy: "account",
       reason: params.accountReason,
       drop: "account_not_routable",
+      ...(allowed ? { needsOk: true as const } : {}),
     };
   }
   if (params.blockedModels?.has(params.modelKey)) {
@@ -127,6 +157,11 @@ export function resolveRowRoutability(params: {
     };
   }
   return { routable: true, decidedBy: "nothing" };
+}
+
+/** Why an allowed row is held for the operator's OK, in a sentence a log, a tool and Simulate print. */
+export function describeNeedsOk(kind: RoutingKind): string {
+  return `account not allowed for ${kind}`;
 }
 
 /** The model-level reason in a sentence a card, a tool and Simulate print. */

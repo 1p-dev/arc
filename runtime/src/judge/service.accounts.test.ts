@@ -195,17 +195,49 @@ describe("the account a judgement call uses (the chat dispatch rule, on the real
       expect(decider.judge).not.toHaveBeenCalled();
     });
 
-    it("still serves a call that names the model, and a model the operator allowed, on purpose", async () => {
+    it("still serves a call that names the model, on purpose: the pick is the consent for that call", async () => {
       writeAuthStore({
         profiles: { [`${DECIDER}:default`]: key(DECIDER, "decider") },
         accountKindPlaces: keptOut(`${DECIDER}:default`),
       });
       const named = fakeAdapter(DECIDER);
-      await expect(judge({ state, questions, model: DECIDER_ROW }, decisionDeps([named]))).resolves.toMatchObject({
-        provider: DECIDER,
-      });
+      const allowedList = { kindLists: () => ({ routable: [], notRoutable: [], allowed: [DECIDER_ROW] }) };
+      await expect(
+        judge({ state, questions, model: DECIDER_ROW }, decisionDeps([named], allowedList)),
+      ).resolves.toMatchObject({ provider: DECIDER });
       expect(keyUsed(named)).toBe("fixture-key-decider");
+    });
 
+    // Frank, 2026-11-16: nothing that can bill is used automatically until the operator said yes for that use. mai
+    // had a model allowed ("Use automatically") on a key never allowed for its kind; the model's switch is not that yes.
+    it("never picks a model the operator allowed while its key bills and was never allowed for decisions", async () => {
+      writeAuthStore({
+        profiles: { [`${DECIDER}:default`]: key(DECIDER, "decider"), [`${LEAD}:default`]: key(LEAD, "lead") },
+        accountKindPlaces: keptOut(`${DECIDER}:default`),
+      });
+      const allowed = fakeAdapter(DECIDER);
+      const deps = decisionDeps([allowed, fakeAdapter(LEAD)], {
+        kindLists: () => ({ routable: [], notRoutable: [], allowed: [DECIDER_ROW] }),
+      });
+      expect(judgementKindOrder(deps).notRoutable.find((entry) => entry.row.key === DECIDER_ROW)).toMatchObject({
+        decidedBy: "account",
+        switch: "always",
+        needsOk: true,
+      });
+      expect(resolveJudgementTarget({}, deps)).toEqual({ provider: LEAD, model: "judge-a-lead" });
+      await expect(judge({ state, questions }, deps)).resolves.toMatchObject({ provider: LEAD });
+      expect(allowed.judge).not.toHaveBeenCalled();
+      // A helper job's pin of it (chosen by itself) is refused too: the switch alone is not the yes.
+      const pinned = judge({ state, questions, model: DECIDER_ROW, automatic: true }, deps);
+      await expect(pinned).rejects.toMatchObject({ kind: "account" });
+      expect(allowed.judge).not.toHaveBeenCalled();
+    });
+
+    it("picks the allowed model once its key is allowed for decisions", async () => {
+      writeAuthStore({
+        profiles: { [`${DECIDER}:default`]: key(DECIDER, "decider"), [`${LEAD}:default`]: key(LEAD, "lead") },
+        accountKindPlaces: { [`${DECIDER}:default`]: { places: { judgement: "routable" } } },
+      });
       const allowed = fakeAdapter(DECIDER);
       const deps = decisionDeps([allowed, fakeAdapter(LEAD)], {
         kindLists: () => ({ routable: [], notRoutable: [], allowed: [DECIDER_ROW] }),

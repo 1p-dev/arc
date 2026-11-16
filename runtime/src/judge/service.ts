@@ -14,12 +14,10 @@ import {
   resolveKindOrder,
   turnedOffRefusal,
   type KindOrder,
-  type KindRow,
   type KindStoredLists,
 } from "../agents/routing/kind-resolver.js";
-import { kindAccountReason } from "../agents/routing/kind-sources.js";
+import { kindAccountFacts, type KindAccountFacts } from "../agents/routing/kind-sources.js";
 import { readKindLists, readOperatorIgnoredModelKeys, readRoutingTable } from "../agents/routing/store.js";
-import type { NotRoutableReason } from "../canon/account-routability.js";
 import {
   validateJudgementRequest,
   type JudgementQuestions,
@@ -70,7 +68,7 @@ import { JudgementError, type JudgementAdapter, type JudgementAdapterResponse } 
  * THE ACCOUNT'S PLACE FOR DECISIONS (routing experience; Frank, 2026-11-14:
  * no automatic part uses a non-routable model by its own choice). A provider
  * whose every key the operator kept out of decisions is in the lower list
- * (`kindAccountReason`, the one helper every kind reads), so an unpinned call
+ * (`kindAccountFacts`, the one helper every kind reads), so an unpinned call
  * never picks it. The account a call runs on is chosen for decisions too: a
  * model the list picked by itself never runs on a key kept out of them, while
  * a model the call names, or the operator allowed, may.
@@ -172,9 +170,9 @@ export interface JudgeServiceDeps {
   ignored?: () => ReadonlySet<string>;
   /**
    * The account level of the Decision Models rows: why a provider's keys are kept out of decisions, from their stored
-   * place (`kindAccountReason`). Absent: no account is kept out.
+   * place, and whether those keys can bill (`kindAccountFacts`). Absent: no account is kept out.
    */
-  accountReason?: (row: Pick<KindRow, "provider">) => NotRoutableReason | undefined;
+  accountFacts?: KindAccountFacts;
 }
 
 /**
@@ -222,7 +220,7 @@ export function productionDeps(params: { cfg?: PlayerOneConfig; agentDir?: strin
       }
     },
     ignored: readOperatorIgnoredModelKeys,
-    accountReason: kindAccountReason({ kind: "judgement", agentDir: params.agentDir }),
+    accountFacts: kindAccountFacts({ kind: "judgement", agentDir: params.agentDir }),
   };
 }
 
@@ -303,8 +301,9 @@ export function judgementKindOrder(deps: JudgeServiceDeps): KindOrder {
       providerOrder: deps.providerOrder?.() ?? [],
       providerBlock: (candidate) => blockedBy(candidate.provider, deps),
       ignored: (candidate) => ignored.has(modelKey(splitRef(candidate.key).provider, splitRef(candidate.key).model)),
-      // The account's place for decisions: a provider whose every key is kept out is in the lower list.
-      ...(deps.accountReason ? { accountReason: deps.accountReason } : {}),
+      // The account's place for decisions: a provider whose every key is kept out is in the lower list, and so is a
+      // model the operator allowed on keys that bill and were never allowed for decisions.
+      ...deps.accountFacts,
     },
   });
 }
@@ -314,7 +313,10 @@ export function judgementKindOrder(deps: JudgeServiceDeps): KindOrder {
  * call names (a pin), or one the operator allowed, is chosen on purpose: a key
  * kept out of decisions serves it when no other key can. A model the list
  * picked by itself (an unpinned call's, or a helper job's pin of the list's own
- * pick, `automatic`) never runs on a key kept out of decisions.
+ * pick, `automatic`) never runs on a key kept out of decisions. Allowed is the
+ * list's verdict, not the raw switch: a model allowed on keys that bill and
+ * were never allowed for decisions waits for the operator's OK (canon
+ * `needsOk`), so it is not chosen on purpose by its switch alone.
  */
 function accountUse(
   target: JudgementTarget,
@@ -322,7 +324,9 @@ function accountUse(
   deps: JudgeServiceDeps,
 ): ProviderAccessUse {
   const named = Boolean(params.model?.trim()) && params.automatic !== true;
-  const allowed = (deps.kindLists?.().allowed ?? []).includes(`${target.provider}/${target.model}`);
+  const key = `${target.provider}/${target.model}`;
+  const allowed =
+    !named && judgementKindOrder(deps).routable.some((state) => state.row.key === key && state.decidedBy === "allowed");
   const onPurpose = named || allowed;
   return { kind: "judgement", onPurpose, automatic: !onPurpose };
 }

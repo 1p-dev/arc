@@ -31,8 +31,11 @@ export function resetKeptOutProviderCache(): void {
   memo = undefined;
 }
 
+/** Why every account of a provider is kept out, and whether any of those accounts can add to a bill. */
+export type KeptOutProvider = { reason: NotRoutableReason; canBill: boolean };
+
 /** Provider id to why every account of it is kept out. */
-export type KeptOutProviders = ReadonlyMap<string, NotRoutableReason>;
+export type KeptOutProviders = ReadonlyMap<string, KeptOutProvider>;
 
 export const NOTHING_KEPT_OUT: KeptOutProviders = new Map();
 
@@ -56,11 +59,11 @@ export function resolveKeptOutProviders(params: {
 function readKeptOutProviders(connectedIds: readonly string[], kind: RoutableKind, now: number): KeptOutProviders {
   try {
     const store = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
-    const keptOut = new Map<string, NotRoutableReason>();
-    // A fixture provider is kept out whatever the store holds.
+    const keptOut = new Map<string, KeptOutProvider>();
+    // A fixture provider is kept out whatever the store holds. It bills nothing.
     for (const provider of connectedIds) {
       if (isFixtureProvider(provider)) {
-        keptOut.set(provider, "placed_not_routable");
+        keptOut.set(provider, { reason: "placed_not_routable", canBill: false });
       }
     }
     if (
@@ -72,7 +75,7 @@ function readKeptOutProviders(connectedIds: readonly string[], kind: RoutableKin
     for (const provider of connectedIds) {
       const answer = providerRoutability({ store, provider, kind, now });
       if (!answer.routable) {
-        keptOut.set(provider, answer.reason);
+        keptOut.set(provider, { reason: answer.reason, canBill: answer.canBill });
       }
     }
     return keptOut;
