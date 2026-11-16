@@ -38,8 +38,8 @@ describe("shouldAskAuto", () => {
 // The turn paths check this before they load Auto or read the routing table, so a chat on an Auto pick that has
 // asked, or is pinned, costs nothing more on its later messages (the review, 2026-11-16).
 describe("autoMayAsk", () => {
-  const autoPick = { primary: { provider: "a", model: "m" }, fallbacks: [], source: "default", autoPick: { models: [] } };
   const plain = { primary: { provider: "a", model: "m" }, fallbacks: [], source: "default" };
+  const autoPick = { ...plain, autoPick: { models: [] } };
   const entry = (extra: Record<string, unknown> = {}) => ({ sessionId: "s", updatedAt: 1, ...extra }) as SessionEntry;
 
   it("may ask for a chat started on Auto, and for an Auto pick's chat that has not asked and has no pin", () => {
