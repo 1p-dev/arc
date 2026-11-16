@@ -62,7 +62,11 @@ describe("the read page's words for its readers", () => {
   });
 
   it("titles the tab and the link preview with the chat and the sharer", () => {
-    const html = renderReadonlyPage(snapshot({ title: "Tom & <Jerry>" }), "t", { live: false, access: "anyone", now: NOW });
+    const html = renderReadonlyPage(snapshot({ title: "Tom & <Jerry>" }), "t", {
+      live: false,
+      access: "anyone",
+      now: NOW,
+    });
     expect(html).toContain("<title>Tom &amp; &lt;Jerry&gt; · Player One</title>");
     expect(html).toContain('<meta property="og:title" content="Tom &amp; &lt;Jerry&gt;">');
     expect(html).toContain('<meta property="og:description" content="A snapshot shared by Frank on 16 Nov">');
@@ -81,8 +85,8 @@ describe("the read page's words for its readers", () => {
       "t",
       { live: false, access: "anyone", now: NOW },
     );
-    expect(html).toContain("big.mov <span class=\"size\">(too large to show)</span>");
-    expect(html).toContain("gone.txt <span class=\"size\">(no longer available)</span>");
+    expect(html).toContain('big.mov <span class="size">(too large to show)</span>');
+    expect(html).toContain('gone.txt <span class="size">(no longer available)</span>');
   });
 
   it("titles a file's preview with the file and says whose chat it is from", () => {
