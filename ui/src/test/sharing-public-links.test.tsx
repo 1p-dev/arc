@@ -298,6 +298,20 @@ describe("a public link on Shared by you", () => {
     expect(within(section()).getByText(/suspended itself because the agent is no longer sandboxed/)).toBeInTheDocument();
   });
 
+  it("is a row on the list of what is shared now, with Copy link and Stop sharing, and its settings below", async () => {
+    shares(SHARE);
+    renderPage();
+    await waitFor(() => expect(document.querySelector("[data-a2a-open]")).not.toBeNull());
+    const row = document.querySelector('[data-share-row="share_greeter"]') as HTMLElement;
+    expect(screen.getByRole("region", { name: "Shared now" })).toContainElement(row);
+    expect(row).toHaveTextContent("Public link by you");
+    expect(within(row).getByRole("button", { name: "Stop sharing" })).toBeInTheDocument();
+    // The settings card keeps what only a public link has; sharing it is the row's job.
+    const card = document.querySelector("[data-a2a-open]") as HTMLElement;
+    expect(within(card).getByRole("button", { name: /Change limits/ })).toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: /Copy link|Close|New address/ })).toBeNull();
+  });
+
   it("copies the link through shares.get, and says to rotate when it cannot be shown", async () => {
     shares(SHARE);
     answers["shares.get"] = { ok: true, payload: { ok: true, share: SHARE, requests: [], link: "https://ours.example/__a2a__/open/again" } };
@@ -312,7 +326,7 @@ describe("a public link on Shared by you", () => {
     await waitFor(() => expect(h.toastError).toHaveBeenCalledWith(expect.stringMatching(/New address gives a new one/)));
   });
 
-  it("suspends, rotates after asking and closes after asking, each through the share RPCs by share id", async () => {
+  it("suspends, rotates after asking and stops sharing after asking, each through the share RPCs by share id", async () => {
     shares(SHARE);
     answers["shares.rotate"] = {
       ok: true,
@@ -325,7 +339,8 @@ describe("a public link on Shared by you", () => {
     fireEvent.click(within(section()).getByRole("button", { name: /Suspend/ }));
     await waitFor(() => expect(paramsFor("shares.update")).toEqual({ shareId: "share_greeter", agent: { suspended: true } }));
 
-    fireEvent.click(within(section()).getByRole("button", { name: /New address/ }));
+    fireEvent.keyDown(within(section()).getByRole("button", { name: /^More for/ }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "New address" }));
     const ask = await screen.findByRole("alertdialog");
     expect(ask).toHaveTextContent(/every conversation it is carrying ends/);
     expect(methodsCalled()).not.toContain("shares.rotate");
@@ -333,10 +348,10 @@ describe("a public link on Shared by you", () => {
     await waitFor(() => expect(paramsFor("shares.rotate")).toEqual({ shareId: "share_greeter" }));
     await waitFor(() => expect(within(section()).getByText("https://ours.example/__a2a__/open/new")).toBeInTheDocument());
 
-    fireEvent.click(within(section()).getByRole("button", { name: "Close" }));
+    fireEvent.click(within(section()).getByRole("button", { name: "Stop sharing" }));
     const close = await screen.findByRole("alertdialog");
     expect(close).toHaveTextContent(/stops working for good/);
-    fireEvent.click(within(close).getByRole("button", { name: "Close the link" }));
+    fireEvent.click(within(close).getByRole("button", { name: "Stop sharing" }));
     await waitFor(() => expect(paramsFor("shares.end")).toEqual({ shareId: "share_greeter" }));
   });
 

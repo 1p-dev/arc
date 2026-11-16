@@ -19,11 +19,11 @@ function wordsFor(share: ShareView, name: string) {
       rotateText:
         "The address you have now stops working straight away, and every conversation it is carrying ends. Anywhere you have already put the old one will need the new one.",
       rotateAction: "New address",
-      endTitle: `Close the public link for ${name}?`,
+      endTitle: `Stop sharing the public link for ${name}?`,
       endText:
         "The address stops working for good. Opening it again later gives a different address; this one does not come back.",
-      endAction: "Close the link",
-      ended: `Closed the public link for ${name}.`,
+      endAction: "Stop sharing",
+      ended: `Stopped sharing the public link for ${name}.`,
     };
   }
   if (share.kind === "readonly") {
@@ -32,10 +32,10 @@ function wordsFor(share: ShareView, name: string) {
       rotateTitle: `A new link for the copy of ${name}?`,
       rotateText: "The link you sent stops working at once, and anyone who has it can no longer read the copy.",
       rotateAction: "New link",
-      endTitle: `End the read-only copy of ${name}?`,
+      endTitle: `Stop sharing the read-only copy of ${name}?`,
       endText: "The link stops working and the copy is deleted. This cannot be undone.",
-      endAction: "End copy",
-      ended: `Ended the read-only copy of ${name}.`,
+      endAction: "Stop sharing",
+      ended: `Stopped sharing the read-only copy of ${name}.`,
     };
   }
   if (share.kind === "chat") {
@@ -44,10 +44,10 @@ function wordsFor(share: ShareView, name: string) {
       rotateTitle: `A new invite link for ${name}?`,
       rotateText: "The invite link you sent stops working. Nobody already in the chat is affected.",
       rotateAction: "New link",
-      endTitle: `Withdraw the invite to ${name}?`,
+      endTitle: `Stop sharing the invite to ${name}?`,
       endText: "The invite link stops working for good. Nobody already in the chat is affected.",
-      endAction: "Withdraw",
-      ended: `Withdrew the invite to ${name}.`,
+      endAction: "Stop sharing",
+      ended: `Stopped sharing the invite to ${name}.`,
     };
   }
   return {
@@ -56,15 +56,15 @@ function wordsFor(share: ShareView, name: string) {
     rotateText:
       "The link you sent stops working, and anyone still waiting to be let in on it has to ask again with the new one. People already in the share stay in.",
     rotateAction: "New link",
-    endTitle: `End ${name}?`,
+    endTitle: `Stop sharing ${name}?`,
     endText: "Everyone in it is told it has ended, and nothing more crosses. It cannot be started again.",
-    endAction: "End the share",
-    ended: `Ended ${name}.`,
+    endAction: "Stop sharing",
+    ended: `Stopped sharing ${name}.`,
   };
 }
 
 /**
- * Copy link, Rotate and End for a share this installation owns, the same on
+ * Copy link, Open, Rotate and Stop sharing for a share this installation owns, the same on
  * every kind (private-repo/1p/plans/shared-documents/ Q12, finding 15): the link is never on
  * a row, so Copy link asks the runtime to re-derive it for this person's own
  * connection, and a link that cannot be shown any more says so and points at
@@ -101,6 +101,32 @@ export function useShareLinkActions(onChanged: () => Promise<void>) {
       return null;
     });
 
+  /**
+   * Open a read-only copy at its own address, in a new tab. The tab is opened
+   * before the link is asked for, because a browser lets only a click open one.
+   */
+  const openCopy = async (share: ShareView, name: string) => {
+    const tab = window.open("about:blank", "_blank");
+    if (tab) tab.opener = null;
+    setBusyId(share.shareId);
+    try {
+      const got = await getShare(gateway, share.shareId);
+      if (got.link && tab) {
+        tab.location.href = got.link;
+      } else if (got.link) {
+        copyText(got.link, wordsFor(share, name).label);
+      } else {
+        tab?.close();
+        toast.error(`This link cannot be shown any more. ${wordsFor(share, name).rotateAction} gives a new one.`);
+      }
+    } catch (error) {
+      tab?.close();
+      toast.error(error instanceof Error ? error.message : String(error));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const rotate = async (share: ShareView, name: string) => {
     const words = wordsFor(share, name);
     const go = await confirm({ title: words.rotateTitle, description: words.rotateText, action: words.rotateAction });
@@ -125,5 +151,5 @@ export function useShareLinkActions(onChanged: () => Promise<void>) {
     return true;
   };
 
-  return { busyId, fresh, setFresh, run, copyLink, rotate, end, dialog };
+  return { busyId, fresh, setFresh, run, copyLink, openCopy, rotate, end, dialog };
 }

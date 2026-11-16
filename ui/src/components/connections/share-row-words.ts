@@ -59,3 +59,81 @@ export function chatInviteUseWords(chat: Pick<A2aChatInviteRow, "uses" | "maxUse
   }
   return `${chat.uses} of ${chat.maxUses} ${chat.maxUses === 1 ? "join" : "joins"} used`;
 }
+
+/** What a share is, in two or three words: the first thing a row's meta line says. */
+const KIND_WORDS: Record<ShareView["kind"], string> = {
+  readonly: "Read-only copy",
+  files: "Files",
+  chat: "Chat invite",
+  agent: "Public link",
+};
+
+function shortWhen(at: number): string {
+  return new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(
+    new Date(at),
+  );
+}
+
+function lowerFirst(text: string): string {
+  return text.charAt(0).toLowerCase() + text.slice(1);
+}
+
+function count(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/** Who shared it. The runtime keeps no creator on a share, so a copy (which has no owner profile) says "you". */
+export function sharedByWords(share: Pick<ShareView, "ownerDisplayName" | "members">): string {
+  const owner = share.members.find((member) => member.isOwner);
+  if (!owner || owner.isSelf) return "you";
+  return share.ownerDisplayName || "you";
+}
+
+/**
+ * The one chip a row wears beside its title, or null. A live row needs no
+ * "Active": being in the list says it. What is left to say is whether a copy
+ * follows its chat, and the odd states of a share that still stands.
+ */
+export function shareRowChip(
+  share: Pick<ShareView, "kind" | "state" | "readonlyCopy" | "agent" | "chat" | "ownerHost">,
+  live: boolean,
+): { text: string; tone: SharingTone } | null {
+  if (!live) return { text: shareStateWords(share), tone: "neutral" };
+  if (share.kind === "readonly") {
+    return share.readonlyCopy?.live ? { text: "Live", tone: "success" } : { text: "Copy", tone: "neutral" };
+  }
+  if (share.kind === "agent" && share.agent?.state === "suspended") return { text: "Suspended", tone: "warning" };
+  if (share.chat?.state === "used_up") return { text: "Used up", tone: "neutral" };
+  return null;
+}
+
+/**
+ * A row's meta line, in one run: what it is, who shared it and when, then the
+ * facts of its kind and how long it works. Written for one line on a desktop;
+ * on a phone it wraps at a separator.
+ */
+export function shareRowMeta(share: ShareView, now: number, live: boolean): string {
+  const slot = share.readonlyCopy;
+  const parts: Array<string | null> = [
+    `${KIND_WORDS[share.kind]} by ${sharedByWords(share)}`,
+    share.createdAt ? `shared ${shortWhen(share.createdAt)}` : null,
+  ];
+  if (share.kind === "readonly" && slot) {
+    const taken = slot.takenAt;
+    // A copy taken when it was made says nothing new; a Live one or an updated one says when it last followed.
+    if (taken && (slot.live || !share.createdAt || Math.abs(taken - share.createdAt) > 60_000)) {
+      parts.push(`${slot.live ? "updated" : "copied"} ${shortWhen(taken)}`);
+    }
+    parts.push(count(slot.messages, "message", "messages"), count(slot.views, "view", "views"));
+    if (slot.files.length > 0) parts.push("files included");
+  } else if (share.kind === "files") {
+    const others = share.members.filter((member) => !member.isSelf).length;
+    parts.push(count(others, "member", "members"));
+  } else if (share.kind === "chat" && share.chat) {
+    parts.push(chatInviteUseWords(share.chat));
+  } else if (share.kind === "agent" && share.agent) {
+    parts.push(count(share.agent.counters.conversations, "conversation", "conversations"));
+  }
+  if (live) parts.push(lowerFirst(shareExpiryWords(share.expiresAt, now)));
+  return parts.filter(Boolean).join(" · ");
+}

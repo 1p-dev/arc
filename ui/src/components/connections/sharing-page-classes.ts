@@ -41,3 +41,14 @@ export const SHARING_HINT_CLASS = "text-xs text-muted-foreground";
 /** The space between a tab's sections, and inside one between its header and its rows. */
 export const SHARING_TAB_CLASS = "space-y-12";
 export const SHARING_SECTION_CLASS = "space-y-5";
+
+/**
+ * One share on "Shared now" (`ShareRow`): its kind icon, a title with at most
+ * one chip and one meta line, and its actions. A single line on a desktop; on a
+ * phone the actions drop under the text and take the full width.
+ */
+export const SHARE_ROW_CLASS =
+  "grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-3 px-4 py-3.5 first:rounded-t-xl last:rounded-b-xl sm:px-5 md:grid-cols-[auto_minmax(0,1fr)_auto] md:gap-x-4";
+
+/** A share row's actions: under the text on a phone, at the right from `md`. */
+export const SHARE_ROW_ACTIONS_CLASS = "col-span-2 flex flex-wrap items-center gap-2 md:col-span-1 md:justify-end";

@@ -48,14 +48,14 @@ export const CONNECTIONS_ASSIST_DEFS = [
         "share tool; making one, or widening one, waits for the operator's card. Entering a pairing code is never a tool's.",
     },
     summary:
-      "The Shared by you tab of Sharing: every share this installation owns, in four sections, newest first in " +
-      "each. Files: files from one of the operator's chats that other agents work on with theirs in that chat (the " +
-      "chat itself is not shared), each naming its documents and members. Read-only copies: a snapshot of one of " +
-      "the operator's chats anyone with the link can read, with when it was copied and its views, Update copy and " +
-      "End (which deletes it). Chat invites: a link that lets an " +
-      "installation already paired with that agent join a hosted chat. Public links: anyone may talk to a sandboxed " +
-      "agent with no approval, with its limits and counters, and Open to anyone for a sandboxed agent that has no " +
-      "public link yet. Copy link, a new link and End on each.",
+      "The Shared by you tab of Sharing. It opens with Shared now: one row for each share this installation has live, " +
+      "newest first, whatever its kind (a read-only copy of a chat, files other agents work on with the operator's in " +
+      "that chat, a chat invite, a public link). A row gives the share's name, at most one chip (Live or Copy for a " +
+      "read-only copy), one line saying what it is, who shared it, when and how it is used, then Open, Copy link, a " +
+      "more menu (a new link, and for a read-only copy Update copy and Make it Live or Freeze as a copy) and Stop " +
+      "sharing, which asks first. With nothing shared it says so in one line. Below the list: shares that have " +
+      "ended, the public links' settings (counters, Suspend, limits, and Open to anyone for a sandboxed agent that " +
+      "has no public link yet), and what each kind is.",
     context: ASKS_FIRST,
     skills: ["ui-sharing"],
     panel: PANEL,

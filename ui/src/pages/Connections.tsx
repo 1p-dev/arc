@@ -61,7 +61,7 @@ const SHARING_PAGE_DESCRIPTION =
 /** What the help button beside the title asks, on each tab. */
 const TAB_PROMPTS: Record<ConnectionsTab, string> = {
   sharedByYou:
-    "Explain what I am sharing on the Sharing page: the kinds of share, who can use each, and how I copy a link, give it a new one or end a share.",
+    "Explain what I am sharing on the Sharing page: the list of what is shared now, who can use each kind, and how I copy a link, give it a new one or stop sharing.",
   requests:
     "Explain the requests on the Sharing page: how I check who is asking to join, why a pairing needs a code, and what refusing does.",
   sharedWithYou:

@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -80,8 +80,9 @@ describe("a files share on Shared by you", () => {
     await waitFor(() => expect(document.querySelector('[data-share-row="share_files"]')).not.toBeNull());
     const row = document.querySelector('[data-share-row="share_files"]') as HTMLElement;
     expect(row).toHaveTextContent("Contract review");
-    // Its kind is the section it is in, not a word on every row.
-    expect(screen.getByRole("region", { name: "Files" })).toContainElement(row);
+    // One list of what is shared now; each row says what it is.
+    expect(screen.getByRole("region", { name: "Shared now" })).toContainElement(row);
+    expect(row).toHaveTextContent("Files by Me");
     expect(row).toHaveTextContent("1 member");
     expect(row.querySelector('[data-share-document="Agreement.md"]')).not.toBeNull();
     expect(row.querySelector('[data-share-document="Notes.txt"]')).not.toBeNull();
@@ -90,7 +91,7 @@ describe("a files share on Shared by you", () => {
     expect(document.querySelector('[data-share-row="share_joined"]')).toBeNull();
   });
 
-  it("offers Open chat, Copy link, New link and End, and no version, Go back or Changes control", async () => {
+  it("offers Open, Copy link, New link and Stop sharing, and no version, Go back or Changes control", async () => {
     render(
       <MemoryRouter initialEntries={["/admin/agent-sharing"]}>
         <Connections />
@@ -98,10 +99,12 @@ describe("a files share on Shared by you", () => {
     );
     await waitFor(() => expect(document.querySelector('[data-share-row="share_files"]')).not.toBeNull());
     const row = document.querySelector('[data-share-row="share_files"]') as HTMLElement;
-    expect(within(row).getByRole("link", { name: /Open chat/ })).toBeInTheDocument();
-    for (const name of [/Copy link/, /New link/, /^End$/]) {
+    expect(within(row).getByRole("link", { name: /^Open$/ })).toBeInTheDocument();
+    for (const name of [/Copy link/, /^Stop sharing$/, /^More for/]) {
       expect(within(row).getByRole("button", { name })).toBeInTheDocument();
     }
+    fireEvent.keyDown(within(row).getByRole("button", { name: /^More for/ }), { key: "Enter" });
+    expect(await screen.findByRole("menuitem", { name: "New link" })).toBeInTheDocument();
     for (const forbidden of [/version/i, /go back/i, /changes/i, /restore/i]) {
       expect(within(row).queryByRole("button", { name: forbidden })).toBeNull();
       expect(row.textContent ?? "").not.toMatch(forbidden);
@@ -126,6 +129,9 @@ describe("a files share on Shared by you", () => {
     await waitFor(() => expect(document.querySelector('[data-share-row="share_files"]')).not.toBeNull());
     const row = document.querySelector('[data-share-row="share_files"]') as HTMLElement;
     expect(row).toHaveTextContent("Ended");
+    // Not on the list of what is shared now: under what is no longer shared.
+    expect(screen.getByRole("region", { name: "No longer shared" })).toContainElement(row);
+    expect(screen.getByText("Nothing is shared right now.")).toBeInTheDocument();
     expect(within(row).queryByRole("button")).toBeNull();
     expect(screen.queryByRole("button", { name: /Copy link/ })).toBeNull();
   });
@@ -170,28 +176,29 @@ describe("a chat invite on Shared by you", () => {
     );
   }
 
-  it("says how many joins it has admitted of how many and how long it works, with Open chat, Copy link, New link and End", async () => {
+  it("says how many joins it has admitted of how many and how long it works, with Open, Copy link, New link and Stop sharing", async () => {
     renderWith(INVITE);
     await waitFor(() => expect(document.querySelector('[data-share-row="share_invite"]')).not.toBeNull());
     const row = document.querySelector('[data-share-row="share_invite"]') as HTMLElement;
-    expect(screen.getByRole("region", { name: "Chat invites" })).toContainElement(row);
+    expect(screen.getByRole("region", { name: "Shared now" })).toContainElement(row);
+    expect(row).toHaveTextContent("Chat invite by");
     expect(row).toHaveTextContent("1 of 3 joins used");
-    expect(row).toHaveTextContent("Expires in 5 days");
-    expect(within(row).getByRole("link", { name: /Open chat/ })).toBeInTheDocument();
-    for (const name of [/Copy link/, /New link/, /^End$/]) {
+    expect(row).toHaveTextContent("expires in 5 days");
+    expect(within(row).getByRole("link", { name: /^Open$/ })).toBeInTheDocument();
+    for (const name of [/Copy link/, /^Stop sharing$/, /^More for/]) {
       expect(within(row).getByRole("button", { name })).toBeInTheDocument();
     }
   });
 
-  it("reads a used-up invite as used up, with End and nothing that would hand the link on", async () => {
+  it("reads a used-up invite as used up, with Stop sharing and nothing that would hand the link on", async () => {
     renderWith({ ...INVITE, chat: { ...INVITE.chat, state: "used_up", uses: 3 } });
     await waitFor(() => expect(document.querySelector('[data-share-row="share_invite"]')).not.toBeNull());
     const row = document.querySelector('[data-share-row="share_invite"]') as HTMLElement;
     expect(row).toHaveTextContent("Used up");
     expect(row).toHaveTextContent("3 of 3 joins used");
     expect(within(row).queryByRole("button", { name: /Copy link/ })).toBeNull();
-    expect(within(row).queryByRole("button", { name: /New link/ })).toBeNull();
-    expect(within(row).getByRole("button", { name: /^End$/ })).toBeInTheDocument();
+    expect(within(row).queryByRole("button", { name: /^More for/ })).toBeNull();
+    expect(within(row).getByRole("button", { name: /^Stop sharing$/ })).toBeInTheDocument();
   });
 
   it("says an invite with no limit has none", async () => {
@@ -199,5 +206,51 @@ describe("a chat invite on Shared by you", () => {
     renderWith({ ...INVITE, chat: { ...unlimited, uses: 2 } });
     await waitFor(() => expect(document.querySelector('[data-share-row="share_invite"]')).not.toBeNull());
     expect(document.querySelector('[data-share-row="share_invite"]')).toHaveTextContent("2 joins, no limit");
+  });
+});
+
+describe("the Shared by you tab opens with what is shared now", () => {
+  function renderWith(list: unknown[]) {
+    h.request.mockImplementation(async (method: string) => ({
+      ok: true,
+      payload:
+        method === "shares.list"
+          ? { ok: true, shares: list }
+          : method === "shares.requests.list"
+            ? { ok: true, requests: [] }
+            : { publications: [], requests: [], peers: [], grants: [], imported: [] },
+    }));
+    render(
+      <MemoryRouter initialEntries={["/admin/agent-sharing"]}>
+        <Connections />
+      </MemoryRouter>,
+    );
+  }
+
+  it("puts the list first, newest first across kinds, and the explanations after it", async () => {
+    const copy = {
+      ...FILES,
+      shareId: "share_copy",
+      kind: "readonly",
+      name: "Plan",
+      members: [],
+      documents: [],
+      createdAt: NOW - 1000,
+      readonlyCopy: { takenAt: NOW - 1000, messages: 2, views: 0, lastViewedAt: null, operatorLabel: "name", live: true, files: [], waitingFor: [] },
+    };
+    renderWith([{ ...FILES, createdAt: NOW - 5000 }, copy]);
+    await waitFor(() => expect(document.querySelector('[data-share-row="share_copy"]')).not.toBeNull());
+    const tab = document.querySelector("[data-sharing-tab]") as HTMLElement;
+    const headings = Array.from(tab.querySelectorAll("h2")).map((h2) => h2.textContent ?? "");
+    expect(headings[0]).toMatch(/^Shared now/);
+    expect(headings.at(-1)).toBe("What each kind is");
+    const rows = Array.from(tab.querySelectorAll("[data-share-row]")).map((el) => el.getAttribute("data-share-row"));
+    expect(rows).toEqual(["share_copy", "share_files"]);
+  });
+
+  it("says in one plain line that nothing is shared", async () => {
+    renderWith([]);
+    await waitFor(() => expect(screen.getByText("Nothing is shared right now.")).toBeInTheDocument());
+    expect(document.querySelector("[data-share-row]")).toBeNull();
   });
 });

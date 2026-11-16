@@ -5,9 +5,9 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Shared by you lists a chat's read-only copies as a kind of their own, with
- * Open chat, Copy link, New link, Update copy and End, and never the link on
- * the row.
+ * Shared by you lists a chat's read-only copy among what is shared now, as one
+ * tidy row: Open, Copy link and Stop sharing in sight, New link, Update copy and
+ * Live or Copy in a menu, and never the link on the row.
  */
 
 const h = vi.hoisted(() => {
@@ -92,54 +92,103 @@ async function renderPage() {
   return document.querySelector(`[data-share-row="${COPY.shareId}"]`) as HTMLElement;
 }
 
+/** Opens a row's "more" menu, the way a keyboard does. */
+function openMore(row: HTMLElement) {
+  fireEvent.keyDown(within(row).getByRole("button", { name: /^More for/ }), { key: "Enter" });
+}
+
 describe("a read-only copy on Shared by you", () => {
-  it("is in its own section, says when it was taken and how often it was read, and shows no link", async () => {
+  it("is on the list of what is shared now, says what it is, when it was taken and how often it was read, and shows no link", async () => {
     const row = await renderPage();
-    expect(screen.getByRole("region", { name: "Read-only copies" })).toContainElement(row);
+    expect(screen.getByRole("region", { name: "Shared now" })).toContainElement(row);
     expect(row).toHaveTextContent("Quarterly plan");
-    expect(row).toHaveTextContent("9 messages · 4 views · No expiry");
+    const meta = row.querySelector("[data-share-meta]") as HTMLElement;
+    expect(meta).toHaveTextContent(/^Read-only copy by you · /);
+    expect(meta).toHaveTextContent("9 messages · 4 views · files included · no expiry");
     expect(row.textContent ?? "").not.toContain("/__a2a__/read/");
   });
 
-  it("offers Open chat, Copy link, New link, Update copy, Make it Live and End", async () => {
+  it("shows Open, Copy link and Stop sharing, and keeps New link, Update copy and Make it Live in the more menu", async () => {
     const row = await renderPage();
-    expect(within(row).getByRole("link", { name: /Open chat/ })).toBeInTheDocument();
-    for (const name of [/Copy link/, /New link/, /Update copy/, /Make it Live/, /^End$/]) {
+    for (const name of [/^Open$/, /Copy link/, /^Stop sharing$/]) {
       expect(within(row).getByRole("button", { name })).toBeInTheDocument();
+    }
+    // Six equal buttons gave no hierarchy (Frank, 16 Nov): the rest wait in the menu.
+    for (const name of [/New link/, /Update copy/, /Make it Live/]) {
+      expect(within(row).queryByRole("button", { name })).toBeNull();
+    }
+    openMore(row);
+    for (const name of ["Open chat", "New link", "Update copy", "Make it Live"]) {
+      expect(await screen.findByRole("menuitem", { name })).toBeInTheDocument();
     }
   });
 
-  it("says whether it is Live or a Copy and that it offers files, and switches to Live", async () => {
+  it("wears one chip, Copy or Live, and never says Active as well", async () => {
     const row = await renderPage();
+    expect(row.querySelectorAll("[data-share-state]")).toHaveLength(1);
     expect(row.querySelector("[data-share-copy-follow]")).toHaveTextContent("Copy");
-    expect(row.querySelector("[data-share-copy-files-included]")).toHaveTextContent("Files included");
-    // Anyone with the link reads a copy: there is no sign-in choice to name (Frank, 16 Nov).
+    expect(row).not.toHaveTextContent("Active");
     expect(row).not.toHaveTextContent("signed in");
+  });
+
+  it("a Live copy says Live and offers Freeze as a copy", async () => {
+    h.request.mockImplementation(async (method: string) =>
+      method === "shares.list"
+        ? { ok: true, payload: { ok: true, shares: [{ ...COPY, readonlyCopy: { ...COPY.readonlyCopy, live: true } }] } }
+        : { ok: true, payload: {} },
+    );
+    const row = await renderPage();
+    expect(row.querySelector("[data-share-copy-follow]")).toHaveTextContent("Live");
+    expect(row.querySelector("[data-share-meta]")).toHaveTextContent("updated");
+    openMore(row);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Freeze as a copy" }));
+    await waitFor(() =>
+      expect(h.request).toHaveBeenCalledWith("shares.update", { shareId: COPY.shareId, readonly: { live: false } }),
+    );
+  });
+
+  it("Make it Live switches the copy to Live through shares.update", async () => {
+    const row = await renderPage();
+    openMore(row);
     await act(async () => {
-      fireEvent.click(within(row).getByRole("button", { name: /Make it Live/ }));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Make it Live" }));
     });
     expect(h.request).toHaveBeenCalledWith("shares.update", { shareId: COPY.shareId, readonly: { live: true } });
   });
 
   it("Update copy takes a new snapshot through shares.update", async () => {
     const row = await renderPage();
+    openMore(row);
     await act(async () => {
-      fireEvent.click(within(row).getByRole("button", { name: /Update copy/ }));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Update copy" }));
     });
     expect(h.request).toHaveBeenCalledWith("shares.update", { shareId: COPY.shareId, readonly: {} });
   });
 
-  it("Copy link reads the link again for this person, and End asks first and says the copy is deleted", async () => {
+  it("Open opens the copy at its own address, in a new tab", async () => {
+    const tab = { opener: {} as unknown, location: { href: "" }, close: vi.fn() };
+    vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
+    const row = await renderPage();
+    await act(async () => {
+      fireEvent.click(within(row).getByRole("button", { name: /^Open$/ }));
+    });
+    expect(h.request).toHaveBeenCalledWith("shares.get", { shareId: COPY.shareId });
+    expect(tab.location.href).toBe(COPY_LINK);
+    expect(tab.opener).toBeNull();
+  });
+
+  it("Copy link reads the link again for this person, and Stop sharing asks first and says the copy is deleted", async () => {
     const row = await renderPage();
     await act(async () => {
       fireEvent.click(within(row).getByRole("button", { name: /Copy link/ }));
     });
     expect(h.request).toHaveBeenCalledWith("shares.get", { shareId: COPY.shareId });
-    fireEvent.click(within(row).getByRole("button", { name: /^End$/ }));
+    fireEvent.click(within(row).getByRole("button", { name: /^Stop sharing$/ }));
     const alert = await screen.findByRole("alertdialog");
     expect(alert).toHaveTextContent("the copy is deleted");
+    expect(h.request).not.toHaveBeenCalledWith("shares.end", expect.anything());
     await act(async () => {
-      fireEvent.click(within(alert).getByRole("button", { name: "End copy" }));
+      fireEvent.click(within(alert).getByRole("button", { name: "Stop sharing" }));
     });
     expect(h.request).toHaveBeenCalledWith("shares.end", { shareId: COPY.shareId });
   });

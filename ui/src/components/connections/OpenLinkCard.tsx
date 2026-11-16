@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Copy, PauseCircle, PlayCircle, RefreshCw, Sliders, Trash2 } from "lucide-react";
+import { PauseCircle, PlayCircle, Sliders } from "lucide-react";
 
 import { RowAction } from "@/components/connections/RowAction";
 import type { A2aOpenPublicationRow } from "@/lib/a2a-connections";
@@ -17,13 +17,15 @@ import { OpenLinkLimitsForm, type OpenLinkLimits } from "./OpenLinkLimitsForm";
 import { SHARING_ROW_ACTIONS_CLASS, SHARING_ROW_CLASS } from "./sharing-page-classes";
 
 /**
- * One public link, with everything an operator needs to judge it: a share of
- * kind `agent` (private-repo/1p/plans/shared-documents/ D29), drawn on Shared by you.
+ * One public link's settings, with everything an operator needs to judge it: a
+ * share of kind `agent` (private-repo/1p/plans/shared-documents/ D29), drawn
+ * on Shared by you under the list of what is shared. The share itself is a row
+ * of that list (`ShareRow`: Copy link, New address, Stop sharing); this card
+ * holds what only a public link has: Suspend, Resume and the limits.
  *
  * WHAT IT DELIBERATELY DOES NOT SHOW is the address. A row carries `hasLink`
  * and nothing else; Copy link asks the runtime to re-derive it for this
- * person's own connection (`shares.get`), and an address that cannot be shown
- * any more is replaced by New address, which says what it costs.
+ * person's own connection (`shares.get`).
  *
  * The counters are the honest half of the page. A refusal count with no reason
  * reads as an attack and is just as often one suspended link answering the same
@@ -41,10 +43,7 @@ export function OpenLinkCard({
   busy,
   onSuspend,
   onResume,
-  onRotate,
-  onClose,
   onUpdateLimits,
-  onCopyLink,
 }: {
   row: A2aOpenPublicationRow;
   /** What the publication is called, resolved by the section. */
@@ -54,11 +53,7 @@ export function OpenLinkCard({
   busy: boolean;
   onSuspend: () => void;
   onResume: () => void;
-  onRotate: () => void;
-  onClose: () => void;
   onUpdateLimits: (limits: OpenLinkLimits) => Promise<void>;
-  /** Copy the address, re-derived for this person by the runtime; absent where nothing can copy. */
-  onCopyLink?: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [limits, setLimits] = useState<OpenLinkLimits>({
@@ -114,22 +109,8 @@ export function OpenLinkCard({
             Resume
           </RowAction>
         ) : null}
-        {row.hasLink && onCopyLink ? (
-          <RowAction icon={Copy} disabled={busy} onClick={onCopyLink}>
-            Copy link
-          </RowAction>
-        ) : null}
-        {row.hasLink ? (
-          // What it costs is said by the confirmation, not by a tooltip.
-          <RowAction icon={RefreshCw} disabled={busy} onClick={onRotate}>
-            New address
-          </RowAction>
-        ) : null}
         <RowAction icon={Sliders} disabled={busy} onClick={() => setEditing((open) => !open)} aria-expanded={editing}>
           {editing ? "Done" : "Change limits"}
-        </RowAction>
-        <RowAction destructive icon={Trash2} disabled={busy} onClick={onClose}>
-          Close
         </RowAction>
       </div>
 
