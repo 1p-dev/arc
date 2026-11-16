@@ -45,6 +45,13 @@ describe("Gmail as an email inbox", () => {
     expect(() =>
       normalizeGoogleWorkspaceOptions({ services: ["calendar"], access: "readwrite", gmailMailbox: true }),
     ).toThrow(/needs Gmail/);
+    // Read only is a promise that nothing is sent or deleted, and the inbox's scope does both.
+    expect(() =>
+      normalizeGoogleWorkspaceOptions({ services: ["gmail"], access: "readonly", gmailMailbox: true }),
+    ).toThrow(/read and write access/);
+    expect(
+      googleWorkspaceScopes(normalizeGoogleWorkspaceOptions({ services: ["gmail"], access: "readonly" })),
+    ).not.toContain("https://mail.google.com/");
   });
 
   it("gives the channel a short-lived token from a connection with the inbox option", async () => {

@@ -150,14 +150,16 @@ export const GMAIL_SETTINGS = {
 /**
  * The opt-in mailbox option: the email channel signs in to Gmail's IMAP and SMTP with this
  * connection instead of an app password. Google allows XOAUTH2 only under the full mail scope, so
- * it is asked for only when someone turns this on, and only with Gmail selected.
+ * it is asked for only when someone turns this on, and only with Gmail selected for read and write:
+ * that scope sends and deletes, which is more than someone who chose read only asked to give.
  */
 export const GMAIL_MAILBOX = {
   option: "gmailMailbox",
   service: "gmail",
+  access: "readwrite",
   label: "Use this account as an email inbox",
   description:
-    "Lets Player One receive and send mail as this account with no app password. This gives it full access to the mailbox. Off unless you turn it on; needs Gmail.",
+    "Lets Player One receive and send mail as this account with no app password. This gives it full access to the mailbox, sending and deleting included. Off unless you turn it on; needs Gmail with read and write access.",
   scope: "https://mail.google.com/",
 } as const;
 
@@ -311,8 +313,10 @@ export function normalizeGoogleWorkspaceOptions(input: Record<string, unknown>):
   if (typeof gmailMailbox !== "boolean") {
     throw new Error("gmailMailbox must be true or false");
   }
-  if (gmailMailbox && !services.includes(GMAIL_MAILBOX.service)) {
-    throw new Error("Using this account as an email inbox needs Gmail selected. Select Gmail, or leave it off.");
+  if (gmailMailbox && (!services.includes(GMAIL_MAILBOX.service) || access !== GMAIL_MAILBOX.access)) {
+    throw new Error(
+      "Using this account as an email inbox needs Gmail selected with read and write access, since an inbox sends as the account. Select Gmail and read/write, or leave it off.",
+    );
   }
   return {
     services: [...new Set(services as GoogleWorkspaceService[])].toSorted(),

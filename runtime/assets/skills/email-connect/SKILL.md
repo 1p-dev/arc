@@ -187,7 +187,7 @@ If the connection later needs redoing (the account reports *sign-in refused: the
 
 #### Gmail with the Google connection (agent-facing)
 
-A Gmail inbox can sign in through the Google Workspace connection instead of an app password, when the operator would rather not make one. It needs the connection's inbox option on, which gives Player One full access to that mailbox, so say so and let them choose. An app password stays a fine answer.
+A Gmail inbox can sign in through the Google Workspace connection instead of an app password, when the operator would rather not make one. It needs the connection's inbox option on, which gives Player One full access to that mailbox, sending and deleting included, so say so and let them choose. The option is refused on a connection made read only: it takes Gmail with read and write access. An app password stays a fine answer.
 
 1. Connect Google Workspace with Gmail selected and `options: { gmailMailbox: true }`; they can do it on the [Connections page](/admin/connections). A connection made without it has to be reconnected with it on.
 2. Write the account (Step 3 shape) with `auth` in place of both `pass` slots:
