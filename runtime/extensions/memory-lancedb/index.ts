@@ -154,8 +154,20 @@ class MemoryDB {
  * the provider access seam at each call, so connecting, switching off or
  * re-keying OpenAI on the Accounts page takes effect without a restart, and
  * no key of the plugin's own is read (plan one-provider-connection, phase 7).
+ *
+ * The plugin captures and recalls by itself, so the account is chosen for
+ * Embeddings as an automatic use (Frank, 2026-11-16: nothing that can bill is
+ * used automatically until the operator said yes for that use): an OpenAI key
+ * not allowed for Embeddings is never used for it, and memory search pauses
+ * with Needs your OK until the operator allows it. The plugin still embeds with
+ * OpenAI only, not the Embedding Models choice: its table's vector length is
+ * the model's, so following the list needs the index binding work.
  */
 const OPENAI_API_BASE = "https://api.openai.com/v1";
+
+/** What the plugin says while its OpenAI account waits for the operator's OK for Embeddings. */
+export const MEMORY_EMBEDDING_NEEDS_OK =
+  "Needs your OK: memory search embeds with OpenAI, and no OpenAI account is allowed for Embeddings. Switch Embeddings on in the OpenAI account's Used for panel on the Accounts page (Admin → Accounts). Nothing was embedded.";
 
 class Embeddings {
   constructor(
@@ -165,9 +177,17 @@ class Embeddings {
   ) {}
 
   async embed(text: string): Promise<number[]> {
-    const access = await resolveProviderAccess({ provider: "openai", cfg: this.cfg });
+    const access = await resolveProviderAccess({
+      provider: "openai",
+      cfg: this.cfg,
+      kind: "embedding",
+      onPurpose: false,
+      automatic: true,
+    });
     if (!access.ok) {
-      throw new Error(describeConnectionUnavailable("openai", access.reason));
+      throw new Error(
+        access.reason === "kept-out" ? MEMORY_EMBEDDING_NEEDS_OK : describeConnectionUnavailable("openai", access.reason),
+      );
     }
     // The connection's endpoint, never the SDK's own OPENAI_BASE_URL fallback: the key goes only where the connection says.
     const client = new OpenAI({ apiKey: access.apiKey, baseURL: access.baseUrl ?? OPENAI_API_BASE }); // secret-scan-ok: variable, not a literal

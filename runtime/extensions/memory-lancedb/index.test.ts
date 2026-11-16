@@ -152,15 +152,22 @@ describe("memory plugin e2e", () => {
         }
       },
     }));
+    const asked: Array<Record<string, unknown>> = [];
+    let keptOut = false;
     vi.doMock("player-one/plugin-sdk/provider-auth", async (importOriginal) => ({
       ...(await importOriginal<object>()),
-      resolveProviderAccess: async () => ({
-        ok: true,
-        provider: "openai",
-        apiKey: "openai-connection-key", // secret-scan-ok: inert fixture
-        baseUrl: "https://api.openai.com/v1",
-        profileId: "openai:default",
-      }),
+      resolveProviderAccess: async (params: Record<string, unknown>) => {
+        asked.push(params);
+        return keptOut
+          ? { ok: false, provider: "openai", reason: "kept-out" }
+          : {
+              ok: true,
+              provider: "openai",
+              apiKey: "openai-connection-key", // secret-scan-ok: inert fixture
+              baseUrl: "https://api.openai.com/v1",
+              profileId: "openai:default",
+            };
+      },
     }));
     vi.doMock("./lancedb-runtime.js", () => ({
       loadLanceDbModule,
@@ -220,6 +227,15 @@ describe("memory plugin e2e", () => {
       });
       // The OpenAI connection's key and endpoint, through the seam.
       expect(constructed).toEqual([{ apiKey: "openai-connection-key", baseURL: "https://api.openai.com/v1" }]); // secret-scan-ok: inert fixture
+      // Memory embeds by itself, so the account is chosen for Embeddings as an automatic use (Frank, 2026-11-16).
+      expect(asked[0]).toMatchObject({ provider: "openai", kind: "embedding", onPurpose: false, automatic: true });
+      // An OpenAI key not allowed for Embeddings is never used for it: memory search waits for the operator's OK.
+      keptOut = true;
+      const held = await recallTool
+        .execute("test-call-held", { query: "hello again" })
+        .then((result: unknown) => JSON.stringify(result), (error: unknown) => String(error));
+      expect(held).toContain("Needs your OK");
+      expect(embeddingsCreate).toHaveBeenCalledTimes(1);
     } finally {
       vi.doUnmock("player-one/plugin-sdk/provider-auth");
       vi.doUnmock("openai");
