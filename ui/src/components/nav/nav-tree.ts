@@ -185,9 +185,9 @@ export const ADMIN_NAV: NavNode[] = [
     icon: Layers,
     children: [
       { key: "admin-providers", to: "/admin/accounts", label: "Accounts", description: "Connected AI services, what each account is used for and what can add to a bill", keywords: ["API key", "sign in", "subscription"], icon: Plug, common: true, tileLine: "Connected AI services and what can add to a bill" },
-      { key: "admin-agent-models", to: "/admin/models", label: "Agent Models", description: "Model routing for agents: default chain, effort defaults, rules and simulate", icon: Bot, common: true, tileLine: "The default chain, effort and routing rules" },
+      { key: "admin-agent-models", to: "/admin/models", label: "Agent Models", description: "Model routing for agents: default order, effort defaults, rules and simulate", icon: Bot, common: true, tileLine: "The default order, effort and routing rules" },
       { key: "admin-decision-models", to: "/admin/decision-models", label: "Decision Models", description: "The model the decide tool asks typed questions with, answered with probabilities, when a call names none", icon: Scale },
-      { key: "admin-image-models", to: "/admin/images", label: "Image Models", description: "Generation, the model that creates new images, and Vision, the model that describes images agents are sent", icon: ImageIcon },
+      { key: "admin-image-models", to: "/admin/images", label: "Image Models", description: "Generation, the models that create new images, and Vision, the models that describe images agents are sent", icon: ImageIcon },
       { key: "admin-memory-models", to: "/admin/embedding-models", label: "Embedding Models", description: "The model that turns text into embeddings, so text can be compared by meaning", keywords: ["memory", "semantic search", "vectors"], icon: Binary },
       { key: "admin-voice", to: "/admin/voice", label: "Voice Models", description: "Speech, Transcription and Live calls, each in the order it is tried; voice health and each agent's voice", icon: Mic, common: true, tileLine: "Speech, transcription and live calls" },
       { key: "admin-endpoints", to: "/admin/endpoints", label: "LLM Endpoints", description: "The addresses other apps use to call your models directly, in OpenAI or Anthropic format", keywords: ["API", "base URL"], icon: PlugZap },

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { ListScopeNote } from "@/components/settings/ListScopeNote";
 import { Notice, NoticeText } from "@/components/ui/notice";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { voiceProviderLabel } from "@/lib/voice-providers";
@@ -88,13 +89,13 @@ export function VoiceListScope({ tab }: { tab: "speech" | "calls" }) {
   return (
     <div className="space-y-3" data-voice-list-scope={tab}>
       {tab === "speech" ? (
-        <p className="text-sm text-muted-foreground">
+        <ListScopeNote scope="speech">
           This list speaks spoken replies, narration and audio. Calls do not use it: they start on the{" "}
           <Link to="/admin/voice/calls" className="font-medium text-primary hover:underline">
             Live calls
           </Link>{" "}
           list.
-        </p>
+        </ListScopeNote>
       ) : null}
       {bypass.length > 0 ? (
         <Notice role="status" data-voice-list-bypass>
