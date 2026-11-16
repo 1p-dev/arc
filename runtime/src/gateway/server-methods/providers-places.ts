@@ -164,7 +164,7 @@ export const providerPlacesHandlers: GatewayRequestHandlers = {
           profileId,
           kind,
           place,
-          ...(isOperatorCaller(client) ? { yes: { via: "page" as const } } : {}),
+          ...(place === "routable" && isOperatorCaller(client) ? { yes: { via: "page" as const } } : {}),
           agentDir,
         });
         if (!written.found) {
