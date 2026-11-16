@@ -246,7 +246,7 @@ export function VoicePicker({
           a plain row of the same surface that stays at the top while its voices pass under it. */}
       <div
         data-testid="agent-voice-list"
-        className={cn(SECTION_LIST_CLASS, "max-h-[min(26rem,55vh)] overflow-y-auto")}
+        className={cn(SECTION_LIST_CLASS, "max-h-[min(26rem,55vh)] scroll-pt-8 overflow-y-auto")}
       >
         {filteredVoices.length === 0 ? (
           <div className="px-4 py-6 text-center text-sm text-muted-foreground">No voices match these filters.</div>

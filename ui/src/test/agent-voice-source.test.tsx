@@ -104,6 +104,10 @@ describe("while Fast voice is on", () => {
   it("folds the rest: Fast voice first, then one closed row for spoken replies that says the choice, opening to it unchanged", async () => {
     state.config = { realtimeMode: true, ttsProvider: "openai", ttsVoiceId: "marin", ttsVoiceName: "Marin" };
     state.ownVoice = true;
+    state.api.listProviderVoices.mockImplementation(async () => [
+      { voiceId: "marin", name: "Marin", category: "built-in" },
+      { voiceId: "alloy", name: "Alloy", category: "built-in" },
+    ] as never);
     render(
       <MemoryRouter>
         <AgentVoiceEditor agentId="ada" />
@@ -112,19 +116,27 @@ describe("while Fast voice is on", () => {
     const toggle = await screen.findByRole("switch", { name: "Fast voice (OpenAI Realtime)" });
     expect(toggle).toHaveAttribute("aria-checked", "true");
 
-    // Only Fast voice shows; the source and the voices are folded away, and nothing says "either way".
-    expect(screen.queryByRole("radio")).toBeNull();
-    expect(screen.queryByTestId("agent-voice-list")).toBeNull();
-    expect(screen.queryByText(/either way/)).toBeNull();
+    // Only Fast voice shows; the source and the voices are folded away (kept, hidden), and nothing says "either way".
     const fold = screen.getByRole("button", { name: /Spoken replies \(outside calls\)/ });
+    await waitFor(() => expect(document.querySelector('[data-voice-choice="alloy"]')).not.toBeNull());
+    expect(screen.queryByRole("radio")).toBeNull();
+    expect(screen.getByTestId("agent-voice-list")).not.toBeVisible();
+    expect(screen.queryByText(/either way/)).toBeNull();
     expect(fold).toHaveAttribute("aria-expanded", "false");
     expect(fold).toHaveTextContent("Marin · OpenAI");
     // Fast voice comes before the fold.
     expect(toggle.compareDocumentPosition(fold) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
+    // A voice chosen and not saved is kept through folding, and the closed row says so.
     fireEvent.click(fold);
     expect(await screen.findByRole("radio", { name: /Use this agent's own voice/ })).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByRole("searchbox", { name: "Search voices" })).toBeInTheDocument();
+    expect(screen.getByRole("searchbox", { name: "Search voices" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: /^Alloy/ }));
+    fireEvent.click(fold);
+    expect(fold).toHaveTextContent("Marin · OpenAI · Not saved");
+    fireEvent.click(fold);
+    expect(screen.getByRole("button", { name: /^Alloy/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Save" })).toBeVisible();
   });
 
   it("says an agent following the lists does so, and turning Fast voice off shows the source and the voices again", async () => {
@@ -141,5 +153,6 @@ describe("while Fast voice is on", () => {
 
     await waitFor(() => expect(screen.getByRole("radio", { name: /Follow the voice lists/ })).toHaveAttribute("aria-checked", "true"));
     expect(screen.queryByRole("button", { name: /Spoken replies/ })).toBeNull();
+    expect(screen.getByRole("radio", { name: /Use this agent's own voice/ })).toBeVisible();
   });
 });

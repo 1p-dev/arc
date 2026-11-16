@@ -19,7 +19,7 @@ import { useAgentVoice } from "@/components/agent-voice/useAgentVoice";
  * of the rest of the stuff can be hidden"): the notices, then Fast voice, which decides how calls run while it is on,
  * then where the voice comes from (its own, or the Voice Models lists), then the provider's voices (`VoicePicker`).
  * While Fast voice is on, the source and the voices decide only spoken replies outside calls, so they fold under one
- * closed row that says the current choice (`SpokenRepliesFold`); nothing in them changes. One component in both
+ * closed row that says the current choice (`SpokenRepliesFold`, which keeps them mounted); nothing in them changes. One component in both
  * homes, rather than tabs, because the source and the voice are one setting serving calls and replies alike while
  * Fast voice is off.
  */
@@ -61,12 +61,6 @@ export function AgentVoiceEditor({ agentId, title = "Voice", nested = false }: {
   }
 
   const fastVoiceOn = agentVoice.fastVoice.on;
-  const voiceChoice = (
-    <>
-      <VoiceSourceChoice voice={agentVoice} className="max-w-2xl" />
-      <VoicePicker voice={agentVoice} draftVoiceId={draftVoiceId} onChoose={setDraftVoiceId} onSave={() => void handleSave()} />
-    </>
-  );
 
   // One section on the page frame: its header, the notices and Fast voice on the page, then the voice's source and
   // the voices, whose list is the one surface. No card holds the rest.
@@ -75,13 +69,10 @@ export function AgentVoiceEditor({ agentId, title = "Voice", nested = false }: {
       {header(fastVoiceOn ? undefined : <CurrentVoice config={serverConfig} voices={voices} />)}
       <AgentVoiceNotices voice={agentVoice} />
       <FastVoiceSetting fastVoice={agentVoice.fastVoice} className="max-w-2xl" />
-      {fastVoiceOn ? (
-        <SpokenRepliesFold voice={agentVoice}>{voiceChoice}</SpokenRepliesFold>
-      ) : (
-        <div data-agent-voice-choice className="space-y-5">
-          {voiceChoice}
-        </div>
-      )}
+      <SpokenRepliesFold voice={agentVoice} folded={fastVoiceOn} unsaved={draftVoiceId !== savedVoiceId}>
+        <VoiceSourceChoice voice={agentVoice} className="max-w-2xl" />
+        <VoicePicker voice={agentVoice} draftVoiceId={draftVoiceId} onChoose={setDraftVoiceId} onSave={() => void handleSave()} />
+      </SpokenRepliesFold>
     </section>
   );
 }

@@ -42,7 +42,12 @@ export function installVoiceRuntime(gateway: GatewayClient): void {
       return reply(method, { config: configs[agentId] ?? {}, ownVoice: ownVoice(agentId), voiceEnabled: true });
     }
     if (method === "voice.config.set") {
-      configs[agentId] = { ...(configs[agentId] ?? {}), ...(params.config as Record<string, unknown>) };
+      if (params.followLists) {
+        const kept = { ...(configs[agentId] ?? {}) };
+        for (const field of ["ttsProvider", "ttsVoiceId", "ttsVoiceName"]) delete kept[field];
+        configs[agentId] = kept;
+      }
+      configs[agentId] = { ...(configs[agentId] ?? {}), ...((params.config as Record<string, unknown>) ?? {}) };
       return reply(method, { config: configs[agentId], ownVoice: ownVoice(agentId) });
     }
     if (method === "voice.connections") {

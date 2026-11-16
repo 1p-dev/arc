@@ -73,7 +73,7 @@ async function checkOn(page, name) {
   await fold.waitFor({ timeout: 30_000 });
   check((await fold.getAttribute("aria-expanded")) === "false", `${name}: fold closed`);
   check((await section.getByRole("radio").count()) === 0, `${name}: no radios while folded`);
-  check((await section.getByTestId("agent-voice-list").count()) === 0, `${name}: no list while folded`);
+  check(!(await section.getByTestId("agent-voice-list").isVisible()), `${name}: no list while folded`);
   return fold;
 }
 
