@@ -75,10 +75,24 @@ beforeEach(() => {
   assist.useAssistDefinition.mockClear();
   state.purposes = fixtureModelPurposes();
   state.config = {};
-  state.gateway.request.mockReset().mockImplementation(async (method: string) => {
+  state.gateway.request.mockReset().mockImplementation(async (method: string, params?: unknown) => {
     switch (method) {
       case "models.purposes":
         return { ok: true, payload: state.purposes };
+      case "providers.testAccount":
+        return {
+          ok: true,
+          payload: {
+            result: {
+              ok: true,
+              provider: (params as { provider: string }).provider,
+              via: "own",
+              method: "Checked the account's billing, no image made",
+              detail: "balance available",
+              latencyMs: 215,
+            },
+          },
+        };
       case "config.get":
         return { ok: true, payload: { hash: "hash-1", config: state.config } };
       case "config.patch":
@@ -372,5 +386,43 @@ describe("Image Models: images, video and PDFs, on the Vision tab", () => {
     (state.purposes as ModelPurposes).purposes["image-description"].custom = true;
     renderPage(VISION_PATH);
     await waitFor(() => expect(screen.getByText(/tools\.media\.image/)).toBeTruthy());
+  });
+});
+
+describe("Image Models: Test on a row that runs on an account", () => {
+  it("tests the account of an image generation row with the provider's own test, and says which test ran", async () => {
+    setLists("image-generation", kindLists([CODEX, OPENAI], [GOOGLE]));
+    renderPage(GENERATION_PATH);
+    await waitFor(() => routableIn("image-generation"));
+    fireEvent.click(within(rowIn("image-generation", OPENAI.key)).getByRole("button", { name: "Test GPT Image 2, OpenAI" }));
+    await waitFor(() => expect(calls("providers.testAccount")).toEqual([{ provider: "openai" }]));
+    const row = rowIn("image-generation", OPENAI.key);
+    await waitFor(() => expect(row.querySelector('[data-model-test-result="ok"]')).not.toBeNull());
+    const line = row.querySelector('[data-model-test-result="ok"]');
+    expect(line?.textContent).toContain("Checked the account's billing, no image made");
+    expect(line?.textContent).toContain("balance available");
+    expect(rowIn("image-generation", CODEX.key).querySelector("[data-model-test-result]")).toBeNull();
+  });
+
+  it("offers no Test on a row whose account cannot serve, and writes no image", async () => {
+    setLists("image-generation", kindLists([CODEX, listRow({ ...OPENAI, usable: false, reason: "unavailable" })], []));
+    renderPage(GENERATION_PATH);
+    await waitFor(() => routableIn("image-generation"));
+    expect(within(rowIn("image-generation", OPENAI.key)).queryByRole("button", { name: /^Test / })).toBeNull();
+    expect(within(rowIn("image-generation", CODEX.key)).getByRole("button", { name: /^Test / })).toBeTruthy();
+  });
+
+  it("carries a Test on each Vision list, to the row's own provider", async () => {
+    setLists("image-description", kindLists([VISION_A], []));
+    setLists("video-description", kindLists([VIDEO_A], []));
+    setLists("pdf-reading", kindLists([PDF_A], []));
+    renderPage(VISION_PATH);
+    await waitFor(() => routableIn("video-description"));
+    fireEvent.click(within(rowIn("video-description", VIDEO_A.key)).getByRole("button", { name: /^Test Gemini 3.8 Flash/ }));
+    await waitFor(() => expect(calls("providers.testAccount")).toEqual([{ provider: "google" }]));
+    expect(within(rowIn("image-description", VISION_A.key)).getByRole("button", { name: /^Test Claude 5 Sonnet/ })).toBeTruthy();
+    expect(within(rowIn("pdf-reading", PDF_A.key)).getByRole("button", { name: /^Test Claude 5 Sonnet/ })).toBeTruthy();
+    // Only the tested list's row shows an answer.
+    expect(rowIn("image-description", VISION_A.key).querySelector("[data-model-test-result]")).toBeNull();
   });
 });

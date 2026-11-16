@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { useModelPurposes, type ModelPurposesState, type PurposeLists } from "@/gateway/modelPurposesApi";
 import type { ListedKind } from "@/gateway/kindLists";
 import { KindLists } from "@/components/settings/model-lists/KindLists";
+import { useRowAccountTests } from "@/components/account-test/useRowAccountTests";
 import { imagesTabPath, IMAGES_PAGE_LABEL, type ImagesTab } from "@/components/settings/image-tabs";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { defineAssist } from "@/site-assist/schema";
@@ -145,6 +146,8 @@ function KindSection({
   notice?: ReactNode;
 }) {
   const { purposes, loading, error, refresh } = state;
+  // A row that runs on an account has Test: the Accounts page's own, on the account that would serve (never a real image).
+  const accountTests = useRowAccountTests();
   const id = `${kind}-heading`;
   return (
     <section className="space-y-4" aria-labelledby={heading ? id : undefined} aria-label={heading ? undefined : label} data-kind={kind}>
@@ -169,6 +172,8 @@ function KindSection({
           use={use}
           label={label}
           automaticHint={automaticHint}
+          renderControls={accountTests.controls}
+          renderStatus={accountTests.status}
         />
       )}
     </section>

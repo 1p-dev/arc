@@ -91,6 +91,20 @@ beforeEach(() => {
     switch (method) {
       case "models.purposes":
         return { ok: true, payload: state.purposes };
+      case "providers.testAccount":
+        return {
+          ok: true,
+          payload: {
+            result: {
+              ok: true,
+              provider: (params as { provider: string }).provider,
+              via: "own",
+              method: "Checked the account's billing, no image made",
+              detail: "balance available",
+              latencyMs: 215,
+            },
+          },
+        };
       case "config.get":
         return { ok: true, payload: { hash: "hash-1", config: {} } };
       case "config.patch":
@@ -571,5 +585,28 @@ describe("Admin > Voice Models > Health and agents: each agent's voice", () => {
     expect(state.gateway.request).toHaveBeenCalledWith("voice.provider.listVoices", { provider: library });
     const plain = within(table).getByText("Plain Voice").closest("td") as HTMLElement;
     expect(plain.textContent).not.toContain("·");
+  });
+});
+
+describe("Admin > Voice Models: Test on a row that runs on an account", () => {
+  it("tests a speech provider's account on its row, with no voice made, and not the free Microsoft voice", async () => {
+    renderAt("/admin/voice");
+    await waitFor(() => upperList());
+    fireEvent.click(within(rowOf("fixture-voice")).getByRole("button", { name: /^Test / }));
+    await waitFor(() => expect(calls("providers.testAccount")).toHaveLength(1));
+    await waitFor(() => expect(rowOf("fixture-voice").querySelector('[data-model-test-result="ok"]')).not.toBeNull());
+    expect(rowOf("fixture-voice").querySelector('[data-model-test-result="ok"]')?.textContent).toContain("Checked the account's billing");
+    expect(within(rowOf("microsoft")).queryByRole("button", { name: /^Test / })).toBeNull();
+  });
+
+  it("tests a transcription model's account with its provider's id", async () => {
+    answer("transcription").lists = kindLists(
+      [listRow({ key: "player-one-fixture-l6/transcribe-file", provider: "player-one-fixture-l6", id: "transcribe-file", name: "Fixture Transcribe File", accountKind: "api", billing: "pay_per_use", decidedBy: "nothing" })],
+      [],
+    );
+    renderAt("/admin/voice/transcription");
+    await waitFor(() => upperList());
+    fireEvent.click(within(rowOf("player-one-fixture-l6/transcribe-file")).getByRole("button", { name: /^Test Fixture Transcribe File/ }));
+    await waitFor(() => expect(calls("providers.testAccount")).toEqual([{ provider: "player-one-fixture-l6" }]));
   });
 });

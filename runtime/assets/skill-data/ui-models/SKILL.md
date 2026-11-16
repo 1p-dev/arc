@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 # Admin → Agent Models (the Model Router UI)
 
-The tab bar labels this **Agent Models** -- the models the operator's AGENTS run on (chat, jobs, flows), at `/admin/models`. Image models have their own page, **Image Models** (Admin → Image Models, with Generation and Vision tabs); the `ui-images` skill covers those, not this one.
+The tab bar labels this **Agent Models** -- the models the operator's AGENTS run on (chat, jobs, flows), at `/admin/models`. Image models have their own page, **Image Models** (Admin → Image Models, with Generation and Vision tabs); the `ui-images` skill covers those, not this one. On Image Models and Voice Models, as on Web Search, a row that runs on an account has **Test** beside its options, the same test as Test on the Accounts page, on the account that would serve, with its answer under the row's name: which test ran, what it found and the time, or why it failed in the provider's own words. It never makes a real image or a real voice: a provider with a cheap check of its own runs that (for fal, a billing check), a provider with chat models a one-line chat with its cheapest model, and a provider with neither only checks that its address answers, which the line says. A row that runs on no account, or whose account cannot serve, has no Test.
 
 This page IS the model router, plus the web search model. Five tabs, each its own route -- a marker for one of these surfaces means the operator is on that tab, not the page as a whole:
 

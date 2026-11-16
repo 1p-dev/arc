@@ -1,4 +1,5 @@
 import type { ModelPurposes } from "@/gateway/modelPurposesApi";
+import { useRowAccountTests } from "@/components/account-test/useRowAccountTests";
 import { KindLists } from "@/components/settings/model-lists/KindLists";
 import { VoiceModelButton } from "@/components/settings/model-lists/VoiceModelButton";
 import type { VoiceSubTab } from "@/components/settings/voice-tabs";
@@ -92,12 +93,19 @@ function lists(purposes: ModelPurposes | null, tab: Exclude<VoiceSubTab, "health
 export function VoiceModelsSection({ tab }: { tab: Exclude<VoiceSubTab, "health"> }) {
   useAssistDefinition(VOICE_ASSIST_DEF, "tab");
   const state = useVoiceModels();
+  const accountTests = useRowAccountTests();
   const { purposes, loading, error, refresh } = state;
   const answers = purposes?.purposes;
   if (error && !purposes) {
     return <p className="text-sm text-destructive">{error}</p>;
   }
-  const common = { lists: lists(purposes, tab), loading: loading && !purposes, refresh } as const;
+  // A row that runs on an account has Test: the Accounts page's own, on the account that would serve (never a real voice).
+  const common = {
+    lists: lists(purposes, tab),
+    loading: loading && !purposes,
+    refresh,
+    renderStatus: accountTests.status,
+  } as const;
 
   if (tab === "transcription") {
     return (
@@ -117,6 +125,7 @@ export function VoiceModelsSection({ tab }: { tab: Exclude<VoiceSubTab, "health"
           use="Transcription"
           label="Transcription models"
           automaticHint="Tried in this order. The first that can serve transcribes."
+          renderControls={accountTests.controls}
         />
       </section>
     );
@@ -140,6 +149,7 @@ export function VoiceModelsSection({ tab }: { tab: Exclude<VoiceSubTab, "health"
               <>
                 {rowModel(state, "realtime-transcription", "Listens with")(row)}
                 {rowModel(state, "speech", "Speaks with", true)(row)}
+                {accountTests.controls(row)}
               </>
             )}
           />
@@ -170,7 +180,12 @@ export function VoiceModelsSection({ tab }: { tab: Exclude<VoiceSubTab, "health"
           use="Spoken replies"
           label="Speech providers"
           automaticHint="Tried in this order. The first that can serve speaks, and the next one takes over when it fails, saying so."
-          renderControls={rowModel(state, "speech", "Voice model")}
+          renderControls={(row) => (
+            <>
+              {rowModel(state, "speech", "Voice model")(row)}
+              {accountTests.controls(row)}
+            </>
+          )}
         />
       </section>
       <PerProviderPicks
