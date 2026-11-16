@@ -187,5 +187,10 @@ describe("what a spoken reply speaks with", () => {
     const openai = withReplyVoice(config, "openai", { voice: "cedar", instructions: "warmly" });
     expect(openai.openai).toEqual({ model: "o0", voice: "cedar", instructions: "warmly" });
     expect(withReplyVoice(config, "microsoft", { voice: "x" })).toBe(config);
+    // xAI's speech takes the agent's voice and nothing else (extensions/xai/speech-provider.ts).
+    expect(withReplyVoice(config, "xai", { voice: "eve", model: "grok-tts", speed: 1.1 }).xai).toEqual({
+      voiceId: "eve",
+    });
+    expect(replyVoiceOn("xai", { ttsProvider: "xai", ttsVoiceId: "eve" }, {})).toMatchObject({ voice: "eve" });
   });
 });

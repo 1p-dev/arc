@@ -18,6 +18,9 @@ const EVENT_SCOPE_GUARDS: Record<string, string[]> = {
   // Contact ids only; what they are now is `contacts.list`, which asks the
   // write scope, so a connection that cannot read contacts is not told.
   "contacts.changed": [WRITE_SCOPE],
+  // An agent's voice changed; its id only. What it is now is `voice.config.get`,
+  // which asks the write scope, so the event asks the same.
+  "voice.config.changed": [WRITE_SCOPE],
   // A card moved; its numbers only, to the chat's own subscribers. What it
   // shows now is `ui.cards.get`, which is READ, so the event asks the same.
   "ui.cards.changed": [READ_SCOPE],

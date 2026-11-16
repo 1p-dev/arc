@@ -80,7 +80,7 @@ type PluginRegistrationContractEntry = {
 };
 
 const bundledWebSearchPlugins: RegistrablePlugin[] = bundledWebSearchPluginRegistrations.map(({ plugin }) => plugin);
-const bundledSpeechPlugins: RegistrablePlugin[] = [elevenLabsPlugin, microsoftPlugin, openAIPlugin];
+const bundledSpeechPlugins: RegistrablePlugin[] = [elevenLabsPlugin, microsoftPlugin, openAIPlugin, xaiPlugin];
 
 const bundledMediaUnderstandingPlugins: RegistrablePlugin[] = [
   anthropicPlugin,

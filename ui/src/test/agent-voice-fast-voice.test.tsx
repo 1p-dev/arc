@@ -19,7 +19,7 @@ const state = vi.hoisted(() => {
     request,
     // One gateway object, as the app's hook returns: the editor reloads its
     // config whenever the gateway identity changes.
-    gateway: { request },
+    gateway: { request, on: () => () => {} },
     api: { listProviderVoices: vi.fn(async () => []) },
   };
 });

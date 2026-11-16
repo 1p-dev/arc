@@ -65,6 +65,7 @@ import { listSpeechProviders } from "../../tts/provider-registry.js";
 import { speechKindOrder, speechProviderName, speechRowKey, speechRowProvider } from "../../tts/speech-kind.js";
 import { resolveTtsConfig } from "../../tts/tts.js";
 import { liveVoiceKindOrder } from "../../voice/live-voice-kind.js";
+import { AUDIO_SAY_PROVIDERS } from "../../voice/resolver/audio-say.js";
 import { voiceBotSupports } from "../../voice/tunnel-slot.js";
 import { listWebSearchProviders, webSearchCandidates } from "../../web-search/runtime.js";
 import { purposeLists, type PurposeLists } from "./model-purpose-lists.js";
@@ -352,9 +353,10 @@ export type VoicePurpose = "speech" | "narration" | "realtime-transcription" | "
 
 /**
  * The live call providers, or those a voice purpose's picks are offered for: a
- * call provider is offered only for what runs on it. Narration speaks on a
- * Spoken replies provider (`audio_say`), and a Fast voice call runs on one
- * provider alone, so a call voice such as xAI has neither pick.
+ * call provider is offered only for what runs on it. Narration is `audio_say`'s,
+ * so it is offered for a Spoken replies provider `audio_say` renders on
+ * (`AUDIO_SAY_PROVIDERS`), and a Fast voice call runs on one provider alone, so
+ * xAI, which speaks calls and spoken replies, has neither pick.
  */
 export function voiceProvidersFor(
   purpose?: VoicePurpose,
@@ -362,7 +364,8 @@ export function voiceProvidersFor(
 ): readonly string[] {
   if (purpose === "narration") {
     const spoken = new Set(speechProviders().map(speechRowProvider));
-    return VOICE_CALL_PROVIDERS.filter((provider) => spoken.has(provider));
+    const renders = new Set<string>(AUDIO_SAY_PROVIDERS);
+    return VOICE_CALL_PROVIDERS.filter((provider) => spoken.has(provider) && renders.has(provider));
   }
   if (purpose === "realtime-voice") {
     return VOICE_CALL_PROVIDERS.filter((provider) => provider === FAST_VOICE_PROVIDER);

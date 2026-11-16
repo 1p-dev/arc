@@ -25,7 +25,7 @@ const state = vi.hoisted(() => ({
   config: {} as Record<string, unknown>,
   catalogue: null as unknown,
 }));
-state.gateway = { request: state.request };
+state.gateway = { request: state.request, on: () => () => {} };
 
 vi.mock("@/gateway/hooks", () => ({
   useGateway: () => state.gateway,

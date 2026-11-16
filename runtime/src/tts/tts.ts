@@ -127,6 +127,14 @@ export type ResolvedTtsConfig = {
     speed?: number;
     instructions?: string;
   };
+  /**
+   * xAI's Grok speech (extensions/xai/speech-provider.ts): no settings of its own in `messages.tts`, so only what a
+   * reply lays over it (`withReplyVoice`: the agent's own voice); absent, xAI's default voice and `auto` language.
+   */
+  xai?: {
+    voiceId: string;
+    language?: string;
+  };
   edge: {
     enabled: boolean;
     voice: string;

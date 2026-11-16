@@ -165,8 +165,8 @@ describe("plugin contract registry", () => {
     expect(findWebSearchIdsForPlugin("openrouter")).toEqual(["openrouter"]);
     expect(findWebSearchIdsForPlugin("perplexity")).toEqual(["perplexity"]);
     expect(findWebSearchIdsForPlugin("tavily")).toEqual(["tavily"]);
-    // xai intentionally owns no web-search id: the extension ships no register()
-    // hook, so Grok web search is disabled.
+    // xai intentionally owns no web-search id: its register() hook adds only
+    // Grok speech, so Grok web search stays disabled.
     expect(findWebSearchIdsForPlugin("xai")).toEqual([]);
   });
 
@@ -174,6 +174,8 @@ describe("plugin contract registry", () => {
     expect(findSpeechProviderIdsForPlugin("elevenlabs")).toEqual(["elevenlabs"]);
     expect(findSpeechProviderIdsForPlugin("microsoft")).toEqual(["microsoft"]);
     expect(findSpeechProviderIdsForPlugin("openai")).toEqual(["openai"]);
+    // Grok speech for spoken replies, 2026-11-16: an agent whose own voice is xAI's speaks its replies.
+    expect(findSpeechProviderIdsForPlugin("xai")).toEqual(["xai"]);
   });
 
   it("keeps bundled media-understanding ownership explicit", () => {

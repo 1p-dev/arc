@@ -46,6 +46,7 @@ import { formatResolvedSkillSource } from "../output.js";
 import { readSkillLinks } from "../pairings/links.js";
 import type { ResolvePrefixHeldSkills } from "../prefix-held.js";
 import { projectSkillScope, readScopeVisibility } from "../project-skill-scope.js";
+import { RENAMED_SKILLS } from "../renamed-skills.js";
 import {
   describeSkillLookup,
   isSkillName,
@@ -508,16 +509,20 @@ export function createSkillsLoadTool(
           { workspaceRescue: discoverWorkspaceSkills },
         );
   /**
-   * A shipped skill named by its id from before the rename (`easy-workspaces`,
-   * `rider-router`) is loaded under the id it ships under now, when nothing
-   * answers to the old one: task text, notes and skills written before the
-   * rename name it so. A skill that still exists under the old id (an
-   * operator's own copy) wins, so the old id is read as the new one only on a
-   * miss.
+   * A shipped skill named by its id from before a rename is loaded under the
+   * id it ships under now, when nothing answers to the old one: task text,
+   * notes and skills written before the rename name it so. Both kinds of
+   * rename count: the product's (`easy-workspaces`, `rider-router`; canon
+   * `legacy-names.ts`) and a skill's own (`voice-setup` to `voice-router`;
+   * `RENAMED_SKILLS`, which the boot migration also applies to agents' skill
+   * lists). A skill that still exists under the old id (an operator's own
+   * copy) wins, so the old id is read as the new one only on a miss.
    */
   const resolveRequested = async (requested: string, sessionKey: string) => {
     const hit = await resolveOne(requested, sessionKey);
-    const current = normalizeLegacySkillId(requested);
+    const product = normalizeLegacySkillId(requested);
+    // An own key only: a name such as "constructor" is no rename.
+    const current = (Object.hasOwn(RENAMED_SKILLS, product) ? RENAMED_SKILLS[product] : undefined) ?? product;
     if (hit || current === requested) {
       return { name: requested, hit };
     }

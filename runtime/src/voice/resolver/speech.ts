@@ -4,6 +4,9 @@ import { speechDropWords } from "../../tts/speech-kind.js";
 import type { ResolvedTtsConfig, TtsDirectiveOverrides, readSpeechOrder } from "../../tts/tts.js";
 import type { AgentVoiceConfig } from "../config.js";
 import { offeredVoiceModel } from "../voice-models.js";
+
+/** xAI's default voice when nothing names one ("eve is the default", docs.x.ai; extensions/xai/speech-provider.ts). */
+const XAI_DEFAULT_SPEECH_VOICE = "eve";
 import type { VoiceAnswer, VoiceCandidate, VoiceFunction, VoiceLevel, VoiceRefusal, VoiceStep } from "./answer.js";
 
 /**
@@ -225,6 +228,9 @@ export function withReplyVoice(
         },
       };
     }
+    case "xai":
+      // xAI's speech takes a voice and a language, no model or speed (extensions/xai/speech-provider.ts).
+      return reply.voice ? { ...config, xai: { ...config.xai, voiceId: reply.voice } } : config;
     default:
       return config;
   }
@@ -255,6 +261,8 @@ export function spokenReplySettings(
       return compact(overrides?.openai?.model ?? config.openai.model, overrides?.openai?.voice ?? config.openai.voice);
     case "microsoft":
       return compact(undefined, overrides?.microsoft?.voice ?? config.edge.voice);
+    case "xai":
+      return compact(undefined, config.xai?.voiceId ?? XAI_DEFAULT_SPEECH_VOICE);
     default:
       return {};
   }

@@ -7,6 +7,7 @@ import { xaiDefaultModelRef } from "./model-definitions.js";
 import { applyXaiConfig } from "./onboard.js";
 import { buildXaiProvider } from "./provider-catalog.js";
 import { resolveXaiCatalogueModel } from "./provider-models.js";
+import { buildXaiSpeechProvider } from "./speech-provider.js";
 import { createXaiToolCallArgumentDecodingWrapper, createXaiToolPayloadCompatibilityWrapper } from "./stream.js";
 import { refreshXaiOAuthCredential } from "./xai-oauth.js";
 
@@ -72,7 +73,10 @@ export default defineSingleProviderPluginEntry({
     resolveUsageAuth: async (ctx) => await ctx.resolveOAuthToken(),
     fetchUsageSnapshot: async (ctx) => await fetchXaiUsage(ctx.token, ctx.timeoutMs, ctx.fetchFn),
   },
-  // No register() hook: Player One intentionally does not expose xAI's metered
-  // server-side tools (Grok web search, x_search, code_execution). Chat runs on
-  // the user's X Premium / SuperGrok subscription with no per-call API charges.
+  // Grok speech for spoken replies, on the xAI connection (speech-provider.ts). Nothing else is registered: Player
+  // One intentionally does not expose xAI's metered server-side tools (Grok web search, x_search, code_execution).
+  // Chat runs on the user's X Premium / SuperGrok subscription with no per-call API charges.
+  register: (api) => {
+    api.registerSpeechProvider(buildXaiSpeechProvider());
+  },
 });

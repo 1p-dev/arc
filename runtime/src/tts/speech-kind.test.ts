@@ -103,6 +103,24 @@ describe("the Spoken replies list's default order", () => {
   });
 });
 
+// 2026-11-16: xAI's Grok speech joined spoken replies for agents whose own voice is xAI's; no installation's replies
+// move to it, or to its bill, by themselves.
+describe("xAI's Speech row", () => {
+  const XAI = provider("xai", { connection: "xai" });
+
+  it("starts below the line, connected or not, and is never a candidate by itself", () => {
+    const result = order({ providers: [XAI, OPENAI, ELEVEN, MICROSOFT], stored: { order: ["xai", "openai"] } });
+    expect(keys(result.notRoutable)).toContain("xai");
+    expect(keys(result.routable)).not.toContain("xai");
+    expect(result.candidates.map((row) => row.key)).toEqual(["openai", "elevenlabs", "microsoft"]);
+  });
+
+  it("speaks by itself once the operator moves it up", () => {
+    const result = order({ providers: [XAI, OPENAI, ELEVEN, MICROSOFT], stored: { routable: ["xai", "openai"] } });
+    expect(result.candidates.map((row) => row.key)[0]).toBe("xai");
+  });
+});
+
 describe("the account's place for spoken replies", () => {
   it("keeps a key placed out of spoken replies in the lower list, and the free voice has no account to keep out", () => {
     const store = {

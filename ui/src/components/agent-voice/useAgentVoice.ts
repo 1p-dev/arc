@@ -122,9 +122,22 @@ export function useAgentVoice(agentId: string): AgentVoice {
     return connections.filter((entry) => ids.has(entry.provider));
   }, [connections, provider, config.realtimeMode, config.sttProvider]);
 
+  // The agent's voice changed elsewhere (another tab, Chat settings, an agent's voice tool call): read it again, so
+  // the page never shows a voice the runtime no longer uses (`voice.config.changed`, the agent id only).
+  const [changes, setChanges] = useState(0);
+  useEffect(
+    () =>
+      gw.on("voice.config.changed", (payload) => {
+        if ((payload as { agentId?: string } | undefined)?.agentId === agentId) setChanges((count) => count + 1);
+      }),
+    [gw, agentId],
+  );
+  // The agent the shown voice was read for: a read again for it keeps what is shown until the answer comes.
+  const readFor = useRef<string | undefined>(undefined);
+
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
+    if (readFor.current !== agentId) setLoading(true);
     gw.request("voice.config.get", { agentId, checkPlan: true })
       .then((res) => {
         if (cancelled) return;
@@ -139,6 +152,7 @@ export function useAgentVoice(agentId: string): AgentVoice {
           setOwnVoice(payload.ownVoice === true);
           setVoicePlan(payload.voicePlan);
           setVoiceEnabled(payload.voiceEnabled !== false);
+          readFor.current = agentId;
         }
         setLoading(false);
       })
@@ -148,7 +162,7 @@ export function useAgentVoice(agentId: string): AgentVoice {
     return () => {
       cancelled = true;
     };
-  }, [agentId, gw]);
+  }, [agentId, gw, changes]);
 
   // The provider the shown list belongs to: a read for another provider that answers late is dropped, and the list
   // empties while the next provider's voices load, so no voice is ever chosen under the wrong provider.

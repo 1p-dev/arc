@@ -95,6 +95,17 @@ describe("skills_load with a shipped skill's pre-rename id", () => {
     expect(out).not.toContain("# current workspaces body");
   });
 
+  // mai live check, 2026-11-16: skills_load("voice-setup") missed after voice-setup became voice-router.
+  it("loads a skill renamed on its own (RENAMED_SKILLS) under its new name", async () => {
+    writeSkill("voice-router", "# voice router body");
+
+    const out = (await tool().execute("call", { skill: "voice-setup" })) as string;
+
+    expect(out).toContain("# Skill: voice-router");
+    expect(out).toContain("# voice router body");
+    expect(out).not.toContain("missed:");
+  });
+
   it("still misses a name that was never a shipped skill", async () => {
     writeSkill("player-one-workspaces", "# current workspaces body");
 

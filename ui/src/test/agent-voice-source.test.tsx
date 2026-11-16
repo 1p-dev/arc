@@ -15,7 +15,7 @@ const state = vi.hoisted(() => {
     config: {} as Record<string, unknown>,
     ownVoice: false,
     request,
-    gateway: { request },
+    gateway: { request, on: () => () => {} },
     api: { listProviderVoices: vi.fn(async () => []) },
   };
 });

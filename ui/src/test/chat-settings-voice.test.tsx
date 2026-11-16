@@ -8,7 +8,7 @@
 // calls are spoken in, chosen from a list and never typed (a typed 24-character id broke a Fast voice call the same
 // night). The Voice Harness's call profile takes the same picker.
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -16,11 +16,20 @@ type RosterAgent = { id: string; name: string; sandbox?: boolean; executionKind?
 
 const state = vi.hoisted(() => {
   const request = vi.fn();
+  // The gateway's events, as the page hears them (`voice.config.changed`).
+  const listeners = new Map<string, Set<(payload: unknown) => void>>();
+  const on = (event: string, handler: (payload: unknown) => void) => {
+    const set = listeners.get(event) ?? new Set();
+    set.add(handler);
+    listeners.set(event, set);
+    return () => set.delete(handler);
+  };
   return {
     agents: [] as RosterAgent[],
     configs: {} as Record<string, Record<string, unknown>>,
     request,
-    gateway: { request },
+    listeners,
+    gateway: { request, on },
     listProviderVoices: vi.fn(async (_request: { provider: string }) => [
       { voiceId: "aria", name: "Aria", category: "premade" },
       { voiceId: "brook", name: "Brook", category: "premade" },
@@ -252,6 +261,28 @@ describe("All chats › Voice", () => {
     expect(line).toHaveTextContent("While Fast voice is on it decides every call, whatever voice is chosen below.");
     // The tab keeps to the call: what the agent uses for every use stays on the agent's page.
     expect(tab("calls").querySelector("[data-agent-voice-answers]")).toBeNull();
+  });
+
+  // mai, 2026-11-16: a page read before the agent's voice changed elsewhere kept showing the old voice.
+  it("reads the agent's voice again when it changes elsewhere, and not for another agent's", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId("agent-voice")).toHaveTextContent("Speaks as Aria (premade)."));
+    const reads = () => state.request.mock.calls.filter(([method, params]) => method === "voice.config.get" && !params.route).length;
+    const before = reads();
+    state.configs.main = { ttsProvider: "elevenlabs", ttsVoiceId: "brook", ttsVoiceName: "Brook" };
+    act(() => state.listeners.get("voice.config.changed")?.forEach((handler) => handler({ agentId: "nova" })));
+    expect(reads()).toBe(before);
+    const answerReads = () =>
+      state.request.mock.calls.filter(([method, params]) => method === "voice.config.get" && params.route).length;
+    const answersBefore = answerReads();
+    act(() => state.listeners.get("voice.config.changed")?.forEach((handler) => handler({ agentId: "main" })));
+    // What is shown stays while the read is out: no loader in its place.
+    expect(screen.queryByText("Loading the voice settings…")).toBeNull();
+    expect(screen.getByTestId("agent-voice")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("agent-voice")).toHaveTextContent("Speaks as Brook (premade)."));
+    expect(reads()).toBeGreaterThan(before);
+    // What a call uses now is read again too.
+    expect(answerReads()).toBeGreaterThan(answersBefore);
   });
 
   it("turns Fast voice on through the same RPC, as the agent page's switch does", async () => {

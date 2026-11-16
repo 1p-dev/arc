@@ -257,6 +257,7 @@ import { wireTeamsChangedEvents } from "./server/teams-events.js";
 import { loadGatewayTlsRuntime } from "./server/tls.js";
 import { createCardChannelGatewayHost } from "./server/ui-cards-channels.js";
 import { wireUiCardsChangedEvents } from "./server/ui-cards-events.js";
+import { wireVoiceConfigChangedEvents } from "./server/voice-config-events.js";
 import { createGatewayBoundSessionInputRuntime } from "./session-input-runtime.js";
 import { LiveSessionUsageTracker } from "./session-live-usage.js";
 import { startSessionLocatorRuntime, stopSessionLocatorRuntime } from "./session-locator-runtime.js";
@@ -1886,6 +1887,11 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     ? null
     : wireSharesChangedEvents({ broadcast: (event, payload) => broadcast(event, payload) });
 
+  // An agent's voice changed: its id, to the operator's pages (see the module).
+  const voiceConfigUnsub = minimalTestGateway
+    ? null
+    : wireVoiceConfigChangedEvents({ broadcast: (event, payload) => broadcast(event, payload) });
+
   // Which teams changed: their ids, to every operator page that may read teams (see the module).
   const teamsUnsub = minimalTestGateway
     ? null
@@ -2918,6 +2924,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       contactsUnsub?.();
       sharesUnsub?.();
       teamsUnsub?.();
+      voiceConfigUnsub?.();
       uiCardsUnsub?.();
       panelsUnsub?.();
       projectsChangeUnsub();

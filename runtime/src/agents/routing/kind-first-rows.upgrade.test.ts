@@ -120,7 +120,10 @@ const speaker = (id: string, connection?: string): SpeechProviderPlugin =>
   }) as unknown as SpeechProviderPlugin;
 const SPEAKERS = [
   speaker("openai", "openai"),
-  speaker("xai", "xai"),
+  // A speech row on xAI's account that starts above the line, as this test's speakers always did. xAI's own speech
+  // provider (2026-11-16) starts below it (`OFFERED_ONLY_SPEECH_PROVIDERS`), which is the Speech list's rule, not the
+  // upgrade's: this test holds what the upgrade's places change, so its row keeps another key.
+  speaker("xai-voice", "xai"),
   speaker("google", "google"),
   speaker("microsoft"),
 ];

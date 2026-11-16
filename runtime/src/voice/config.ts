@@ -13,6 +13,7 @@ import { resolvePlayerOneConfigPath } from "../canon/paths.js";
 import { composeAgentsIntoConfig } from "../config/mutate.js";
 import type { PlayerOneConfig } from "../config/types.player-one.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { emitAgentVoiceChanged } from "./voice-config-events.js";
 
 const CONFIG_FILENAME = "voice-config.json";
 
@@ -203,5 +204,7 @@ export function setAgentVoiceConfig(
 
   fs.mkdirSync(workspace, { recursive: true });
   fs.writeFileSync(filePath, JSON.stringify(merged, null, 2) + "\n", "utf-8");
+  // The pages showing this agent's voice read it again (voice-config-events.ts).
+  emitAgentVoiceChanged(agentId);
   return merged;
 }

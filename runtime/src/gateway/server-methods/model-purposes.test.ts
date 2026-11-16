@@ -941,12 +941,14 @@ describe("models.purposes on the real catalogue", () => {
     }
   });
 
-  it("offers xAI for live calls only: its listening and speaking picks and its Live calls row, never narration or Fast voice", () => {
+  it("offers xAI its listening and speaking picks and its Live calls row, never narration or Fast voice", () => {
     expect(voiceProvidersFor()).toEqual(VOICE_CALL_PROVIDERS);
     expect(voiceProvidersFor("speech")).toContain("xai");
     expect(voiceProvidersFor("realtime-transcription")).toContain("xai");
-    // Narration speaks on a Spoken replies provider, which xAI is not; the free voice runs on no call provider.
-    const spoken = () => [{ id: "openai", connection: "openai" }, { id: "microsoft" }] as never;
+    // Narration is audio_say's, which renders on OpenAI and ElevenLabs alone: xAI speaks spoken replies (its speech
+    // provider) but has no narration pick; the free voice runs on no call provider.
+    const spoken = () =>
+      [{ id: "openai", connection: "openai" }, { id: "xai", connection: "xai" }, { id: "microsoft" }] as never;
     expect(voiceProvidersFor("narration", spoken)).toEqual(["openai"]);
     expect(voiceProvidersFor("narration")).not.toContain("xai");
     // Fast voice runs on OpenAI Realtime alone, though xAI's catalogue has a realtime model.

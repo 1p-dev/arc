@@ -15,6 +15,15 @@ export function useVoiceAnswers(agentId: string, revision: string): Answers | nu
   const { status } = useGatewayStatus();
   // Kept with the agent they were read for, so another agent's answers never show while a read is in flight.
   const [read, setRead] = useState<{ agentId: string; answers: Answers | null } | null>(null);
+  // The agent's voice changed elsewhere: read the answers again (`voice.config.changed`).
+  const [changes, setChanges] = useState(0);
+  useEffect(
+    () =>
+      gw.on("voice.config.changed", (payload) => {
+        if ((payload as { agentId?: string } | undefined)?.agentId === agentId) setChanges((count) => count + 1);
+      }),
+    [gw, agentId],
+  );
   useEffect(() => {
     if (status !== "connected") return;
     let live = true;
@@ -29,6 +38,6 @@ export function useVoiceAnswers(agentId: string, revision: string): Answers | nu
     return () => {
       live = false;
     };
-  }, [gw, agentId, revision, status]);
+  }, [gw, agentId, revision, status, changes]);
   return read?.agentId === agentId ? read.answers : null;
 }

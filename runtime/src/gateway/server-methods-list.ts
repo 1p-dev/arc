@@ -316,6 +316,9 @@ export const GATEWAY_EVENTS = [
   // A share changed (private-repo/1p/plans/shared-documents/ D30); ids and a revision only,
   // to every operator page, which reads `shares.list` or `shares.get` again.
   "shares.changed",
+  // An agent's voice changed (voice/voice-config-events.ts); its id only, to the
+  // operator pages that may read it, which read `voice.config.get` again.
+  "voice.config.changed",
   // Which teams changed (private-repo/1p/plans/teams/PLAN.md); ids only, to
   // every operator page that may read teams, which reads `teams.list` or `teams.get` again.
   "teams.changed",

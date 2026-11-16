@@ -30,6 +30,13 @@ import type { ResolvedTtsConfig } from "./tts.js";
  * purpose and never reach this order (tts.ts `planSpeech`, audio-say-tool.ts).
  */
 
+/**
+ * Speech providers whose row starts below the line, used only when picked or when an agent's own voice is on it,
+ * until the operator moves it up: xAI's Grok speech, which joined spoken replies on 2026-11-16 for agents whose own
+ * voice is xAI's, so no installation's replies move to it, or to its bill, by themselves.
+ */
+const OFFERED_ONLY_SPEECH_PROVIDERS: ReadonlySet<string> = new Set(["xai"]);
+
 /** Why a row cannot serve, as a value; the seam's reasons plus the keyless voice being switched off in the speech settings. */
 export type SpeechBlock = ProviderAccessReason;
 
@@ -85,6 +92,7 @@ export function speechKindOrder(
     provider: speechRowProvider(provider),
     // The voice that needs no key comes last by default, whatever the operator's provider order says.
     tier: provider.connection ? 0 : 1,
+    ...(OFFERED_ONLY_SPEECH_PROVIDERS.has(speechRowKey(provider)) ? { offeredOnly: true } : {}),
   }));
   return resolveKindOrder({
     kind: "spoken-replies",
