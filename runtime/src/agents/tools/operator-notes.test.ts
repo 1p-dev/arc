@@ -33,7 +33,13 @@ import { resetOperatorLanguageForTests, setOperatorLanguageHintForTests } from "
 import { resetOperatorTimeZoneForTests, setOperatorTimeZoneHint } from "../../infra/operator-time-zone.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import { restoreStateDirEnv, setStateDirEnv, snapshotStateDirEnv } from "../../test-helpers/state-dir-env.js";
-import { appendToNotes, createOperatorNotesTool, listNoteSections, replaceNoteSection } from "./operator-notes.js";
+import {
+  appendToNotes,
+  createOperatorNotesTool,
+  listNoteSections,
+  noteIntroSection,
+  replaceNoteSection,
+} from "./operator-notes.js";
 
 type Result = Record<string, unknown> & { status: string; error?: string };
 
@@ -87,13 +93,63 @@ describe("the section helpers", () => {
     expect(listNoteSections(NOTES)).toEqual(["About Ada", "Address", "Formal", "Style"]);
   });
 
-  it("replaces a section's body up to the next heading of its level, keeping the heading", () => {
+  it("replaces a section's body up to the next heading of its level, keeping the heading and fenced text", () => {
     const replaced = replaceNoteSection(NOTES, "address", "Call her A.");
     expect(replaced).toMatchObject({ ok: true, added: false });
     const notes = replaced.ok ? replaced.notes : "";
-    expect(notes).toContain("## Address\n\nCall her A.\n\n## Style");
-    expect(notes).not.toContain("Dr Example");
+    expect(notes).toContain("# About Ada\n\n## Address\n\nCall her A.\n\n## Style");
     expect(notes).toContain("## Not a heading");
+  });
+
+  it("keeps a ## section and its ### parts together: replacing the ## takes them, replacing a ### leaves its parent", () => {
+    const parent = replaceNoteSection(NOTES, "Address", "Call her A.");
+    const parentNotes = parent.ok ? parent.notes : "";
+    expect(parentNotes).not.toContain("### Formal");
+    expect(parentNotes).not.toContain("Dr Example");
+    expect(parentNotes).toContain("## Style\nShort answers.");
+
+    const part = replaceNoteSection(NOTES, "Formal", "Dr E. in letters.");
+    const partNotes = part.ok ? part.notes : "";
+    expect(partNotes).toContain(
+      "## Address\nCall her Ada.\n\n### Formal\n\nDr E. in letters.\n\n## Style\nShort answers.",
+    );
+  });
+
+  it("gives the note's title only its intro: the lines up to the next heading of any level", () => {
+    const withIntro = NOTES.replace("# About Ada\n", "# About Ada\n\nAda Example, engineer.\n");
+    const replaced = replaceNoteSection(withIntro, "about ada", "Ada, engineer in Malta.");
+    expect(replaced.ok && replaced.notes).toBe(withIntro.replace("Ada Example, engineer.", "Ada, engineer in Malta."));
+    // Emptying the intro leaves every section below it as it was.
+    const emptied = replaceNoteSection(withIntro, "About Ada", "");
+    expect(emptied.ok && emptied.notes).toBe(NOTES);
+    expect(noteIntroSection(withIntro)).toBe("About Ada");
+  });
+
+  it("has no title when the note has several # headings: each is a section that runs to the next #", () => {
+    const several = "# Work\n\nEngineer.\n\n## Team\n\nTwo people.\n\n# Home\n\nMalta.\n";
+    expect(noteIntroSection(several)).toBeUndefined();
+    const replaced = replaceNoteSection(several, "Work", "Staff engineer.");
+    expect(replaced.ok && replaced.notes).toBe("# Work\n\nStaff engineer.\n\n# Home\n\nMalta.\n");
+    // A first heading below level 1 is no title either.
+    expect(noteIntroSection("## A\n\nx\n\n# B\n")).toBeUndefined();
+  });
+
+  it("replaces a title that has no heading under it with just the lines below it", () => {
+    const replaced = replaceNoteSection("# Title\n\n* a\n\n## A\n\nx\n\n## B\n\ny\n", "Title", "* a2");
+    expect(replaced).toEqual({ ok: true, added: false, notes: "# Title\n\n* a2\n\n## A\n\nx\n\n## B\n\ny\n" });
+  });
+
+  it("refuses a replace that would cut the notes by more than half, naming the sizes and a way out", () => {
+    const big = `## Big\n\n${"Long detail.\n".repeat(40)}\n## Small\n\nOne line.\n`;
+    const refused = replaceNoteSection(big, "Big", "x");
+    expect(refused).toMatchObject({ ok: false, code: "removes_too_much" });
+    expect(refused.ok ? "" : refused.message).toMatch(/from \d+ to \d+ bytes, more than half/);
+    expect(refused.ok ? "" : refused.message).toMatch(/narrower section/);
+    // A cut that keeps more than half of the note is allowed.
+    expect(replaceNoteSection(big, "Big", "Long detail.\n".repeat(30))).toMatchObject({ ok: true });
+    // A section that grows, or a new one, can never trip it.
+    expect(replaceNoteSection(big, "Small", "y".repeat(2000))).toMatchObject({ ok: true });
+    expect(replaceNoteSection("", "New", "z")).toMatchObject({ ok: true, added: true });
   });
 
   it("adds a section that is not there, and refuses a heading that is there twice", () => {
@@ -160,6 +216,48 @@ describe("operator_notes", () => {
       maxBytes: OPERATOR_AGENT_NOTES_MAX_BYTES,
     });
     expect((await call({ action: "read" })).notes).toBe("");
+  });
+
+  it("reads the note's title as the intro, and replacing it leaves the sections below it", async () => {
+    // The card's notes as an agent once met them: a title, an intro, sections.
+    const notes = "# USER.md - About Your Human\n\n* Name: Ada\n\n## Address\n\nCall her Ada.\n\n## Style\n\nShort.\n";
+    const first = await call({ action: "read" });
+    expect(first).not.toHaveProperty("intro");
+    const appended = await call({ action: "append", content: notes, revision: first.revision });
+    const read = await call({ action: "read" });
+    expect(read.sections).toEqual(["USER.md - About Your Human", "Address", "Style"]);
+    expect(read.intro).toEqual({
+      section: "USER.md - About Your Human",
+      covers: expect.stringMatching(/the intro: only the lines under it, before the next heading/),
+    });
+
+    const replaced = await call({
+      action: "replace_section",
+      section: "USER.md - About Your Human",
+      content: "* Name: Ada Example",
+      revision: appended.revision,
+    });
+    expect(replaced).toMatchObject({ status: "ok", added: false });
+    expect((await call({ action: "read" })).notes).toBe(
+      "# USER.md - About Your Human\n\n* Name: Ada Example\n\n## Address\n\nCall her Ada.\n\n## Style\n\nShort.\n",
+    );
+  });
+
+  it("refuses a replace_section that would cut the notes by more than half, and stores nothing", async () => {
+    const first = await call({ action: "read" });
+    const notes = `## Big\n\n${"Long detail about the operator.\n".repeat(30)}\n## Small\n\nOne line.\n`;
+    const appended = await call({ action: "append", content: notes, revision: first.revision });
+    const refused = await call({
+      action: "replace_section",
+      section: "Big",
+      content: "x",
+      revision: appended.revision,
+    });
+    expect(refused).toMatchObject({ status: "error", error: "removes_too_much" });
+    expect(refused.message).toEqual(expect.stringContaining("narrower section"));
+    const after = await call({ action: "read" });
+    expect(after.notes).toBe(notes);
+    expect(after.revision).toBe(appended.revision);
   });
 
   it("sets only a canonical IANA zone, refusing the rest with suggestions and storing nothing", async () => {

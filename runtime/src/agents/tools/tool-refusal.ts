@@ -295,6 +295,10 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "already_merged",
   "address_in_use",
   "notes_too_long",
+  // `operator_notes` replace_section (`replaceNoteSection`): the replacement
+  // would cut the notes by more than half. The sentence says to replace a
+  // narrower section or ask the operator to rewrite the notes on their card.
+  "removes_too_much",
   // The operator card's time zone (`infra/iana-time-zone.ts`), on every write
   // path: `operator_notes`, `contacts.update`, the browser hint. The sentence
   // names the expected form and the nearest valid zones, so the caller corrects

@@ -5,7 +5,10 @@
  * per-operator").
  *
  * READ, REPLACE A SECTION, APPEND, and the operator's name, time zone and
- * language. Every notes write is revision-checked (the revision a read
+ * language. A section runs to the next heading of its level or higher, so a
+ * `##` section keeps its `###` parts; the note's `#` title is only its intro
+ * (`replaceNoteSection`), and a replace that would cut the notes by more than
+ * half is refused. Every notes write is revision-checked (the revision a read
  * returned, so two agents cannot overwrite each other), size-capped
  * (`OPERATOR_AGENT_NOTES_MAX_BYTES`),
  * and checked by the store before anything is stored (`updateContact`): the
@@ -46,6 +49,9 @@ export const OPERATOR_NOTES_TOOL_NAME = "operator_notes";
 
 type ToolResult = Record<string, unknown>;
 
+const INTRO_COVERS =
+  "This heading is the note's title. As a section it is the intro: only the lines under it, before the next heading. replace_section on it leaves every other section alone.";
+
 function refuse(code: string, message: string, details: Record<string, unknown> = {}): ToolResult {
   return { status: "error", error: code, message, ...details };
 }
@@ -60,37 +66,11 @@ function headingKey(text: string): string {
   return text.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
-/** The headings in the notes, in order, as written. */
-export function listNoteSections(notes: string): string[] {
-  const sections: string[] = [];
-  let fenced = false;
-  for (const line of notes.split("\n")) {
-    if (/^\s*(```|~~~)/.test(line)) {
-      fenced = !fenced;
-      continue;
-    }
-    const match = fenced ? null : HEADING.exec(line);
-    if (match?.[2]) {
-      sections.push(match[2].trim());
-    }
-  }
-  return sections;
-}
+type Heading = { index: number; level: number; text: string };
 
-export type SectionReplacement =
-  | { ok: true; notes: string; added: boolean }
-  | { ok: false; code: "not_unique"; message: string };
-
-/**
- * Replace the body of the section headed `section` (any heading level, matched
- * case-insensitively) with `content`, up to the next heading of the same or a
- * higher level. A section that is not there is added at the end as a `##`
- * heading. The heading line itself is kept.
- */
-export function replaceNoteSection(notes: string, section: string, content: string): SectionReplacement {
-  const lines = notes.split("\n");
-  const wanted = headingKey(section);
-  const matches: { index: number; level: number }[] = [];
+/** The headings outside fenced code, in order, with their line and level. */
+function scanHeadings(lines: string[]): Heading[] {
+  const headings: Heading[] = [];
   let fenced = false;
   lines.forEach((line, index) => {
     if (/^\s*(```|~~~)/.test(line)) {
@@ -98,10 +78,58 @@ export function replaceNoteSection(notes: string, section: string, content: stri
       return;
     }
     const match = fenced ? null : HEADING.exec(line);
-    if (match?.[1] && match[2] && headingKey(match[2]) === wanted) {
-      matches.push({ index, level: match[1].length });
+    if (match?.[1] && match[2]) {
+      headings.push({ index, level: match[1].length, text: match[2].trim() });
     }
   });
+  return headings;
+}
+
+/**
+ * The note's title: its first heading, when that is a level-1 heading and the
+ * only one. It heads the whole note, so no later heading of its level ends its
+ * section; its section is the intro instead (see `replaceNoteSection`). A note
+ * with several `#` headings has no title, and each of them is an ordinary
+ * section that runs to the next `#`.
+ */
+function titleHeading(headings: Heading[]): Heading | undefined {
+  const [first] = headings;
+  return first?.level === 1 && headings.filter((heading) => heading.level === 1).length === 1 ? first : undefined;
+}
+
+/** The headings in the notes, in order, as written. */
+export function listNoteSections(notes: string): string[] {
+  return scanHeadings(notes.split("\n")).map((heading) => heading.text);
+}
+
+/** The heading text of the note's title, which `replace_section` treats as its intro; none when the note has no title. */
+export function noteIntroSection(notes: string): string | undefined {
+  return titleHeading(scanHeadings(notes.split("\n")))?.text;
+}
+
+export type SectionReplacement =
+  | { ok: true; notes: string; added: boolean }
+  | { ok: false; code: "not_unique" | "removes_too_much"; message: string };
+
+/**
+ * Replace the body of the section headed `section` (any heading level, matched
+ * case-insensitively) with `content`. A section runs to the next heading of the
+ * same or a higher level, so a `##` section takes its `###` subsections with
+ * it. The note's title (see `titleHeading`) is the exception: nothing after it
+ * is level 1, so by that rule it would be the whole note, and it owns only its
+ * intro, the lines up to the next heading of any level. A section that is not
+ * there is added at the end as a `##` heading. The heading line itself is kept.
+ *
+ * A replacement that would cut the notes by more than half is refused as
+ * `removes_too_much`: an agent that names a section far wider than it meant
+ * (this once took a note from 2272 bytes to 376) is told to pick a narrower
+ * one, and nothing is written.
+ */
+export function replaceNoteSection(notes: string, section: string, content: string): SectionReplacement {
+  const lines = notes.split("\n");
+  const headings = scanHeadings(lines);
+  const wanted = headingKey(section);
+  const matches = headings.filter((heading) => headingKey(heading.text) === wanted);
   const body = content.replace(/^\n+|\s+$/g, "");
   if (matches.length > 1) {
     return {
@@ -116,24 +144,23 @@ export function replaceNoteSection(notes: string, section: string, content: stri
     const added = `## ${section.trim()}\n\n${body}`.replace(/\s+$/, "");
     return { ok: true, notes: `${base ? `${base}\n\n` : ""}${added}\n`, added: true };
   }
-  let end = lines.length;
-  fenced = false;
-  for (let index = found.index + 1; index < lines.length; index += 1) {
-    const line = lines[index] ?? "";
-    if (/^\s*(```|~~~)/.test(line)) {
-      fenced = !fenced;
-      continue;
-    }
-    const match = fenced ? null : HEADING.exec(line);
-    if (match?.[1] && match[1].length <= found.level) {
-      end = index;
-      break;
-    }
-  }
+  const introOnly = titleHeading(headings) === found;
+  const next = headings.find((heading) => heading.index > found.index && (introOnly || heading.level <= found.level));
+  const end = next ? next.index : lines.length;
   const before = lines.slice(0, found.index + 1);
   const after = lines.slice(end);
   const replaced = [...before, "", ...(body ? [body, ""] : []), ...after].join("\n");
-  return { ok: true, notes: `${replaced.replace(/\s+$/, "")}\n`, added: false };
+  const result = `${replaced.replace(/\s+$/, "")}\n`;
+  const bytesBefore = Buffer.byteLength(notes, "utf8");
+  const bytesAfter = Buffer.byteLength(result, "utf8");
+  if (bytesAfter * 2 < bytesBefore) {
+    return {
+      ok: false,
+      code: "removes_too_much",
+      message: `Replacing "${section.trim()}" would cut the notes from ${bytesBefore} to ${bytesAfter} bytes, more than half, and nothing was written. That section is wider than you probably meant. Replace a narrower section (a heading deeper in the notes), or ask the operator to rewrite the notes on their card.`,
+    };
+  }
+  return { ok: true, notes: result, added: false };
 }
 
 /** Add `content` to the end of the notes. */
@@ -153,6 +180,7 @@ function readState() {
   const notes = stored?.agentNotes ?? "";
   const hint = readOperatorTimeZoneHint();
   const languageHint = readOperatorLanguageHint();
+  const intro = noteIntroSection(notes);
   return {
     card,
     notes,
@@ -162,6 +190,10 @@ function readState() {
       bytes: Buffer.byteLength(notes, "utf8"),
       maxBytes: OPERATOR_AGENT_NOTES_MAX_BYTES,
       sections: listNoteSections(notes),
+      // The note's title, when it has one, is a section in the list above but
+      // `replace_section` takes only the lines under it: say so where an agent
+      // reads the list.
+      ...(intro ? { intro: { section: intro, covers: INTRO_COVERS } } : {}),
       timezone: card.timezone ?? null,
       // The language their voice notes are transcribed in; null means the
       // transcriber guesses it each time.
@@ -200,7 +232,7 @@ export function createOperatorNotesTool(registrationCtx?: { agentId?: string; se
     name: OPERATOR_NOTES_TOOL_NAME,
     label: "Operator notes",
     description:
-      "Read and keep the notes about the operator that every agent here is given (Markdown on the operator's own card), and set the operator's name, time zone and language. set_name puts the name they asked to be called on their card at once, and the app shows it straight away: call it whenever they give their name or change it, the first-run chat included. action=read returns the notes, their revision and sections, the card's time zone and language, and the browser's timezoneHint and languageHint (hints to confirm with the operator, never the card's). replace_section and append need the revision from your last read and are refused if the notes changed since. set_timezone takes a canonical IANA name such as Europe/Malta only. set_language takes the ISO 639-1 code of the language you and the operator actually speak together, such as en or mt, and their voice notes are then transcribed in it; change it only when they have switched language for good, never because of one message in another language.",
+      "Read and keep the notes about the operator that every agent here is given (Markdown on the operator's own card), and set the operator's name, time zone and language. set_name puts the name they asked to be called on their card at once, and the app shows it straight away: call it whenever they give their name or change it, the first-run chat included. action=read returns the notes, their revision and sections, the card's time zone and language, and the browser's timezoneHint and languageHint (hints to confirm with the operator, never the card's). replace_section and append need the revision from your last read and are refused if the notes changed since. replace_section replaces a section's body up to the next heading of the same or a higher level, so a ## section takes its ### parts with it; the note's # title is the exception, whose section is only the intro under it (read lists it as intro). A replace that would cut the notes by more than half is refused: replace a narrower section instead. set_timezone takes a canonical IANA name such as Europe/Malta only. set_language takes the ISO 639-1 code of the language you and the operator actually speak together, such as en or mt, and their voice notes are then transcribed in it; change it only when they have switched language for good, never because of one message in another language.",
     parameters: {
       type: "object",
       required: ["action"],
@@ -212,7 +244,7 @@ export function createOperatorNotesTool(registrationCtx?: { agentId?: string; se
         section: {
           type: "string",
           description:
-            "replace_section: the heading text of the section to replace, without the #s. Added as a new ## section when there is none.",
+            "replace_section: the heading text of the section to replace, without the #s. Its deeper-level sections go with it, except under the note's # title, where it is only the intro. Added as a new ## section when there is none.",
         },
         content: {
           type: "string",
