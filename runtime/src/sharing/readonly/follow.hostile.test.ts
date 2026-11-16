@@ -49,6 +49,57 @@ const PNG =
   /* secret-scan-ok: a 1x1 PNG */ "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
 // A PDF written as plain ASCII, as a generator can: by its bytes alone it reads as text.
 const ASCII_PDF = "%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n";
+/** What a masked secret becomes in a PDF: one `*` a byte, so the file keeps its length. */
+const STARS = "*".repeat(LATER_SECRET.length);
+
+/** A PDF of these objects with the cross-reference table their byte offsets need, under a header of `header` bytes. */
+function pdfOf(header: Buffer, objects: Buffer[]): Buffer {
+  const parts: Buffer[] = [header];
+  const offsets: number[] = [];
+  let length = header.length;
+  for (const [index, body] of objects.entries()) {
+    offsets.push(length);
+    const chunk = Buffer.concat([Buffer.from(`${index + 1} 0 obj\n`), body, Buffer.from("\nendobj\n")]);
+    parts.push(chunk);
+    length += chunk.length;
+  }
+  const entries = offsets.map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`).join("");
+  const table = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${entries}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${length}\n%%EOF\n`;
+  return Buffer.concat([...parts, Buffer.from(table)]);
+}
+
+/** Whether every offset the PDF's cross-reference table names still starts its object: the file still opens. */
+function offsetsHold(pdf: Buffer): boolean {
+  const text = pdf.toString("latin1");
+  const start = Number(/startxref\n(\d+)/.exec(text)?.[1] ?? -1);
+  const rows = text.slice(start).split("\n").slice(3);
+  const offsets = rows.filter((row) => / n $/.test(row)).map((row) => Number(row.slice(0, 10)));
+  return (
+    text.startsWith("xref", start) &&
+    offsets.length > 0 &&
+    offsets.every((offset, index) => text.startsWith(`${index + 1} 0 obj`, offset))
+  );
+}
+
+// Binary from its second line on, as most PDFs are, with a stored secret written plainly in a page.
+const BINARY_PDF_HEADER = Buffer.concat([Buffer.from("%PDF-1.7\n%"), Buffer.from([0xe2, 0xe3, 0xcf, 0xd3, 0x0a])]);
+// Bytes no text decoder takes, as an image or a compressed stream holds.
+const BINARY_STREAM = Buffer.from(Array.from({ length: 256 }, (_, n) => (n * 37 + 11) % 256));
+
+function keyedPdf(header: Buffer, padding: number): Buffer {
+  const page = `% ${"note ".repeat(padding)}\nBT (key ${LATER_SECRET}) Tj ET`;
+  return pdfOf(header, [
+    Buffer.from("<< /Type /Catalog /Pages 2 0 R >>"),
+    Buffer.from("<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
+    Buffer.from("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Contents 4 0 R >>"),
+    Buffer.from(`<< /Length ${page.length} >>\nstream\n${page}\nendstream`),
+    Buffer.concat([
+      Buffer.from(`<< /Length ${BINARY_STREAM.length} >>\nstream\n`),
+      BINARY_STREAM,
+      Buffer.from("\nendstream"),
+    ]),
+  ]);
+}
 
 let env: A2aTestEnvironment;
 let server: Server;
@@ -429,7 +480,7 @@ describe("A Copy takes in no newer message unasked", () => {
       expect(body).toContain("The new key is [masked].");
       expect(body).not.toContain(LATER_SECRET);
       const raw = await (await get(bytesOf(keyed))).text();
-      expect(raw).toContain("BT (key [masked]) Tj ET");
+      expect(raw).toContain(`BT (key ${STARS}) Tj ET`);
       expect(raw).not.toContain(LATER_SECRET);
     });
   });
@@ -536,16 +587,59 @@ describe("The chat's shared files", () => {
     expect((await get(viewOf(note))).status).toBe(404);
   });
 
-  it("still masks an all-ASCII PDF, as it masks all text: the viewer and the download serve the same masked bytes", async () => {
+  it("still masks an all-ASCII PDF, by its bytes and to the same length: the viewer and the download serve the same masked bytes", async () => {
     secrets = [LATER_SECRET]; // secret-scan-ok: the made-up value above, stored
     tabs = [{ workspaceId: "ws-1", path: "docs/keyed.pdf" }];
     const copy = await made();
     const pdf = previewOf(await page(copy.path), "keyed.pdf");
     expect(await page(pdf)).toContain("<iframe src=");
     const raw = await (await get(bytesOf(pdf))).text();
-    expect(raw).toContain("BT (key [masked]) Tj ET");
-    expect(raw).not.toContain(LATER_SECRET);
+    expect(raw).toBe(`%PDF-1.4\nBT (key ${STARS}) Tj ET\n%%EOF\n`);
     expect(await (await get(viewOf(pdf))).text()).toBe(raw);
+  });
+
+  it.each([
+    // Read as text by its first 8 KB, binary after: masking it as text turned the later bytes into U+FFFD.
+    ["text for its first 8 KB, then binary", Buffer.from("%PDF-1.4\n"), 2_000],
+    // Binary from its second line: it was never masked at all.
+    ["binary from its second line", BINARY_PDF_HEADER, 4],
+  ])(
+    "masks a stored secret in a PDF %s by its bytes alone, and the PDF still opens",
+    async (_label, header, padding) => {
+      const source = keyedPdf(header, padding);
+      fs.writeFileSync(path.join(workspace, "docs", "mixed.pdf"), source);
+      secrets = [LATER_SECRET]; // secret-scan-ok: the made-up value above, stored
+      tabs = [{ workspaceId: "ws-1", path: "docs/mixed.pdf" }];
+      const copy = await made();
+      const pdf = previewOf(await page(copy.path), "mixed.pdf");
+      const raw = Buffer.from(await (await get(bytesOf(pdf))).arrayBuffer());
+      // The same file but for the secret: every other byte, the binary stream's included, where it was.
+      const expected = Buffer.from(source.toString("latin1").replace(LATER_SECRET, STARS), "latin1");
+      expect(raw.equals(expected)).toBe(true);
+      expect(raw.includes(Buffer.from(LATER_SECRET))).toBe(false);
+      expect(raw.includes(BINARY_STREAM)).toBe(true);
+      expect(offsetsHold(source)).toBe(true);
+      expect(offsetsHold(raw)).toBe(true);
+      expectPdfView(await get(viewOf(pdf)));
+    },
+  );
+
+  it("serves a %PDF- and HTML polyglot only as a PDF, never as a page", async () => {
+    fs.writeFileSync(
+      path.join(workspace, "docs", "poly.pdf"),
+      "%PDF-1.4\n<html><body><script>alert(5)</script></body></html>\n%%EOF\n",
+    );
+    tabs = [{ workspaceId: "ws-1", path: "docs/poly.pdf" }];
+    const copy = await made();
+    const pdf = previewOf(await page(copy.path), "poly.pdf");
+    const view = await get(viewOf(pdf));
+    expectPdfView(view);
+    expect(await view.text()).toContain("<script>alert(5)</script>");
+    expectSandboxedDownload(await get(bytesOf(pdf)));
+    // Its preview frames the PDF and never draws its source.
+    const shown = await page(pdf);
+    expect(shown).toContain(`<iframe src="${viewOf(pdf)}"`);
+    expect(shown).not.toContain("alert(5)");
   });
 
   it("serves nothing unsandboxed but a verified PDF: a file named .pdf with other bytes, text and an image are the one 404 on /v/, and keep their sandbox", async () => {

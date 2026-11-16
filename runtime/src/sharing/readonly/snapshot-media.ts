@@ -16,7 +16,8 @@
  * (shown in the reader's browser viewer, `pdf.ts`, never as its source, even
  * when every byte is ASCII), and text when they read as
  * text. Text is masked like every other text in the copy, and text too large
- * to mask is left out. Images and other binaries cannot be masked, which the
+ * to mask is left out. A PDF is masked by its bytes, keeping its length
+ * (`maskPdfBytes`). Images and other binaries cannot be masked, which the
  * dialog's words say.
  */
 
@@ -42,6 +43,9 @@ const TEXT_MASK_MAX_BYTES = 2 * 1024 * 1024;
 const SNIFF_BYTES = 8192;
 
 type Bytes = { ok: true; bytes: Buffer } | { ok: false; left: NonNullable<ReadonlyFile["left"]> };
+
+/** How a copy's files are masked: text as all the copy's text is, a PDF by its bytes (`pdf.ts`). */
+export type ReadonlyFileMask = { text: (text: string) => string; pdf: (bytes: Buffer) => Buffer };
 
 export type ReadonlyMediaDeps = {
   /** The workspace's root on this machine, or null. */
@@ -181,18 +185,19 @@ function maskedText(bytes: Buffer, mask: (text: string) => string, mimeType: str
 }
 
 /** What a file is to the page, from its bytes: an image to show, a PDF, text (masked), or another download. */
-function settle(bytes: Buffer, names: readonly string[], mask: (text: string) => string): Settled | null {
+function settle(bytes: Buffer, names: readonly string[], mask: ReadonlyFileMask): Settled | null {
   const image = sniffImageType(bytes);
   if (image) {
     return { bytes, mimeType: image };
   }
   if (isPdf(bytes, names)) {
-    // Never shown as its source. One whose bytes read as text is masked as all text is, so a stored
-    // secret in an uncompressed PDF is hidden from its viewer and its download alike (one stored file).
-    return looksLikeText(bytes) ? maskedText(bytes, mask, READONLY_PDF_TYPE) : { bytes, mimeType: READONLY_PDF_TYPE };
+    // Never shown as its source, and masked by its bytes, text-like or not: a stored secret written
+    // plainly in it is hidden from its viewer and its download alike (one stored file), and its binary
+    // streams and offsets are kept, so it still opens.
+    return { bytes: mask.pdf(bytes), mimeType: READONLY_PDF_TYPE };
   }
   if (looksLikeText(bytes)) {
-    return maskedText(bytes, mask, "text/plain");
+    return maskedText(bytes, mask.text, "text/plain");
   }
   return { bytes, mimeType: "application/octet-stream" };
 }
@@ -207,7 +212,7 @@ export async function stageReadonlyFiles(
   stage: string,
   filesDir: string,
   requests: readonly ReadonlyFileRequest[],
-  mask: (text: string) => string,
+  mask: ReadonlyFileMask,
   idOf: (request: ReadonlyFileRequest) => string,
   deps: ReadonlyMediaDeps = {},
 ): Promise<ReadonlyFile[]> {

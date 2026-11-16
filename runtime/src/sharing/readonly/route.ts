@@ -91,7 +91,11 @@ const PAGE_CSP = [
   `style-src ${READONLY_PAGE_STYLE_HASH}`,
   `script-src ${READONLY_PAGE_SCRIPT_HASH}`,
   "connect-src 'self'",
-  // A PDF preview frames its `/v/` address, under its own CSP below.
+  // A PDF preview frames its `/v/` address, under its own CSP below. 'self' and not the narrower
+  // `<origin>/__a2a__/read/`: CSP takes a path only on a host source, never on 'self', and this route
+  // is reached at more than one address (the public URL, a tunnel, localhost) with only the
+  // reader-sent Host header to name the one in use. Nothing in the page can place a frame of its own:
+  // every text is escaped and Markdown's raw HTML is off, so the only frame is the renderer's `/v/`.
   "frame-src 'self'",
   "base-uri 'none'",
   "form-action 'none'",

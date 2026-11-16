@@ -24,6 +24,7 @@ import { shareAgentName } from "../self-profile.js";
 import type { ShareRefusal } from "../types.js";
 import { readonlyFileId } from "./file-id.js";
 import { admitReadonlyFiles, linkedFilePicks, panelFilePicks } from "./files.js";
+import { maskPdfBytes } from "./pdf.js";
 import { buildReadonlyItems, readonlyAgentMessagesOf } from "./snapshot-build.js";
 import { chatAgentAccess, stageReadonlyFiles } from "./snapshot-media.js";
 import {
@@ -148,7 +149,8 @@ export async function takeReadonlySnapshot(
   if (!messages) {
     return { ok: false, code: "share_not_found", message: "That chat has nothing to copy yet." };
   }
-  const mask = readonlyMask(await deps.secretValues());
+  const secrets = await deps.secretValues();
+  const mask = readonlyMask(secrets);
   const agentName = deps.agentName(input.agentId);
   const agentMessages = deps.agentMessages(input.sessionKey);
   // In a chat on a channel the "operator" rows are an outside sender's: their attachment markers are text, never files.
@@ -187,7 +189,7 @@ export async function takeReadonlySnapshot(
       stage,
       filesDir,
       built.files,
-      mask,
+      { text: mask, pdf: (bytes) => maskPdfBytes(bytes, secrets) },
       (request) => readonlyFileId(input.localId, request),
       {
         ...(deps.workspaceRoot ? { workspaceRoot: deps.workspaceRoot } : {}),
