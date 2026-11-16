@@ -37,6 +37,12 @@ export function routeDropCause(reason: RouteDroppedModel["reason"]): "operator_i
   return isOperatorIntentDisplacement(reason) ? "operator_intent" : undefined;
 }
 
-export function formatRouteDropReason(reason: RouteDroppedModel["reason"]): string {
-  return ROUTE_DROP_REASON_TEXT[reason];
+/**
+ * A model the operator allowed whose account bills and was never allowed for chat (canon `needsOk`): not "used only
+ * when you pick them", which reads as the operator's own choice, but waiting for their OK, and where to give it.
+ */
+export const NEEDS_OK_DROP_TEXT = "Needs your OK: its account was never allowed for chat, and it bills";
+
+export function formatRouteDropReason(reason: RouteDroppedModel["reason"], opts?: { needsOk?: boolean }): string {
+  return reason === "account_not_routable" && opts?.needsOk ? NEEDS_OK_DROP_TEXT : ROUTE_DROP_REASON_TEXT[reason];
 }

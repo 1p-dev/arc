@@ -1642,6 +1642,16 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       await runNewModelsCheck();
     });
   }
+  // A model the operator allowed on an account that bills and was never allowed for that kind waits for the
+  // operator's OK (canon `needsOk`, Frank 2026-11-16). It writes nothing: it asks every kind's list once, here, after
+  // the plugins that fill the lists have loaded (a timer could run before a slow boot loaded them and log held=0), so
+  // each held row is logged once with a summary. It swallows its own failures (needs-ok-boot-check.ts).
+  if (!minimalTestGateway) {
+    bootJobs.start("routing:needs-ok-check", async () => {
+      const { checkNeedsOkAtBoot } = await import("./needs-ok-boot-check.js");
+      checkNeedsOkAtBoot();
+    });
+  }
   if (!minimalTestGateway) {
     // Eager skill-catalog init: validates every source signature against the
     // persisted snapshot at BOOT, so a deploy-changed tree bumps the session

@@ -161,6 +161,8 @@ export interface ChatModelEntry {
   key: string;
   level: DecidingLevel;
   on: boolean;
+  /** Allowed by the operator, but its account bills and was never allowed for chat (`chatModelNeedsOk`). */
+  needsOk: boolean;
 }
 
 export interface ChatModelGroup {
@@ -198,7 +200,8 @@ export function chatModelGroups(
     const keptOut = providerKeptOut(provider, models, context.accounts);
     const entries = list.map((model) => {
       const level = chatModelLevel(model, { keptOut, switches: context.switches, ignored: context.ignored });
-      return { model, key: chatModelKey(model), level, on: usedAutomatically(level) };
+      const needsOk = chatModelNeedsOk(model, { switches: context.switches, ignored: context.ignored });
+      return { model, key: chatModelKey(model), level, on: usedAutomatically(level), needsOk };
     });
     groups.push({
       provider,

@@ -86,7 +86,12 @@ export function formatDisplacementDetail(params: {
   reason: DisplacementReason;
   /** Provider-qualified model ref, `<provider>/<model>`. */
   from: string;
+  /** With `account_not_routable`: the model is allowed, but its account bills and was never allowed for chat. */
+  needsOk?: boolean;
 }): string | undefined {
+  if (params.reason === "account_not_routable" && params.needsOk) {
+    return `You allowed ${params.from} for chat, but its account bills and was never allowed for chat, so it needs your OK first: Allow on Agent Models`;
+  }
   switch (params.reason) {
     case "operator_ignored":
     case "model_ignored":
@@ -132,7 +137,12 @@ export type TraceStep = {
    * phrase -- e.g. the context-fit measurement "context window 400k can't hold
    * this thread (~611k tokens)". Additive; renderers may ignore it. */
   note?: string;
+  /** With `account_not_routable`: allowed by the operator, but its account bills and was never allowed for chat. */
+  needsOk?: true;
 };
+
+/** The phrase for a held row (canon `needsOk`), after "Skipped <ref> — ". */
+export const NEEDS_OK_TRACE_PHRASE = "needs your OK: you allowed it, but its account bills and was never allowed for chat";
 
 /**
  * The plain-language phrase for a trace reason, as it reads after
@@ -141,7 +151,13 @@ export type TraceStep = {
  * is left ("rate-limited, about 12 minutes to go") -- relative, so the text
  * is true in every time zone the card is read in.
  */
-export function describeTraceReason(reason: TraceReason | undefined, opts?: { until?: number; now?: number }): string {
+export function describeTraceReason(
+  reason: TraceReason | undefined,
+  opts?: { until?: number; now?: number; needsOk?: boolean },
+): string {
+  if (reason === "account_not_routable" && opts?.needsOk) {
+    return NEEDS_OK_TRACE_PHRASE;
+  }
   const remaining =
     opts?.until !== undefined && opts?.now !== undefined && opts.until > opts.now
       ? `, ${formatApproxDuration(opts.until - opts.now)} to go`
@@ -216,7 +232,13 @@ export function describeTraceReason(reason: TraceReason | undefined, opts?: { un
  * `context_too_small` and the unknown default keep the exact bytes the card
  * used before this function existed.
  */
-function describeSelectedModelReason(reason: TraceReason | undefined, opts?: { until?: number; now?: number }): string {
+function describeSelectedModelReason(
+  reason: TraceReason | undefined,
+  opts?: { until?: number; now?: number; needsOk?: boolean },
+): string {
+  if (reason === "account_not_routable" && opts?.needsOk) {
+    return "Selected model needs your OK: its account bills and was never allowed for chat";
+  }
   const remaining =
     opts?.until !== undefined && opts?.now !== undefined && opts.until > opts.now
       ? `, ${formatApproxDuration(opts.until - opts.now)} to go`
@@ -299,6 +321,7 @@ export function formatSelectedModelDisplacementReason(params: {
   const phrase = describeSelectedModelReason(step?.reason, {
     ...(step?.until !== undefined ? { until: step.until } : {}),
     ...(params.now !== undefined ? { now: params.now } : {}),
+    ...(step?.needsOk ? { needsOk: true } : {}),
   });
   const note = step?.note?.trim();
   return note ? `${phrase} (${note})` : phrase;
@@ -312,7 +335,7 @@ export function formatTraceStep(step: TraceStep, opts?: { now?: number }): strin
     return `Serving from ${step.ref}.`;
   }
   const verb = step.outcome === "skipped" ? "Skipped" : "Tried";
-  const phrase = describeTraceReason(step.reason, { until: step.until, now: opts?.now });
+  const phrase = describeTraceReason(step.reason, { until: step.until, now: opts?.now, needsOk: step.needsOk === true });
   const note = step.note?.trim();
   return `${verb} ${step.ref} — ${phrase}${note ? ` (${note})` : ""}.`;
 }
@@ -456,8 +479,8 @@ export type DisplacementExplanation = {
   why: string;
 };
 
-function plainClause(step: Pick<TraceStep, "ref" | "reason" | "until" | "note">, now?: number): string {
-  const phrase = describeTraceReason(step.reason, { until: step.until, now });
+function plainClause(step: Pick<TraceStep, "ref" | "reason" | "until" | "note" | "needsOk">, now?: number): string {
+  const phrase = describeTraceReason(step.reason, { until: step.until, now, needsOk: step.needsOk === true });
   const note = step.note?.trim();
   return `${step.ref}: ${phrase}${note ? ` — ${note}` : ""}`;
 }

@@ -229,6 +229,31 @@ describe("Agent Models' Default tab", () => {
     expect(onSetSwitch).not.toHaveBeenCalled();
   });
 
+  // Frank, 2026-11-16: nothing that can bill is used automatically until the operator said yes for that use. A model
+  // allowed on a key never allowed for chat must not vanish into "Only when picked": it says it needs the OK, with Allow.
+  it("shows a model allowed on a kept-out key that bills as Needs your OK, and Allow asks, then writes its switch again", async () => {
+    const held = {
+      ...MINI,
+      decidedBy: "account",
+      notRoutable: { level: "account", reason: "placed_not_routable", needsOk: true, needsOkAccount: `${MINI.provider}:default` },
+    } as ModelChoice;
+    const { onSetSwitch } = renderDefault({
+      models: [FLAGSHIP, held, THINKER, PLAN, ALWAYS],
+      switches: { allowed: new Set([keyOf(MINI)]), blocked: new Set() },
+    });
+    expect(group(FLAGSHIP.provider).querySelector("[data-group-count]")).toHaveTextContent(`Needs your OK: ${MINI.name}.`);
+    openGroup(FLAGSHIP.provider);
+    const row = document.querySelector(`[data-chat-model="${keyOf(MINI)}"]`) as HTMLElement;
+    expect(within(row).getByText("Needs your OK")).toBeTruthy();
+    expect(within(row).getByText(/its account is not allowed for chat yet, and it bills/)).toBeTruthy();
+    expect(switchFor(MINI)).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(within(row).getByRole("button", { name: "Allow" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(onSetSwitch).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Allow for chat" }));
+    await waitFor(() => expect(onSetSwitch).toHaveBeenCalledWith(keyOf(MINI), "always"));
+  });
+
   it("taking an allow away writes no switch, without asking", async () => {
     const { onSetSwitch } = renderDefault({ switches: { allowed: new Set([keyOf(MINI)]), blocked: new Set() } });
     openGroup(FLAGSHIP.provider);

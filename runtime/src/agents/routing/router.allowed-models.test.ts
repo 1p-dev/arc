@@ -109,7 +109,8 @@ describe("the router reads which accounts may be picked by themselves", () => {
     prime();
     const held = resolveRoute({ cfg: {}, context: {} });
     expect(chainOf(held)).toEqual(["anthropic/flag-a"]);
-    expect(held.dropped).toContainEqual({ ref: "openai/flag-o", reason: "account_not_routable" });
+    // The drop says the row waits for the operator's OK, so the substitution card says so too (drop-reason.ts).
+    expect(held.dropped).toContainEqual({ ref: "openai/flag-o", reason: "account_not_routable", needsOk: true });
     arrange(store({ accountPlace: { "openai:key": "routable", "google:key": "not_routable" } }));
     const route = resolveRoute({ cfg: {}, context: {} });
     expect(chainOf(route)).toEqual(["anthropic/flag-a", "openai/flag-o"]);

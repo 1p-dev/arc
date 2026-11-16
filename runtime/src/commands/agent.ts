@@ -151,7 +151,7 @@ import { curatedSuccessor } from "../catalog/curated-models.js";
 
 /** Compile drops as explainer trace rows, in chain order (the walk's first leg). */
 function routeDroppedTraceSteps(
-  dropped: ReadonlyArray<{ ref: string; reason: TraceStep["reason"] }> | undefined,
+  dropped: ReadonlyArray<{ ref: string; reason: TraceStep["reason"]; needsOk?: true }> | undefined,
 ): TraceStep[] {
   return (dropped ?? []).map((entry) => {
     const parsed = parseModelRef(entry.ref);
@@ -159,6 +159,7 @@ function routeDroppedTraceSteps(
       ref: parsed ? modelKey(parsed.provider, parsed.model) : entry.ref,
       outcome: "skipped" as const,
       ...(entry.reason ? { reason: entry.reason } : {}),
+      ...(entry.needsOk ? { needsOk: true as const } : {}),
     };
   });
 }
@@ -2396,6 +2397,7 @@ async function agentCommandInternalAdmitted(
         const detail = formatDisplacementDetail({
           reason: droppedPrimary.reason,
           from: modelKey(requested.provider, requested.model),
+          ...(droppedPrimary.needsOk ? { needsOk: true } : {}),
         });
         // The explainer: every compile drop in chain order, then the serving one.
         const defaultTrace: TraceStep[] = [
@@ -2407,7 +2409,7 @@ async function agentCommandInternalAdmitted(
           fromModel: requested.model,
           toProvider: provider,
           toModel: model,
-          reason: formatRouteDropReason(droppedPrimary.reason),
+          reason: formatRouteDropReason(droppedPrimary.reason, { needsOk: droppedPrimary.needsOk === true }),
           ...(cause ? { cause } : {}),
           ...(detail ? { detail } : {}),
           trace: defaultTrace,

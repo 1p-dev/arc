@@ -685,15 +685,6 @@ export function runPlayerOneBootSequence({
     }
   });
 
-  // A model the operator allowed on an account that bills and was never allowed for that kind waits for the
-  // operator's OK (canon `needsOk`, Frank 2026-11-16). This writes nothing: it asks every kind's list once, after the
-  // plugins that fill them are loaded, so each held row is logged once with a summary.
-  bootJobs.start("routing:needs-ok-check", async (signal) => {
-    await sleepWithAbort(20_000, signal);
-    const { checkNeedsOkAtBoot } = await import("./needs-ok-boot-check.js");
-    checkNeedsOkAtBoot();
-  });
-
   // Hard-remove stale passthrough sessions -- store row + transcript + index
   // (72h retention, hourly sweep). Scoped to the `passthrough` agent only.
   startPassthroughReaper(log);

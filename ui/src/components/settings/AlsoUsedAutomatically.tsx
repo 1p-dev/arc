@@ -6,6 +6,8 @@ import { collapseProviderRows, displayModelName, providerRow, resolveProviderFam
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { BillingChip } from "@/components/routing-list/BillingChip";
 import { BillingConfirmDialog } from "@/components/routing-list/BillingConfirmDialog";
+import { needsOkReason } from "@/components/routing-list/copy";
+import { NeedsOkBadge } from "@/components/routing-list/NeedsOkAllow";
 import type { DragIntoOrder } from "@/components/settings/useDragIntoOrder";
 import { useSwitchAsking } from "@/components/settings/useSwitchAsking";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -69,9 +71,12 @@ function entryNote(entry: ChatModelEntry, keptOut: boolean): string | undefined 
   return undefined;
 }
 
-/** The models a group lists: every one while its account is used automatically, else only those allowed from it. */
+/**
+ * The models a group lists: every one while its account is used automatically, else only those allowed from it,
+ * including one allowed on an account that bills and was never allowed for chat, which waits for the operator's OK.
+ */
 function shownEntries(group: ChatModelGroup): ChatModelEntry[] {
-  return group.keptOut ? group.entries.filter((entry) => entry.on) : group.entries;
+  return group.keptOut ? group.entries.filter((entry) => entry.on || entry.needsOk) : group.entries;
 }
 
 /**
@@ -114,6 +119,10 @@ export const AlsoUsedAutomatically = forwardRef<HTMLElement, AlsoUsedAutomatical
     const value = switchWrite(entry.level, next, group.keptOut);
     if (value !== undefined) asking.run(entry.model, value, undefined, next);
   };
+
+  // Allow on a held model: its switch written again after the same ask-once dialog, which the runtime takes as the
+  // account's yes for chat too and places the account (4.0.34), so the model is used automatically as allowed.
+  const allowHeld = (entry: ChatModelEntry) => asking.run(entry.model, "always", undefined, true);
 
   const writeAccount = async (group: ChatModelGroup, next: boolean) => {
     if (!onSetAccountChat) return;
@@ -170,6 +179,7 @@ export const AlsoUsedAutomatically = forwardRef<HTMLElement, AlsoUsedAutomatical
                 writing={writing}
                 disabled={disabled || asking.writing}
                 onFlip={(entry, next) => flip(entry, group, next)}
+                onAllow={allowHeld}
                 renderGrip={
                   drag && onAddToOrder
                     ? (entry) => <OrderGrip entry={entry} drag={drag} onAdd={() => onAddToOrder(entry.model)} disabled={disabled} />
@@ -210,6 +220,7 @@ function GroupView({
   writing,
   disabled,
   onFlip,
+  onAllow,
   renderGrip,
 }: {
   group: ChatModelGroup;
@@ -221,6 +232,7 @@ function GroupView({
   writing: string | null;
   disabled: boolean;
   onFlip: (entry: ChatModelEntry, next: boolean) => void;
+  onAllow: (entry: ChatModelEntry) => void;
   renderGrip?: (entry: ChatModelEntry) => ReactNode;
 }) {
   const panelId = useId();
@@ -230,12 +242,16 @@ function GroupView({
   // An account used only when picked lists nothing unless a model was allowed from it.
   const expandable = entries.length > 0;
   const expanded = open && expandable;
-  const allowed = entries.map((entry) => displayModelName(entry.model));
+  const allowed = entries.filter((entry) => !entry.needsOk).map((entry) => displayModelName(entry.model));
+  const held = entries.filter((entry) => entry.needsOk).map((entry) => displayModelName(entry.model));
+  const heldLine = held.length > 0 ? ` Needs your OK: ${namesLine(held)}.` : "";
   const summary = group.keptOut
     ? allowed.length > 0
-      ? `Only when picked, but allowed by you: ${namesLine(allowed)}.`
-      : "Only when picked"
-    : `${group.onCount} of ${group.entries.length} ${modelsWord(group.entries.length)}`;
+      ? `Only when picked, but allowed by you: ${namesLine(allowed)}.${heldLine}`
+      : held.length > 0
+        ? `Only when picked.${heldLine}`
+        : "Only when picked"
+    : `${group.onCount} of ${group.entries.length} ${modelsWord(group.entries.length)}${heldLine ? `.${heldLine}` : ""}`;
   const heading = (
     <>
       {expandable ? (
@@ -309,6 +325,7 @@ function GroupView({
               busy={writing === entry.key}
               disabled={disabled}
               onFlip={(next) => onFlip(entry, next)}
+              onAllow={() => onAllow(entry)}
               grip={renderGrip?.(entry)}
             />
           ))}
@@ -353,6 +370,7 @@ function EntryRow({
   busy,
   disabled,
   onFlip,
+  onAllow,
   grip,
 }: {
   entry: ChatModelEntry;
@@ -360,6 +378,7 @@ function EntryRow({
   busy: boolean;
   disabled: boolean;
   onFlip: (next: boolean) => void;
+  onAllow: () => void;
   grip?: ReactNode;
 }) {
   const id = useId();
@@ -380,7 +399,24 @@ function EntryRow({
             {shortNote}
           </span>
         ) : null}
+        {entry.needsOk ? (
+          <span className="flex w-full flex-wrap items-center gap-x-2 text-xs text-muted-foreground" data-needs-ok-reason>
+            <NeedsOkBadge />
+            <span>{needsOkReason("chat")}</span>
+          </span>
+        ) : null}
       </label>
+      {entry.needsOk ? (
+        <button
+          type="button"
+          data-needs-ok-allow
+          className="shrink-0 text-xs font-medium text-foreground underline underline-offset-2 hover:no-underline [@media(pointer:coarse)]:min-h-11"
+          disabled={busy || disabled}
+          onClick={onAllow}
+        >
+          Allow
+        </button>
+      ) : null}
       <Switch id={id} checked={entry.on} disabled={off || busy || disabled} onCheckedChange={(next) => onFlip(next)} />
     </div>
   );

@@ -134,6 +134,11 @@ export type RouteDroppedModel = {
     | "model_not_routable";
   /** This was the chain's requested primary, so dropping it changed the model used. */
   wasPrimary?: true;
+  /**
+   * With `account_not_routable`: the operator allowed the model, but its account bills and was never allowed for chat,
+   * so it waits for the operator's OK (canon `needsOk`). The card says so, and how to give it.
+   */
+  needsOk?: true;
 };
 
 /** A route that names a model: every tier that resolved something. */
@@ -1070,7 +1075,7 @@ const NO_MODELS: ReadonlySet<string> = new Set();
  * Simulate can say what was passed over without a line for every model; with
  * no `once`, the drop is reported only for a chain the operator wrote.
  */
-type RowDrop = { reason: RouteDroppedModel["reason"]; once?: string };
+type RowDrop = { reason: RouteDroppedModel["reason"]; once?: string; needsOk?: true };
 
 /** Keep the rows `drop` leaves, reporting the rest by `report`'s rule. The chain object is kept when nothing left. */
 function filterChain(params: {
@@ -1097,7 +1102,12 @@ function filterChain(params: {
       if (drop.once !== undefined) {
         reported.add(drop.once);
       }
-      dropped.push({ ref: key, reason: drop.reason, ...(index === 0 ? { wasPrimary: true as const } : {}) });
+      dropped.push({
+        ref: key,
+        reason: drop.reason,
+        ...(index === 0 ? { wasPrimary: true as const } : {}),
+        ...(drop.needsOk ? { needsOk: true as const } : {}),
+      });
     }
   }
   return refs.length === params.chain.refs.length
@@ -1142,7 +1152,9 @@ function notRoutableDrop(params: {
   }
   return {
     reason: verdict.drop,
-    once: verdict.level === "account" ? `account:${params.ref.provider}` : `model:${params.key}`,
+    // A held row is its own line: the card names the model that waits for the operator's OK.
+    once: verdict.level === "account" ? `account:${params.ref.provider}${verdict.needsOk ? `:${params.key}` : ""}` : `model:${params.key}`,
+    ...(verdict.level === "account" && verdict.needsOk ? { needsOk: true as const } : {}),
   };
 }
 
