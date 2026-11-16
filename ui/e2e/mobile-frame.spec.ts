@@ -327,11 +327,16 @@ test("an icon added under black-translucent whose 100dvh alone reads short: the 
 });
 
 test("the frame is measured again when the keyboard goes", async ({ page }) => {
-  await openIphoneApp(page, { webView: SCREEN.height - CLOCK, top: CLOCK, query: "page=chat" });
+  // Loaded below the clock (default), then the phone reports the clock's room, as an old copy's does once its viewport
+  // settles: nothing fires a resize, so only the read after the keyboard goes can find it.
+  await openIphoneApp(page, { webView: SCREEN.height - CLOCK, top: 0, query: "page=chat" });
+  expect((await frameRows(page)).frame!.bottom).toBeCloseTo(SCREEN.height - CLOCK, 0);
+  await setSafeAreaInsets(page, { top: CLOCK, bottom: FRANK.bottom });
   await page.getByPlaceholder("Write to Mai...").focus();
   await page.getByPlaceholder("Write to Mai...").blur();
   await page.waitForTimeout(800);
   const m = await frameRows(page);
+  expect(m.from).toBe("screen");
   expect(m.frame!.bottom).toBeCloseTo(SCREEN.height, 0);
   expect(m.bar!.bottom).toBeCloseTo(SCREEN.height, 0);
 });

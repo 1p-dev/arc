@@ -83,8 +83,8 @@ export const FRAME_HEIGHT_PROPERTY = "--phone-frame-height";
 /** What the height came from, on `<html>`, for a test or the Viewport card to read. */
 export const FRAME_HEIGHT_FROM_ATTRIBUTE = "data-phone-frame-height";
 
-/** How long after a field loses focus the keyboard has gone and the viewport settled, before it is read again. */
-const KEYBOARD_SETTLE_MS = 350;
+/** How long after a turn, a resize or the keyboard going the viewport has settled, before it is read again. */
+const SETTLE_MS = 350;
 
 /**
  * Sizes the frame from the screen before the first render, in an iPhone's Home Screen app only, and again whenever the
@@ -113,31 +113,37 @@ export function markPhoneFrameHeight(doc: Document = document, win: Window = win
       apply();
     });
   };
+  // iOS can report a turn's or the keyboard's sizes late, so each is read at once and again once it has settled; the
+  // visual viewport's resizes during the keyboard's slide are read only then.
   let settle: ReturnType<typeof setTimeout> | undefined;
-  const afterKeyboard = () => {
+  const settled = () => {
     clearTimeout(settle);
-    settle = setTimeout(later, KEYBOARD_SETTLE_MS);
+    settle = setTimeout(later, SETTLE_MS);
+  };
+  const nowAndSettled = () => {
+    later();
+    settled();
   };
   const onVisible = () => {
     if (doc.visibilityState === "visible") later();
   };
   if (doc.body) apply();
   else doc.addEventListener("DOMContentLoaded", apply, { once: true });
-  win.addEventListener("resize", later);
-  win.addEventListener("orientationchange", later);
+  win.addEventListener("resize", nowAndSettled);
+  win.addEventListener("orientationchange", nowAndSettled);
   win.addEventListener("pageshow", later);
-  win.visualViewport?.addEventListener("resize", later);
-  doc.addEventListener("focusout", afterKeyboard);
+  win.visualViewport?.addEventListener("resize", settled);
+  doc.addEventListener("focusout", settled);
   doc.addEventListener("visibilitychange", onVisible);
   return () => {
     if (frame) win.cancelAnimationFrame(frame);
     clearTimeout(settle);
     doc.removeEventListener("DOMContentLoaded", apply);
-    win.removeEventListener("resize", later);
-    win.removeEventListener("orientationchange", later);
+    win.removeEventListener("resize", nowAndSettled);
+    win.removeEventListener("orientationchange", nowAndSettled);
     win.removeEventListener("pageshow", later);
-    win.visualViewport?.removeEventListener("resize", later);
-    doc.removeEventListener("focusout", afterKeyboard);
+    win.visualViewport?.removeEventListener("resize", settled);
+    doc.removeEventListener("focusout", settled);
     doc.removeEventListener("visibilitychange", onVisible);
   };
 }
