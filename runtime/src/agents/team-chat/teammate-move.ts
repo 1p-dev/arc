@@ -4,6 +4,7 @@ import { appendSystemEntryInSessionLane } from "../../gateway/system-entry.js";
 import { rebindHarnessSessionCredential } from "../../mcp-server/harness-session/credential.js";
 import { moveArcSession, runArcMoveSerially } from "../../sessions/arc-move-store.js";
 import type { ArcMovePlan } from "../../sessions/arc-move.js";
+import { findArcTeamLeadInTree } from "../../sessions/arc-team-store.js";
 import { isA2aSessionKeyShape } from "../../sessions/session-key-utils.js";
 import { listEverySessionBelow, MAX_SUBTREE_DEPTH } from "../../sessions/session-subtree.js";
 import { isEmbeddedPiRunActive } from "../pi-embedded-runner/runs.js";
@@ -176,4 +177,38 @@ export async function runTeammateMove(
       ),
     };
   });
+}
+
+/**
+ * `teammate action=reparent`: a division gets a new parent. A division has no
+ * record of its own: its parent is wherever its lead sits, so this finds the
+ * session that leads it in the caller's arc and moves that one, and everything
+ * inside comes along untouched. A division whose lead is not a live session is
+ * moved on ARC.md alone, which this does not touch.
+ */
+export async function runTeammateReparent(
+  input: Record<string, unknown>,
+  options: AgentChatRuntimeOptions,
+  idempotencyKey: string,
+): Promise<TeammateMoveResult> {
+  const callerKey = argument(options.agentSessionKey);
+  if (!callerKey) {
+    return { status: "forbidden", error: "reparent is called from a session, and this call has none." };
+  }
+  const turnRefusal = turnRefusalOf(callerKey, options);
+  if (turnRefusal) {
+    return { status: "forbidden", error: turnRefusal };
+  }
+  const division = argument(input.arcDivision);
+  if (!division) {
+    return { status: "error", error: "reparent needs arcDivision, the division to give a new parent." };
+  }
+  const lead = findArcTeamLeadInTree({ sessionKey: callerKey, team: division });
+  if (!lead) {
+    return {
+      status: "no_division_lead",
+      error: `No session leads ${division} in this arc, so there is no one to move. Change its parent on ARC.md.`,
+    };
+  }
+  return await runTeammateMove({ sessionKey: lead, under: input.under }, options, idempotencyKey);
 }

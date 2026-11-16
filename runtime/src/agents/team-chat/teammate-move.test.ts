@@ -55,7 +55,7 @@ vi.mock("../../gateway/system-entry.js", async (importOriginal) => ({
   },
 }));
 
-const { runTeammateMove } = await import("./teammate-move.js");
+const { runTeammateMove, runTeammateReparent } = await import("./teammate-move.js");
 
 const TOP = "agent:main:main";
 const A = "agent:main:subagent:manager-a";
@@ -165,7 +165,8 @@ async function move(as: string, args: Record<string, unknown>, turn: Turn = {}) 
     runId,
     readTurnOrigin({ sessionKey: as, senderIsOwner: !turn.peer, ownerAuthoritySource: "connection" }),
   );
-  return (await runTeammateMove(
+  const run = args.action === "reparent" ? runTeammateReparent : runTeammateMove;
+  return (await run(
     { action: "move", ...args },
     {
       agentSessionKey: as,
@@ -284,6 +285,37 @@ describe("teammate action=move", () => {
     expect(first.status).toBe("moved");
     expect(second.status).toBe("cycle");
     expect(row(B)?.reportsTo).toBe(TOP);
+  });
+
+  describe("teammate action=reparent", () => {
+    it("moves a division by its lead, and everything inside comes along untouched", async () => {
+      const result = await move(TOP, { action: "reparent", arcDivision: "div-a", under: B });
+      expect(result).toMatchObject({ status: "moved", sessionKey: A, to: { manager: B, division: "div-b" }, below: 2 });
+      expect(row(A)).toMatchObject({ reportsTo: B, arcTeamsLed: ["div-a"], role: "manager", spawnDepth: 2 });
+      expect(row(WORKER)).toMatchObject({ reportsTo: A, arcTeam: "div-a", spawnDepth: 3, rootSessionKey: TOP });
+      expect(row(HELPER)).toMatchObject({ spawnDepth: 4 });
+    });
+
+    it("refuses a division under its own sub-division, and one no live session leads", async () => {
+      const SUB = "agent:main:subagent:sub-manager";
+      await SessionStore.upsert(storePath(), SUB, {
+        sessionId: "sid-sub",
+        updatedAt: 1,
+        spawnedBy: A,
+        reportsTo: A,
+        role: "manager",
+        arcTeam: "div-a",
+        arcTeamsLed: ["div-sub"],
+        spawnDepth: 2,
+        rootSessionKey: TOP,
+      } as SessionEntry);
+      sessionIndexSetLineage(SUB, { leadKey: A, rootKey: TOP, depth: 2 });
+      expect((await move(TOP, { action: "reparent", arcDivision: "div-a", under: SUB })).status).toBe("cycle");
+      expect((await move(TOP, { action: "reparent", arcDivision: "div-gone", under: B })).status).toBe(
+        "no_division_lead",
+      );
+      expect(row(A)?.reportsTo).toBe(TOP);
+    });
   });
 
   describe("hostile callers", () => {

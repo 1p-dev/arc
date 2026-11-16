@@ -66,7 +66,13 @@ describe("teammate tool", () => {
     };
 
     expect(tool.name).toBe("teammate");
-    expect(schema.properties?.action?.anyOf?.map((entry) => entry.const)).toEqual(["start", "send", "wait", "move"]);
+    expect(schema.properties?.action?.anyOf?.map((entry) => entry.const)).toEqual([
+      "start",
+      "send",
+      "wait",
+      "move",
+      "reparent",
+    ]);
     expect(schema.properties).toHaveProperty("hours");
     expect(tool.description).toContain("wait returns at once and never blocks");
     expect(schema.properties).toHaveProperty("replyTo");
@@ -224,15 +230,16 @@ describe("teammate tool", () => {
   // and from 4,550 for compaction (session compaction strategies, task 5.3,
   // 2026-11-13), whose three fields carry about 450 characters more of their own,
   // and from 4,650 for harness and cwd (a coding harness as a worker, 2026-11-14),
-  // and from 4,900 for move and its under (moving a session in an arc, 2026-11-17).
-  it("sends the model at most 5,150 characters of description, the tool's and its parameters' together", () => {
+  // and from 4,900 for move and its under (moving a session in an arc, 2026-11-17),
+  // and from 5,150 for reparent.
+  it("sends the model at most 5,250 characters of description, the tool's and its parameters' together", () => {
     const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
     const props = (tool.parameters as { properties: Record<string, { description?: string }> }).properties;
     const total = Object.values(props).reduce(
       (sum, prop) => sum + (prop.description?.length ?? 0),
       tool.description.length,
     );
-    expect(total).toBeLessThanOrEqual(5150);
+    expect(total).toBeLessThanOrEqual(5250);
   });
 
   it("advertises label targeting for send", () => {
@@ -270,14 +277,15 @@ describe("teammate tool", () => {
 
     it("spells each action as action=<name> in the tool's description, which the fields' bare words rest on", () => {
       const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
-      for (const action of ["start", "send", "wait", "move"]) {
+      for (const action of ["start", "send", "wait", "move", "reparent"]) {
         expect(tool.description).toContain(`action=${action}`);
       }
     });
 
-    it("under is move's, and the fields move shares say what they mean on a move", () => {
+    it("under is move's and reparent's, and the fields move shares say what they mean on a move", () => {
       const props = schemaOf(createTeammateTool({ agentSessionKey: "agent:main:main", config })).properties;
-      expect(props?.under?.description).toMatch(/^move only: /);
+      expect(props?.under?.description).toMatch(/^move and reparent: /);
+      expect(props?.arcDivision?.description).toContain("reparent: ");
       for (const field of ["sessionKey", "label", "arcDivision", "role"]) {
         expect(props?.[field]?.description).toContain("move");
       }

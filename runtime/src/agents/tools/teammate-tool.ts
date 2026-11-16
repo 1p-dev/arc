@@ -4,7 +4,7 @@ import { namesARemoteTeammate } from "../team-chat/remote-teammate.js";
 import { createAgentChatRuntime } from "../team-chat/runtime.js";
 import { startHarnessTeammate } from "../team-chat/start-harness.js";
 import type { AgentChatRuntimeOptions } from "../team-chat/target.js";
-import { runTeammateMove } from "../team-chat/teammate-move.js";
+import { runTeammateMove, runTeammateReparent } from "../team-chat/teammate-move.js";
 import { jsonResult, textResult } from "./common.js";
 import type { AnyAgentTool } from "./common.js";
 import { compactionSettingsParameter, normalizeCompactionArgument } from "./compaction-settings-param.js";
@@ -15,7 +15,13 @@ import { startOutsideRouting } from "./teammate-outside-routing.js";
 const OLD_NAMES = { arcTeam: "arcDivision" } as const;
 
 const TeammateToolSchema = Type.Object({
-  action: Type.Union([Type.Literal("start"), Type.Literal("send"), Type.Literal("wait"), Type.Literal("move")]),
+  action: Type.Union([
+    Type.Literal("start"),
+    Type.Literal("send"),
+    Type.Literal("wait"),
+    Type.Literal("move"),
+    Type.Literal("reparent"),
+  ]),
   agentId: Type.Optional(
     Type.String({
       minLength: 1,
@@ -141,7 +147,7 @@ const TeammateToolSchema = Type.Object({
       minLength: 1,
       maxLength: 64,
       description:
-        "start, in an arc: the division it joins; left out, the one you lead, else your own. The first start naming a new id founds the division you lead (a manager or the main chat only); name it on every start while founding, since starts in one turn run together. move: its new division; left out, the one under leads.",
+        "start, in an arc: the division it joins; left out, the one you lead, else your own. The first start naming a new id founds the division you lead (a manager or the main chat only); name it on every start while founding, since starts in one turn run together. move: its new division; left out, the one under leads. reparent: the division.",
     }),
   ),
   role: Type.Optional(
@@ -163,7 +169,7 @@ const TeammateToolSchema = Type.Object({
   under: Type.Optional(
     Type.String({
       minLength: 1,
-      description: "move only: its new manager, by sessionKey or label; left out, you.",
+      description: "move and reparent: its new manager, by sessionKey or label; left out, you.",
     }),
   ),
   harness: Type.Optional(
@@ -194,7 +200,7 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
     label: "Teammate",
     name: "teammate",
     description:
-      "Message another agent session: action=start creates a chat with agentId, or places the work when it is left off; action=send targets an exact sessionKey or unique label; action=move gives a session below you another manager, under, in your branch. Delivery is durable: an active target is interrupted or steered and an idle target starts a turn. Accepted sends report hopsRemaining for the causal chain. How sends show is the operator's team_chat_display setting; never narrate, repeat or announce one. ACP harness targets relay their final answer here. An agent on a connected instance answers in this chat, up to 24 hours after each send; action=wait with agentId and hours changes that. wait returns at once and never blocks; the answer wakes you.",
+      "Message another agent session: action=start creates a chat with agentId, or places the work when it is left off; action=send targets an exact sessionKey or unique label; action=move gives a session below you another manager, under, in your branch, and action=reparent a division, by its lead. Delivery is durable: an active target is interrupted or steered and an idle target starts a turn. Accepted sends report hopsRemaining for the causal chain. How sends show is the operator's team_chat_display setting; never narrate, repeat or announce one. ACP harness targets relay their final answer here. An agent on a connected instance answers in this chat, up to 24 hours after each send; action=wait with agentId and hours changes that. wait returns at once and never blocks; the answer wakes you.",
     parameters: TeammateToolSchema,
     // A `compaction` argument in the nested shape or as JSON text, read onto its flat fields
     // (compaction-settings-param.ts); `arcTeam`, the old name of `arcDivision`, read as it.
@@ -205,6 +211,10 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
       if (action === "move") {
         // Re-organising (sessions/arc-move.ts): one write on the moved row, and nothing sent.
         return jsonResult(await runTeammateMove(input, options ?? {}, `teammate:${toolCallId}`));
+      }
+      if (action === "reparent") {
+        // A division's parent is wherever its lead sits, so this moves the lead.
+        return jsonResult(await runTeammateReparent(input, options ?? {}, `teammate:${toolCallId}`));
       }
       if ((action === "start" || action === "send") && !(typeof input.message === "string" && input.message.trim())) {
         // The schema lets `message` be absent because `wait` has none. The two
