@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import {
   BookOpen,
   Copy,
@@ -32,12 +32,13 @@ import {
   SHARE_ROW_STOP_CLASS,
   SHARING_ACTION_CLASS,
 } from "./sharing-page-classes";
+import { useShareChatPath } from "./useShareChatPath";
 
 const KIND_ICON = { readonly: BookOpen, files: FileText, chat: MessageSquarePlus, agent: Link2 } as const;
 
 /** What a row can do. A handler that is absent is a control that is not drawn. */
 export type ShareRowHandlers = {
-  /** Open the shared copy itself (a read-only copy opens at its reader's address). */
+  /** Open the shared copy itself (a read-only copy opens at its reader's address, in a new tab). */
   onOpenCopy?: () => void;
   onCopyLink: () => void;
   onRotate: () => void;
@@ -74,7 +75,6 @@ export function ShareRow({
   face?: ReactNode;
   handlers: ShareRowHandlers;
 }) {
-  const navigate = useNavigate();
   const live = isOwnedShareLive(share);
   // A used-up invite admits nobody more, and a new link keeps its uses: only stopping is left.
   const usable = live && share.chat?.state !== "used_up";
@@ -86,12 +86,15 @@ export function ShareRow({
   const struck = (doc: (typeof documents)[number]) => live && doc.state === "off";
   const metaParts = shareRowMetaParts(share, now, live);
   const chatPath = share.sessionKey ? chatPathForSessionKey(share.sessionKey) : null;
+  // The title opens the chat the share comes from, once that chat is known to be there.
+  const titleChatPath = useShareChatPath(share.sessionKey);
 
-  // A read-only copy is opened at its own address; any other share, in its chat.
+  // A read-only copy is opened at its own address, and its title opens the chat it was
+  // taken from; any other share opens its chat with Open as well as with the title.
   const open =
     live && share.kind === "readonly" && share.hasLink && handlers.onOpenCopy ? (
       <RowAction icon={ExternalLink} disabled={busy} onClick={handlers.onOpenCopy}>
-        Open
+        Open copy
       </RowAction>
     ) : chatPath ? (
       <RowAction asChild>
@@ -103,9 +106,6 @@ export function ShareRow({
     ) : null;
 
   const more: MenuAction[] = [];
-  if (live && share.kind === "readonly" && chatPath) {
-    more.push({ key: "chat", label: "Open chat", icon: MessageSquare, onSelect: () => navigate(chatPath) });
-  }
   if (usable && share.kind === "readonly" && handlers.onUpdate) {
     more.push({ key: "update", label: "Update copy", icon: RefreshCw, onSelect: handlers.onUpdate });
   }
@@ -130,8 +130,19 @@ export function ShareRow({
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <p
               className={cn("min-w-0 break-words text-sm font-semibold", live ? "text-foreground" : "text-muted-foreground")}
+              data-share-title
             >
-              {name}
+              {titleChatPath ? (
+                <Link
+                  to={titleChatPath}
+                  className="rounded-sm underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  data-share-title-link
+                >
+                  {name}
+                </Link>
+              ) : (
+                name
+              )}
             </p>
             {chip ? (
               <SharingStateBadge

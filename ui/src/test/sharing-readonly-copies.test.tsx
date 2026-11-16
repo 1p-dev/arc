@@ -127,7 +127,7 @@ describe("a read-only copy on Shared by you", () => {
 
   it("shows Open, Copy link and Stop sharing, and keeps New link, Update copy and Make it Live in the more menu", async () => {
     const row = await renderPage();
-    for (const name of [/^Open$/, /Copy link/, /^Stop sharing$/]) {
+    for (const name of [/^Open copy$/, /Copy link/, /^Stop sharing$/]) {
       expect(within(row).getByRole("button", { name })).toBeInTheDocument();
     }
     // Six equal buttons gave no hierarchy (Frank, 16 Nov): the rest wait in the menu.
@@ -135,9 +135,11 @@ describe("a read-only copy on Shared by you", () => {
       expect(within(row).queryByRole("button", { name })).toBeNull();
     }
     openMore(row);
-    for (const name of ["Open chat", "New link", "Update copy", "Make it Live"]) {
+    for (const name of ["New link", "Update copy", "Make it Live"]) {
       expect(await screen.findByRole("menuitem", { name })).toBeInTheDocument();
     }
+    // The title opens the chat now; the menu does not say it a second time.
+    expect(screen.queryByRole("menuitem", { name: "Open chat" })).toBeNull();
   });
 
   it("wears one chip, Copy or Live, and never says Active as well", async () => {
@@ -181,12 +183,12 @@ describe("a read-only copy on Shared by you", () => {
     expect(h.request).toHaveBeenCalledWith("shares.update", { shareId: COPY.shareId, readonly: {} });
   });
 
-  it("Open opens the copy at its own address, in a new tab", async () => {
+  it("Open copy opens the copy at its own address, in a new tab", async () => {
     const tab = { opener: {} as unknown, location: { href: "" }, close: vi.fn() };
     vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
     const row = await renderPage();
     await act(async () => {
-      fireEvent.click(within(row).getByRole("button", { name: /^Open$/ }));
+      fireEvent.click(within(row).getByRole("button", { name: /^Open copy$/ }));
     });
     expect(h.request).toHaveBeenCalledWith("shares.get", { shareId: COPY.shareId });
     expect(tab.location.href).toBe(COPY_LINK);
