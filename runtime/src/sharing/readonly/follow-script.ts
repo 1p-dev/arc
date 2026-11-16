@@ -140,8 +140,8 @@ async function ask() {
   } catch (e) { res = null; }
   busy = false;
   if (stopped) return;
-  if (res && res.status === 404) return stop("This link no longer works, so this page has stopped updating.");
-  if (res && (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400 && res.status !== 304))) return stop("This page has stopped updating. Reload it to sign in again.");
+  if (res && res.status === 404) return stop("This share has ended. This page will not update again.");
+  if (res && (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400 && res.status !== 304))) return stop("You have been signed out. Reload this page to sign in again.");
   if (res && (res.status === 200 || res.status === 304)) delay = POLL;
   else {
     const wait = res ? Number(res.headers.get("Retry-After")) * 1000 : 0;

@@ -89,7 +89,7 @@ const PAGE_CSP = [
 const FILE_CSP = "default-src 'none'; sandbox; frame-ancestors 'none'";
 
 const NOT_FOUND_BODY =
-  '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>Not available</title></head><body><p>This copy is not available. Ask whoever sent you the link for a new one.</p></body></html>';
+  '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>Not available · Player One</title></head><body><p>This share has ended, or the link is wrong. Ask whoever sent it to you for a new link.</p></body></html>';
 
 // Built on first use, never at module scope: the limiter starts an interval.
 let reads: AuthRateLimiter | null = null;

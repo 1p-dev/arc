@@ -29,7 +29,7 @@ vtabs.setAttribute("role", "tablist");
 const vclose = doc.createElement("button");
 vclose.type = "button";
 vclose.className = "viewer-close";
-vclose.setAttribute("aria-label", "Close files");
+vclose.setAttribute("aria-label", "Close");
 vclose.textContent = "\\u00d7";
 const vbody = doc.createElement("div");
 vbody.className = "viewer-body";
@@ -49,7 +49,7 @@ const note = (words) => {
 const load = async (id, keep) => {
   const top = keep ? vbody.scrollTop : 0;
   if (!keep) note("Opening\\u2026");
-  let words = "This file cannot be shown here.", gone = false;
+  let words = "This file could not be opened. Try again in a moment.", gone = false;
   try {
     const res = await fetch(base + "/p/" + id, { cache: "no-store", credentials: "same-origin", redirect: "manual" });
     if (current !== id) return;

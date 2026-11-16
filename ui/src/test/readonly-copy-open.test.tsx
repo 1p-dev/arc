@@ -59,20 +59,20 @@ describe("a signed-in reader's way in", () => {
   it("says the copy is not available when the runtime refuses, and goes nowhere", async () => {
     h.request.mockResolvedValue({ ok: true, payload: { ok: false, code: "share_not_found", message: "x" } });
     open();
-    expect(await screen.findByText("This copy is not available")).toBeInTheDocument();
+    expect(await screen.findByText("This share is not available")).toBeInTheDocument();
     expect(h.replace).not.toHaveBeenCalled();
   });
 
   it("never sends the browser anywhere but a copy's own path", async () => {
     h.request.mockResolvedValue({ ok: true, payload: { ok: true, path: "https://evil.example/" } });
     open();
-    expect(await screen.findByText("This copy is not available")).toBeInTheDocument();
+    expect(await screen.findByText("This share is not available")).toBeInTheDocument();
     expect(h.replace).not.toHaveBeenCalled();
   });
 
   it("asks nothing for a link that is not a copy's", async () => {
     open("not-a-token");
-    expect(await screen.findByText("This copy is not available")).toBeInTheDocument();
+    expect(await screen.findByText("This share is not available")).toBeInTheDocument();
     expect(h.request).not.toHaveBeenCalled();
   });
 });

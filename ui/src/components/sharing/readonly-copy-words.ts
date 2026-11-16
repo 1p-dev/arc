@@ -16,7 +16,7 @@ export const EMPTY_READONLY_DRAFT: ReadonlyCopyDraft = {
   expiresInDays: null,
 };
 
-/** The line under Copy or Live, as the dialog and the page say it. */
+/** The line under Copy or Live, as the dialog says it to the owner (the page words it for readers itself). */
 export const READONLY_LIVE_LINE = "Live: new messages appear here as the chat goes on.";
 export const READONLY_COPY_LINE = "A snapshot of the chat as it is now. Update copy takes a new one.";
 

@@ -273,9 +273,9 @@ describe("a Live page follows the chat in place", () => {
     await page.poll({ status: 404 });
     expect(page.pending()).toBe(0);
     expect(page.note()?.hidden).toBe(false);
-    expect(page.note()?.textContent).toBe("This link no longer works, so this page has stopped updating.");
+    expect(page.note()?.textContent).toBe("This share has ended. This page will not update again.");
     expect(page.doc.querySelector(".meta.live")?.textContent).toBe(
-      "This link no longer works, so this page has stopped updating.",
+      "This share has ended. This page will not update again.",
     );
     // What the reader had stays on the page.
     expect(page.doc.body.textContent).toContain("Reply 2.");
@@ -285,7 +285,7 @@ describe("a Live page follows the chat in place", () => {
     const page = open(livePage(2, "v1"));
     await page.poll({ status: 0, type: "opaqueredirect" });
     expect(page.pending()).toBe(0);
-    expect(page.note()?.textContent).toBe("This page has stopped updating. Reload it to sign in again.");
+    expect(page.note()?.textContent).toBe("You have been signed out. Reload this page to sign in again.");
   });
 
   it("stops asking once the copy is made a Copy, showing it as one", async () => {
@@ -293,7 +293,7 @@ describe("a Live page follows the chat in place", () => {
     const frozen = renderReadonlyPage(snapshot(3), TOKEN, { live: false, access: "anyone" });
     await page.poll({ status: 200, body: frozen });
     expect(page.doc.body.textContent).toContain("Reply 3.");
-    expect(page.doc.querySelector(".kicker")?.textContent).toBe("Read-only copy");
+    expect(page.doc.querySelector(".kicker")?.textContent).toBe("Snapshot");
     expect(page.pending()).toBe(0);
   });
 

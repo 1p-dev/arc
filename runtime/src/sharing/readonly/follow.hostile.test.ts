@@ -172,7 +172,7 @@ describe("Live", () => {
   it("is taken again with the chat as it is, and says so", async () => {
     const copy = await made({ live: true });
     const first = await page(copy.path);
-    expect(first).toContain("Live: new messages appear here as the chat goes on.");
+    expect(first).toContain("Live: updates as the chat continues");
     say("assistant", "A second plan, after another turn.");
     await refreshLiveReadonlyCopy(copy.id, tick(), deps);
     expect(await page(copy.path)).toContain("A second plan, after another turn.");
@@ -249,7 +249,7 @@ describe("Live", () => {
     expect(body).toContain("Said before the freeze.");
     expect(body).not.toContain("Said after the freeze.");
     expect(body).not.toContain('http-equiv="refresh"');
-    expect(body).not.toContain("Live: new messages");
+    expect(body).not.toContain("Live: updates as the chat continues");
   });
 
   it("Copy to Live takes it again at once", async () => {
@@ -276,7 +276,7 @@ describe("Live", () => {
 
   it("a refresh that started first never puts back what an update made during it removed", async () => {
     const copy = await made({ live: true });
-    expect(await page(copy.path)).toContain("Frank with Mai");
+    expect(await page(copy.path)).toContain("by Frank");
     let release = () => {};
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -293,7 +293,7 @@ describe("Live", () => {
     release();
     await Promise.all([refreshing, updating]);
     const body = await page(copy.path);
-    expect(body).toContain("Operator with Mai");
+    expect(body).toContain("by Operator");
     expect(body).not.toContain("Frank");
   });
 
@@ -303,7 +303,7 @@ describe("Live", () => {
     const changed = await updateReadonlyShare(PERSON, { shareId: copy.id, operatorLabel: "operator" }, tick(), deps);
     expect(changed).toMatchObject({ ok: true, view: { readonlyCopy: { waitingFor: [] } } });
     const body = await page(copy.path);
-    expect(body).toContain("Operator with Mai");
+    expect(body).toContain("by Operator");
     expect(body).toContain("Said after it went Live.");
   });
 
@@ -350,7 +350,7 @@ describe("A Copy takes in no newer message unasked", () => {
   it("through a change of its expiry (roll 61: 6 messages became 8)", async () => {
     const copy = await frozen();
     expect(await change(copy, { expiresInDays: 7 })).toMatchObject({ messages: 2, waitingFor: [] });
-    expect(await asTaken(copy)).toContain("Anyone with the link can read this");
+    expect(await asTaken(copy)).toContain("A snapshot shared by Frank on");
   });
 
   it('never shows a tool step, by name or in detail (Frank, 2026-11-16: "all this stuff can go")', async () => {
@@ -366,10 +366,10 @@ describe("A Copy takes in no newer message unasked", () => {
   describe("showing readers less applies at once, to the copy they have", () => {
     it("Show me as Operator on", async () => {
       const copy = await frozen();
-      expect(await page(copy.path)).toContain("Frank with Mai");
+      expect(await page(copy.path)).toContain("by Frank");
       expect(await change(copy, { operatorLabel: "operator" })).toMatchObject({ messages: 2, waitingFor: [] });
       const body = await asTaken(copy);
-      expect(body).toContain("Operator with Mai");
+      expect(body).toContain("by Operator");
       expect(body).not.toContain("Frank");
     });
 
@@ -398,7 +398,7 @@ describe("A Copy takes in no newer message unasked", () => {
         waitingFor: ["operator_name"],
       });
       const body = await asTaken(copy);
-      expect(body).toContain("Operator with Mai");
+      expect(body).toContain("by Operator");
       expect(body).not.toContain("Frank");
     });
 
@@ -408,7 +408,7 @@ describe("A Copy takes in no newer message unasked", () => {
       expect(await change(copy, {})).toMatchObject({ messages: 4, waitingFor: [] });
       const body = await page(copy.path);
       expect(body).not.toContain("tool output");
-      expect(body).toContain("Frank with Mai");
+      expect(body).toContain("by Frank");
       expect(body).toContain("Said after it was copied.");
       expect(previewOf(body, "plan.md")).toMatch(/\/p\//);
     });
@@ -447,7 +447,7 @@ describe("The chat's shared files", () => {
     const body = await page(copy.path);
     expect(await page(previewOf(body, "notes.txt"))).toContain("<pre><code>&lt;b&gt;not bold&lt;/b&gt;</code></pre>");
     const pdf = previewOf(body, "contract.pdf");
-    expect(await page(pdf)).toContain("This file cannot be shown here. Download it to open it.");
+    expect(await page(pdf)).toContain("No preview for this file. Download it to open it.");
     const raw = await get(bytesOf(pdf));
     expect(raw.headers.get("content-type")).toBe("application/octet-stream");
     expect(raw.headers.get("content-disposition")).toMatch(/^attachment/);
@@ -463,7 +463,7 @@ describe("The chat's shared files", () => {
     const body = await page(copy.path);
     const pdf = previewOf(body, "plain.pdf");
     const shown = await page(pdf);
-    expect(shown).toContain("This file cannot be shown here. Download it to open it.");
+    expect(shown).toContain("No preview for this file. Download it to open it.");
     expect(shown).not.toContain("/Catalog");
     const raw = await get(bytesOf(pdf));
     expect(raw.headers.get("content-type")).toBe("application/octet-stream");
@@ -478,7 +478,7 @@ describe("The chat's shared files", () => {
     tabs = [{ workspaceId: "ws-1", path: "docs/keyed.pdf" }];
     const copy = await made();
     const pdf = previewOf(await page(copy.path), "keyed.pdf");
-    expect(await page(pdf)).toContain("This file cannot be shown here. Download it to open it.");
+    expect(await page(pdf)).toContain("No preview for this file. Download it to open it.");
     const raw = await (await get(bytesOf(pdf))).text();
     expect(raw).toContain("BT (key [masked]) Tj ET");
     expect(raw).not.toContain(LATER_SECRET);
@@ -687,7 +687,7 @@ describe("A copy stored as open only to people signed in here", () => {
     const session = cookie.split(";")[0] ?? "";
     const body = await page(copy.path, { cookie: session });
     expect(body).toContain("Here is the first plan.");
-    expect(body).toContain("Only people signed in to this instance can read this");
+    expect(body).toContain("A snapshot shared by");
     // The same cookie opens no other copy, and a spent code opens nothing.
     expect((await get(other.path, { cookie: session })).status).toBe(302);
     expect((await get(signin ?? "")).headers.get("set-cookie")).toBeNull();

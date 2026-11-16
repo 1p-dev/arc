@@ -262,7 +262,7 @@ describe("its files", () => {
       expect((await get(`${copy.path}/p/${address}`)).status, name).toBe(404);
     }
     const page = await (await get(copy.path)).text();
-    expect(page).toContain("(not included)");
+    expect(page).toContain("(no longer available)");
     expect(page).not.toContain("outside the workspace");
   });
 
@@ -294,7 +294,7 @@ describe("one answer for every miss", () => {
     const copy = await made();
     const res = await rawGet(pathFor(copy.path));
     expect(res.status).toBe(404);
-    expect(res.body).toContain("This copy is not available");
+    expect(res.body).toContain("This share has ended, or the link is wrong");
   });
 
   it("refuses anything but reading", async () => {

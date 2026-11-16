@@ -26,6 +26,9 @@ import {
   type ReadonlySnapshot,
 } from "./types.js";
 
+/** What a Live page says it does, in the header and under a file. */
+const LIVE_WORDS = "Live: updates as the chat continues";
+
 const SAFE_LINK = /^(https?:|mailto:)/i;
 const WORKSPACE_LINK = /^workspace:\/\//i;
 
@@ -103,20 +106,32 @@ function createMarkdown(): MarkdownIt {
 
 const markdown = createMarkdown();
 
-function formatTime(at: number | null): string {
-  if (at === null) {
-    return "";
-  }
+/** "16 Nov", with the year only when it is not this year. */
+function formatDay(at: number, now: number): string {
   const date = new Date(at);
-  const text = new Intl.DateTimeFormat("en-GB", {
+  const sameYear = date.getUTCFullYear() === new Date(now).getUTCFullYear();
+  return new Intl.DateTimeFormat("en-GB", {
     day: "numeric",
     month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
+    ...(sameYear ? {} : { year: "numeric" }),
     timeZone: "UTC",
   }).format(date);
-  return `<time datetime="${date.toISOString()}">${escapeHtml(text)} UTC</time>`;
+}
+
+/**
+ * The line under the title, for the reader: who shared the chat, and whether
+ * it follows the chat ("Shared by Frank · Live: ...") or is a snapshot ("A
+ * snapshot shared by Frank on 16 Nov"). Plain text, escaped by the caller; the
+ * same words are the link preview's description.
+ */
+function sharedLine(snapshot: ReadonlySnapshot, mode: ReadonlyPageMode): string {
+  const name = snapshot.operatorName;
+  if (mode.live) {
+    return `Shared by ${name} · ${LIVE_WORDS}`;
+  }
+  return snapshot.takenAt > 0
+    ? `A snapshot shared by ${name} on ${formatDay(snapshot.takenAt, mode.now ?? Date.now())}`
+    : `A snapshot shared by ${name}`;
 }
 
 function formatBytes(bytes: number): string {
@@ -186,7 +201,8 @@ function renderFiles(indexes: readonly number[], ctx: PageContext): string {
     const name = escapeHtml(file.name);
     const address = readonlyFileAddress(files, index);
     if (file.left) {
-      others.push(`<span class="file">${name} <span class="size">(not included)</span></span>`);
+      const why = file.left === "too_large" ? "too large to show" : "no longer available";
+      others.push(`<span class="file">${name} <span class="size">(${why})</span></span>`);
     } else if (ctx.excluded.has(address)) {
       others.push(`<span class="file">${name} <span class="size">(not shared)</span></span>`);
     } else if (READONLY_INLINE_IMAGE_TYPES.has(file.mimeType)) {
@@ -248,18 +264,19 @@ export type ReadonlyPageMode = {
   version?: string;
   excluded?: readonly string[];
   localId?: string;
+  /** The clock, for a date's year; the time of the request when absent. */
+  now?: number;
 };
 
-const ACCESS_WORDS: Readonly<Record<ReadonlyAccess, string>> = {
-  anyone: "Anyone with the link can read this",
-  signed_in: "Only people signed in to this instance can read this",
-};
+const SITE_NAME = "Player One";
 
 /**
  * The page's head: the one stylesheet, never indexed, no referrer. A Live page
  * follows the chat by its script; a browser that runs none reloads it instead.
  */
-function head(title: string, mode: ReadonlyPageMode): string {
+function head(title: string, description: string, mode: ReadonlyPageMode): string {
+  const shown = escapeHtml(title);
+  const about = escapeHtml(description);
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -267,7 +284,12 @@ function head(title: string, mode: ReadonlyPageMode): string {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow, noarchive">
 <meta name="referrer" content="no-referrer">
-${mode.live ? `<noscript><meta http-equiv="refresh" content="${READONLY_LIVE_PAGE_REFRESH_SECONDS}"></noscript>\n` : ""}<title>${title}</title>
+<meta name="description" content="${about}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="${SITE_NAME}">
+<meta property="og:title" content="${shown}">
+<meta property="og:description" content="${about}">
+${mode.live ? `<noscript><meta http-equiv="refresh" content="${READONLY_LIVE_PAGE_REFRESH_SECONDS}"></noscript>\n` : ""}<title>${shown} · ${SITE_NAME}</title>
 <style>${READONLY_PAGE_CSS}</style>
 </head>`;
 }
@@ -315,26 +337,21 @@ export function renderReadonlyPage(
   const ctx = contextOf(snapshot, token, mode);
   const items = snapshot.items.map((item) => renderItem(ctx, item)).join("\n");
   const title = escapeHtml(snapshot.title);
-  const kicker = mode.live ? "Live" : "Read-only copy";
-  const taken = mode.live ? "Updated" : "Copied";
-  return `${head(title, mode)}
+  const kicker = mode.live ? "Live" : "Snapshot";
+  const line = escapeHtml(sharedLine(snapshot, mode));
+  return `${head(snapshot.title, sharedLine(snapshot, mode), mode)}
 <body>
 ${mainOpen(mode, "thread")}
 <header class="top">
 <span class="kicker">${kicker}</span>
 <h1>${title}</h1>
-<p class="meta">${escapeHtml(snapshot.operatorName)} with ${escapeHtml(snapshot.agentName)} · ${taken} ${formatTime(snapshot.takenAt)}</p>
-${mode.live ? '<p class="meta live">Live: new messages appear here as the chat goes on.</p>\n' : ""}<p class="meta">${ACCESS_WORDS[mode.access]}. Replies are not possible here.</p>
+<p class="meta${mode.live ? " live" : ""}">${line}</p>
 </header>
 ${renderShared(ctx)}
 <div class="thread">
-${items || '<p class="empty">This copy holds no messages.</p>'}
+${items || '<p class="empty">No messages yet.</p>'}
 </div>
-<footer>${
-    mode.live
-      ? "A Live copy of a Player One chat. Stored secrets are hidden; one stored after an update is hidden from the next update on, and what an earlier update showed cannot be recalled."
-      : "A copy of a Player One chat, as it was when it was copied. Stored secrets are hidden."
-  }</footer>
+<footer>A read-only view of a Player One chat. Replies are not possible here.</footer>
 </main>
 ${followScript()}</body>
 </html>
@@ -368,15 +385,16 @@ export function renderReadonlyPreview(
   } else if (file?.mimeType === "text/plain") {
     body = `<pre><code>${escapeHtml(bytes.toString("utf8"))}</code></pre>`;
   } else {
-    body = '<p class="empty">This file cannot be shown here. Download it to open it.</p>';
+    body = '<p class="empty">No preview for this file. Download it to open it.</p>';
   }
-  return `${head(name, mode)}
+  const from = `Shared by ${snapshot.operatorName} in “${snapshot.title}”`;
+  return `${head(file?.name ?? "File", from, mode)}
 <body>
 ${mainOpen(mode, "file")}
 <header class="top">
 <a class="back" href="${pageHref(token)}">Back to ${escapeHtml(snapshot.title)}</a>
 <h1>${name}</h1>
-${mode.live ? '<p class="meta live">Live: this file follows the chat as it changes.</p>\n' : ""}</header>
+${mode.live ? `<p class="meta live">${LIVE_WORDS}</p>\n` : ""}</header>
 <div class="preview"><div class="files">${download}</div>
 ${body}
 </div>

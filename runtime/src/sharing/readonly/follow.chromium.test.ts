@@ -175,7 +175,7 @@ withChromium(`a Live page in Chromium (${executablePath ? "found" : "skipped: no
       expect(asked.at(-1)).toBe(404);
       await expect
         .poll(() => page.evaluate(() => document.querySelector(".follow .note")?.textContent ?? ""))
-        .toBe("This link no longer works, so this page has stopped updating.");
+        .toBe("This share has ended. This page will not update again.");
       expect(await page.evaluate(() => document.body.textContent?.includes("Another reply"))).toBe(true);
       expect(refused).toEqual([]);
     } finally {

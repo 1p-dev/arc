@@ -43,7 +43,11 @@ export default function ReadonlyCopyOpen() {
   return (
     <main data-readonly-open className="flex min-h-[100dvh] items-center justify-center bg-background px-4 text-foreground">
       {failed ? (
-        <EmptyState icon={BookOpen} title="This copy is not available" description="Ask whoever sent you the link for a new one." />
+        <EmptyState
+          icon={BookOpen}
+          title="This share is not available"
+          description="It may have ended, or the link may be wrong. Ask whoever sent it to you for a new link."
+        />
       ) : slow ? (
         <p className="text-sm text-muted-foreground">Opening the shared chat…</p>
       ) : null}
