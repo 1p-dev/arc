@@ -37,6 +37,7 @@ import {
   modelPurposesHandlers,
   modelPurposesPayload,
   type PurposeProvider,
+  voiceProvidersFor,
 } from "./model-purposes.js";
 
 // The fixture's providers, by the part each plays here.
@@ -936,6 +937,28 @@ describe("models.purposes on the real catalogue", () => {
       expect(live.rows.every((row) => row.realtime === true)).toBe(true);
       expect(live.default).toBe(realCatalogue.kindDefault("transcription", voice, "realtime-transcription").id);
     }
+  });
+
+  it("offers xAI for live calls only: its listening and speaking picks and its Live calls row, never narration or Fast voice", () => {
+    expect(voiceProvidersFor()).toEqual(VOICE_CALL_PROVIDERS);
+    expect(voiceProvidersFor("speech")).toContain("xai");
+    expect(voiceProvidersFor("realtime-transcription")).toContain("xai");
+    // Narration speaks on a Spoken replies provider, which xAI is not; the free voice runs on no call provider.
+    const spoken = () => [{ id: "openai", connection: "openai" }, { id: "microsoft" }] as never;
+    expect(voiceProvidersFor("narration", spoken)).toEqual(["openai"]);
+    expect(voiceProvidersFor("narration")).not.toContain("xai");
+    // Fast voice runs on OpenAI Realtime alone, though xAI's catalogue has a realtime model.
+    expect(voiceProvidersFor("realtime-voice")).toEqual(["openai"]);
+
+    const payload = modelPurposesPayload({ ...deps({ connected: [] }), voiceProviders: voiceProvidersFor });
+    expect(provider(payload, "speech", "xai").default).toBe(realCatalogue.kindDefault("speech", "xai", "speech").id);
+    expect(provider(payload, "realtime-transcription", "xai").default).toBe(
+      realCatalogue.kindDefault("transcription", "xai", "realtime-transcription").id,
+    );
+    expect(payload.purposes.narration.providers.map((entry) => entry.provider)).not.toContain("xai");
+    expect(payload.purposes["realtime-voice"].providers.map((entry) => entry.provider)).toEqual(["openai"]);
+    const liveRows = [...(payload.liveVoice?.lists.routable ?? []), ...(payload.liveVoice?.lists.notRoutable ?? [])];
+    expect(liveRows.map((row) => row.provider)).toContain("xai");
   });
 
   it("marks a spoken-reply row a live call cannot speak with, and only on the spoken-reply list", () => {

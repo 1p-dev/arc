@@ -3,6 +3,7 @@ import { servedKindsOfStoredProfile } from "../agents/auth-profiles/routability.
 import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import type { KindStoredLists } from "../agents/routing/kind-resolver.js";
 import type { KindSources } from "../agents/routing/kind-sources.js";
+import { VOICE_CALL_PROVIDERS } from "../canon/voice-speech-models.js";
 import { curatedProviderIds } from "../catalog/curated-models.js";
 import { chooseLiveVoiceProvider, liveVoiceKindOrder, liveVoiceRowAllowed } from "./live-voice-kind.js";
 
@@ -17,9 +18,16 @@ describe("the live voice list", () => {
   it("has each voice provider as a row, the catalogue's order by default", () => {
     const order = liveVoiceKindOrder({ sources: sources(), connected: ["openai", "elevenlabs"] });
     const ids = curatedProviderIds();
-    const expected = ["elevenlabs", "openai"].toSorted((a, b) => ids.indexOf(a) - ids.indexOf(b));
+    const expected = VOICE_CALL_PROVIDERS.toSorted((a, b) => ids.indexOf(a) - ids.indexOf(b));
     expect(order.routable.map((state) => state.row.key)).toEqual(expected);
     expect(order.customised).toBe(false);
+  });
+
+  it("has xAI as a row, which a call starts on once it is connected and first", () => {
+    const xaiFirst = sources(none, ["xai", "elevenlabs", "openai"]);
+    expect(chooseLiveVoiceProvider(liveVoiceKindOrder({ sources: xaiFirst, connected: ["xai", "openai"] }))).toBe("xai");
+    // Not connected, it is passed over for the next row that can serve.
+    expect(chooseLiveVoiceProvider(liveVoiceKindOrder({ sources: xaiFirst, connected: ["openai"] }))).toBe("openai");
   });
 
   it("follows the operator's provider order, then what the operator placed", () => {
@@ -41,7 +49,7 @@ describe("the live voice list", () => {
     expect(chooseLiveVoiceProvider(liveVoiceKindOrder({ sources: placed, connected: ["openai"] }))).toBe("openai");
     expect(chooseLiveVoiceProvider(liveVoiceKindOrder({ sources: placed, connected: [] }))).toBe("elevenlabs");
     // Nothing placed in the routable list: the lower list's row is not the choice.
-    const lower = sources({ routable: [], notRoutable: ["elevenlabs", "openai"] });
+    const lower = sources({ routable: [], notRoutable: [...VOICE_CALL_PROVIDERS] });
     expect(chooseLiveVoiceProvider(liveVoiceKindOrder({ sources: lower, connected: [] }))).toBeUndefined();
   });
 });

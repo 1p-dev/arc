@@ -62,11 +62,22 @@ export const HOUSE_SPEECH_VOICES: Readonly<Record<string, string>> = {
 
 /**
  * The providers a live call can listen and speak with: the ones the voice-bot
- * can build. Each speaks and listens on its provider's connection
- * (voice/connection.ts). Their `speech`, `transcription` and `realtime` rows
- * are the ones a call, `audio_say` and the Voice page use.
+ * can build (its `build_stt_service` and `build_tts_service`, and the
+ * providers its session check takes, pinned by `voice-speech-models.test.ts`).
+ * Each speaks and listens on its provider's connection (voice/connection.ts).
+ * Their `speech`, `transcription` and `realtime` rows are the ones a call and
+ * the Voice page use. xAI is a call voice only (Frank, 2026-11-16): it speaks
+ * and listens on its own sockets in a call, and is no speech provider for
+ * spoken replies or `audio_say`, so its speech row speaks nowhere else.
  */
-export const VOICE_CALL_PROVIDERS: readonly string[] = ["elevenlabs", "openai"];
+export const VOICE_CALL_PROVIDERS: readonly string[] = ["elevenlabs", "openai", "xai"];
+
+/**
+ * The provider a Fast voice call runs on, both ways: OpenAI Realtime, the
+ * voice-bot's FastVoiceRealtimeLLMService. Another call provider's realtime
+ * model is never one a call runs on.
+ */
+export const FAST_VOICE_PROVIDER = "openai";
 
 /**
  * The tunnel capability a voice-bot announces (`auth_ok`'s `capabilities`)

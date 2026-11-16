@@ -28,6 +28,7 @@ const ELEVEN_KEY = "fixture-elevenlabs-connection-key"; // secret-scan-ok: inert
 const ELEVEN_WORK_KEY = "fixture-elevenlabs-work-key"; // secret-scan-ok: inert fixture
 const OPENAI_KEY = "fixture-openai-connection-key"; // secret-scan-ok: inert fixture
 const OPENAI_LIVE_KEY = "fixture-openai-live-calls-key"; // secret-scan-ok: inert fixture
+const XAI_KEY = "fixture-xai-connection-key"; // secret-scan-ok: inert fixture
 const ENVIRONMENT_KEY = "fixture-environment-key"; // secret-scan-ok: inert fixture
 const SIGN_IN_TOKEN = "fixture-sign-in-token"; // secret-scan-ok: inert fixture
 
@@ -118,6 +119,7 @@ describe("voice on the provider's connection", () => {
         reason: "needs-api-key",
         message: expect.stringContaining("needs an API key"),
       },
+      { provider: "xai", connected: false, reason: "not-connected", message: expect.any(String) },
     ]);
     expect(connectedVoiceProviders({}, mixed)).toEqual(["elevenlabs"]);
     expect(connectedVoiceProviders({}, deps({}))).toEqual([]);
@@ -288,6 +290,39 @@ describe("voice on the provider's connection", () => {
     }
     // A provider live calls do not use has no rule here.
     expect(liveCallEndpointRefusal("deepgram", "https://api.eu.deepgram.com/v1")).toBeUndefined();
+  });
+
+  it("runs a call on xAI's connection at its public address, and on no endpoint of its own", async () => {
+    // xAI's endpoint is https://api.x.ai/v1 (KNOWN_PROVIDERS); the voice-bot's sockets go to api.x.ai.
+    expect(liveCallEndpointRefusal("xai", "https://api.x.ai/v1")).toBeUndefined();
+    for (const hostile of ["https://api.x.ai.evil.example/v1", "http://api.x.ai/v1", "https://gateway.example/xai/v1"]) {
+      expect(liveCallEndpointRefusal("xai", hostile), hostile).toContain("endpoint of its own");
+    }
+    const xai = deps({ "xai:default": apiKey("xai", XAI_KEY) });
+    expect(connectedVoiceProviders({}, xai)).toEqual(["xai"]);
+    const call = await resolveVoiceCallConnections({ sttProvider: "xai", ttsProvider: "xai" }, xai);
+    expect(call.stt).toEqual({
+      provider: "xai",
+      apiKey: XAI_KEY, // secret-scan-ok: inert fixture
+      profileId: "xai:default",
+      baseUrl: "https://api.x.ai",
+    });
+    // One provider both ways is resolved once.
+    expect(call.tts).toBe(call.stt);
+    expect(voiceCallKeys(call)).toMatchObject({ sttApiKey: XAI_KEY, ttsApiKey: XAI_KEY }); // secret-scan-ok: inert fixture
+
+    rows.xai = {
+      id: "xai",
+      type: "openai_compat",
+      enabled: true,
+      discovery: false,
+      position: 0,
+      baseUrl: "https://gateway.example/xai/v1",
+    };
+    await expect(resolveVoiceCallConnections({ ttsProvider: "xai" }, xai)).rejects.toMatchObject({
+      provider: "xai",
+      reason: "unavailable",
+    });
   });
 
   it("builds one endpoint per provider, so every voice path reaches the same URL on one connection", () => {

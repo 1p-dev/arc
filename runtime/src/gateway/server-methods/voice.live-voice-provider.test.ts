@@ -11,7 +11,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { writeKindLists } from "../../agents/routing/store.js";
-import { curatedProviderIds } from "../../catalog/curated-models.js";
+import { curatedDefaultFor, curatedProviderIds } from "../../catalog/curated-models.js";
 import { placeKindRows } from "../../test-utils/kind-lists.js";
 
 const {
@@ -193,6 +193,42 @@ describe("a call for an agent with no voice of its own", () => {
     expect(outcome.error?.message).toContain("ElevenLabs is not connected");
     expect(resolveVoiceCallConnections).toHaveBeenCalledWith(expect.objectContaining({ ttsProvider: "elevenlabs" }));
     expect(startVoiceSession).not.toHaveBeenCalled();
+  });
+});
+
+// Frank, 2026-11-16: xAI as a call voice. A call on it listens and speaks on xAI's live models, on its connection.
+describe("a call on xAI", () => {
+  const speaks = () => curatedDefaultFor("xai", "speech");
+  const listens = () => curatedDefaultFor("xai", "realtime-transcription");
+
+  it("starts on xAI both ways, with its live models, when the operator placed it first and it is connected", async () => {
+    connectedVoiceProviders.mockReturnValue(["elevenlabs", "openai", "xai"]);
+    await placeKindRows({ "live-voice": ["xai", "openai"] });
+    expect((await start()).ok).toBe(true);
+    expect(speaks()).toBeTruthy();
+    expect(listens()).toBeTruthy();
+    expect(startedOn()).toMatchObject({ ttsProvider: "xai", sttProvider: "xai", ttsModel: speaks(), sttModel: listens() });
+    expect(resolveVoiceCallConnections).toHaveBeenCalledWith(
+      expect.objectContaining({ sttProvider: "xai", ttsProvider: "xai" }),
+    );
+  });
+
+  it("is passed over for the next row while it is not connected", async () => {
+    await placeKindRows({ "live-voice": ["xai", "openai"] });
+    expect((await start()).ok).toBe(true);
+    expect(startedOn()).toMatchObject({ ttsProvider: "openai", sttProvider: "openai" });
+  });
+
+  it("speaks an agent's own xAI voice, and places a stored xAI voice that names no provider on xAI", async () => {
+    connectedVoiceProviders.mockReturnValue(["elevenlabs", "openai", "xai"]);
+    getAgentVoiceConfig.mockReturnValue({ ttsProvider: "xai", ttsVoiceId: "rex" });
+    expect((await start()).ok).toBe(true);
+    expect(startedOn()).toMatchObject({ ttsProvider: "xai", sttProvider: "xai", ttsVoiceId: "rex" });
+    // Only xAI's speech row lists the voice, so the catalogue says whose it is.
+    getAgentVoiceConfig.mockReturnValue({ ttsVoiceId: "eve" });
+    await placeKindRows({ "live-voice": ["openai", "elevenlabs"] });
+    expect((await start()).ok).toBe(true);
+    expect(startedOn()).toMatchObject({ ttsProvider: "xai", ttsVoiceId: "eve" });
   });
 });
 

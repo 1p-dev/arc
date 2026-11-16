@@ -2,15 +2,19 @@ import json
 import os
 import unittest
 from unittest.mock import AsyncMock, patch
+from urllib.parse import parse_qsl, urlsplit
 
 from pipecat.frames.frames import TextFrame, TTSUpdateSettingsFrame
 from pipecat.processors.frame_processor import FrameDirection
 from pipecat.services.openai.realtime import events as realtime_events
+from pipecat.services.xai.stt import XAISTTService
+from pipecat.services.xai.tts import XAITTSService
 from websockets.protocol import State
 
 from voice_bot import speech_models
 from voice_bot.bot import SpeedCommandProcessor
 from voice_bot.config import load_config
+from voice_bot.failures import VoiceConfigurationError, validate_voice_session_configuration
 from voice_bot.models import SessionDescriptor
 from voice_bot.providers import (
     GuardedElevenLabsTTSService,
@@ -216,6 +220,98 @@ class ElevenLabsSpeechSpeedTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(socket.sent, [{"context_id": "ctx-1", "close_context": True}])
         await tts._send_context_init("ctx-2")
         self.assertEqual(socket.sent[-1]["voice_settings"], {"speed": 1.2})
+
+
+def xai_session(**overrides):
+    values = {
+        "agent_id": "main",
+        "session_key": "agent:main:voice:abc",
+        "llm_provider": "openai-compatible",
+        "stt_provider": "xai",
+        "stt_model": "stt-test",
+        "stt_language": "de",
+        "stt_api_key": "xai-stt-test",  # pragma: allowlist secret
+        "tts_provider": "xai",
+        "tts_model": "tts-test",
+        "tts_api_key": "xai-tts-test",  # pragma: allowlist secret
+    }
+    values.update(overrides)
+    return SessionDescriptor(**values)
+
+
+def url_params(url: str) -> dict[str, str]:
+    return dict(parse_qsl(urlsplit(url).query))
+
+
+class XAICallTests(unittest.IsolatedAsyncioTestCase):
+    """A call on xAI: it listens and speaks on xAI's own sockets, with the call's key."""
+
+    def test_listens_on_xai_s_socket_with_the_call_s_model_language_and_key(self):
+        stt = build_stt_service(xai_session(), app_config())
+        self.assertIs(type(stt), XAISTTService)
+        self.assertEqual(stt._api_key, "xai-stt-test")
+        self.assertEqual(stt._ws_url, "wss://api.x.ai/v1/stt")
+        self.assertEqual(stt._settings.model, "stt-test")
+        # Pipecat holds it as xAI spells it.
+        self.assertEqual(stt._settings.language, "de")
+
+    def test_speaks_raw_pcm_in_the_agent_s_voice_language_and_speed(self):
+        tts = build_tts_service(xai_session(tts_voice_id="rex", tts_speed=1.2), app_config())
+        self.assertIs(type(tts), XAITTSService)
+        self.assertEqual(tts._api_key, "xai-tts-test")
+        url = tts._build_url()
+        self.assertTrue(url.startswith("wss://api.x.ai/v1/tts?"), url)
+        params = url_params(url)
+        self.assertEqual(params["voice"], "rex")
+        self.assertEqual(params["language"], "de")
+        self.assertEqual(params["speed"], "1.2")
+        self.assertEqual(params["codec"], "pcm")
+        # Word timings drive the orb's words.
+        self.assertEqual(params["with_timestamps"], "true")
+
+    def test_with_no_voice_or_speed_named_pipecat_s_default_voice_speaks_at_normal_speed(self):
+        params = url_params(build_tts_service(xai_session(), app_config())._build_url())
+        self.assertEqual(params["voice"], "eve")
+        self.assertNotIn("speed", params)
+
+    def test_a_speed_outside_xai_s_range_is_kept_inside_it(self):
+        fast = url_params(build_tts_service(xai_session(tts_speed=2.0), app_config())._build_url())
+        slow = url_params(build_tts_service(xai_session(tts_speed=0.5), app_config())._build_url())
+        self.assertEqual((fast["speed"], slow["speed"]), ("1.5", "0.7"))
+
+    async def test_a_speed_tag_reconnects_the_socket_at_the_new_speed(self):
+        speed = SpeedCommandProcessor(initial_speed=1.0)
+        pushed = []
+
+        async def record(frame, direction=FrameDirection.DOWNSTREAM):
+            pushed.append(frame)
+
+        with patch.object(speed, "push_frame", record):
+            await speed.process_frame(TextFrame(text="[speed:1.1] Faster now."), FrameDirection.DOWNSTREAM)
+        update = pushed[0]
+        self.assertIsInstance(update, TTSUpdateSettingsFrame)
+
+        tts = build_tts_service(xai_session(tts_speed=1.0), app_config())
+        with (
+            patch.object(tts, "_disconnect", AsyncMock()) as disconnect,
+            patch.object(tts, "_connect", AsyncMock()) as connect,
+        ):
+            await tts._handle_update_settings(update, FrameDirection.DOWNSTREAM)
+        disconnect.assert_awaited_once()
+        connect.assert_awaited_once()
+        self.assertEqual(url_params(tts._build_url())["speed"], "1.1")
+
+    def test_a_call_on_xai_passes_the_session_checks(self):
+        validate_voice_session_configuration(xai_session(tts_voice_id="rex"), app_config())
+
+    def test_another_provider_s_model_on_xai_is_refused_as_a_mismatch(self):
+        for overrides in ({"tts_model": "eleven_flash_v2_5"}, {"stt_model": "gpt-transcribe"}):
+            with self.assertRaises(VoiceConfigurationError) as raised:
+                validate_voice_session_configuration(xai_session(**overrides), app_config())
+            self.assertEqual(raised.exception.failure.code, "voice_provider_model_mismatch", overrides)
+        with self.assertRaises(VoiceConfigurationError) as raised:
+            validate_voice_session_configuration(elevenlabs_session(tts_model="grok-tts"), app_config())
+        self.assertEqual(raised.exception.failure.code, "voice_provider_model_mismatch")
 
 
 class GuardedElevenLabsTTSServiceTests(unittest.IsolatedAsyncioTestCase):

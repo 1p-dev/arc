@@ -25,7 +25,7 @@ import {
 } from "../agents/prompt-config/instruction-files.js";
 import { withholdsOperatorFacts } from "../agents/prompt/operator-section.js";
 import { DEFAULT_ROLE_FILENAME } from "../agents/workspace.js";
-import { OPENAI_REALTIME_DEFAULT_VOICE, realtimeVoicesFor } from "../canon/voice-speech-models.js";
+import { FAST_VOICE_PROVIDER, OPENAI_REALTIME_DEFAULT_VOICE, realtimeVoicesFor } from "../canon/voice-speech-models.js";
 import { loadConfig } from "../config/config.js";
 import { readOperatorCardFacts } from "../infra/operator-card-facts.js";
 import { resolveOperatorTimeZone } from "../infra/operator-time-zone.js";
@@ -65,7 +65,7 @@ export function realtimeVoiceEnabled(
   agentVoice: AgentVoiceConfig | null | undefined,
   connectedProviders: readonly string[],
 ): boolean {
-  return agentVoice?.realtimeMode === true && connectedProviders.includes("openai");
+  return agentVoice?.realtimeMode === true && connectedProviders.includes(FAST_VOICE_PROVIDER);
 }
 
 /**
@@ -74,8 +74,9 @@ export function realtimeVoiceEnabled(
  * the row's first voice.
  */
 export function realtimeVoiceFor(agentVoice: AgentVoiceConfig | null | undefined): string {
-  const voices = realtimeVoicesFor("openai") ?? [];
-  const voice = agentVoice?.ttsProvider === "openai" ? agentVoice.ttsVoiceId?.trim().toLowerCase() : undefined;
+  const voices = realtimeVoicesFor(FAST_VOICE_PROVIDER) ?? [];
+  const voice =
+    agentVoice?.ttsProvider === FAST_VOICE_PROVIDER ? agentVoice.ttsVoiceId?.trim().toLowerCase() : undefined;
   if (voice && voices.includes(voice)) {
     return voice;
   }
@@ -468,7 +469,7 @@ export async function resolveRealtimeVoiceSession(params: {
   if (!realtimeVoiceEnabled(params.agentVoice, params.connectedProviders)) {
     return undefined;
   }
-  const model = defaultVoiceModelFor(loadConfig(), "realtimeVoice", "openai");
+  const model = defaultVoiceModelFor(loadConfig(), "realtimeVoice", FAST_VOICE_PROVIDER);
   if (!model) {
     return undefined;
   }

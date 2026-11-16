@@ -36,6 +36,8 @@ from pipecat.services.openai.realtime.llm import (
     OpenAIRealtimeLLMSettings,
 )
 from pipecat.services.openai.realtime import events as realtime_events
+from pipecat.services.xai.stt import XAISTTService
+from pipecat.services.xai.tts import XAITTSService
 from pipecat.transcriptions.language import Language
 from pipecat.utils.time import time_now_iso8601
 from pipecat.utils.types import assert_given
@@ -505,6 +507,17 @@ def build_stt_service(session: SessionDescriptor, config: AppConfig):
             settings=OpenAIRealtimeSTTService.Settings(model=stt_model),
         )
 
+    if provider == "xai":
+        # xAI's streaming socket (wss://api.x.ai/v1/stt). Its finals come on
+        # the server's end of speech, and the turn ends on their timing, as for
+        # ElevenLabs (bot.py TranscriptionTimeoutTurnStopStrategy). The model is
+        # the runtime's: it sends only one that streams.
+        return XAISTTService(
+            api_key=_resolve_stt_api_key(session, config),  # secret-scan-ok: the call's key passed on, no literal
+            **({"ws_url": session.stt_base_url} if session.stt_base_url else {}),
+            settings=XAISTTService.Settings(model=session.stt_model, language=language),
+        )
+
     raise ValueError(f"Unsupported STT provider '{provider}'")
 
 
@@ -539,7 +552,34 @@ def build_tts_service(session: SessionDescriptor, config: AppConfig):
             max_consecutive_zero_audio_contexts=_ZERO_AUDIO_CONTEXTS_NEVER_WRITE_OFF,
         )
 
+    if provider == "xai":
+        return _build_xai_tts_service(session, config)
+
     raise ValueError(f"Unsupported TTS provider '{provider}'")
+
+
+# The speed xAI's speech socket takes (Pipecat's XAIWebsocketTTSSettings).
+_XAI_TTS_SPEED_RANGE = (0.7, 1.5)
+
+
+def _build_xai_tts_service(session: SessionDescriptor, config: AppConfig):
+    """xAI's streaming speech socket (wss://api.x.ai/v1/tts), raw PCM at the call's rate.
+
+    Its voice, language and speed are the socket URL's, so a [speed:X] tag
+    reconnects it, which Pipecat does itself. With no voice named, Pipecat's
+    default speaks. Word timings drive the orb's words, as ElevenLabs' do.
+    """
+    settings: dict[str, Any] = {"language": _resolve_language(session.stt_language)}
+    if session.tts_voice_id:
+        settings["voice"] = session.tts_voice_id
+    if session.tts_speed is not None:
+        low, high = _XAI_TTS_SPEED_RANGE
+        settings["speed"] = max(low, min(high, session.tts_speed))
+    return XAITTSService(
+        api_key=_resolve_tts_api_key(session, config),  # secret-scan-ok: the call's key passed on, no literal
+        **({"base_url": session.tts_base_url} if session.tts_base_url else {}),
+        settings=XAITTSService.Settings(**settings),
+    )
 
 
 def _build_dialogue_tts_service(session: SessionDescriptor, config: AppConfig):

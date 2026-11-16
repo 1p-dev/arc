@@ -17,6 +17,7 @@ import { realCatalogue, useFixtureCatalogue } from "../../test/helpers/models.js
 import type { ModelKind } from "../catalog/catalogue-format.js";
 import { bundledCatalogue } from "../catalog/catalogue-holder.js";
 import {
+  FAST_VOICE_PROVIDER,
   HOUSE_SPEECH_VOICES,
   isNarrationModelAlias,
   LIVE_CALL_SPEECH_SOCKET,
@@ -29,6 +30,7 @@ import {
   VOICE_TUNNEL_CAPABILITY_FAST_VOICE_CONTEXT,
   VOICE_TUNNEL_CAPABILITY_FAST_VOICE_END_CALL,
   VOICE_TUNNEL_CAPABILITY_FAST_VOICE_TOOLS,
+  VOICE_CALL_PROVIDERS,
   VOICE_TUNNEL_CAPABILITY_TEXT_TO_DIALOGUE,
 } from "./voice-speech-models.js";
 
@@ -52,14 +54,15 @@ describe("the speech defaults", () => {
     // expressive one, which the live-call socket does not serve, so the two
     // are different rows there.
     expect(narration("elevenlabs").id).not.toBe(reply("elevenlabs").id);
-    for (const provider of ["elevenlabs", "openai"]) {
+    for (const provider of VOICE_CALL_PROVIDERS) {
+      expect(reply(provider).id, provider).toBeTruthy();
       expect(speaksOnLiveCalls(provider, reply(provider).row), provider).toBe(true);
     }
     expect(speaksOnLiveCalls("elevenlabs", narration("elevenlabs").row)).toBe(false);
   });
 
   it("gives each voice provider a live transcription model that streams", () => {
-    for (const provider of ["elevenlabs", "openai"]) {
+    for (const provider of VOICE_CALL_PROVIDERS) {
       expect(liveTranscription(provider).row.realtime, provider).toBe(true);
     }
   });
@@ -69,12 +72,52 @@ describe("the speech defaults", () => {
     expect(realtimeVoicesFor("elevenlabs")).toBeUndefined();
   });
 
+  it("offers an xAI call only voices its speech model speaks: a call speaks them on Grok TTS, never on its realtime model", () => {
+    const voices = realtimeVoicesFor("xai") ?? [];
+    expect(voices.length).toBeGreaterThan(0);
+    const speaks = reply("xai").row.voices ?? [];
+    expect(voices.filter((voice) => !speaks.includes(voice))).toEqual([]);
+  });
+
   it("reads the narration alias whatever its case or padding, and nothing else", () => {
     expect(isNarrationModelAlias(NARRATION_MODEL_ALIAS)).toBe(true);
     expect(isNarrationModelAlias(" Narration ")).toBe(true);
     expect(isNarrationModelAlias(narration("elevenlabs").id)).toBe(false);
     expect(isNarrationModelAlias("")).toBe(false);
     expect(isNarrationModelAlias(undefined)).toBe(false);
+  });
+});
+
+describe("the providers a live call is built on", () => {
+  const voiceBot = (file: string) => read("services", "voice-bot", "src", "voice_bot", file);
+  // The providers a voice-bot function builds: its `if provider == "<id>":` branches.
+  const builds = (source: string, fn: string) => {
+    const body = source.slice(source.indexOf(`def ${fn}(`));
+    const end = body.indexOf("\ndef ", 1);
+    return [...(end < 0 ? body : body.slice(0, end)).matchAll(/^ {4}if provider == "([a-z0-9-]+)":$/gm)]
+      .map((match) => match[1])
+      .toSorted();
+  };
+
+  it("are the ones the voice-bot listens and speaks with, and the ones its session check takes", () => {
+    // An older voice-bot refuses a provider it cannot build before the call starts ("not supported"), so a
+    // provider joins this list in the same commit as the voice-bot's service for it.
+    const providers = voiceBot("providers.py");
+    const expected = [...VOICE_CALL_PROVIDERS].toSorted();
+    expect(builds(providers, "build_stt_service")).toEqual(expected);
+    expect(builds(providers, "build_tts_service")).toEqual(expected);
+    const supported = voiceBot("failures.py").match(/^_SUPPORTED_PROVIDERS = frozenset\(\{([^}]*)\}\)$/m)?.[1];
+    expect(
+      supported
+        ?.split(",")
+        .map((item) => item.trim().replace(/^"|"$/g, ""))
+        .toSorted(),
+    ).toEqual(expected);
+  });
+
+  it("runs Fast voice on one of them, whose realtime model a call runs on", () => {
+    expect(VOICE_CALL_PROVIDERS).toContain(FAST_VOICE_PROVIDER);
+    expect(realtimeModel(FAST_VOICE_PROVIDER).id).toBeTruthy();
   });
 });
 

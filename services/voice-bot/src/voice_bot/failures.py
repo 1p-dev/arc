@@ -7,9 +7,12 @@ from typing import Any
 
 VOICE_TERMINAL_CLOSE_CODE = 4003
 
-_SUPPORTED_PROVIDERS = frozenset({"elevenlabs", "openai"})
+# The providers build_stt_service and build_tts_service build (providers.py);
+# the runtime's VOICE_CALL_PROVIDERS, pinned by voice-speech-models.test.ts.
+_SUPPORTED_PROVIDERS = frozenset({"elevenlabs", "openai", "xai"})
 _ELEVENLABS_MODEL_PREFIXES = ("eleven_", "scribe_")
 _OPENAI_MODEL_PREFIXES = ("gpt-", "whisper-")
+_XAI_MODEL_PREFIXES = ("grok-",)
 _OPENAI_REALTIME_VOICES = frozenset(
     {
         "alloy",
@@ -77,6 +80,8 @@ def _provider_label(provider: str | None) -> str:
         return "ElevenLabs"
     if provider == "openai":
         return "OpenAI"
+    if provider == "xai":
+        return "xAI"
     return "The voice provider"
 
 
@@ -123,6 +128,8 @@ def _provider_from_error(error_text: str, session: Any | None) -> str | None:
         return "elevenlabs"
     if "openai" in error_text:
         return "openai"
+    if "xai" in error_text or "x.ai" in error_text:
+        return "xai"
     if session is None:
         return None
     if "stt" in error_text or "speech recognition" in error_text or "transcri" in error_text:
@@ -377,11 +384,12 @@ def _validate_model_provider(kind: str, provider: str, model: str) -> None:
             action="selection",
         )
 
-    wrong_family = (
-        provider == "elevenlabs" and normalised_model.startswith(_OPENAI_MODEL_PREFIXES)
-    ) or (
-        provider == "openai" and normalised_model.startswith(_ELEVENLABS_MODEL_PREFIXES)
-    )
+    other_families = {
+        "elevenlabs": _OPENAI_MODEL_PREFIXES + _XAI_MODEL_PREFIXES,
+        "openai": _ELEVENLABS_MODEL_PREFIXES + _XAI_MODEL_PREFIXES,
+        "xai": _ELEVENLABS_MODEL_PREFIXES + _OPENAI_MODEL_PREFIXES,
+    }
+    wrong_family = normalised_model.startswith(other_families.get(provider, ()))
     if wrong_family:
         raise _configuration_failure(
             code="voice_provider_model_mismatch",

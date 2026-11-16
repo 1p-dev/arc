@@ -178,6 +178,7 @@ export async function resolveVoiceConnection(
 const LIVE_CALL_ROOTS: Readonly<Record<string, string>> = {
   openai: "https://api.openai.com",
   elevenlabs: "https://api.elevenlabs.io",
+  xai: "https://api.x.ai",
 };
 
 /**

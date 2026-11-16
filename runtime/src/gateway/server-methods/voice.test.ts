@@ -7,6 +7,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { installFixtureCatalogue, realCatalogue } from "../../../test/helpers/models.js";
+import { VOICE_CALL_PROVIDERS } from "../../canon/voice-speech-models.js";
 import { buildPublishedCatalogue } from "../../catalog/catalogue-format.js";
 import {
   buildCatalogueSnapshot,
@@ -233,8 +234,8 @@ describe("voice.models", () => {
         }
       >;
     };
-    expect(Object.keys(payload.providers).toSorted()).toEqual(["elevenlabs", "openai"]);
-    for (const provider of ["elevenlabs", "openai"]) {
+    expect(Object.keys(payload.providers).toSorted()).toEqual([...VOICE_CALL_PROVIDERS].toSorted());
+    for (const provider of VOICE_CALL_PROVIDERS) {
       const entry = payload.providers[provider];
       expect(entry.speech.map((row) => row.id)).toEqual(
         realCatalogue.kindRows("speech", provider).map((row) => row.id),
@@ -269,7 +270,7 @@ describe("voice.models", () => {
       providers: Record<string, Record<string, Array<Record<string, unknown>> | Record<string, unknown>>>;
     };
     expect(Object.keys(payload).toSorted()).toEqual(["providers", "revision"]);
-    expect(Object.keys(payload.providers).toSorted()).toEqual(["elevenlabs", "openai"]);
+    expect(Object.keys(payload.providers).toSorted()).toEqual(["elevenlabs", "openai", "xai"]);
     const rowKeys = new Set<string>();
     for (const entry of Object.values(payload.providers)) {
       expect(Object.keys(entry).toSorted()).toEqual(["defaults", "realtime", "speech", "transcription"]);

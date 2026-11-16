@@ -13,7 +13,7 @@ import { resolveProviderWebSearchPluginConfig } from "../../agents/tools/web-sea
 import { accountKindOf, type AccountKind } from "../../canon/account-kind.js";
 import { PLAYER_ONE_VOICE_DISPLAY_NAME, isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
 import type { RoutingKind } from "../../canon/routing-kinds.js";
-import { speaksOnLiveCalls, VOICE_CALL_PROVIDERS } from "../../canon/voice-speech-models.js";
+import { FAST_VOICE_PROVIDER, speaksOnLiveCalls, VOICE_CALL_PROVIDERS } from "../../canon/voice-speech-models.js";
 import { type ModelKind, type SpeechRow, type VoiceDetail, kindOfPurpose } from "../../catalog/catalogue-format.js";
 import {
   curatedCanonicalModelId,
@@ -220,7 +220,8 @@ export type ModelPurposesDeps = {
   mediaProviders: () => MediaUnderstandingProvider[];
   /** Providers holding a key the platform supplies: Player One Provider, when this instance has it. */
   platformProviders: () => readonly string[];
-  voiceProviders: () => readonly string[];
+  /** The live call providers, or those offered for one voice purpose (`voiceProvidersFor`). */
+  voiceProviders: (purpose?: VoicePurpose) => readonly string[];
   embeddingAdapters: () => readonly string[];
   /**
    * Whether a provider's connection can serve a part other than chat, by the
@@ -286,7 +287,7 @@ function productionDeps(): ModelPurposesDeps {
     },
     mediaProviders: () => [...buildMediaUnderstandingRegistry().values()],
     platformProviders: listManagedInfrastructureProviders,
-    voiceProviders: () => VOICE_CALL_PROVIDERS,
+    voiceProviders: voiceProvidersFor,
     embeddingAdapters: () => REMOTE_EMBEDDING_PROVIDERS,
     connectionAccess: (provider) => {
       const status = providerAccessStatus({ provider, cfg, agentDir });
@@ -346,7 +347,27 @@ function kindRow(kind: ModelKind, row: ReturnType<typeof curatedKindModels>[numb
 }
 
 /** The purposes a live call and audio_say run on the voice providers. */
-type VoicePurpose = "speech" | "narration" | "realtime-transcription" | "realtime-voice";
+export type VoicePurpose = "speech" | "narration" | "realtime-transcription" | "realtime-voice";
+
+/**
+ * The live call providers, or those a voice purpose's picks are offered for: a
+ * call provider is offered only for what runs on it. Narration speaks on a
+ * Spoken replies provider (`audio_say`), and a Fast voice call runs on one
+ * provider alone, so a call voice such as xAI has neither pick.
+ */
+export function voiceProvidersFor(
+  purpose?: VoicePurpose,
+  speechProviders: () => readonly SpeechProviderPlugin[] = listSpeechProviders,
+): readonly string[] {
+  if (purpose === "narration") {
+    const spoken = new Set(speechProviders().map(speechRowProvider));
+    return VOICE_CALL_PROVIDERS.filter((provider) => spoken.has(provider));
+  }
+  if (purpose === "realtime-voice") {
+    return VOICE_CALL_PROVIDERS.filter((provider) => provider === FAST_VOICE_PROVIDER);
+  }
+  return VOICE_CALL_PROVIDERS;
+}
 
 /** The `agents.defaults.voiceModels` key each voice purpose's pick is saved under. */
 const VOICE_MODELS_KEY = {
@@ -747,7 +768,7 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
 
   const voiceAnswer = (purpose: VoicePurpose): PurposeAnswer => ({
     providers: deps
-      .voiceProviders()
+      .voiceProviders(purpose)
       .map((provider) => entry(purpose, provider, deps.connectionAccess(provider), apiKeyKind(provider)))
       .filter((provider) => provider.rows.length > 0)
       .map((provider) => {
