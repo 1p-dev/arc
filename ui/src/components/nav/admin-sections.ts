@@ -31,14 +31,12 @@ export function sectionPages(section: NavNode): { common: NavNode[]; rest: NavNo
 }
 
 /**
- * The Overview's own order (Frank, 2026-11-15: "put ai providers first, then
- * runtime, then communications"): AI Providers, then Installation, the section
- * holding Runtime, then Communications, then the rest in the menu's order. The
- * menu and the rail keep the tree's order.
+ * The Overview shows its sections in the menu's order (Frank, 2026-11-16: "adjust
+ * the admin overview page with our new order"): it asks `adminSections` and keeps
+ * no order of its own, so the menu, the rail, the hubs and the Overview cannot drift.
  */
-const OVERVIEW_LEADING_SECTIONS: readonly string[] = ["admin-models", "admin-instance", "admin-connections"];
 
-/** On the Overview, Runtime leads Installation's tiles, for the same ask. */
+/** On the Overview, Runtime leads Installation's tiles (Frank, 2026-11-15). */
 const OVERVIEW_LEADING_TILES: readonly string[] = ["admin-maintenance"];
 
 /** Leading keys first, in their own order, then everything else in the order given. */
@@ -48,11 +46,6 @@ function leadWith(nodes: readonly NavNode[], leading: readonly string[]): NavNod
     return at === -1 ? leading.length : at;
   };
   return nodes.map((node, index) => ({ node, index })).sort((a, b) => rank(a.node) - rank(b.node) || a.index - b.index).map(({ node }) => node);
-}
-
-/** The sections as the Overview shows them, in its own order. */
-export function overviewSections(tree: readonly NavNode[]): NavNode[] {
-  return leadWith(adminSections(tree), OVERVIEW_LEADING_SECTIONS);
 }
 
 /** A section's pages as its Overview panel shows them: the tiles, Runtime first, then the rest. */

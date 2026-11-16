@@ -103,8 +103,8 @@ describe("the Admin tree as the one source for the hubs", () => {
   it("gives every section a hub page of its own under /admin, with a summary", () => {
     expect(SECTIONS.map((section) => [section.label, section.to])).toEqual([
       ["AI Providers", "/admin/ai-providers"],
-      ["Memory", "/admin/memory"],
       ["Communications", "/admin/communications"],
+      ["Memory", "/admin/memory"],
       ["Security", "/admin/security"],
       ["Developer", "/admin/developer"],
       ["Installation", "/admin/installation"],
@@ -250,22 +250,22 @@ describe("the tiles' live hints", () => {
 });
 
 describe("the Admin Overview", () => {
-  it("puts AI Providers first, then Installation with Runtime its first tile, then Communications, and leaves the menu's order alone", () => {
-    // Frank, 2026-11-15: "put ai providers first, then runtime, then communications".
+  it("shows the sections in the menu's order, with Runtime the first tile of Installation", () => {
+    // Frank, 2026-11-16: "adjust the admin overview page with our new order". The Overview keeps no order of its own.
     document.cookie = "aa-dev-mode=1; path=/";
     renderAt("/admin", <AdminOverview />);
     const panels = [...document.querySelectorAll("[data-admin-overview-section]")] as HTMLElement[];
     expect(panels.map((panel) => panel.getAttribute("data-admin-overview-section"))).toEqual([
-      "admin-models", "admin-instance", "admin-connections", "admin-memory", "admin-security", "admin-developer",
+      "admin-models", "admin-connections", "admin-memory", "admin-security", "admin-developer", "admin-instance",
     ]);
-    const installation = panels[1];
+    expect(panels.map((panel) => panel.getAttribute("data-admin-overview-section"))).toEqual(SECTIONS.map((section) => section.key));
+    const installation = panels[5];
     expect([...installation.querySelectorAll("[data-admin-hub-tile]")].map((el) => el.getAttribute("data-admin-hub-tile"))).toEqual([
       "admin-maintenance", "admin-resources", "admin-usage",
     ]);
-    // The menu, the rail and the hubs keep the tree's order.
-    // Operator, 2026-11-16: Memory under AI Providers, and Installation at the end.
+    // Operator, 2026-11-16: Communications and Memory under AI Providers, and Installation at the end.
     expect(SECTIONS.map((section) => section.key)).toEqual([
-      "admin-models", "admin-memory", "admin-connections", "admin-security", "admin-developer", "admin-instance",
+      "admin-models", "admin-connections", "admin-memory", "admin-security", "admin-developer", "admin-instance",
     ]);
     const installationSection = SECTIONS.find((section) => section.key === "admin-instance")!;
     expect(sectionPages(installationSection).common.map((page) => page.key)).toEqual(["admin-resources", "admin-maintenance", "admin-usage"]);

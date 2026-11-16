@@ -96,7 +96,7 @@ describe("the Admin rail", () => {
     const rail = screen.getByRole("navigation", { name: "Admin" });
     const icons = [...rail.querySelectorAll("a, button")];
     expect(icons.map((el) => el.getAttribute("aria-label"))).toEqual([
-      "Return to app", "Overview", "AI Providers", "Memory", "Communications", "Security", "Installation",
+      "Return to app", "Overview", "AI Providers", "Communications", "Memory", "Security", "Installation",
     ]);
     // The way back and Overview are titled for the pointer; a section's quick menu names it instead.
     expect(icons.map((el) => el.getAttribute("title"))).toEqual(["Return to app", "Overview", null, null, null, null, null]);

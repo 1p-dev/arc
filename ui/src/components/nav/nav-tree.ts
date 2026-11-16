@@ -178,20 +178,6 @@ export const ADMIN_NAV: NavNode[] = [
     ],
   },
   {
-    key: "admin-memory",
-    to: "/admin/memory",
-    label: "Memory",
-    summary: "What agents remember and can do: memory upkeep, skills and indexes.",
-    icon: Brain,
-    children: [
-      { key: "admin-engram", to: "/admin/engram", label: "Engram", description: "Memory Space sleep queue, run history, scheduling, health checks and recovery", icon: MoonStar, common: true, tileLine: "Memory sleep queue, run history and health" },
-      { key: "admin-skills", to: "/admin/skills", label: "Skills", description: "The catalogue of skills agents can use: browse, search, install", icon: Sparkles, common: true, tileLine: "The catalogue of skills agents can use" },
-      { key: "admin-fold", to: "/admin/fold", label: "Fold Community", description: "The open-source Fold this instance runs or connects to: its indexes' health, contents, token usage and controls", icon: Network },
-      { key: "admin-chat-meaning", to: "/admin/chat-meaning", label: "Search chats by meaning", description: "Embed chat titles and summaries so agents find chats by meaning: the switch, its progress and the model it is built on", icon: TextSearch },
-      { key: "admin-search", to: "/admin/search", label: "Chat Index", description: "Chat cache and full-text index diagnostics, and rebuild controls", icon: Search, gate: "advanced" },
-    ],
-  },
-  {
     key: "admin-connections",
     to: "/admin/communications",
     label: "Communications",
@@ -204,6 +190,20 @@ export const ADMIN_NAV: NavNode[] = [
       { key: "admin-phone-lines", to: "/admin/phone-lines", label: "Phone lines", description: "Telephone lines your agents answer and call from, and the calls they have taken", keywords: ["voice", "phone numbers"], icon: Phone, common: true, tileLine: "Lines your agents answer and call from" },
       { key: "admin-webhooks", to: "/admin/webhooks", label: "Webhooks", description: "Inbound webhook endpoints that trigger flows and agents", icon: Webhook },
       { key: "admin-alerts", to: "/admin/alerts", label: "Alerts", description: "Operator alert rules: how and where the platform reaches you", keywords: ["notifications"], icon: Bell },
+    ],
+  },
+  {
+    key: "admin-memory",
+    to: "/admin/memory",
+    label: "Memory",
+    summary: "What agents remember and can do: memory upkeep, skills and indexes.",
+    icon: Brain,
+    children: [
+      { key: "admin-engram", to: "/admin/engram", label: "Engram", description: "Memory Space sleep queue, run history, scheduling, health checks and recovery", icon: MoonStar, common: true, tileLine: "Memory sleep queue, run history and health" },
+      { key: "admin-skills", to: "/admin/skills", label: "Skills", description: "The catalogue of skills agents can use: browse, search, install", icon: Sparkles, common: true, tileLine: "The catalogue of skills agents can use" },
+      { key: "admin-fold", to: "/admin/fold", label: "Fold Community", description: "The open-source Fold this instance runs or connects to: its indexes' health, contents, token usage and controls", icon: Network },
+      { key: "admin-chat-meaning", to: "/admin/chat-meaning", label: "Search chats by meaning", description: "Embed chat titles and summaries so agents find chats by meaning: the switch, its progress and the model it is built on", icon: TextSearch },
+      { key: "admin-search", to: "/admin/search", label: "Chat Index", description: "Chat cache and full-text index diagnostics, and rebuild controls", icon: Search, gate: "advanced" },
     ],
   },
   {
