@@ -1517,6 +1517,10 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                 type: "string",
                 enum: ["chained", "realtime"],
               },
+              callTurnPause: {
+                type: "string",
+                enum: ["short", "normal", "long"],
+              },
               modelPicks: {
                 type: "object",
                 properties: {
@@ -12678,6 +12682,11 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     "agents.defaults.callMode": {
       label: "Call Mode",
       help: "The installation's call mode, for an agent with none of its own: chained (it listens, thinks with its own model and speaks, the default) or realtime (one speech-to-speech model of the Realtime list hears, thinks and speaks). Admin > Voice Models > Calls sets it; an agent's own call mode wins.",
+      tags: ["advanced"],
+    },
+    "agents.defaults.callTurnPause": {
+      label: "Call Turn Pause",
+      help: "How long a caller may pause before a call takes their words as finished, on every call on this installation: short (about half a second), normal (about a second, the default) or long (about two seconds). Chat settings > Voice > All agents sets it.",
       tags: ["advanced"],
     },
     "agents.defaults.voiceModels.speech": {

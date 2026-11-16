@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fixtureModel, installFixtureCatalogue, realCatalogue } from "../../../test/helpers/models.js";
 import { speaksOnLiveCalls } from "../../canon/voice-speech-models.js";
 import { bundledCatalogue } from "../../catalog/catalogue-holder.js";
+import { DEFAULT_TURN_END_SILENCE_MS } from "../../voice/turn-end.js";
 
 const {
   armVoiceSessionPreparationLease,
@@ -231,6 +232,17 @@ describe("voice.* as core handlers", () => {
     const input = startVoiceSession.mock.calls[0][0] as Record<string, unknown>;
     expect(input).toMatchObject({ sttProvider: "openai", ttsProvider: "openai", ttsVoiceId: "cedar" });
     expect(input).not.toHaveProperty("realtimeMode");
+  });
+
+  it("gives the call the installation's pause before the caller's turn ends, whatever the browser sent", async () => {
+    getVoiceSession.mockReturnValueOnce(undefined);
+
+    await makeApi().callStart({ turnEndSilenceMs: 50 });
+
+    // This installation sets none, so the call takes the default (turn-end.ts reads the setting).
+    expect(startVoiceSession).toHaveBeenCalledWith(
+      expect.objectContaining({ turnEndSilenceMs: DEFAULT_TURN_END_SILENCE_MS }),
+    );
   });
 
   it("primes a fresh call from its typed start entry", async () => {

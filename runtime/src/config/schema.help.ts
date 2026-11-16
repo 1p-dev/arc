@@ -858,6 +858,8 @@ export const FIELD_HELP: Record<string, string> = {
     "The speech-to-speech model a Fast voice call runs on, per voice provider. Fast voice stays each agent's own switch, off by default; this only chooses its model.",
   "agents.defaults.callMode":
     "The installation's call mode, for an agent with none of its own: chained (it listens, thinks with its own model and speaks, the default) or realtime (one speech-to-speech model of the Realtime list hears, thinks and speaks). Admin > Voice Models > Calls sets it; an agent's own call mode wins.",
+  "agents.defaults.callTurnPause":
+    "How long a caller may pause before a call takes their words as finished, on every call on this installation: short (about half a second), normal (about a second, the default) or long (about two seconds). Chat settings > Voice > All agents sets it.",
   "agents.defaults.pdfMaxBytesMb": "Maximum PDF file size in megabytes for the PDF tool (default: 10).",
   "agents.defaults.modelPicks":
     "Your own model for a need a background job asks for, instead of the catalogue's pick from the connected providers.",

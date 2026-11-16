@@ -49,12 +49,12 @@ Spoken turns are routed, not pinned. The request carries `x-player-one-routing-s
 
 ### When the caller's turn ends
 
-One value decides how long the caller may fall silent before the call takes their words as finished: about a second by default (`DEFAULT_TURN_END_SILENCE_MS`, 1000 ms, in `runtime/src/voice/turn-end.ts`). The gateway sends it with every call as `turnEndSilenceMs` on the voice session, and the voice service gives it to whatever hears the caller stop (`services/voice-bot/src/voice_bot/turn_end.py`):
+One value decides how long the caller may fall silent before the call takes their words as finished. The installation chooses it on Chat settings › Voice › All agents › Pause before your turn ends: Short (500 ms), Normal (1000 ms, the default) or Long (2000 ms), stored as `agents.defaults.callTurnPause` (`short`, `normal` or `long`; unset is Normal, and choosing Normal clears it). `CALL_TURN_PAUSES` and `callTurnEndSilenceMs` in `runtime/src/voice/turn-end.ts` own the choices and the default; `voice.session.start` sends the installation's as `turnEndSilenceMs` on the voice session, so a change applies from the next call, and the voice service gives it to whatever hears the caller stop (`services/voice-bot/src/voice_bot/turn_end.py`):
 
 | Call | What ends the caller's words | Before 2026-11-17 |
 |---|---|---|
 | Realtime on xAI | the server VAD's `silence_duration_ms` | not set, so xAI's undocumented default, which posted the caller's words in pieces at short pauses mid-sentence |
-| Realtime on OpenAI | semantic VAD's eagerness: `low` (waits up to 8 s for the caller to go on) from 800 ms, `auto` below | `auto` |
+| Realtime on OpenAI | semantic VAD's eagerness, as it takes no silence: `low` (waits up to 8 s for the caller to go on) from 800 ms, `auto` below, so Short is `auto` and Normal and Long are both `low` | `auto` |
 | Chained, listening on ElevenLabs | `vad_silence_threshold_secs` | 1.02 s |
 | Chained, listening on OpenAI | the transcription session's server VAD `silence_duration_ms` | not set, so the session's default, 500 ms |
 | Chained, listening on xAI | `endpointing` | not set, so xAI's default, 400 ms |

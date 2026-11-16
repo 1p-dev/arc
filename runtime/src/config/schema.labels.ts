@@ -374,6 +374,7 @@ export const FIELD_LABELS: Record<string, string> = {
   "agents.defaults.imageGenerationModel.fallbacks": "Image Generation Model Fallbacks",
   "agents.defaults.voiceModels": "Voice Models",
   "agents.defaults.callMode": "Call Mode",
+  "agents.defaults.callTurnPause": "Call Turn Pause",
   "agents.defaults.voiceModels.speech": "Speech Models",
   "agents.defaults.voiceModels.narration": "Narration Models",
   "agents.defaults.voiceModels.realtimeTranscription": "Live Transcription Models",

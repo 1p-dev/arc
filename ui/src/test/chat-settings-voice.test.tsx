@@ -503,3 +503,64 @@ describe("the calls' language", () => {
     expect(onChange).toHaveBeenCalledWith({ sttLanguage: "es" });
   });
 });
+
+// The operator, 2026-11-17: "the cut off to post is a bit short". How long the person may stop speaking on a call
+// before the agent takes their words as finished is one setting for the installation (`agents.defaults.callTurnPause`),
+// beside the call language, read with config.get and written with config.patch; Normal, the default, clears it.
+describe("the pause before the caller's turn ends", () => {
+  /** Answers config.get with `defaults` and config.patch with `patch`, over the page's other reads. */
+  function withConfig(defaults: Record<string, unknown>, patch: () => Promise<unknown> = async () => ({ ok: true, payload: {} })) {
+    const base = state.request.getMockImplementation()!;
+    state.request.mockImplementation(async (method: string, params: { agentId: string }) => {
+      if (method === "config.get") return { ok: true, payload: { hash: "h1", config: { agents: { defaults } } } };
+      if (method === "config.patch") return patch();
+      return base(method, params);
+    });
+  }
+  const pauseRow = () => within(tab("all-agents")).getByRole("region", { name: "Pause before your turn ends" });
+  const choice = (name: string) => within(pauseRow()).getByRole("radio", { name });
+  const patches = () =>
+    state.request.mock.calls
+      .filter(([method]) => method === "config.patch")
+      .map(([, params]) => JSON.parse((params as { raw: string }).raw));
+
+  it("offers Short, Normal and Long beside the call language, Normal while the installation sets none", async () => {
+    withConfig({});
+    renderPage();
+    await waitFor(() => expect(choice("Normal")).toHaveAttribute("aria-checked", "true"));
+    expect(within(pauseRow()).getAllByRole("radio").map((item) => item.textContent)).toEqual(["Short", "Normal", "Long"]);
+    expect(within(pauseRow()).getByText(/For every call on this installation\./)).toBeInTheDocument();
+    expect(choice("Normal")).toBeEnabled();
+  });
+
+  it("shows the installation's pause and writes a choice to it, Normal by clearing it", async () => {
+    withConfig({ callTurnPause: "long" });
+    renderPage();
+    await waitFor(() => expect(choice("Long")).toHaveAttribute("aria-checked", "true"));
+
+    fireEvent.click(choice("Short"));
+    await waitFor(() => expect(patches()).toEqual([{ agents: { defaults: { callTurnPause: "short" } } }]));
+    expect(choice("Short")).toHaveAttribute("aria-checked", "true");
+    // The write is pinned to the config it read, so a change made elsewhere meanwhile is refused, not overwritten.
+    expect(state.request).toHaveBeenCalledWith("config.patch", expect.objectContaining({ baseHash: "h1" }));
+
+    await waitFor(() => expect(choice("Normal")).toBeEnabled());
+    fireEvent.click(choice("Normal"));
+    await waitFor(() => expect(patches().at(-1)).toEqual({ agents: { defaults: { callTurnPause: null } } }));
+  });
+
+  it("puts the choice back and says so when the installation refuses it", async () => {
+    withConfig({}, async () => ({ ok: false, error: { message: "refused" } }));
+    renderPage();
+    await waitFor(() => expect(choice("Normal")).toBeEnabled());
+    fireEvent.click(choice("Long"));
+    expect(await within(pauseRow()).findByRole("alert")).toHaveTextContent("That could not be changed. Try again.");
+    expect(choice("Normal")).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("offers no choice it could not read", async () => {
+    renderPage();
+    expect(await within(pauseRow()).findByRole("alert")).toHaveTextContent("The pause could not be read.");
+    expect(choice("Normal")).toBeDisabled();
+  });
+});

@@ -494,6 +494,25 @@
       "hasChildren": false
     },
     {
+      "path": "agents.defaults.callTurnPause",
+      "kind": "core",
+      "type": "string",
+      "required": false,
+      "enumValues": [
+        "short",
+        "normal",
+        "long"
+      ],
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Call Turn Pause",
+      "help": "How long a caller may pause before a call takes their words as finished, on every call on this installation: short (about half a second), normal (about a second, the default) or long (about two seconds). Chat settings > Voice > All agents sets it.",
+      "hasChildren": false
+    },
+    {
       "path": "agents.defaults.cliBackends",
       "kind": "core",
       "type": "object",

@@ -76,6 +76,7 @@ import {
 } from "../../voice/sessions.js";
 import { getVoiceTunnelClient } from "../../voice/tunnel-runtime.js";
 import { VOICE_TUNNEL_CAPABILITY_PREPARATION_ACK } from "../../voice/tunnel.js";
+import { callTurnEndSilenceMs } from "../../voice/turn-end.js";
 import { liveCallSpeechForVoiceBot } from "../../voice/voice-models.js";
 import { checkElevenLabsVoicePlan } from "../../voice/voice-plan-check.js";
 import { appendSystemEntry } from "../system-entry.js";
@@ -550,6 +551,8 @@ export const voiceHandlers: GatewayRequestHandlers = {
         })(),
         ...(route.speech?.socket ? { ttsSocket: route.speech.socket } : {}),
         ttsCredentialId: tts?.profileId,
+        // The installation's pause before the caller's turn ends (Chat settings > Voice > All agents).
+        turnEndSilenceMs: callTurnEndSilenceMs(loadConfig()),
         realtimeModel,
         ...(realtime
           ? {

@@ -1,9 +1,10 @@
 """How long the caller may fall silent before the call takes their words as finished.
 
 One value for every call, chained or realtime, on every provider. The runtime
-sends it with the call (``turnEndSilenceMs``, runtime/src/voice/turn-end.ts),
-and a call from a runtime that predates it takes the same default, which the
-runtime's ``turn-end.test.ts`` pins against this file. Each call path gives it
+sends the installation's choice with the call (``turnEndSilenceMs``: 500,
+1000 or 2000 ms, runtime/src/voice/turn-end.ts), and a call from a runtime
+that predates it takes the same default, which the runtime's
+``turn-end.test.ts`` pins against this file. Each call path gives it
 to whatever hears the caller stop (providers.py):
 
 - a realtime call on xAI: its server VAD's ``silence_duration_ms``, which was

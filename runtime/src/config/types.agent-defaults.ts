@@ -138,6 +138,11 @@ export type AgentDefaultsConfig = {
    */
   callMode?: "chained" | "realtime";
   /**
+   * How long a caller may pause before a call takes their words as finished (voice/turn-end.ts): `short`, `normal`
+   * (the default, also when unset) or `long`. Chat settings > Voice > All agents sets it.
+   */
+  callTurnPause?: "short" | "normal" | "long";
+  /**
    * The operator's own model for a need a background job asks for, instead of
    * the catalogue's pick (agents/model-picks.ts). Each is one chain entry,
    * `provider/model` with an optional thinking level in brackets. Unset, the
