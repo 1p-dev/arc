@@ -37,6 +37,7 @@ import {
   type RoutingContext,
 } from "./providers.js";
 import { assessModelForRole, isKnownRole } from "./roles.js";
+import { skippedModelCause, skippedModelsProblem, type SkippedModel } from "./skipped-models.js";
 import {
   flagModelUnavailable,
   getRouteActivation,
@@ -53,7 +54,6 @@ import {
   routingStoreRevision,
 } from "./store.js";
 import { migrateSupersededRoutingChains, persistSupersededSessionRoute, supersedeListRef } from "./superseded.js";
-import { skippedModelCause, skippedModelsProblem, type SkippedModel } from "./skipped-models.js";
 import { shouldVoiceRouteOverrideSessionModel } from "./voice-session.js";
 
 const log = createSubsystemLogger("model-router");

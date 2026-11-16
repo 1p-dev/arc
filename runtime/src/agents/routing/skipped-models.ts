@@ -16,7 +16,10 @@ export interface SkippedModel {
  * The cause of a catalogue miss. `connectedProviders` empty or absent means no connection data, which reads as
  * "not in catalogue" as it always did, so a missing set never blames a provider.
  */
-export function skippedModelCause(provider: string, connectedProviders: ReadonlySet<string> | undefined): SkippedModelCause {
+export function skippedModelCause(
+  provider: string,
+  connectedProviders: ReadonlySet<string> | undefined,
+): SkippedModelCause {
   return connectedProviders && connectedProviders.size > 0 && !connectedProviders.has(provider)
     ? "provider_not_connected"
     : "not_in_catalogue";
