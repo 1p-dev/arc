@@ -7,6 +7,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HelperChoice } from "../agents/routing/helper-model.js";
+import type { FanOutRan } from "./context-search-fanout.js";
 import type { KeyedCandidate, RankedSearchLog } from "./context-search-rankers.js";
 
 const stubs = vi.hoisted(() => ({
@@ -158,6 +159,7 @@ import {
   RAW_CALL_SHAPE,
   rankedFanOutProfile,
   searchedNote,
+  searchedNoteOf,
   type RankedSearchDeps,
   type RankerRun,
 } from "./context-search-ranked.js";
@@ -1466,6 +1468,25 @@ describe("a ranked search", () => {
       expect(searchedNote({ fold, chatsProject: "Default Project", catalogues: 2 })).toBe(
         "Searched: fold:docs 1, catalogues 2.",
       );
+    });
+
+    it("names the chat scope only when full text answered", () => {
+      const fan = (extra: Partial<FanOutRan>) =>
+        ({
+          strandRan: new Set(["fts5", "skills"]),
+          rejectedLabels: [],
+          foldSources: [],
+          sourceRefs: new Map(),
+          ...extra,
+        }) as unknown as FanOutRan;
+      expect(searchedNoteOf(fan({ chatsProject: "Generation One" }), [])).toBe(
+        "Searched: full-text 0 (chats: Generation One only), catalogues 0.",
+      );
+      // Full text failed: it is on the Not searched line, with no scope here.
+      expect(searchedNoteOf(fan({ chatsProject: "Generation One", rejectedLabels: ["fts5"] }), [])).toBe(
+        "Searched: catalogues 0.",
+      );
+      expect(searchedNoteOf(fan({}), [])).toBe("Searched: full-text 0, catalogues 0.");
     });
   });
 

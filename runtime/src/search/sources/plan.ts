@@ -164,10 +164,15 @@ export async function planSearch(
  * The name of the project a search's chat rows come from. A search from a
  * chat reads only its own project's chats (`buildProjectContextSearchScope`),
  * and an answer that did not say so read as "no such chat" (voice chat
- * 420d4fab on mai, 2026-11-16). One line, whatever the name holds.
+ * 420d4fab on mai, 2026-11-16). One line, whatever the name holds; the id
+ * when the name cannot be read, so a search never fails over its label.
  */
 function chatsProjectName(projectId: string): string {
-  return (getProject(projectId)?.name ?? projectId).replace(/\s+/g, " ").trim();
+  try {
+    return (getProject(projectId)?.name ?? projectId).replace(/\s+/g, " ").trim();
+  } catch {
+    return projectId;
+  }
 }
 
 /**
