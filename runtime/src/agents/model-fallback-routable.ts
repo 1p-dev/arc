@@ -50,7 +50,13 @@ export function passOverNotRoutableFallbacks(params: {
       // The one rule for a row, the router's too: allowed, then the account, then blocked.
       const verdict = params.judge(candidate);
       if (!verdict.routable) {
-        passedOver.push({ ref: `${candidate.provider}/${candidate.model}`, outcome: "skipped", reason: verdict.drop });
+        passedOver.push({
+          ref: `${candidate.provider}/${candidate.model}`,
+          outcome: "skipped",
+          reason: verdict.drop,
+          // A row the operator allowed on an account never allowed for chat: the trace says it needs their OK.
+          ...(verdict.level === "account" && verdict.needsOk ? { needsOk: true as const } : {}),
+        });
         passedOverCandidates.push(candidate);
         continue;
       }

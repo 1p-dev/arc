@@ -1335,7 +1335,11 @@ function implicitDefaultChain(params: {
     const top = flagshipForProvider(cfg, providerId);
     const topVerdict = top && judge ? judge({ provider: providerId, model: top }) : undefined;
     if (top && topVerdict && !topVerdict.routable) {
-      dropped.push({ ref: modelKey(providerId, top), reason: topVerdict.drop });
+      dropped.push({
+        ref: modelKey(providerId, top),
+        reason: topVerdict.drop,
+        ...(topVerdict.level === "account" && topVerdict.needsOk ? { needsOk: true as const } : {}),
+      });
     }
     const flagship =
       topVerdict && !topVerdict.routable && judge

@@ -171,7 +171,9 @@ describe("the walk's failover targets", () => {
       judge: chatRowJudge({ ...chatAccountFactsFromStore(keptOut), allowed }),
     });
     expect(held.candidates.map((c) => `${c.provider}/${c.model}`)).toEqual(["anthropic/claude-opus-5"]);
-    expect(held.passedOver).toEqual([{ ref: "openai/gpt-6-sol", outcome: "skipped", reason: "account_not_routable" }]);
+    expect(held.passedOver).toEqual([
+      { ref: "openai/gpt-6-sol", outcome: "skipped", reason: "account_not_routable", needsOk: true },
+    ]);
     // Allowed for chat: the same fallback is taken.
     const placed = store({ accountPlace: { "openai:key": "routable" } }, false);
     expect(
