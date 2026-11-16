@@ -21,12 +21,21 @@ describe("audio_say and the one-call gate's seam", () => {
   it("refuses a provider the call names with the gate's words, and speaks on it when the gate lets it go", () => {
     const refused = resolveAudioSay(
       { agentId: "main", request: { provider: "ElevenLabs" } },
-      deps({ heldRefusal: (provider) => (provider === "elevenlabs" ? "elevenlabs waits for the operator's OK" : undefined) }),
+      deps({
+        heldRefusal: (provider) => (provider === "elevenlabs" ? "elevenlabs waits for the operator's OK" : undefined),
+      }),
     );
     expect(refused).toMatchObject({
-      refusal: { code: "needs_ok", message: "elevenlabs waits for the operator's OK", details: { provider: "elevenlabs" } },
+      refusal: {
+        code: "needs_ok",
+        message: "elevenlabs waits for the operator's OK",
+        details: { provider: "elevenlabs" },
+      },
     });
-    const goes = resolveAudioSay({ agentId: "main", request: { provider: "openai" } }, deps({ heldRefusal: () => undefined }));
+    const goes = resolveAudioSay(
+      { agentId: "main", request: { provider: "openai" } },
+      deps({ heldRefusal: () => undefined }),
+    );
     expect(goes).toMatchObject({ candidates: ["openai"] });
   });
 
