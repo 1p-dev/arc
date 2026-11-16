@@ -236,7 +236,8 @@ beforeEach(() => {
     return state.frame;
   });
   vi.stubGlobal("cancelAnimationFrame", vi.fn());
-  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  // PageHeader draws the phone's Admin back link (AdminParentLink), whose useIsMobile listens to the media query.
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }));
 });
 
 describe("SystemResources page", () => {

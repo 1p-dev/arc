@@ -182,9 +182,11 @@ describe("tokens", () => {
     expect(css).not.toMatch(/#[0-9a-f]{3,8}\b/i);
   });
 
-  it("reads an un-prefixed app token only in the two token blocks", () => {
+  it("reads an un-prefixed app token only in the two token blocks, but the phone's room", () => {
+    // The phone's room is the app's own four safe-area tokens, which every surface reads instead of env() (the mobile
+    // shell plan, section 02, and safe-area-owners.test.ts): the full-screen views pad by --safe-top and --safe-bottom.
     const outside = css.replace(light, "{}").replace(dark, "{}");
-    expect(outside.match(/var\(--(?!uc-)[a-z0-9-]+/g) ?? []).toEqual([]);
+    expect(outside.match(/var\(--(?!uc-|safe-(?:top|right|bottom|left)\))[a-z0-9-]+/g) ?? []).toEqual([]);
     expect((light.match(/var\(--(?!uc-)[a-z0-9-]+/g) ?? []).length).toBeGreaterThan(5);
   });
 });
