@@ -341,6 +341,13 @@ export type SessionEntry = {
    * with any pin that is not Auto's.
    */
   autoModelChoice?: { via: "route" | "classified" | "auto"; model: string; route?: string };
+  /**
+   * The pin was moved from a key's row to a plan serving the same model
+   * (sessions/subscription-preferred-pin.ts): `from` is the row the pick
+   * named, `provider/model`. The chat's chip says "On your plan". Cleared by
+   * any other writer of the pin (sessions/model-overrides.ts).
+   */
+  modelOnPlan?: { from: string };
   authProfileOverride?: string;
   authProfileOverrideSource?: "auto" | "user";
   authProfileOverrideCompactionCount?: number;

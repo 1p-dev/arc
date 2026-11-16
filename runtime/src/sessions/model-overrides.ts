@@ -75,6 +75,12 @@ export function applyModelOverrideToSessionEntry(params: {
     delete entry.autoModelChoice;
     updated = true;
   }
+  // The move to a plan describes the pin it moved: any new pick ends it, and
+  // the move itself stamps it again after this call (subscription-preferred-pin.ts).
+  if (entry.modelOnPlan !== undefined) {
+    delete entry.modelOnPlan;
+    updated = true;
+  }
 
   // Model overrides supersede previously recorded runtime model identity.
   // If runtime fields are stale (or the override changed), clear them so status

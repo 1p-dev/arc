@@ -262,7 +262,8 @@ type OverrideFieldClearedByDelete =
   | "claudeCliSessionId"
   | "modelInitiatedBy"
   | "autoModelPending"
-  | "autoModelChoice";
+  | "autoModelChoice"
+  | "modelOnPlan";
 
 const OVERRIDE_FIELDS_CLEARED_BY_DELETE: OverrideFieldClearedByDelete[] = [
   "providerOverride",
@@ -280,6 +281,8 @@ const OVERRIDE_FIELDS_CLEARED_BY_DELETE: OverrideFieldClearedByDelete[] = [
   "autoModelPending",
   // Cleared with a pin that is not Auto's (sessions/model-overrides.ts).
   "autoModelChoice",
+  // Cleared with the pin a move to a plan describes.
+  "modelOnPlan",
 ];
 
 const OVERRIDE_VALUE_MAX_LENGTH = 256;
