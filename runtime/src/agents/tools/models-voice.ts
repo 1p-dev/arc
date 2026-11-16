@@ -133,7 +133,7 @@ export async function executeVoiceRoute(agentId: string) {
       // Every function's full answer from the voice resolver: each step's provider, model, voice, the level that
       // decided it, whether it is fixed or fails over, and the rows it passed by.
       ...(route.answers ? { answers: route.answers } : {}),
-      note: `transcription = voice notes, recordings and audio attachments; speech = spoken replies (they speak with the provider's spoken-reply voice from the speech settings, not the agent's voice id); call = a live call started from a chat (listensWith, speaksWith, and fastVoice when it runs the call); answers = every function (spoken-reply, audio-say, narration, phone-speech, transcription, call). ${LEVEL_WORDS}`,
+      note: `transcription = voice notes, recordings and audio attachments; speech = spoken replies (in the agent's own voice on its provider, as its calls); call = a live call started from a chat (listensWith, speaksWith, and fastVoice when it runs the call); answers = every function (spoken-reply, audio-say, narration, phone-speech, transcription, call). ${LEVEL_WORDS}`,
     });
   });
 }

@@ -44,11 +44,16 @@ export function followVoiceLists(agentId: string, stateDir?: string): AgentVoice
  * What a patch that moves an agent's voice to another provider leaves stale: a voice, a model or a voice name stored
  * for the provider it leaves, unless the patch names a new one. A speech provider change drops the voice, its name and
  * the speech and narration models; a listening provider change drops the listening model. A pick for one provider never reaches
- * another's call (the Voice settings picker, `voice.config.set`; `voice_setup set_voice` does the same itself).
+ * another's call (the Voice settings picker, `voice.config.set`, `voice_setup set_voice`).
+ *
+ * `inferred` is the speech provider the stored voice is on when it names none (`chainedCallProvider`: the one its
+ * model or voice belongs to, or the one voice provider connected): a model or voice stored with no provider is still
+ * that provider's. Listening with no provider of its own is on the speaking provider, so it moves with it.
  */
 export function staleOnProviderChange(
   stored: AgentVoiceConfig | null | undefined,
   patch: Partial<AgentVoiceConfig>,
+  inferred?: string,
 ): Array<keyof AgentVoiceConfig> {
   const moved = (from: string | undefined, to: string | undefined) =>
     Boolean(to?.trim() && from?.trim() && from.trim().toLowerCase() !== to.trim().toLowerCase());
@@ -58,14 +63,20 @@ export function staleOnProviderChange(
     return value === undefined || value === null || (typeof value === "string" && !value.trim());
   };
   const stale: Array<keyof AgentVoiceConfig> = [];
-  if (moved(stored?.ttsProvider, patch.ttsProvider)) {
+  const speaksOn = stored?.ttsProvider?.trim() || inferred;
+  if (moved(speaksOn, patch.ttsProvider)) {
     for (const field of ["ttsVoiceId", "ttsModel", "narrationModel", "ttsVoiceName"] as const) {
       if (unnamed(field)) {
         stale.push(field);
       }
     }
   }
-  if (moved(stored?.sttProvider, patch.sttProvider) && unnamed("sttModel")) {
+  const ownListening = stored?.sttProvider?.trim();
+  const listensOn = ownListening || speaksOn;
+  if (
+    moved(listensOn, patch.sttProvider?.trim() || (ownListening ? undefined : patch.ttsProvider)) &&
+    unnamed("sttModel")
+  ) {
     stale.push("sttModel");
   }
   return stale;

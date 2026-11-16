@@ -23,7 +23,8 @@ vi.mock("../live-voice-kind.js", () => ({
   liveVoiceTurnedOff: (provider: string) => list.off.includes(provider),
 }));
 
-const { resolveCallRoute } = await import("./call.js");
+const { inferredOwnSpeechProvider, resolveCallRoute } = await import("./call.js");
+const { realCatalogue } = await import("../../../test/helpers/models.js");
 
 const deps = { cfg: {}, supports: () => false };
 const ask = (question: Partial<Parameters<typeof resolveCallRoute>[0]> = {}) =>
@@ -100,5 +101,19 @@ describe("a call's choices", () => {
     list.provider = "openai";
     expect(route.refusal?.code).toBe("voice_provider_incomplete");
     expect(route.answer.steps.every((step) => step.provider === undefined)).toBe(true);
+  });
+});
+
+describe("the provider a voice stored with none is on", () => {
+  it("is the catalogue's for its model, and none for a voice that names its provider or an agent with no voice", () => {
+    const connected = vi.fn(() => ["openai"]);
+    const elevenModel = realCatalogue.kindDefault("speech", "elevenlabs", "speech").id;
+    expect(inferredOwnSpeechProvider({ ttsModel: elevenModel }, connected)).toBe("elevenlabs");
+    expect(connected).toHaveBeenCalledTimes(1);
+    // The connected providers are read only when the stored voice needs placing.
+    expect(inferredOwnSpeechProvider({ ttsProvider: "openai", ttsModel: elevenModel }, connected)).toBeUndefined();
+    expect(inferredOwnSpeechProvider({ ttsSpeed: 1.1 }, connected)).toBeUndefined();
+    expect(inferredOwnSpeechProvider(null, connected)).toBeUndefined();
+    expect(connected).toHaveBeenCalledTimes(1);
   });
 });

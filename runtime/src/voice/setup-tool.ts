@@ -12,14 +12,16 @@ import { loadConfig } from "../config/config.js";
 import { normalizeAgentId } from "../routing/session-key.js";
 import { type AgentVoiceConfig, getAgentVoiceConfig, setAgentVoiceConfig } from "./config.js";
 import {
+  connectedVoiceProviders,
   resolveVoiceConnection,
   VoiceConnectionError,
   voiceConnectionStatus,
   voiceConnectionStatuses,
 } from "./connection.js";
 import { readElevenLabsAccount, readElevenLabsVoice } from "./elevenlabs-api.js";
-import { followVoiceLists, hasOwnVoice } from "./own-voice.js";
+import { followVoiceLists, hasOwnVoice, staleOnProviderChange } from "./own-voice.js";
 import { listProviderVoices } from "./provider-voices.js";
+import { inferredOwnSpeechProvider } from "./resolver/call.js";
 import { voiceBotSupports } from "./tunnel-slot.js";
 import { liveCallSpeechModel } from "./voice-models.js";
 
@@ -237,33 +239,29 @@ export async function runVoiceSetupAction(action: string, params: Record<string,
             "ttsVoiceId is required for ElevenLabs. Run list_voices and choose one of the returned IDs.",
           );
         }
-        // A model stored for another provider cannot run on this one, so a
-        // provider change drops it unless the call names a new one.
-        const stored = provider ? getAgentVoiceConfig(agentId) : null;
         const ttsModel = typeof params.ttsModel === "string" ? params.ttsModel.trim() : "";
-        const remove: Array<keyof AgentVoiceConfig> = [];
-        if (stored?.ttsProvider && stored.ttsProvider !== provider) {
-          if (!ttsModel) {
-            remove.push("ttsModel");
-          }
-          if (!narrationModel) {
-            remove.push("narrationModel");
-          }
-        }
-        if (stored?.sttProvider && stored.sttProvider !== provider) {
-          remove.push("sttModel");
-        }
         const patch: Partial<AgentVoiceConfig> = {
           sttProvider: provider || undefined,
           ttsProvider: provider || undefined,
           ttsVoiceId: voiceId || defaults?.ttsVoiceId,
-          ttsVoiceName: (params.ttsVoiceName as string | undefined) || defaults?.ttsVoiceName,
+          // The default voice's name goes with the default voice only: a voice the call names keeps its own name or none.
+          ttsVoiceName: (params.ttsVoiceName as string | undefined) || (voiceId ? undefined : defaults?.ttsVoiceName),
           ttsModel: ttsModel || undefined,
           ttsInstructions: params.ttsInstructions as string | undefined,
           ttsSpeed: params.ttsSpeed != null ? Number(params.ttsSpeed) : undefined,
           narrationModel: narrationModel || undefined,
           narrationStability: typeof narrationStability === "number" ? narrationStability : undefined,
         };
+        // A model, voice or name stored for another provider cannot run on this one, so a provider change drops it
+        // unless the call names a new one, the provider a stored voice names none for included.
+        const stored = provider ? getAgentVoiceConfig(agentId) : null;
+        const remove = provider
+          ? staleOnProviderChange(
+              stored,
+              patch,
+              inferredOwnSpeechProvider(stored, () => connectedVoiceProviders()),
+            )
+          : [];
         const config =
           remove.length > 0
             ? setAgentVoiceConfig(agentId, patch, undefined, { remove })

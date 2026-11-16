@@ -84,6 +84,6 @@ export function explainView(explanation: AgentVoiceExplanation, only?: VoiceFunc
         { what: VOICE_FUNCTION_WORDS[fn], ...answerView(explanation.answers[fn], explanation.agentId) },
       ]),
     ),
-    note: "decidedBy, highest first: request (the call named it), agent (its own voice; fast-voice for its Fast voice switch on a call), call (a reconnect), list (the Voice Models list), config (a transcriber the config names or one on this machine). Change the level that decided, never one below it: a list order does not move an agent with its own voice. Spoken replies speak on the agent's provider with the speech settings' voice, not its voice id.",
+    note: "decidedBy, highest first: request (the call named it), agent (its own voice; fast-voice for its Fast voice switch on a call), call (a reconnect), list (the Voice Models list), config (a transcriber the config names or one on this machine). Change the level that decided, never one below it: a list order does not move an agent with its own voice. Spoken replies speak with the agent's own voice and model on its provider, as calls do; a free ElevenLabs plan that refuses the voice gets a premade one, and the reply says so.",
   };
 }

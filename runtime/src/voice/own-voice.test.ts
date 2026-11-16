@@ -123,4 +123,26 @@ describe("a voice moved to another provider", () => {
     expect(staleOnProviderChange(stored, { ttsProvider: "ElevenLabs", ttsVoiceId: "other" })).toEqual([]);
     expect(staleOnProviderChange(null, { ttsProvider: "xai" })).toEqual([]);
   });
+
+  it("drops a model stored with no provider when its inferred provider is left, and listening that followed it", () => {
+    // An ElevenLabs model and voice with no provider stored: the catalogue says whose they are.
+    const stored = { ttsModel: "eleven_v4", ttsVoiceId: "isla-id", sttModel: "scribe_v2_realtime" };
+    expect(staleOnProviderChange(stored, { ttsProvider: "openai", ttsVoiceId: "cedar" }, "elevenlabs")).toEqual([
+      "ttsModel",
+      "narrationModel",
+      "ttsVoiceName",
+      "sttModel",
+    ]);
+    // On the provider it was already on, nothing goes; with nothing inferred, nothing is known to move.
+    expect(staleOnProviderChange(stored, { ttsProvider: "elevenlabs", ttsVoiceId: "other" }, "elevenlabs")).toEqual([]);
+    expect(staleOnProviderChange(stored, { ttsProvider: "openai", ttsVoiceId: "cedar" })).toEqual([]);
+    // Listening on a provider of its own stays where it is when only the speaking moves.
+    expect(
+      staleOnProviderChange(
+        { ...stored, sttProvider: "elevenlabs" },
+        { ttsProvider: "openai", ttsVoiceId: "cedar" },
+        "elevenlabs",
+      ),
+    ).toEqual(["ttsModel", "narrationModel", "ttsVoiceName"]);
+  });
 });

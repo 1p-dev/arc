@@ -13,7 +13,7 @@ import { voiceBotSupports } from "../tunnel-slot.js";
 import { stepOf, type VoiceAnswer, type VoiceFunction, type VoiceLevel } from "./answer.js";
 import { audioSayVoiceModel, resolveAudioSay } from "./audio-say.js";
 import { resolveNewChatCall } from "./call.js";
-import { resolveSpeaking, spokenReplySettings, type SpeechOrder } from "./speech.js";
+import { replyVoiceOn, resolveSpeaking, spokenReplySettings, type SpeechOrder, withReplyVoice } from "./speech.js";
 import { resolveTranscribing } from "./transcription.js";
 
 /**
@@ -83,7 +83,11 @@ export function explainAgentVoice(agentId: string, deps: ExplainDeps = {}): Agen
   const ttsConfig = resolveTtsConfig(cfg);
   const spokenStep = stepOf(spoken, "speaking");
   if (spokenStep?.provider) {
-    Object.assign(spokenStep, spokenReplySettings(spokenStep.provider, ttsConfig));
+    const provider = spokenStep.provider;
+    Object.assign(
+      spokenStep,
+      spokenReplySettings(provider, withReplyVoice(ttsConfig, provider, replyVoiceOn(provider, agentVoice, cfg))),
+    );
   }
 
   const phoneRoute = resolveSpeaking(

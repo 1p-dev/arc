@@ -81,10 +81,23 @@ vi.mock("../agents/providers/provider-access.js", async (importOriginal) =>
 );
 
 // Agents with a voice of their own, by id (voice/config.ts): the file each keeps in its workspace is not read.
-const agentVoices = vi.hoisted(() => ({ byAgent: {} as Record<string, { ttsProvider?: string } | null> }));
+const agentVoices = vi.hoisted(() => ({
+  byAgent: {} as Record<string, import("../voice/config.js").AgentVoiceConfig | null>,
+}));
 vi.mock("../voice/config.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../voice/config.js")>()),
   getAgentVoiceConfig: (agentId: string) => agentVoices.byAgent[agentId] ?? null,
+}));
+// The ElevenLabs plan's verdict on an agent's voice (voice/voice-plan-check.ts), asked only after a 402.
+const planCheck = vi.hoisted(() => ({
+  verdict: { refused: false } as import("../voice/voice-plan-check.js").VoicePlanVerdict,
+  asked: 0,
+}));
+vi.mock("../voice/voice-plan-check.js", () => ({
+  checkElevenLabsVoicePlan: async () => {
+    planCheck.asked += 1;
+    return planCheck.verdict;
+  },
 }));
 
 const { _test, resolveTtsConfig, maybeApplyTtsToPayload, getTtsProvider } = tts;
@@ -1119,6 +1132,122 @@ describe("spoken replies choose by one list (routable model lists plan, phase 6)
       expect(result).toMatchObject({ success: true, provider: "elevenlabs" });
       expect(result.notice).toBeUndefined();
       expect(String((fetchMock.mock.calls[0] as unknown[])[0])).toContain("elevenlabs");
+    });
+  });
+
+  // Frank, 2026-11-16: an agent's voice is its own identity, so its replies sound like its calls.
+  it("speaks an agent's replies in its own voice and model on its provider", async () => {
+    const model = realCatalogue.kindDefault("speech", "elevenlabs", "speech").id;
+    agentVoices.byAgent = {
+      narrator: { ttsProvider: "elevenlabs", ttsVoiceId: "IslaVoice0123456789x", ttsModel: model },
+    };
+    await withFetch(async (fetchMock) => {
+      const result = await tts.textToSpeech({ text: TEXT, cfg, agentId: "narrator" });
+      expect(result).toMatchObject({ success: true, provider: "elevenlabs" });
+      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(url).toContain("/v1/text-to-speech/IslaVoice0123456789x");
+      expect(JSON.parse(init.body as string).model_id).toBe(model);
+    });
+  });
+
+  it("speaks with the house voice, and says so, when the ElevenLabs plan refuses the agent's own voice", async () => {
+    const model = realCatalogue.kindDefault("speech", "elevenlabs", "speech").id;
+    agentVoices.byAgent = {
+      narrator: {
+        ttsProvider: "elevenlabs",
+        ttsVoiceId: "LibraryVoice01234567",
+        ttsVoiceName: "Isla",
+        ttsModel: model,
+      },
+    };
+    planCheck.asked = 0;
+    planCheck.verdict = {
+      refused: true,
+      provider: "elevenlabs",
+      voiceId: "LibraryVoice01234567",
+      tier: "free",
+      category: "professional",
+      fallbackVoiceId: "HouseVoice0123456789",
+      message: "refused",
+    };
+    try {
+      await withFetch(async (fetchMock) => {
+        fetchMock.mockImplementationOnce(async () => ({
+          ok: false,
+          status: 402,
+          arrayBuffer: async () => new ArrayBuffer(0),
+        }));
+        const result = await tts.textToSpeech({ text: TEXT, cfg, agentId: "narrator" });
+        expect(result).toMatchObject({ success: true, provider: "elevenlabs" });
+        expect(String((fetchMock.mock.calls[0] as unknown[])[0])).toContain("/v1/text-to-speech/LibraryVoice01234567");
+        const [retryUrl, retry] = fetchMock.mock.calls[1] as [string, RequestInit];
+        expect(retryUrl).toContain("/v1/text-to-speech/HouseVoice0123456789");
+        // Only the voice changes: the agent's model still speaks.
+        expect(JSON.parse(retry.body as string).model_id).toBe(model);
+        expect(result.notice).toContain("premade voices");
+        expect(result.notice).toContain('"Isla"');
+      });
+      // Out of credits is a 402 too: the plan check says the voice is not refused, and nothing speaks in its place.
+      planCheck.verdict = { refused: false };
+      await withFetch(async (fetchMock) => {
+        fetchMock.mockImplementationOnce(async () => ({
+          ok: false,
+          status: 402,
+          arrayBuffer: async () => new ArrayBuffer(0),
+        }));
+        const result = await tts.textToSpeech({ text: TEXT, cfg, agentId: "narrator" });
+        expect(result.success).toBe(false);
+        expect(result.notSpokenNotice).toContain("own voice is on ElevenLabs");
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+      });
+      expect(planCheck.asked).toBe(2);
+    } finally {
+      planCheck.verdict = { refused: false };
+    }
+  });
+
+  it("speaks an agent's OpenAI voice where the model takes it, and the settings' voice where it does not", async () => {
+    const rows = realCatalogue.kindRows("speech", "openai");
+    const full = rows.find((row) => (row.row.voices?.length ?? 0) > 0);
+    const narrow = rows.find(
+      (row) => row.row.voices && full?.row.voices?.some((voice) => !row.row.voices?.includes(voice)),
+    );
+    const onlyFull = full?.row.voices?.find((voice) => !narrow?.row.voices?.includes(voice)) as string;
+    agentVoices.byAgent = { nova: { ttsProvider: "openai", ttsVoiceId: onlyFull } };
+    const on = (model: string): PlayerOneConfig => ({
+      ...cfg,
+      messages: { tts: { auto: "always", openai: { model, voice: narrow?.row.voices?.[0] } } },
+    });
+    await withFetch(async (fetchMock) => {
+      expect(await tts.textToSpeech({ text: TEXT, cfg: on(full?.id as string), agentId: "nova" })).toMatchObject({
+        success: true,
+        provider: "openai",
+      });
+      expect(JSON.parse((fetchMock.mock.calls[0] as [string, RequestInit])[1].body as string).voice).toBe(onlyFull);
+      // The settings name a model without the agent's voice: the reply speaks in the settings' voice, as before.
+      expect(await tts.textToSpeech({ text: TEXT, cfg: on(narrow?.id as string), agentId: "nova" })).toMatchObject({
+        success: true,
+      });
+      expect(JSON.parse((fetchMock.mock.calls[1] as [string, RequestInit])[1].body as string)).toMatchObject({
+        model: narrow?.id,
+        voice: narrow?.row.voices?.[0],
+      });
+    });
+  });
+
+  it("speaks with the Speech row's model pick for an agent with no voice of its own", async () => {
+    const picked = realCatalogue.kindRows("speech", "openai").at(-1)?.id as string;
+    agentVoices.byAgent = { plain: null };
+    const picking: PlayerOneConfig = {
+      ...cfg,
+      agents: { ...cfg.agents, defaults: { ...cfg.agents?.defaults, voiceModels: { speech: { openai: picked } } } },
+    };
+    await withFetch(async (fetchMock) => {
+      expect(await tts.textToSpeech({ text: TEXT, cfg: picking, agentId: "plain" })).toMatchObject({
+        provider: "openai",
+      });
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(JSON.parse(init.body as string).model).toBe(picked);
     });
   });
 

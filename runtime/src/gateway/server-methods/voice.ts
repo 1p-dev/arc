@@ -60,7 +60,7 @@ import { voiceLanguageTag } from "../../voice/language-tag.js";
 import { followVoiceLists, hasOwnVoice, staleOnProviderChange } from "../../voice/own-voice.js";
 import { listProviderVoices } from "../../voice/provider-voices.js";
 import { resolveRealtimeVoiceSession } from "../../voice/realtime-mode.js";
-import { chainedCallProvider, resolveCallRoute } from "../../voice/resolver/call.js";
+import { chainedCallProvider, inferredOwnSpeechProvider, resolveCallRoute } from "../../voice/resolver/call.js";
 import { logCallRoute, VOICE_ROUTE_EVENT } from "../../voice/resolver/log.js";
 import {
   armVoiceSessionPreparationLease,
@@ -982,8 +982,15 @@ export const voiceHandlers: GatewayRequestHandlers = {
       // "Follow the voice lists": the agent's own provider, voice and model pins go, and nothing else is written.
       const patch = (params?.config ?? params?.patch ?? {}) as Partial<AgentVoiceConfig>;
       // A voice moved to another provider drops the models and the name stored for the one it left.
+      const stored = getAgentVoiceConfig(agentId, stateDir);
       const stale =
-        params?.followLists === true ? [] : staleOnProviderChange(getAgentVoiceConfig(agentId, stateDir), patch);
+        params?.followLists === true
+          ? []
+          : staleOnProviderChange(
+              stored,
+              patch,
+              inferredOwnSpeechProvider(stored, () => connectedVoiceProviders()),
+            );
       const updated =
         params?.followLists === true
           ? followVoiceLists(agentId, stateDir)

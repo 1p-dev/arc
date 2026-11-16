@@ -28,9 +28,17 @@ import { CONFIG_DIR, resolveUserPath } from "../utils.js";
 import { getAgentVoiceConfig } from "../voice/config.js";
 import type { VoiceAnswer } from "../voice/resolver/answer.js";
 import { logVoiceRoute } from "../voice/resolver/log.js";
-import { resolveSpeaking, speechRowAllowed, spokenReplySettings } from "../voice/resolver/speech.js";
+import {
+  type ReplyVoice,
+  replyVoiceOn,
+  resolveSpeaking,
+  speechRowAllowed,
+  spokenReplySettings,
+  withReplyVoice,
+} from "../voice/resolver/speech.js";
+import { checkElevenLabsVoicePlan } from "../voice/voice-plan-check.js";
 import { getSpeechProvider, listSpeechProviders, normalizeSpeechProviderId } from "./provider-registry.js";
-import type { SpeechConnection, SpeechVoiceOption } from "./provider-types.js";
+import type { SpeechConnection, SpeechSynthesisRequest, SpeechVoiceOption } from "./provider-types.js";
 import {
   speechCandidates,
   speechDropWords,
@@ -42,6 +50,7 @@ import {
   type SpeechKindDeps,
 } from "./speech-kind.js";
 import {
+  isCustomOpenAIEndpoint,
   isValidOpenAIModel,
   isValidOpenAIVoice,
   isValidVoiceId,
@@ -825,6 +834,46 @@ export async function textToSpeech(params: {
 }
 
 /**
+ * The house voice a reply speaks with when the agent's own ElevenLabs voice was refused because the account's plan
+ * cannot use it through the API (a Voice Library voice on the free plan: 402 `paid_plan_required`), with the words the
+ * reply carries; undefined for any other failure. Read only after a render failed with a 402, so a reply on a voice
+ * the plan takes costs no extra request. The plan check tells this refusal from an account out of credits.
+ */
+async function houseVoiceAfterRefusal(input: {
+  provider: string;
+  reply: ReplyVoice;
+  connection: SpeechConnection | undefined;
+  overrides: TtsDirectiveOverrides | undefined;
+  error: unknown;
+}): Promise<{ voice: string; notice: string } | undefined> {
+  const { provider, reply, connection } = input;
+  const failedOn402 = input.error instanceof Error && /\(402\)/.test(input.error.message);
+  if (
+    provider !== "elevenlabs" ||
+    !reply.voice ||
+    !connection ||
+    input.overrides?.elevenlabs?.voiceId ||
+    !failedOn402
+  ) {
+    return undefined;
+  }
+  const plan = await checkElevenLabsVoicePlan({
+    apiKey: connection.apiKey, // secret-scan-ok: the connection's key passed through, not a literal
+    baseUrl: connection.baseUrl,
+    voiceId: reply.voice,
+    voiceName: reply.voiceName,
+  });
+  if (!plan.refused || !plan.fallbackVoiceId) {
+    return undefined;
+  }
+  const name = reply.voiceName ? `"${reply.voiceName}"` : "its own voice";
+  return {
+    voice: plan.fallbackVoiceId,
+    notice: `This reply was spoken with one of ElevenLabs' premade voices: this agent's voice ${name} is a Voice Library voice, which the free ElevenLabs plan cannot use through the API. Choose a premade voice for this agent on its Voice page, or upgrade the ElevenLabs plan.`,
+  };
+}
+
+/**
  * A few fixed words of why a provider's try failed, for the notice a reply carries. The provider's own message stays
  * in the log: it can name an endpoint or a key's prefix, which a chat or a channel must never be shown.
  */
@@ -861,11 +910,13 @@ export async function synthesizeSpeech(params: {
   }
 
   const { config, providers, bound, list } = plan;
-  // The one line for this reply's answer, naming the provider that spoke, or none.
-  const logAnswer = (used?: string) => {
+  // The agent's own voice speaks its replies on its voice's provider, and the Speech row's model pick on any.
+  const agentVoice = params.agentId ? getAgentVoiceConfig(params.agentId) : null;
+  // The one line for this reply's answer, naming the provider that spoke and what it spoke with, or none.
+  const logAnswer = (used?: string, spokeWith?: ResolvedTtsConfig) => {
     const step = plan.answer.steps[0];
     if (step && used && used === step.provider) {
-      Object.assign(step, spokenReplySettings(used, config, params.overrides));
+      Object.assign(step, spokenReplySettings(used, spokeWith ?? config, params.overrides));
     }
     logVoiceRoute(plan.answer, used ? { provider: used } : undefined);
   };
@@ -893,22 +944,58 @@ export async function synthesizeSpeech(params: {
         failed.push({ provider, why: "it cannot serve now", detail: errors.at(-1)?.slice(provider.length + 2) });
         continue;
       }
-      const synthesis = await ready.provider.synthesize({
+      // An agent's reply only: Talk and the phone plugin speak with their own settings. An OpenAI-compatible endpoint of
+      // the operator's own (Kokoro, LocalAI) has voices and models of its own, which an OpenAI voice is not.
+      const own: ReplyVoice =
+        params.agentId && !(provider === "openai" && isCustomOpenAIEndpoint(ready.connection?.baseUrl))
+          ? replyVoiceOn(provider, agentVoice, params.cfg)
+          : {};
+      // An ElevenLabs voice id the render would refuse is not sent: the settings' voice speaks, as before.
+      const reply: ReplyVoice =
+        provider === "elevenlabs" && own.voice && !isValidVoiceId(own.voice)
+          ? {
+              ...(own.model ? { model: own.model } : {}),
+              ...(own.speed !== undefined ? { speed: own.speed } : {}),
+            }
+          : own;
+      let spokeWith = withReplyVoice(config, provider, reply, params.overrides);
+      const request: Omit<SpeechSynthesisRequest, "config"> = {
         text: params.text,
         cfg: params.cfg,
-        config,
         target,
         overrides: params.overrides,
         ...(ready.connection ? { connection: ready.connection } : {}),
-      });
+      };
+      let synthesis: Awaited<ReturnType<SpeechProviderPlugin["synthesize"]>>;
+      let houseNotice: string | undefined;
+      try {
+        synthesis = await ready.provider.synthesize({ ...request, config: spokeWith });
+      } catch (err) {
+        // The agent's voice refused by the account's plan: the reply speaks with the house voice and says so, as a
+        // call does. Any other failure is the provider's, and the next row (or nothing) speaks.
+        const house = await houseVoiceAfterRefusal({
+          provider,
+          reply,
+          connection: ready.connection,
+          overrides: params.overrides,
+          error: err,
+        });
+        if (!house) {
+          throw err;
+        }
+        spokeWith = withReplyVoice(config, provider, { ...reply, voice: house.voice }, params.overrides);
+        synthesis = await ready.provider.synthesize({ ...request, config: spokeWith });
+        houseNotice = house.notice;
+      }
       // Spoken on a later row than the list's first: say so, with why each row ahead did not.
-      const notice = list
+      const fallbackNotice = list
         ? speechFallbackNotice({ order: list.order, providers: list.providers, used: provider, failed })
         : undefined;
+      const notice = [fallbackNotice, houseNotice].filter(Boolean).join(" ") || undefined;
       if (notice) {
         logVerbose(`TTS: ${notice}`);
       }
-      logAnswer(provider);
+      logAnswer(provider, spokeWith);
       return {
         success: true,
         audioBuffer: synthesis.audioBuffer,

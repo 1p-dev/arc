@@ -1,6 +1,9 @@
+import { curatedKindDispatchId, curatedKindModel } from "../../catalog/curated-models.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { speechDropWords } from "../../tts/speech-kind.js";
 import type { ResolvedTtsConfig, TtsDirectiveOverrides, readSpeechOrder } from "../../tts/tts.js";
 import type { AgentVoiceConfig } from "../config.js";
+import { offeredVoiceModel } from "../voice-models.js";
 import type { VoiceAnswer, VoiceCandidate, VoiceFunction, VoiceLevel, VoiceRefusal, VoiceStep } from "./answer.js";
 
 /**
@@ -123,12 +126,115 @@ export function resolveSpeaking(question: SpeakingQuestion, deps: SpeakingDeps):
 }
 
 /**
+ * The provider an agent's own voice is on, as spoken replies read it: its stored `ttsProvider`, the one that binds its
+ * replies (`resolveSpeaking`). A voice or model stored with no provider binds no reply, and so is not laid over one.
+ */
+export function ownVoiceProvider(agentVoice: AgentVoiceConfig | null | undefined): string | undefined {
+  return agentVoice?.ttsProvider?.trim().toLowerCase() || undefined;
+}
+
+/** What a spoken reply on one provider speaks with of the agent's own and the Speech row's (`replyVoiceOn`). */
+export type ReplyVoice = {
+  /** The voice: the agent's own, on its own voice's provider. Absent: the speech settings' voice. */
+  voice?: string;
+  voiceName?: string;
+  /** The model: the agent's own on that provider, else the Speech row's pick. Absent: the speech settings' model. */
+  model?: string;
+  speed?: number;
+  instructions?: string;
+};
+
+/**
+ * What a spoken reply on `provider` speaks with (voice-routing plan; Frank, 2026-11-16, "an agent's voice is its own
+ * identity"): on the provider of the agent's own voice, its voice, speed and style, and its own speech model when that
+ * provider offers it; on any provider, else the Speech row's model pick (`agents.defaults.voiceModels.speech`); else
+ * the speech settings (`messages.tts`), which is what an empty answer leaves. A directive in the reply still wins over
+ * all of it, and `withReplyVoice` lays over only a voice and model that fit together.
+ */
+export function replyVoiceOn(
+  provider: string,
+  agentVoice: AgentVoiceConfig | null | undefined,
+  cfg: PlayerOneConfig | undefined,
+): ReplyVoice {
+  const own = ownVoiceProvider(agentVoice) === provider ? agentVoice : undefined;
+  const ownModel = own?.ttsModel?.trim() ? offeredVoiceModel("speech", provider, own.ttsModel.trim()) : undefined;
+  const picked = cfg?.agents?.defaults?.voiceModels?.speech?.[provider]?.trim();
+  const model = ownModel ?? (picked ? offeredVoiceModel("speech", provider, picked) : undefined);
+  const voice = own?.ttsVoiceId?.trim();
+  return {
+    ...(voice ? { voice } : {}),
+    ...(voice && own?.ttsVoiceName?.trim() ? { voiceName: own.ttsVoiceName.trim() } : {}),
+    ...(model ? { model } : {}),
+    ...(typeof own?.ttsSpeed === "number" ? { speed: own.ttsSpeed } : {}),
+    ...(own?.ttsInstructions?.trim() ? { instructions: own.ttsInstructions.trim() } : {}),
+  };
+}
+
+/**
+ * The speech settings with a reply's own voice on `provider` laid over them, as the speech provider reads them. On
+ * OpenAI, whose models each take a fixed set of voices, the voice and the model the render will send (the reply's
+ * directive, else this, else the settings) must be one of the model's row's: the reply's voice and model are laid
+ * over together where they fit, else the one that fits, else neither, so a reply never fails where the settings spoke.
+ */
+export function withReplyVoice(
+  config: ResolvedTtsConfig,
+  provider: string,
+  reply: ReplyVoice,
+  overrides?: TtsDirectiveOverrides,
+): ResolvedTtsConfig {
+  switch (provider) {
+    case "elevenlabs":
+      return {
+        ...config,
+        elevenlabs: {
+          ...config.elevenlabs,
+          ...(reply.voice ? { voiceId: reply.voice } : {}),
+          ...(reply.model ? { modelId: reply.model } : {}),
+          voiceSettings: {
+            ...config.elevenlabs.voiceSettings,
+            ...(reply.speed !== undefined ? { speed: reply.speed } : {}),
+          },
+        },
+      };
+    case "openai": {
+      const fits = (voice: string | undefined, model: string | undefined) => {
+        const sentModel = overrides?.openai?.model ?? model ?? config.openai.model;
+        const sentVoice = overrides?.openai?.voice ?? voice ?? config.openai.voice;
+        const listed = curatedKindModel(
+          "speech",
+          provider,
+          curatedKindDispatchId("speech", provider, sentModel),
+        )?.voices;
+        return !listed || listed.includes(sentVoice);
+      };
+      const [voice, model] = (
+        [
+          [reply.voice, reply.model],
+          [reply.voice, undefined],
+          [undefined, reply.model],
+        ] as const
+      ).find(([v, m]) => (v || m) && fits(v, m)) ?? [undefined, undefined];
+      return {
+        ...config,
+        openai: {
+          ...config.openai,
+          ...(voice ? { voice } : {}),
+          ...(model ? { model } : {}),
+          ...(reply.speed !== undefined ? { speed: reply.speed } : {}),
+          ...(reply.instructions ? { instructions: reply.instructions } : {}),
+        },
+      };
+    }
+    default:
+      return config;
+  }
+}
+
+/**
  * The model and voice a spoken reply speaks with on `provider`, as its speech
- * provider reads them: the request's directive, else the speech settings
- * (`messages.tts`), else the catalogue's default. This is reported, not
- * chosen: the speech provider reads the same settings. An agent's own voice id
- * and models, and the Speech row's Voice model pick, are not read by spoken
- * replies today (the voice-routing audit, 2026-11-16).
+ * provider reads them: the request's directive, else `config`, which the reply
+ * path has laid the agent's own voice over (`withReplyVoice`). This is
+ * reported, not chosen: the speech provider reads the same settings.
  */
 export function spokenReplySettings(
   provider: string,
@@ -152,12 +258,4 @@ export function spokenReplySettings(
     default:
       return {};
   }
-}
-
-/** The agent's own speech provider, as spoken replies read it: its stored `ttsProvider` alone. */
-export function ownSpeechProvider(
-  agentVoice: AgentVoiceConfig | null | undefined,
-  normalize: (provider: string | undefined) => string | undefined,
-): string | undefined {
-  return normalize(agentVoice?.ttsProvider);
 }

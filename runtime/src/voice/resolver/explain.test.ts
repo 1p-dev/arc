@@ -85,10 +85,9 @@ describe("an agent's voice explained", () => {
     expect(route.call.speaksWith.model).toBeTruthy();
     expect(route.call.listensWith.model).toBeTruthy();
     expect(route.call.fastVoice).toBeUndefined();
-    // A spoken reply speaks on the agent's provider, with the speech settings' voice: the agent's own voice id is not
-    // read by spoken replies (the voice-routing audit, 2026-11-16), and the answer says the voice it really speaks.
-    expect(route.speech).toMatchObject({ decidedBy: "agent", provider: "elevenlabs" });
-    expect(route.speech.voice).not.toBe("h8eW5xfRUGVJrZhAFxqK");
+    // A spoken reply speaks on the agent's provider in its own voice (Frank, 2026-11-16: an agent's voice is its own
+    // identity), as its calls and audio_say do.
+    expect(route.speech).toMatchObject({ decidedBy: "agent", provider: "elevenlabs", voice: "h8eW5xfRUGVJrZhAFxqK" });
     // audio_say renders on the agent's provider in its own voice.
     expect(route.answers["audio-say"].steps[0]).toMatchObject({
       provider: "elevenlabs",

@@ -7,8 +7,17 @@
  * operator's OK; the same provider named by the operator (Talk) is not.
  */
 import { describe, expect, it } from "vitest";
+import { realCatalogue } from "../../../test/helpers/models.js";
 import type { KindOrder } from "../../agents/routing/kind-resolver.js";
-import { resolveSpeaking, type SpeakingDeps, type SpeechOrder } from "./speech.js";
+import type { ResolvedTtsConfig } from "../../tts/tts.js";
+import {
+  ownVoiceProvider,
+  replyVoiceOn,
+  resolveSpeaking,
+  type SpeakingDeps,
+  type SpeechOrder,
+  withReplyVoice,
+} from "./speech.js";
 
 const order = (allowed: string[] = [], passedOver: KindOrder["passedOver"] = []): KindOrder => ({
   routable: allowed.map((key) => ({ row: { key, provider: key }, placed: true, decidedBy: "allowed" as const })),
@@ -89,5 +98,94 @@ describe("who speaks a spoken reply", () => {
     expect(byAgent).toMatchObject({ refusal: { code: "needs_ok", message: "openai waits for the operator's OK" } });
     const byOperator = resolveSpeaking({ fn: "spoken-reply", named: "openai" }, held);
     expect(byOperator).toMatchObject({ providers: ["openai"], bound: { why: "named" } });
+  });
+});
+
+// Frank, 2026-11-16: an agent's voice is its own identity, so its spoken replies speak with it, as its calls do.
+describe("what a spoken reply speaks with", () => {
+  const elevenModel = realCatalogue.kindDefault("speech", "elevenlabs", "speech").id;
+  const openaiRows = realCatalogue.kindRows("speech", "openai");
+  const openaiWithVoices = openaiRows.find((row) => (row.row.voices?.length ?? 0) > 0);
+
+  it("takes the agent's voice, model, speed and style on its own voice's provider", () => {
+    const agent = {
+      ttsProvider: "elevenlabs",
+      ttsVoiceId: "isla",
+      ttsVoiceName: "Isla",
+      ttsModel: elevenModel,
+      ttsSpeed: 1.1,
+    };
+    expect(replyVoiceOn("elevenlabs", agent, {})).toEqual({
+      voice: "isla",
+      voiceName: "Isla",
+      model: elevenModel,
+      speed: 1.1,
+    });
+    // On another provider (the list's, for a reply named on it) none of it applies.
+    expect(replyVoiceOn("openai", agent, {})).toEqual({});
+  });
+
+  it("is the stored provider alone, the one that binds the agent's replies", () => {
+    expect(ownVoiceProvider({ ttsProvider: "OpenAI" })).toBe("openai");
+    // A model with no provider stored binds no reply, so it is laid over none.
+    expect(ownVoiceProvider({ ttsModel: elevenModel })).toBeUndefined();
+    expect(replyVoiceOn("elevenlabs", { ttsModel: elevenModel, ttsVoiceId: "isla" }, {})).toEqual({});
+    expect(ownVoiceProvider(null)).toBeUndefined();
+  });
+
+  it("falls to the Speech row's model pick, then leaves the speech settings", () => {
+    const picked = openaiRows.at(-1)?.id as string;
+    const cfg = { agents: { defaults: { voiceModels: { speech: { openai: picked } } } } };
+    expect(replyVoiceOn("openai", null, cfg)).toEqual({ model: picked });
+    expect(replyVoiceOn("openai", null, {})).toEqual({});
+  });
+
+  it("lays over an OpenAI voice and model only where the render's voice is one of its model's", () => {
+    expect(openaiWithVoices).toBeDefined();
+    const full = openaiWithVoices?.id as string;
+    const listed = openaiWithVoices?.row.voices ?? [];
+    const narrow = openaiRows.find((row) => row.row.voices && listed.some((voice) => !row.row.voices?.includes(voice)));
+    const onlyFull = listed.find((voice) => !narrow?.row.voices?.includes(voice)) as string;
+    const shared = listed.find((voice) => narrow?.row.voices?.includes(voice)) as string;
+    expect(narrow && onlyFull && shared).toBeTruthy();
+    const settings = (model: string) =>
+      ({ openai: { model, voice: shared }, elevenlabs: { voiceSettings: {} } }) as unknown as ResolvedTtsConfig;
+    // The agent's voice on a model that takes it: laid over.
+    expect(withReplyVoice(settings(full), "openai", { voice: onlyFull }).openai).toMatchObject({ voice: onlyFull });
+    // The settings' model does not take it: the settings' voice speaks, and the reply does not fail.
+    expect(withReplyVoice(settings(narrow?.id as string), "openai", { voice: onlyFull }).openai).toMatchObject({
+      model: narrow?.id,
+      voice: shared,
+    });
+    // A voice no model lists: the model is laid over alone.
+    expect(withReplyVoice(settings(full), "openai", { voice: "not-a-voice", model: full }).openai).toMatchObject({
+      model: full,
+      voice: shared,
+    });
+    // A directive's voice the picked model does not take keeps the settings' model, which the directive's voice fits.
+    expect(
+      withReplyVoice(settings(full), "openai", { model: narrow?.id }, { openai: { voice: onlyFull } }).openai,
+    ).toMatchObject({ model: full });
+  });
+
+  it("lays the reply's voice over the speech settings for the provider that speaks", () => {
+    const config = {
+      elevenlabs: {
+        voiceId: "house",
+        modelId: "m0",
+        voiceSettings: { stability: 0.5, similarityBoost: 0.7, style: 0, useSpeakerBoost: true, speed: 1 },
+      },
+      openai: { model: "o0", voice: "alloy" },
+    } as unknown as ResolvedTtsConfig;
+    const eleven = withReplyVoice(config, "elevenlabs", { voice: "isla", model: "m1", speed: 1.1 });
+    expect(eleven.elevenlabs).toMatchObject({
+      voiceId: "isla",
+      modelId: "m1",
+      voiceSettings: { speed: 1.1, stability: 0.5 },
+    });
+    expect(eleven.openai).toBe(config.openai);
+    const openai = withReplyVoice(config, "openai", { voice: "cedar", instructions: "warmly" });
+    expect(openai.openai).toEqual({ model: "o0", voice: "cedar", instructions: "warmly" });
+    expect(withReplyVoice(config, "microsoft", { voice: "x" })).toBe(config);
   });
 });

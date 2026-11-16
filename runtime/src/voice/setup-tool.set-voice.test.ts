@@ -101,10 +101,17 @@ describe("set_voice", () => {
       narrationModel: "elevenlabs-story",
     });
     await setVoice({ provider: "openai", ttsVoiceId: openaiVoice() });
-    expect(stored().remove.toSorted()).toEqual(["narrationModel", "sttModel", "ttsModel"]);
+    expect(stored().remove.toSorted()).toEqual(["narrationModel", "sttModel", "ttsModel", "ttsVoiceName"]);
 
-    await setVoice({ provider: "openai", ttsVoiceId: openaiVoice(), ttsModel: "openai-speech" });
+    await setVoice({ provider: "openai", ttsVoiceId: openaiVoice(), ttsVoiceName: "Cedar", ttsModel: "openai-speech" });
     expect(stored().remove.toSorted()).toEqual(["narrationModel", "sttModel"]);
+  });
+
+  it("drops a model stored with no provider when the catalogue says it was another provider's", async () => {
+    const elevenModel = realCatalogue.kindDefault("speech", "elevenlabs", "speech").id;
+    getAgentVoiceConfig.mockReturnValue({ ttsModel: elevenModel, narrationModel: elevenModel });
+    await setVoice({ provider: "openai", ttsVoiceId: openaiVoice() });
+    expect(stored().remove.toSorted()).toEqual(["narrationModel", "sttModel", "ttsModel", "ttsVoiceName"]);
   });
 
   it("keeps the agent's own models when the provider stays the same", async () => {

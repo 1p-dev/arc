@@ -5,6 +5,7 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import type { AgentVoiceConfig } from "../config.js";
 import { liveCallUse } from "../connection.js";
 import { liveVoiceTurnedOff } from "../live-voice-kind.js";
+import { hasOwnVoice } from "../own-voice.js";
 import { defaultVoiceModelFor, liveCallSpeechModel } from "../voice-models.js";
 import { accessFor, type VoiceAnswer, type VoiceRefusal, type VoiceStep } from "./answer.js";
 import {
@@ -283,4 +284,19 @@ export function chainedCallProvider(
   connected: readonly string[],
 ): string | undefined {
   return inferVoiceProvider(agentVoice, connected).provider;
+}
+
+/**
+ * The speech provider an agent's own voice is on when it stores none: the one its model or voice belongs to, or the
+ * one voice provider connected. Undefined for a voice that names its provider, and for an agent with no voice of its
+ * own. What a voice moved to another provider leaves behind is read against it (own-voice.ts `staleOnProviderChange`).
+ */
+export function inferredOwnSpeechProvider(
+  agentVoice: AgentVoiceConfig | null | undefined,
+  connected: () => readonly string[],
+): string | undefined {
+  if (!agentVoice || agentVoice.ttsProvider?.trim() || !hasOwnVoice(agentVoice)) {
+    return undefined;
+  }
+  return inferVoiceProvider(agentVoice, connected()).provider;
 }

@@ -363,7 +363,7 @@ export function openaiTtsModels(): string[] {
  * from the environment or the speech settings (plan one-provider-connection,
  * phase 6).
  */
-function isCustomOpenAIEndpoint(baseUrl?: string): boolean {
+export function isCustomOpenAIEndpoint(baseUrl?: string): boolean {
   return baseUrl != null && normalizeOpenAITtsBaseUrl(baseUrl) !== DEFAULT_OPENAI_BASE_URL;
 }
 /**
