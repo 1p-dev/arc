@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 const accounts = vi.hoisted(() => ({ data: null as unknown }));
@@ -508,6 +508,37 @@ describe("config surfaces grey an unavailable entry but keep it usable", () => {
     // Still fully editable -- the row's own controls are untouched.
     expect(screen.getByLabelText(/^Reorder /)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Claude Fable: details" })).toBeInTheDocument();
+  });
+});
+
+describe("a model's cooling badge sits in the row's right-hand cluster", () => {
+  it("is on the name's line, just before the effort control, and not on a line under the row", () => {
+    render(
+      <ModelRoutingEditor
+        modelList={["openai/gpt-6-sol"]}
+        onChange={vi.fn()}
+        connectedModels={[
+          {
+            id: "gpt-6-sol",
+            name: "GPT-6 Sol",
+            provider: "openai",
+            effort: { levels: ["off", "low", "high"], native: "off", default: "high" },
+            availability: { state: "cooled", level: "account", reason: "cooled", source: "automatic", until: Date.now() + 3_600_000 },
+          },
+        ]}
+      />,
+    );
+    const badge = screen.getByText(/^Cooling until /, { selector: "span" });
+    const group = badge.closest("[data-row-badges]") as HTMLElement;
+    const cluster = group.parentElement as HTMLElement;
+    const row = badge.closest("[data-routing-row]") as HTMLElement;
+    // Beside the effort control in the cluster, ahead of it, and not in the note block under the row.
+    const effort = within(cluster).getByRole("button", { name: /effort|thinking/i });
+    expect(group.compareDocumentPosition(effort) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(cluster.className).toContain("ml-auto");
+    expect(row.querySelector("[class*='pl-[4.5rem]']")?.textContent ?? "").not.toContain("Cooling");
+    // Same compact size as before.
+    expect(badge.className).toContain("text-[10px]");
   });
 });
 

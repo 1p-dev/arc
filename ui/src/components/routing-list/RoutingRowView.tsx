@@ -183,6 +183,11 @@ export function RoutingRowView(props: RoutingRowViewProps) {
         </div>
 
         <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-1.5 gap-y-1">
+          {row.badges ? (
+            <span data-row-badges className="flex flex-wrap items-center justify-end gap-1.5">
+              {row.badges}
+            </span>
+          ) : null}
           {props.controls}
           <BillingChip phrase={row.billing} />
           {props.options ? (

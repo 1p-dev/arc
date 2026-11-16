@@ -50,6 +50,12 @@ export interface RoutingRow {
   billing?: BillingPhrase;
   /** One quiet line under the name ("Images are charged apart.", the reason a lower row is only picked). */
   note?: ReactNode;
+  /**
+   * Small status badges ("Cooling until 11:48", "Off", "Weak coding"): drawn in the row's right-hand cluster, on the
+   * name's line and just before the page's controls (the effort button), never on a line of their own under the row.
+   * On a narrow row the cluster wraps below the name, inside the row.
+   */
+  badges?: ReactNode;
   /** Greys the row and says what is wrong and how to mend it. The row stays movable. */
   fix?: RoutingRowFix;
   /** Pinned in its place: no grip, no menu, no button across the line. */

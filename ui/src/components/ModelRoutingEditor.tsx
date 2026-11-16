@@ -273,19 +273,20 @@ export function ModelRoutingEditor({
       <span
         key={chipIndex}
         title={chip.title}
-        className={`mr-1.5 inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold ${availabilityToneClasses(chip.tone)}`}
+        className={`inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold ${availabilityToneClasses(chip.tone)}`}
       >
         {chip.tone === "automatic" && <TriangleAlert className="h-3 w-3" aria-hidden="true" />}
         {chip.text}
       </span>
     ));
-    const note =
+    // The badges sit in the row's right-hand cluster before the effort control (Frank, 16 Nov), not on a line under it.
+    const badges =
       chips.length > 0 || roleGrade ? (
         <>
           {chips}
           {roleGrade && (
             <span
-              className="mr-1.5 inline-flex items-center gap-1 rounded bg-destructive/10 px-1.5 py-0.5 text-[10px] font-semibold text-destructive"
+              className="inline-flex shrink-0 items-center gap-1 rounded bg-destructive/10 px-1.5 py-0.5 text-[10px] font-semibold text-destructive"
               title={`This model is ${roleGrade} for ${role} work: it may behave poorly on this route.`}
             >
               <TriangleAlert className="h-3 w-3" aria-hidden="true" />
@@ -302,7 +303,7 @@ export function ModelRoutingEditor({
       account: provider ? resolveProviderFamily(provider).label : undefined,
       accountKind: entryAccountKind(raw) ?? (provider ? accountKindFor(providerRow(providerRows, provider)) : undefined),
       billing: chatModelBilling(model),
-      note,
+      badges,
       muted: state.unavailable,
       fix:
         keptBack && onSetSwitch && model
