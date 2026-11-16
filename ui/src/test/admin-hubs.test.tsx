@@ -102,12 +102,12 @@ afterEach(cleanup);
 describe("the Admin tree as the one source for the hubs", () => {
   it("gives every section a hub page of its own under /admin, with a summary", () => {
     expect(SECTIONS.map((section) => [section.label, section.to])).toEqual([
-      ["Installation", "/admin/installation"],
       ["AI Providers", "/admin/ai-providers"],
+      ["Memory", "/admin/memory"],
       ["Communications", "/admin/communications"],
       ["Security", "/admin/security"],
-      ["Memory", "/admin/memory"],
       ["Developer", "/admin/developer"],
+      ["Installation", "/admin/installation"],
     ]);
     for (const section of SECTIONS) {
       expect(isAdminPath(section.to!)).toBe(true);
@@ -256,17 +256,19 @@ describe("the Admin Overview", () => {
     renderAt("/admin", <AdminOverview />);
     const panels = [...document.querySelectorAll("[data-admin-overview-section]")] as HTMLElement[];
     expect(panels.map((panel) => panel.getAttribute("data-admin-overview-section"))).toEqual([
-      "admin-models", "admin-instance", "admin-connections", "admin-security", "admin-memory", "admin-developer",
+      "admin-models", "admin-instance", "admin-connections", "admin-memory", "admin-security", "admin-developer",
     ]);
     const installation = panels[1];
     expect([...installation.querySelectorAll("[data-admin-hub-tile]")].map((el) => el.getAttribute("data-admin-hub-tile"))).toEqual([
       "admin-maintenance", "admin-resources", "admin-usage",
     ]);
     // The menu, the rail and the hubs keep the tree's order.
+    // Operator, 2026-11-16: Memory under AI Providers, and Installation at the end.
     expect(SECTIONS.map((section) => section.key)).toEqual([
-      "admin-instance", "admin-models", "admin-connections", "admin-security", "admin-memory", "admin-developer",
+      "admin-models", "admin-memory", "admin-connections", "admin-security", "admin-developer", "admin-instance",
     ]);
-    expect(sectionPages(SECTIONS[0]).common.map((page) => page.key)).toEqual(["admin-resources", "admin-maintenance", "admin-usage"]);
+    const installationSection = SECTIONS.find((section) => section.key === "admin-instance")!;
+    expect(sectionPages(installationSection).common.map((page) => page.key)).toEqual(["admin-resources", "admin-maintenance", "admin-usage"]);
   });
 
   it("heads the page with the installation's name, the runtime's state and its version", async () => {
