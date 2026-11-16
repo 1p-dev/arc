@@ -490,7 +490,7 @@
         "advanced"
       ],
       "label": "Call Mode",
-      "help": "The installation's call mode, for an agent with none of its own: chained (it listens, thinks with its own model and speaks, the default) or realtime (one speech-to-speech model of the Realtime list hears, thinks and speaks). Admin > Voice Models > Live calls sets it; an agent's own call mode wins.",
+      "help": "The installation's call mode, for an agent with none of its own: chained (it listens, thinks with its own model and speaks, the default) or realtime (one speech-to-speech model of the Realtime list hears, thinks and speaks). Admin > Voice Models > Calls sets it; an agent's own call mode wins.",
       "hasChildren": false
     },
     {

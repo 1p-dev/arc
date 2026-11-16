@@ -51,12 +51,13 @@ const VOICE_ASSIST_DEF = defineAssist({
   summary:
     "Admin → Voice Models: a tab for each kind of voice use. Speech: the providers that speak replies, in the order " +
     "they are tried, the model each speaks with on its row, and narration's model under the list. Transcription: the " +
-    "models that turn voice notes and recordings into text, in order. Live calls: the providers a call starts on, in " +
-    "order, the models each listens and speaks with on its row, and Fast voice under the list. Each tab says what " +
+    "models that turn voice notes and recordings into text, in order, and Listening on calls, what a chained call " +
+    "listens with. Calls: the installation's call mode, the Realtime list, the providers' switches for calls and " +
+    "what each agent's calls listen, think and speak with. A chained call speaks from Speech. Each tab says what " +
     "answers right now, and each row what it is used for (spoken replies, voice notes, calls listening or speaking, " +
-    "Fast voice); a model nothing can use from a tab is not on it. A provider that was never connected has no row; " +
-    "one whose account cannot serve is greyed " +
-    "with the fix. Fast voice stays each agent's own switch, off by default.",
+    "realtime calls); a model nothing can use from a tab is not on it. A provider that was never connected has no " +
+    "row; one whose account cannot serve is greyed with the fix. An agent's own call mode is on its page, " +
+    "Default unless chosen.",
   skills: ["ui-voice"],
   panel: {
     autoOpen: true,
@@ -70,7 +71,7 @@ const VOICE_ASSIST_DEF = defineAssist({
       label: "Explain my voice models",
       prompt:
         "Explain the voice models on my installation: which model speaks my agents' replies, which transcribes, " +
-        "what Fast voice is, and where an agent's own voice setting wins.",
+        "what the call mode is, and where an agent's own voice setting wins.",
     },
   ],
 });
@@ -123,7 +124,7 @@ function RealtimeCalls({
       />
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2" data-voice-call-mode>
         <p id={modeLine} className="max-w-[30rem] text-xs leading-[18px] text-muted-foreground">
-          Calls of an agent with no call mode of its own. An agent&apos;s Fast voice switch, on its page, wins.
+          Calls of an agent with no call mode of its own. An agent&apos;s own call mode, on its page, wins.
         </p>
         <SegmentedFilter<"chained" | "realtime">
           label="Call mode"

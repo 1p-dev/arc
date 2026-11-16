@@ -10,14 +10,14 @@ import { listProviderVoices, listVoiceConnections } from "@/gateway/voiceGateway
 import { voiceProviderLabel } from "@/lib/voice-providers";
 import { useAgentList } from "@/monitors/hooks";
 import { settingsSubTabPath } from "@/pages/agents/agent-settings-tabs";
-import { defineAssist } from "@/site-assist/schema";
-import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
+import { AgentCallCells } from "@/components/settings/AgentCallCells";
+import { useAgentVoiceRoutes } from "@/components/settings/VoiceListScope";
 
-// Admin > Voice Models > Health and agents: each agent's own voice, read from
+// Admin > Voice Models > Calls: each agent's own voice and its calls, read from
 // `voice.config.get`, as a read-only table. The voice itself is set on the
 // agent's page (Settings > Voice) or with the assistant's voice setup; the
 // models an agent has not pinned follow the installation's voice models on
-// the Speech, Transcription and Live calls tabs. A voice's gender and accent show where the provider states
+// the Speech, Transcription and Calls tabs. A voice's gender and accent show where the provider states
 // them: the catalogue's voice details for a fixed voice, the account's own
 // voice labels for an ElevenLabs voice.
 
@@ -44,34 +44,7 @@ type VoiceLabel = { gender?: string; accent?: string };
  */
 type VoicePlan = { refused: false } | { refused: true; voiceId: string; message: string };
 
-const HEALTH_ASSIST_DEF = defineAssist({
-  id: "settings-voice-health",
-  title: "Voice health and agents",
-  coverage: {
-    level: "partial",
-    notes:
-      "The Voice Health checks are read-only diagnostics that run from the page. Each agent's voice is set on the " +
-      "agent's page or with the voice setup tool, not here.",
-  },
-  summary:
-    "Admin → Voice Models → Health and agents: the checks that trace the call path (tunnel configured, connected, " +
-    "round-trip, the voice providers' connections), and a table of each agent's voice, the models it pins, and whether " +
-    "Fast voice is on.",
-  skills: ["ui-voice"],
-  panel: {
-    autoOpen: true,
-    title: "Voice health and agents",
-    placeholder: "Ask about voice health or an agent's voice…",
-    greeting: "I can read the voice checks with you, and explain or change an agent's voice.",
-  },
-  prompts: [
-    {
-      id: "voice-not-working",
-      label: "Why isn't voice working?",
-      prompt: "Walk through my voice health: which check is failing and what I need to fix to get calls working.",
-    },
-  ],
-});
+
 
 /** A voice's "female · American", from whichever source states it, or nothing. */
 function labelText(label: VoiceLabel | undefined): string | undefined {
@@ -117,7 +90,7 @@ function PinnedModel({ id, callsWith }: { id?: string; callsWith?: string }) {
   return id ? (
     <span>
       <span className="font-mono text-xs">{id}</span>
-      {callsWith ? <span className="block text-xs text-muted-foreground">Live calls speak with {callsWith}</span> : null}
+      {callsWith ? <span className="block text-xs text-muted-foreground">Calls speak with {callsWith}</span> : null}
     </span>
   ) : (
     <span className="text-xs text-muted-foreground">Follows the defaults</span>
@@ -125,7 +98,6 @@ function PinnedModel({ id, callsWith }: { id?: string; callsWith?: string }) {
 }
 
 export function VoiceAgentsSection() {
-  useAssistDefinition(HEALTH_ASSIST_DEF, "tab");
   const gw = useGateway();
   const { status } = useGatewayStatus();
   const agents = useAgentList();
@@ -135,6 +107,9 @@ export function VoiceAgentsSection() {
   const [accountLabels, setAccountLabels] = useState<Record<string, Record<string, VoiceLabel>>>({});
 
   const agentIds = useMemo(() => agents.map((agent) => agent.id).join("\n"), [agents]);
+  const agentIdList = useMemo(() => (agentIds ? agentIds.split("\n") : []), [agentIds]);
+  // What each agent's calls listen, think and speak with, and why: the voice resolver's answer (voice routing phase 3).
+  const routes = useAgentVoiceRoutes(agentIdList);
 
   useEffect(() => {
     if (status !== "connected" || !agentIds) return;
@@ -189,11 +164,12 @@ export function VoiceAgentsSection() {
     <section className="space-y-4" aria-labelledby="voice-agents-heading">
       <div>
         <h2 id="voice-agents-heading" className="text-lg font-semibold">
-          Agents' voices
+          Agents&apos; voices and calls
         </h2>
         <p className="text-sm text-muted-foreground mt-1">
-          The voice each agent speaks with, and the models it has chosen for itself. A model it has not chosen follows
-          the lists on the Speech, Transcription and Live calls tabs. Change an agent's voice on its page.
+          The voice each agent speaks with, and what its calls listen, think and speak with, and why. What it has not
+          chosen for itself follows the lists on the Speech, Transcription and Calls tabs. Change an agent&apos;s voice
+          and call mode on its page.
         </p>
       </div>
       {voices === null ? (
@@ -208,8 +184,10 @@ export function VoiceAgentsSection() {
                 <th className="px-3 py-2 font-medium">Agent</th>
                 <th className="px-3 py-2 font-medium">Voice</th>
                 <th className="px-3 py-2 font-medium">Speech model</th>
-                <th className="px-3 py-2 font-medium">Live transcription</th>
-                <th className="px-3 py-2 font-medium">Fast voice</th>
+                <th className="px-3 py-2 font-medium">Call mode</th>
+                <th className="px-3 py-2 font-medium">Calls listen with</th>
+                <th className="px-3 py-2 font-medium">Calls think with</th>
+                <th className="px-3 py-2 font-medium">Calls speak with</th>
               </tr>
             </thead>
             <tbody>
@@ -259,12 +237,12 @@ export function VoiceAgentsSection() {
                     <td className="px-3 py-2">
                       <PinnedModel id={voice.ttsModel} callsWith={liveCallsSpeakWith(purposes, provider, voice.ttsModel)} />
                     </td>
-                    <td className="px-3 py-2">
-                      <PinnedModel id={voice.sttModel} />
-                    </td>
-                    <td className="px-3 py-2 text-xs">
-                      {(voice.callMode ? voice.callMode === "realtime" : voice.realtimeMode === true) ? "On" : "Off"}
-                    </td>
+                    <AgentCallCells
+                      route={routes?.[agent.id]}
+                      model={agent.model}
+                      loading={routes === null}
+                      storedMode={voice.callMode ?? (voice.realtimeMode === true ? "realtime" : undefined)}
+                    />
                   </tr>
                 );
               })}

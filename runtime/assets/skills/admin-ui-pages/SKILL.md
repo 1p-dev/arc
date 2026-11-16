@@ -58,8 +58,8 @@ Every page below is its own route, and so is every sub-tab, so a link opens exac
 | `/admin/embedding-models` | Embedding Models | The installation's default embedding model, the model that turns text into embeddings so text can be compared by meaning; or Automatic. `/admin/memory-models` redirects here. |
 | `/admin/voice` | Voice Models: Speech | The voice providers spoken replies, narration and `audio_say` are tried in, with the model each provider speaks with on its row, and narration's model under the list. An agent's own voice setting wins. |
 | `/admin/voice/transcription` | Voice Models: Transcription | The models that turn voice notes, recordings and audio attachments into text, in the order they are tried, and under them Listening on calls, what a chained call listens with. |
-| `/admin/voice/calls` | Voice Models: Live calls | The installation's call mode and the Realtime list; the call providers' switches, which still hold for calls (their order decides no call: a chained call speaks from Speech and listens from Listening on calls, on Transcription). |
-| `/admin/voice/health` | Voice Models: Health and agents | The voice checks (tunnel configured, connected, round-trip, credentials stored) and a read-only table of each agent's voice, its own model pins and Fast voice. An agent's voice is set on that agent's page. |
+| `/admin/voice/calls` | Voice Models: Calls | The installation's call mode and the Realtime list; the call providers' switches, which still hold for calls (their order decides no call: a chained call speaks from Speech and listens from Listening on calls, on Transcription), and a read-only table of each agent's voice and what its calls listen, think and speak with, and why. |
+| `/admin/voice/health` | Voice Models: Health | The voice checks (tunnel configured, connected, round-trip, credentials stored). Each agent's voice and calls are on Calls. |
 | `/admin/endpoints` | LLM Endpoints | The OpenAI-compatible and Anthropic-compatible endpoints external apps call for raw model access. The keys they authenticate with are on **API keys**, under Security. |
 
 ## Communications

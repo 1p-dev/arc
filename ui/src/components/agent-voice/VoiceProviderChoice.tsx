@@ -31,8 +31,8 @@ export function VoiceProviderChoice({ voice }: { voice: AgentVoice }) {
       {elsewhere ? (
         <p className="text-xs text-muted-foreground" data-voice-provider-moves>
           Saving a voice here makes this agent speak with {voiceProviderLabel(voice.provider ?? "")}
-          {voice.config.sttProvider?.trim() ? ", and listen with it on calls" : ""}. While Fast voice is on, calls stay
-          on Fast voice.
+          {voice.config.sttProvider?.trim() ? ", and listen with it on calls" : ""}. While its calls are realtime, they
+          stay on the Realtime list&apos;s model.
         </p>
       ) : null}
     </div>

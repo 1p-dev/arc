@@ -51,7 +51,7 @@ export function SpokenRepliesFold({
       <CollapsibleContent forceMount hidden={!shown} className="space-y-5">
         {fastVoiceOn ? (
           <p data-spoken-replies-note className="max-w-2xl text-xs leading-[18px] text-muted-foreground">
-            Fast voice is on, so calls do not use this voice. It speaks this agent&apos;s replies outside calls.
+            Its calls run realtime, so they do not use this voice. It speaks this agent&apos;s replies outside calls.
           </p>
         ) : null}
         {children}

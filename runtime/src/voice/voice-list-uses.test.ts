@@ -21,25 +21,18 @@ describe("a voice list row's uses", () => {
     expect(voiceListRowUses("spoken-replies", { provider: "microsoft" }, CANON)).toEqual(["spoken-replies"]);
   });
 
-  it("on Transcription: voice notes, and a call's listening for a streaming model of a call provider", () => {
-    expect(voiceListRowUses("transcription", { provider: "openai", streams: true }, CANON)).toEqual([
-      "voice-notes",
-      "calls-listening",
-    ]);
+  // Voice routing phase 3: a call listens from Listening on calls, never from Transcription.
+  it("on Transcription: voice notes alone, a streaming model included", () => {
+    expect(voiceListRowUses("transcription", { provider: "openai", streams: true }, CANON)).toEqual(["voice-notes"]);
     expect(voiceListRowUses("transcription", { provider: "elevenlabs", streams: false }, CANON)).toEqual([
       "voice-notes",
     ]);
-    // Deepgram's model streams, but no call runs on Deepgram.
-    expect(voiceListRowUses("transcription", { provider: "deepgram", streams: true }, CANON)).toEqual(["voice-notes"]);
   });
 
-  it("on Live calls: both directions of a call, and Fast voice on its one provider", () => {
-    expect(voiceListRowUses("live-voice", { provider: "openai" }, CANON)).toEqual([
-      "calls-listening",
-      "calls-speaking",
-      "fast-voice",
-    ]);
-    expect(voiceListRowUses("live-voice", { provider: "xai" }, CANON)).toEqual(["calls-listening", "calls-speaking"]);
+  // Its order decides no call now: a row is a call's switches, used for nothing by itself.
+  it("on Live calls: nothing", () => {
+    expect(voiceListRowUses("live-voice", { provider: "openai" }, CANON)).toEqual([]);
+    expect(voiceListRowUses("live-voice", { provider: "xai" }, CANON)).toEqual([]);
   });
 
   it("is nothing for a list that is not a voice one", () => {

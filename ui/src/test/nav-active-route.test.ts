@@ -25,7 +25,7 @@ describe("active nav route", () => {
     // Embedding Models is under AI Providers only: it is not about memory.
     expect(activeNavRoute(ADMIN_NAV, "/admin/embedding-models")).toBe("/admin/embedding-models");
     expect(openGroupForPath(ADMIN_NAV, "/admin/embedding-models")).toBe("admin-models");
-    // Voice's Health and agents tab is Voice's own route.
+    // Voice's Health tab is Voice's own route.
     expect(activeNavRoute(ADMIN_NAV, "/admin/voice/health")).toBe("/admin/voice");
     expect(openGroupForPath(ADMIN_NAV, "/admin/voice/health")).toBe("admin-models");
     // So is Image Models' Vision tab.

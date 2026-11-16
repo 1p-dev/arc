@@ -53,9 +53,10 @@ test("the agent's Voice tab says its provider takes no live call, lists its voic
   await expect(notice).toContainText(SENTENCE);
   // Spoken replies run on that endpoint, so its voices are listed to choose from.
   await expect(section.getByText("Marin")).toBeVisible();
-  // Fast voice is a live call on OpenAI Realtime, so it cannot be turned on.
-  await expect(page.getByRole("switch", { name: "Fast voice (OpenAI Realtime)" })).toBeDisabled();
-  await expect(section).toContainText("Fast voice needs OpenAI connected without an endpoint of its own");
+  // A realtime call is a live call on OpenAI Realtime, so the Call mode cannot be Realtime.
+  const realtime = page.getByRole("group", { name: "Call mode" }).getByRole("radio", { name: "Realtime" });
+  await expect(realtime).toBeDisabled();
+  await expect(section).toContainText("Realtime needs OpenAI connected without an endpoint of its own");
 });
 
 test("the agent's Voice tab shows no live-call notice, and fast voice can be turned on, on the public address", async ({ page }) => {
@@ -63,5 +64,5 @@ test("the agent's Voice tab shows no live-call notice, and fast voice can be tur
   const section = page.getByTestId("agent-voice");
   await expect(section.getByText("Marin")).toBeVisible({ timeout: 60_000 });
   await expect(section.locator("[data-voice-live-call-notice]")).toHaveCount(0);
-  await expect(page.getByRole("switch", { name: "Fast voice (OpenAI Realtime)" })).toBeEnabled();
+  await expect(page.getByRole("group", { name: "Call mode" }).getByRole("radio", { name: "Realtime" })).toBeEnabled();
 });

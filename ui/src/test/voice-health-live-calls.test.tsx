@@ -17,6 +17,8 @@ vi.mock("@/gateway/hooks", () => ({
   useGatewayStatus: () => ({ status: "connected", error: null }),
 }));
 
+// The Health tab registers its help panel; this test draws the checks alone.
+vi.mock("@/site-assist/SiteAssistContext", () => ({ useAssistDefinition: vi.fn() }));
 import { VoiceHealthSection } from "@/components/settings/VoiceHealthSection";
 
 const SENTENCE = "OpenAI's connection names an endpoint of its own, and live calls reach OpenAI only at its public address.";

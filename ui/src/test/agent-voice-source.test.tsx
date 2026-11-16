@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -80,12 +80,15 @@ describe("where the agent's voice comes from", () => {
     expect(state.request).toHaveBeenCalledWith("voice.config.set", { agentId: "ada", followLists: true });
   });
 
-  it("shows an agent with no voice of its own following the lists, linking to Speech and Live calls", async () => {
+  it("shows an agent with no voice of its own following the lists, linking to Speech and Listening on calls", async () => {
     const { own, lists } = await renderEditor();
     expect(lists).toHaveAttribute("aria-checked", "true");
     expect(own).toHaveAttribute("aria-checked", "false");
     expect(screen.getByRole("link", { name: "Speech" })).toHaveAttribute("href", "/admin/voice");
-    expect(screen.getByRole("link", { name: "Live calls" })).toHaveAttribute("href", "/admin/voice/calls");
+    expect(screen.getByRole("link", { name: "Listening on calls" })).toHaveAttribute(
+      "href",
+      "/admin/voice/transcription",
+    );
   });
 
   it("asks for a voice before an agent following the lists has its own, and writes nothing until one is saved", async () => {
@@ -100,8 +103,8 @@ describe("where the agent's voice comes from", () => {
 
 });
 
-describe("while Fast voice is on", () => {
-  it("folds the rest: Fast voice first, then one closed row for spoken replies that says the choice, opening to it unchanged", async () => {
+describe("while its calls are realtime", () => {
+  it("folds the rest: Call mode first, then one closed row for spoken replies that says the choice, opening to it unchanged", async () => {
     state.config = { realtimeMode: true, ttsProvider: "openai", ttsVoiceId: "marin", ttsVoiceName: "Marin" };
     state.ownVoice = true;
     state.api.listProviderVoices.mockImplementation(async () => [
@@ -113,19 +116,19 @@ describe("while Fast voice is on", () => {
         <AgentVoiceEditor agentId="ada" />
       </MemoryRouter>,
     );
-    const toggle = await screen.findByRole("switch", { name: "Fast voice (OpenAI Realtime)" });
-    expect(toggle).toHaveAttribute("aria-checked", "true");
+    const mode = await screen.findByRole("group", { name: "Call mode" });
+    expect(within(mode).getByRole("radio", { name: "Realtime" })).toHaveAttribute("aria-checked", "true");
 
-    // Only Fast voice shows; the source and the voices are folded away (kept, hidden), and nothing says "either way".
+    // Only Call mode shows; the source and the voices are folded away (kept, hidden), and nothing says "either way".
     const fold = screen.getByRole("button", { name: /Spoken replies \(outside calls\)/ });
     await waitFor(() => expect(document.querySelector('[data-voice-choice="alloy"]')).not.toBeNull());
-    expect(screen.queryByRole("radio")).toBeNull();
+    expect(screen.queryByRole("radio", { name: /Use this agent's own voice|Follow the voice lists/ })).toBeNull();
     expect(screen.getByTestId("agent-voice-list")).not.toBeVisible();
     expect(screen.queryByText(/either way/)).toBeNull();
     expect(fold).toHaveAttribute("aria-expanded", "false");
     expect(fold).toHaveTextContent("Marin · OpenAI");
-    // Fast voice comes before the fold.
-    expect(toggle.compareDocumentPosition(fold) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Call mode comes before the fold.
+    expect(mode.compareDocumentPosition(fold) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     // A voice chosen and not saved is kept through folding, and the closed row says so.
     fireEvent.click(fold);
@@ -139,17 +142,17 @@ describe("while Fast voice is on", () => {
     expect(screen.getByRole("button", { name: "Save" })).toBeVisible();
   });
 
-  it("says an agent following the lists does so, and turning Fast voice off shows the source and the voices again", async () => {
+  it("says an agent following the lists does so, and leaving Realtime shows the source and the voices again", async () => {
     state.config = { realtimeMode: true };
     render(
       <MemoryRouter>
         <AgentVoiceEditor agentId="ada" />
       </MemoryRouter>,
     );
-    const toggle = await screen.findByRole("switch", { name: "Fast voice (OpenAI Realtime)" });
+    const mode = await screen.findByRole("group", { name: "Call mode" });
     expect(screen.getByRole("button", { name: /Spoken replies/ })).toHaveTextContent("Follows the voice lists");
 
-    fireEvent.click(toggle);
+    fireEvent.click(within(mode).getByRole("radio", { name: "Listen, think, speak" }));
 
     await waitFor(() => expect(screen.getByRole("radio", { name: /Follow the voice lists/ })).toHaveAttribute("aria-checked", "true"));
     expect(screen.queryByRole("button", { name: /Spoken replies/ })).toBeNull();
@@ -205,7 +208,7 @@ describe("what this agent uses now", () => {
     });
     expect(answers).toHaveTextContent("What this agent uses now");
     const use = (name: string) => answers.querySelector(`[data-voice-use="${name}"]`)?.textContent ?? "";
-    expect(use("Calls (listening)")).toContain("ElevenLabs (its own voice)");
+    expect(use("Calls (listening)")).toContain("ElevenLabs (its own setting)");
     expect(use("Calls (speaking)")).toContain("ElevenLabs, Isla (its own voice)");
     expect(use("Spoken replies")).toContain("ElevenLabs (its own voice)");
     expect(use("Voice notes")).toContain("OpenAI (the Transcription list)");

@@ -564,11 +564,7 @@
           "decidedBy": "nothing",
           "usable": true,
           "placed": false,
-          "uses": [
-            "calls-listening",
-            "calls-speaking",
-            "fast-voice"
-          ]
+          "uses": []
         }
       ],
       "notRoutable": [],

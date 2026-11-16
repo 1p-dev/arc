@@ -31,7 +31,7 @@ function changeFor(fn: VoiceFunction, step: VoiceStep, agentId: string): string 
         ? `what its calls listen with is its own (set_voice with a provider sets it to that provider); voice(action=clear_voice, agent=${agentId}, setting=listens-with) leaves it to Listening on calls`
         : `voice(action=clear_voice, agent=${agentId}) makes it follow the lists; voice(action=set_voice, agent=${agentId}, provider, voiceId) changes its own voice`;
     case "fast-voice":
-      return `the agent's call mode, realtime: Fast voice on its voice page, or voice(action=set_voice, agent=${agentId}, callMode=chained); voice(action=clear_voice, agent=${agentId}, setting=call-mode) leaves it to the installation's. The model is the Realtime list's first: voice(action=order, list=realtime)`;
+      return `the agent's call mode, realtime: Call mode on its voice page, or voice(action=set_voice, agent=${agentId}, callMode=chained); voice(action=clear_voice, agent=${agentId}, setting=call-mode) leaves it to the installation's. The model is the Realtime list's first: voice(action=order, list=realtime)`;
     case "request":
       return "the call itself named it";
     case "call":
@@ -39,7 +39,7 @@ function changeFor(fn: VoiceFunction, step: VoiceStep, agentId: string): string 
     case "config":
       // A call that runs realtime by the installation's call mode, or a transcriber the config names.
       return fn === "call"
-        ? `the installation's call mode, realtime (agents.defaults.callMode, Admin > Voice Models > Live calls, Realtime); voice(action=set_voice, agent=${agentId}, callMode=chained) gives this agent its own`
+        ? `the installation's call mode, realtime (agents.defaults.callMode, Admin > Voice Models > Calls, Realtime); voice(action=set_voice, agent=${agentId}, callMode=chained) gives this agent its own`
         : "the operator's transcribers in the config (tools.media.audio), or one installed on this machine";
     case "fixed":
       return "fixed in the code";
@@ -95,6 +95,6 @@ export function explainView(explanation: AgentVoiceExplanation, only?: VoiceFunc
         { what: VOICE_FUNCTION_WORDS[fn], ...answerView(explanation.answers[fn], explanation.agentId) },
       ]),
     ),
-    note: "decidedBy, highest first: request (the call named it), agent (its own voice; fast-voice for its Fast voice switch on a call), call (a reconnect), list (the Voice Models list), config (a transcriber the config names or one on this machine). Change the level that decided, never one below it: a list order does not move an agent with its own voice. Spoken replies speak with the agent's own voice and model on its provider, as calls do; a free ElevenLabs plan that refuses the voice gets a premade one, and the reply says so.",
+    note: "decidedBy, highest first: request (the call named it), agent (its own voice; fast-voice for its own call mode, realtime, on a call), call (a reconnect), list (the Voice Models list), config (a transcriber the config names or one on this machine). Change the level that decided, never one below it: a list order does not move an agent with its own voice. Spoken replies speak with the agent's own voice and model on its provider, as calls do; a free ElevenLabs plan that refuses the voice gets a premade one, and the reply says so.",
   };
 }

@@ -3,6 +3,7 @@ import { curatedKindDispatchId } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SpeechAttemptFailure } from "../../tts/speech-kind.js";
 import { speechDropWords } from "../../tts/speech-kind.js";
+import { unnamedSpeechVoice } from "../call-speech-voice.js";
 import type { AgentVoiceConfig } from "../config.js";
 import type { VoiceConnectionStatus } from "../connection.js";
 import { defaultVoiceModelFor } from "../voice-models.js";
@@ -250,8 +251,9 @@ export function audioSayVoiceModel(
   const voiceId =
     request.voiceId?.trim() ||
     stored?.ttsVoiceId ||
-    // A premade voice every plan renders (the canon says why it is not Rachel).
-    HOUSE_SPEECH_VOICES[provider];
+    // The speech settings' voice for the provider, else a premade voice every plan renders: the rule a call's unnamed
+    // voice takes too (call-speech-voice.ts), so the page shows one voice for the Speech list.
+    (unnamedSpeechVoice(cfg, provider) ?? HOUSE_SPEECH_VOICES[provider]);
   const requestedModel = request.model?.trim() ?? "";
   const narration = isNarrationModelAlias(requestedModel);
   const replyDefault = defaultVoiceModelFor(cfg, "speech", provider);

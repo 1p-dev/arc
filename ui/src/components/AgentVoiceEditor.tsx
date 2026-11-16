@@ -5,7 +5,7 @@ import { AgentVoiceAnswers, CallNow, RepliesNotSpoken } from "@/components/agent
 import { useVoiceAnswers } from "@/components/agent-voice/useVoiceAnswers";
 import { AgentVoiceNotices } from "@/components/agent-voice/AgentVoiceNotices";
 import { CurrentVoice } from "@/components/agent-voice/CurrentVoice";
-import { FastVoiceSetting } from "@/components/agent-voice/FastVoiceSetting";
+import { CallModeSetting } from "@/components/agent-voice/CallModeSetting";
 import { SpokenRepliesFold } from "@/components/agent-voice/SpokenRepliesFold";
 import { VoicePicker } from "@/components/agent-voice/VoicePicker";
 import { VoiceProviderChoice } from "@/components/agent-voice/VoiceProviderChoice";
@@ -51,7 +51,10 @@ export function AgentVoiceEditor({
   const agentVoice = useAgentVoice(agentId);
   const { loading, config: serverConfig, voices } = agentVoice;
   // The voice resolver's answers, read again after every save: what a call uses now, and every use at the foot.
-  const answers = useVoiceAnswers(agentId, `${serverConfig.updatedAt ?? ""}|${agentVoice.ownVoice}|${agentVoice.fastVoice.on}`);
+  const answers = useVoiceAnswers(
+    agentId,
+    `${serverConfig.updatedAt ?? ""}|${agentVoice.ownVoice}|${agentVoice.fastVoice.mode ?? "default"}`,
+  );
   const saved = { id: serverConfig.ttsVoiceId, name: serverConfig.ttsVoiceName };
 
   // The voice chosen in the list, saved with Save; it follows the saved voice whenever that changes (loaded, saved).
@@ -88,9 +91,13 @@ export function AgentVoiceEditor({
     );
   }
 
-  const fastVoiceOn = agentVoice.fastVoice.on;
-  // Chat settings' Calls tab keeps the voice's source and picker under one row; the agent's page does while Fast voice
-  // is on, when the voice decides only spoken replies outside calls.
+  // Whether its calls run realtime now, as the voice resolver answers it: its own call mode, else the installation's,
+  // and only while a Realtime row can serve. Until the answer is read, its own call mode says.
+  const fastVoiceOn = answers?.call
+    ? answers.call.steps.some((step) => step.step === "conversing")
+    : agentVoice.fastVoice.on;
+  // Chat settings' Calls tab keeps the voice's source and picker under one row; the agent's page does while its calls
+  // run realtime, when the voice decides only spoken replies outside calls.
   const voiceFolded = nested || fastVoiceOn;
 
   // One section on the page frame: its header, the notices and Fast voice on the page, then the voice's source and
@@ -110,7 +117,7 @@ export function AgentVoiceEditor({
       )}
       <AgentVoiceNotices voice={agentVoice} />
       <div className="max-w-2xl space-y-2">
-        <FastVoiceSetting fastVoice={agentVoice.fastVoice} />
+        <CallModeSetting fastVoice={agentVoice.fastVoice} />
         <CallNow answers={answers} voices={voices} saved={saved} />
         <RepliesNotSpoken answers={answers} />
       </div>

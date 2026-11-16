@@ -5,6 +5,8 @@ import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { listVoiceConnections } from "@/gateway/voiceGatewayApi";
 import { isLiveCallRefused } from "@/gateway/voiceSettingsApi";
 import { voiceProviderLabel } from "@/lib/voice-providers";
+import { defineAssist } from "@/site-assist/schema";
+import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
 type CheckStatus = "idle" | "running" | "pass" | "fail" | "warn";
 
@@ -42,7 +44,36 @@ function makeChecks(): HealthCheck[] {
 
 type GwResponse<T = unknown> = { ok: boolean; payload?: T; error?: { message?: string } };
 
+const HEALTH_ASSIST_DEF = defineAssist({
+  id: "settings-voice-health",
+  title: "Voice health",
+  coverage: {
+    level: "partial",
+    notes:
+      "The Voice Health checks are read-only diagnostics that run from the page. Each agent's voice and calls are " +
+      "on the Calls tab, and set on the agent's page or with the voice tool.",
+  },
+  summary:
+    "Admin → Voice Models → Health: the checks that trace the call path (tunnel configured, connected, round-trip, " +
+    "the voice providers' connections). Each agent's voice and calls are on the Calls tab.",
+  skills: ["ui-voice"],
+  panel: {
+    autoOpen: true,
+    title: "Voice health",
+    placeholder: "Ask about voice health…",
+    greeting: "I can read the voice checks with you, and say what to fix to get calls working.",
+  },
+  prompts: [
+    {
+      id: "voice-not-working",
+      label: "Why isn't voice working?",
+      prompt: "Walk through my voice health: which check is failing and what I need to fix to get calls working.",
+    },
+  ],
+});
+
 export function VoiceHealthSection() {
+  useAssistDefinition(HEALTH_ASSIST_DEF, "tab");
   const gateway = useGateway();
   const { status: gatewayStatus } = useGatewayStatus();
   const [checks, setChecks] = useState<HealthCheck[]>(makeChecks);

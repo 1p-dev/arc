@@ -1,7 +1,7 @@
 ---
 name: channel-remote-live-voice
 tags: [remote-live-voice, voice, call, fast-voice, voice-model, speech-to-speech, transcript]
-description: "How to read and act on a chat that holds a remote live voice call (the operator's Fast voice): a provider's voice model, not the agent, speaks with the operator, its lines are its words, it passes requests to the agent during the call as voice-request turns whose answer it reads out, and the transcript is the agent's to act on afterwards. Pinned into the chat by the call's started and ended entries."
+description: "How to read and act on a chat that holds a remote live voice call (a call whose call mode is Realtime): a provider's voice model, not the agent, speaks with the operator, its lines are its words, it passes requests to the agent during the call as voice-request turns whose answer it reads out, and the transcript is the agent's to act on afterwards. Pinned into the chat by the call's started and ended entries."
 metadata:
   player-one:
     emoji: "\U0001F4DE"

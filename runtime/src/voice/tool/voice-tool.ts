@@ -130,7 +130,7 @@ const VoiceInput = {
       type: "string",
       enum: ["chained", "realtime"],
       description:
-        "set_voice: the agent's call mode: realtime (Fast voice: a speech-to-speech model of the Realtime list hears, thinks and speaks) or chained (it listens, thinks with its own model and speaks). clear_voice with setting call-mode returns it to the installation's.",
+        "set_voice: the agent's call mode: realtime (a speech-to-speech model of the Realtime list hears, thinks and speaks; Call mode on the agent's page) or chained (it listens, thinks with its own model and speaks). clear_voice with setting call-mode returns it to the installation's.",
     },
     setting: {
       type: "string",

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ListScopeNote } from "@/components/settings/ListScopeNote";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
@@ -10,13 +10,36 @@ import { settingsSubTabPath } from "@/pages/agents/agent-settings-tabs";
  * What an agent's voice takes, and the level that decides it, as `voice.config.get` with `route` answers it (the
  * voice resolver's explain, runtime/src/voice/resolver/explain.ts). Only the parts the Voice Models tabs read.
  */
-type AgentVoiceRoute = {
-  call: { decidedBy: string; speaksWith: { provider?: string } };
+export type AgentVoiceRoute = {
+  call: {
+    decidedBy: string;
+    listensWith?: { provider?: string; model?: string; decidedBy?: string };
+    speaksWith: { provider?: string; model?: string; voice?: string; decidedBy?: string };
+    /** Present when the call runs realtime, on one speech-to-speech model. */
+    fastVoice?: { provider: string; model?: string; voice?: string };
+  };
   speech: { decidedBy: string; provider?: string };
+  /** Each function's answer; a call that would not start carries its refusal. */
+  answers?: { call?: { refusal?: { message: string } } };
 };
 
-/** Each agent's voice route, read once per agent list; null until read. A failed read leaves that agent out. */
-function useAgentVoiceRoutes(agentIds: readonly string[]): Record<string, AgentVoiceRoute> | null {
+/** Reads each agent's route; a failed read leaves that agent out. */
+function readRoutes(gw: ReturnType<typeof useGateway>, key: string): Promise<Record<string, AgentVoiceRoute>> {
+  return Promise.all(
+    key.split("\n").map(async (agentId) => {
+      try {
+        const res = await gw.request("voice.config.get", { agentId, route: true });
+        const route = res.ok ? (res.payload as { route?: AgentVoiceRoute } | undefined)?.route : undefined;
+        return route ? ([[agentId, route]] as const) : [];
+      } catch {
+        return [];
+      }
+    }),
+  ).then((entries) => Object.fromEntries(entries.flat()) as Record<string, AgentVoiceRoute>);
+}
+
+/** Each agent's voice route for this list of agents, read once per list; null until read. Empty: no read. */
+function useReadAgentVoiceRoutes(agentIds: readonly string[]): Record<string, AgentVoiceRoute> | null {
   const gw = useGateway();
   const { status } = useGatewayStatus();
   const [routes, setRoutes] = useState<Record<string, AgentVoiceRoute> | null>(null);
@@ -25,18 +48,8 @@ function useAgentVoiceRoutes(agentIds: readonly string[]): Record<string, AgentV
   useEffect(() => {
     if (status !== "connected" || !key) return;
     let live = true;
-    void Promise.all(
-      key.split("\n").map(async (agentId) => {
-        try {
-          const res = await gw.request("voice.config.get", { agentId, route: true });
-          const route = res.ok ? (res.payload as { route?: AgentVoiceRoute } | undefined)?.route : undefined;
-          return route ? ([[agentId, route]] as const) : [];
-        } catch {
-          return [];
-        }
-      }),
-    ).then((entries) => {
-      if (live) setRoutes(Object.fromEntries(entries.flat()));
+    void readRoutes(gw, key).then((read) => {
+      if (live) setRoutes(read);
     });
     return () => {
       live = false;
@@ -44,6 +57,27 @@ function useAgentVoiceRoutes(agentIds: readonly string[]): Record<string, AgentV
   }, [gw, key, status]);
 
   return routes;
+}
+
+/**
+ * The routes a page reads once for all its readers (the Calls tab's Right now and agents table), so each agent's answer
+ * is read once. Undefined outside a provider: a reader then reads for itself.
+ */
+const SharedRoutes = createContext<Record<string, AgentVoiceRoute> | null | undefined>(undefined);
+
+/** Reads every agent's route once for the readers under it. */
+export function AgentVoiceRoutesProvider({ children }: { children: ReactNode }) {
+  const agents = useAgentList();
+  const agentIds = useMemo(() => agents.map((agent) => agent.id), [agents]);
+  const routes = useReadAgentVoiceRoutes(agentIds);
+  return <SharedRoutes.Provider value={routes}>{children}</SharedRoutes.Provider>;
+}
+
+/** Each agent's voice route: the page's shared read when there is one, else its own; null until read. */
+export function useAgentVoiceRoutes(agentIds: readonly string[]): Record<string, AgentVoiceRoute> | null {
+  const shared = useContext(SharedRoutes);
+  const own = useReadAgentVoiceRoutes(shared === undefined ? agentIds : []);
+  return shared === undefined ? own : shared;
 }
 
 type Bypass = { id: string; name: string; why: string; fastVoice?: true };
@@ -63,7 +97,7 @@ function bypassing(
         ? [{ id: agent.id, name, why: `its own voice, on ${voiceProviderLabel(route.speech.provider ?? "")}` }]
         : [];
     }
-    if (route.call.decidedBy === "fast-voice") return [{ id: agent.id, name, why: "Fast voice, on OpenAI Realtime", fastVoice: true }];
+    if (route.call.decidedBy === "fast-voice") return [{ id: agent.id, name, why: "its call mode, Realtime", fastVoice: true }];
     // The installation's call mode runs it realtime: no switch of the agent's to hand back.
     if (route.call.decidedBy === "config") return [{ id: agent.id, name, why: "the installation's call mode, realtime" }];
     if (route.call.decidedBy === "agent") {
@@ -87,7 +121,7 @@ export function VoiceListScope({ tab }: { tab: "speech" }) {
         the first row that can serve a call (the free Microsoft voice speaks replies only). The call mode and the
         Realtime list are on{" "}
         <Link to="/admin/voice/calls" className="font-medium text-primary hover:underline">
-          Live calls
+          Calls
         </Link>
         .
       </ListScopeNote>
@@ -122,7 +156,7 @@ export function VoiceRightNowAgents({ tab }: { tab: "speech" | "calls" }) {
         </span>
       ))}
       . To hand one back to the list, choose Follow the voice lists in its voice settings
-      {bypass.some((entry) => entry.fastVoice) ? ", or switch Fast voice off there" : ""}.
+      {bypass.some((entry) => entry.fastVoice) ? ", or set its call mode back there" : ""}.
     </p>
   );
 }

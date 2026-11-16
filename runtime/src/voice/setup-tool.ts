@@ -65,7 +65,7 @@ const VoiceSetupInput = {
       type: "string",
       enum: ["list_voices", "set_voice", "follow_lists", "get_config", "get_voice", "get_account"],
       description:
-        "list_voices | set_voice (gives the agent a voice of its own) | follow_lists (clears the agent's own provider, voice and model pins, so the Voice Models lists decide; speed, language and Fast voice stay) | get_config (the agent's voice, whether it has its own or follows the lists, and which voice providers are connected) | get_voice (ElevenLabs: the models and accents a voice is verified on, and its stored settings) | get_account (ElevenLabs: plan and characters left)",
+        "list_voices | set_voice (gives the agent a voice of its own) | follow_lists (clears the agent's own provider, voice and model pins, so the Voice Models lists decide; speed, language and the call mode stay) | get_config (the agent's voice, whether it has its own or follows the lists, and which voice providers are connected) | get_voice (ElevenLabs: the models and accents a voice is verified on, and its stored settings) | get_account (ElevenLabs: plan and characters left)",
     },
     provider: { type: "string", enum: ["elevenlabs", "openai"] },
     agentId: {

@@ -13,7 +13,7 @@ function levelWords(step: Step, list: string): string {
       // What its calls listen with sits beside the voice (voice routing phase 3).
       return step.step === "listening" ? "its own setting" : "its own voice";
     case "fast-voice":
-      return "Fast voice";
+      return "its call mode, Realtime";
     case "request":
       return "named by the call";
     // The installation's call mode chose realtime (voice routing phase 3), or a transcriber the config names.
@@ -124,8 +124,8 @@ export function CallNow({
     ? `A call would not start: ${call.refusal.message}`
     : conversing
       ? conversing.decidedBy === "config"
-        ? `A call runs realtime now: ${stepWords(conversing, "Realtime", names)}. Calls of an agent with no call mode of its own run realtime on this installation (Voice Models, Live calls).`
-        : `A call runs on Fast voice now: ${stepWords(conversing, "Realtime", names)}. While Fast voice is on it decides every call, whatever voice is chosen below.`
+        ? `A call runs realtime now: ${stepWords(conversing, "Realtime", names)}. Calls of an agent with no call mode of its own run realtime on this installation (Voice Models, Calls).`
+        : `A call runs realtime now: ${stepWords(conversing, "Realtime", names)}. While its calls are realtime, that decides every call, whatever voice is chosen below.`
       : `A call speaks with ${stepWords(speaking, "Speech", names)} and listens with ${stepWords(listening, "Listening on calls", names)}.`;
   return (
     <p className="text-xs text-muted-foreground" data-voice-call-now>

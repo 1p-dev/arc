@@ -4,7 +4,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// Fast voice (OpenAI Realtime) is the agent's own switch on its Voice tab
+// Realtime calls (once Fast voice) is the agent's own call mode switch on its Voice tab
 // (#821). It is off unless turned on, marked Beta, and can be turned on only
 // while OpenAI's connection serves voice; the runtime decides each call from it.
 
@@ -65,57 +65,65 @@ async function renderEditor() {
       <AgentVoiceEditor agentId="ada" />
     </MemoryRouter>,
   );
-  return waitFor(() => screen.getByRole("switch", { name: "Fast voice (OpenAI Realtime)" }));
+  const group = await waitFor(() => screen.getByRole("group", { name: "Call mode" }));
+  return (name: "Default" | "Listen, think, speak" | "Realtime") => within(group).getByRole("radio", { name });
 }
 
-describe("the agent's fast voice switch", () => {
-  it("is off by default, marked Beta, and says what it means", async () => {
+// Voice routing phase 3: the agent's own call mode, the same three choices as the installation's on Voice Models › Calls.
+describe("the agent's call mode", () => {
+  it("follows the installation's by default, marks Realtime Beta, and says what each choice means", async () => {
     state.connected = ["openai"];
-    const toggle = await renderEditor();
+    const choice = await renderEditor();
 
-    expect(toggle).toHaveAttribute("aria-checked", "false");
-    expect(toggle).not.toBeDisabled();
-    expect(screen.getByText("Beta")).toBeInTheDocument();
-    expect(screen.getByText(/OpenAI's model hears, thinks and speaks/)).toBeInTheDocument();
+    expect(choice("Default")).toHaveAttribute("aria-checked", "true");
+    expect(choice("Realtime")).not.toBeDisabled();
+    expect(screen.getByText("Realtime is Beta")).toBeInTheDocument();
+    expect(screen.getByText(/OpenAI's speech-to-speech model hears, thinks and speaks/)).toBeInTheDocument();
+    expect(screen.getByText(/Default follows the installation's call mode/)).toBeInTheDocument();
   });
 
-  it("cannot be turned on until OpenAI is connected for voice", async () => {
+  it("cannot be made realtime until OpenAI is connected for voice, and can still listen, think and speak", async () => {
     state.connected = ["elevenlabs"];
-    const toggle = await renderEditor();
+    const choice = await renderEditor();
 
-    expect(toggle).toBeDisabled();
-    expect(screen.getByText("Connect OpenAI for voice to turn this on.")).toBeInTheDocument();
+    expect(choice("Realtime")).toBeDisabled();
+    expect(choice("Listen, think, speak")).not.toBeDisabled();
+    expect(screen.getByText("Connect OpenAI for voice to choose Realtime.")).toBeInTheDocument();
   });
 
-  it("saves the agent's setting and shows it back", async () => {
+  it("saves each choice as the agent's own call mode, and Default hands it back to the installation's", async () => {
     state.connected = ["openai"];
-    const toggle = await renderEditor();
+    const choice = await renderEditor();
 
-    fireEvent.click(toggle);
+    fireEvent.click(choice("Realtime"));
+    await waitFor(() => expect(choice("Realtime")).toHaveAttribute("aria-checked", "true"));
+    expect(state.request).toHaveBeenCalledWith("voice.config.set", { agentId: "ada", config: { callMode: "realtime" } });
 
-    await waitFor(() => expect(toggle).toHaveAttribute("aria-checked", "true"));
-    expect(state.request).toHaveBeenCalledWith("voice.config.set", {
-      agentId: "ada",
-      // The agent's call mode (voice routing phase 3), which took the place of realtimeMode.
-      config: { callMode: "realtime" },
-    });
+    // Chained on purpose, which a two-way switch could not say when the installation's default is realtime.
+    fireEvent.click(choice("Listen, think, speak"));
+    await waitFor(() => expect(choice("Listen, think, speak")).toHaveAttribute("aria-checked", "true"));
+    expect(state.request).toHaveBeenCalledWith("voice.config.set", { agentId: "ada", config: { callMode: "chained" } });
+
+    fireEvent.click(choice("Default"));
+    await waitFor(() => expect(choice("Default")).toHaveAttribute("aria-checked", "true"));
+    expect(state.request).toHaveBeenCalledWith("voice.config.set", { agentId: "ada", config: { callMode: null } });
   });
 
-  it("cannot be turned on while OpenAI's connection names an endpoint of its own, which takes no live call", async () => {
+  it("cannot be made realtime while OpenAI's connection names an endpoint of its own, which takes no live call", async () => {
     state.connected = ["openai"];
     state.ownEndpoint = { openai: "OpenAI's connection names an endpoint of its own." };
-    const toggle = await renderEditor();
+    const choice = await renderEditor();
 
-    expect(toggle).toBeDisabled();
-    expect(screen.getByText(/Fast voice needs OpenAI connected without an endpoint of its own/)).toBeInTheDocument();
+    expect(choice("Realtime")).toBeDisabled();
+    expect(screen.getByText(/Realtime needs OpenAI connected without an endpoint of its own/)).toBeInTheDocument();
   });
 
-  it("can still be turned off if OpenAI was disconnected while it was on", async () => {
+  it("reads an older file's Fast voice switch as realtime, which can still be changed after OpenAI went away", async () => {
     state.config = { realtimeMode: true };
-    const toggle = await renderEditor();
+    const choice = await renderEditor();
 
-    expect(toggle).toHaveAttribute("aria-checked", "true");
-    expect(toggle).not.toBeDisabled();
+    expect(choice("Realtime")).toHaveAttribute("aria-checked", "true");
+    expect(choice("Default")).not.toBeDisabled();
   });
 });
 
@@ -138,17 +146,17 @@ describe("the agent's provider on an endpoint of its own", () => {
     await waitFor(() => expect(state.api.listProviderVoices).toHaveBeenCalledWith({ provider: "elevenlabs" }));
   });
 
-  it("names OpenAI too while fast voice is on, though the agent speaks with another provider", async () => {
+  it("names OpenAI too while its calls are realtime, though the agent speaks with another provider", async () => {
     state.connected = ["elevenlabs", "openai"];
     state.config = { ttsProvider: "elevenlabs", realtimeMode: true };
     state.ownEndpoint = { openai: "OpenAI's connection names an endpoint of its own." };
-    const toggle = await renderEditor();
+    const choice = await renderEditor();
 
     const notice = document.querySelector("[data-voice-live-call-notice]") as HTMLElement;
     expect(within(notice).getByText("No live calls on OpenAI")).toBeInTheDocument();
-    // Still on, so it can be turned off.
-    expect(toggle).toHaveAttribute("aria-checked", "true");
-    expect(toggle).not.toBeDisabled();
+    // Still realtime, so it can be changed back.
+    expect(choice("Realtime")).toHaveAttribute("aria-checked", "true");
+    expect(choice("Default")).not.toBeDisabled();
   });
 
   it("names the provider the agent listens with when it is not the one it speaks with", async () => {

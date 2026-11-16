@@ -28,22 +28,22 @@ export const VOICE_SUB_TABS = [
   },
   {
     key: "calls",
-    label: "Live calls",
+    label: "Calls",
     path: "/admin/voice/calls",
     segment: "calls",
     description:
-      "The call mode and the realtime models, and the providers' switches for calls. A chained call speaks from Speech and listens from Listening on calls; a call stays on its choices until it ends.",
+      "The call mode and the realtime models, the providers' switches for calls, and what each agent's calls listen, think and speak with. A chained call speaks from Speech and listens from Listening on calls; a call stays on its choices until it ends.",
     prompt:
-      "Explain live calls: what a chained call listens and speaks with and why, what the call mode and the realtime models are, and which agents' own voice or Fast voice decides instead.",
+      "Explain calls: what each of my agents' calls listens, thinks and speaks with and why, what the call mode and the realtime models are, and which agents' own voice or own call mode decides instead.",
   },
   {
     key: "health",
-    label: "Health and agents",
+    label: "Health",
     path: "/admin/voice/health",
     segment: "health",
     description:
-      "Whether calls can reach the voice service, and the voice each agent speaks with. An agent's voice is set on that agent's page.",
-    prompt: "Explain the voice checks and my agents' voices: what each check tells me, and how I change an agent's voice.",
+      "Whether calls can reach the voice service. Each agent's voice and calls are on the Calls tab.",
+    prompt: "Explain the voice checks: what each one tells me, and what to fix when one fails.",
   },
 ] as const;
 

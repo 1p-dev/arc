@@ -36,12 +36,12 @@ export function voiceListRowUses(
   switch (kind) {
     case "spoken-replies":
       return onCalls ? ["spoken-replies", "calls-speaking"] : ["spoken-replies"];
+    // A call listens from Listening on calls (voice routing phase 3), never from this list.
     case "transcription":
-      return onCalls && row.streams ? ["voice-notes", "calls-listening"] : ["voice-notes"];
+      return ["voice-notes"];
+    // Its order decides no call now (voice routing phase 3): a row is a call's switches, used for nothing by itself.
     case "live-voice":
-      return providers.fastVoice.includes(row.provider)
-        ? ["calls-listening", "calls-speaking", "fast-voice"]
-        : ["calls-listening", "calls-speaking"];
+      return [];
     // A call's own lists: what a chained call listens with, and what a realtime call (Fast voice) runs on.
     case "call-listening":
       return ["calls-listening"];

@@ -184,7 +184,8 @@ describe("All chats › Voice", () => {
     await openVoice();
     expect(within(section).getByRole("searchbox", { name: "Search voices" })).toBeInTheDocument();
     expect(state.request).toHaveBeenCalledWith("voice.config.get", { agentId: "main", checkPlan: true });
-    expect(screen.getByRole("switch", { name: "Fast voice (OpenAI Realtime)" })).toHaveAttribute("aria-checked", "false");
+    const mode = screen.getByRole("group", { name: "Call mode" });
+    expect(within(mode).getByRole("radio", { name: "Default" })).toHaveAttribute("aria-checked", "true");
     // A voice that speaks its replies says nothing about them.
     expect(section.querySelector("[data-voice-replies-not-spoken]")).toBeNull();
   });
@@ -277,8 +278,8 @@ describe("All chats › Voice", () => {
       expect(found).toBeTruthy();
       return found as HTMLElement;
     });
-    expect(line).toHaveTextContent("A call runs on Fast voice now: OpenAI");
-    expect(line).toHaveTextContent("While Fast voice is on it decides every call, whatever voice is chosen below.");
+    expect(line).toHaveTextContent("A call runs realtime now: OpenAI");
+    expect(line).toHaveTextContent("While its calls are realtime, that decides every call, whatever voice is chosen below.");
     // The tab keeps to the call: what the agent uses for every use stays on the agent's page.
     expect(tab("calls").querySelector("[data-agent-voice-answers]")).toBeNull();
   });
@@ -340,7 +341,7 @@ describe("All chats › Voice", () => {
   });
 
   // mai, 2026-11-16: with Fast voice on, the voice picker read as if it still chose the call's voice.
-  it("says, with Fast voice on, that the voice under its row speaks replies outside calls, not calls", async () => {
+  it("says, with its calls realtime, that the voice under its row speaks replies outside calls, not calls", async () => {
     state.configs.main = { ...state.configs.main, realtimeMode: true };
     renderPage();
     const row = await waitFor(() => voiceRow());
@@ -350,7 +351,7 @@ describe("All chats › Voice", () => {
     expect(note()).not.toBeVisible();
     await openVoice();
     expect(note()).toBeVisible();
-    expect(note()).toHaveTextContent("Fast voice is on, so calls do not use this voice.");
+    expect(note()).toHaveTextContent("Its calls run realtime, so they do not use this voice.");
   });
 
   // mai, roll 92: an agent whose voice could not speak a reply was shown as speaking with it.
@@ -384,12 +385,13 @@ describe("All chats › Voice", () => {
     expect(notice).toHaveTextContent("Spoken replies are not spoken: Acme has no speech on this instance");
   });
 
-  it("turns Fast voice on through the same RPC, as the agent page's switch does", async () => {
+  it("sets the agent's call mode through the same RPC, as the agent page's Call mode does", async () => {
     renderPage();
-    const toggle = await screen.findByRole("switch", { name: "Fast voice (OpenAI Realtime)" });
-    fireEvent.click(toggle);
+    const mode = await screen.findByRole("group", { name: "Call mode" });
+    const realtime = within(mode).getByRole("radio", { name: "Realtime" });
+    fireEvent.click(realtime);
     await waitFor(() => expect(voiceSets()).toEqual([{ agentId: "main", config: { callMode: "realtime" } }]));
-    await waitFor(() => expect(toggle).toHaveAttribute("aria-checked", "true"));
+    await waitFor(() => expect(realtime).toHaveAttribute("aria-checked", "true"));
   });
 
   it("says why for an agent that does not speak here, with no controls and no read of its voice", async () => {

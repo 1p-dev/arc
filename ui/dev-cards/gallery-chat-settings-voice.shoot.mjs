@@ -2,7 +2,7 @@
  * Shots of the agent's voice, tidied (Frank, 2026-11-16: "it has gotten a bit messy - plus when fast voice is on then
  * most of the rest of the stuff can be hidden", then "the voice modal is very messy, it needs tabs i think"): Chat
  * settings › All chats › Voice (gallery-chat-settings.tsx with gallery-chat-settings-voice.ts), its Calls tab with Fast
- * voice off (Fast voice, then the source, then the picker, its list bounded) and on (Fast voice, then the "Spoken
+ * voice off (Call mode, then the source, then the picker, its list bounded) and on (Call mode, then the "Spoken
  * replies (outside calls)" fold, closed and opened), then its Voice messages tab (one list of rows whose controls end
  * at one right edge) and its All agents tab, at 1280 and at 390, light and dark; and the agent page's Voice section
  * (gallery-voice.html) both ways. Run vite from `ui/` on a free port first
@@ -44,14 +44,14 @@ async function open(context, file, query) {
       await sleep(2000);
     }
   }
-  await page.getByRole("switch", { name: "Fast voice (OpenAI Realtime)" }).waitFor({ timeout: 60_000 });
+  await page.getByRole("group", { name: "Call mode" }).waitFor({ timeout: 60_000 });
   await sleep(600);
   return page;
 }
 
 const shoot = (page, name) => page.screenshot({ path: path.join(out, `${name}.png`) });
 
-/** A tab of All chats › Voice that is not Calls, which has no Fast voice switch to wait for. */
+/** A tab of All chats › Voice that is not Calls, which has no Call mode to wait for. */
 async function openTab(context, query, ready) {
   const page = await context.newPage();
   page.on("pageerror", (error) => consoleErrors.push(String(error).slice(0, 300)));
@@ -121,9 +121,9 @@ async function checkOff(page, name) {
       const el = root.querySelector(selector);
       return el ? el.getBoundingClientRect().top : -1;
     };
-    return [at("[data-fast-voice-setting]"), at("[data-voice-source]"), at("[data-voice-picker]")];
+    return [at("[data-call-mode-setting]"), at("[data-voice-source]"), at("[data-voice-picker]")];
   });
-  check(order[0] >= 0 && order[0] < order[1] && order[1] < order[2], `${name}: Fast voice, then source, then picker (${order})`);
+  check(order[0] >= 0 && order[0] < order[1] && order[1] < order[2], `${name}: Call mode, then source, then picker (${order})`);
   const list = section.getByTestId("agent-voice-list");
   const sizes = await list.evaluate((el) => ({ client: el.clientHeight, scroll: el.scrollHeight }));
   check(sizes.scroll > sizes.client + 20, `${name}: the list scrolls inside its surface (${JSON.stringify(sizes)})`);

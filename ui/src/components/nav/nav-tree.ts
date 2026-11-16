@@ -172,7 +172,7 @@ export const ADMIN_NAV: NavNode[] = [
       { key: "admin-decision-models", to: "/admin/decision-models", label: "Decision Models", description: "The model the decide tool asks typed questions with, answered with probabilities, when a call names none", icon: Scale },
       { key: "admin-image-models", to: "/admin/images", label: "Image Models", description: "Generation, the models that create new images, and Vision, the models that describe images agents are sent", icon: ImageIcon },
       { key: "admin-memory-models", to: "/admin/embedding-models", label: "Embedding Models", description: "The model that turns text into embeddings, so text can be compared by meaning", keywords: ["memory", "semantic search", "vectors"], icon: Binary },
-      { key: "admin-voice", to: "/admin/voice", label: "Voice Models", description: "Speech, Transcription and Live calls, each in the order it is tried; voice health and each agent's voice", icon: Mic, common: true, tileLine: "Speech, transcription and live calls" },
+      { key: "admin-voice", to: "/admin/voice", label: "Voice Models", description: "Speech, Transcription and Calls, each in the order it is tried, with each agent's voice and calls; voice health", icon: Mic, common: true, tileLine: "Speech, transcription and live calls" },
       { key: "admin-endpoints", to: "/admin/endpoints", label: "LLM Endpoints", description: "The addresses other apps use to call your models directly, in OpenAI or Anthropic format", keywords: ["API", "base URL"], icon: PlugZap },
     ],
   },

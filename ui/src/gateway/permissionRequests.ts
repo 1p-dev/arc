@@ -67,7 +67,7 @@ export const MODEL_DEFAULT_SETTING_LABELS: Readonly<Record<string, string>> = {
   speech: "Speech",
   narration: "Narration",
   "realtime-transcription": "Live-call transcription",
-  "realtime-voice": "Fast voice calls",
+  "realtime-voice": "Realtime calls",
   judgement: "Decision models",
   cheap: "Cheap model for background jobs",
   fast: "Fast model for background jobs",

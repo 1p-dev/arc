@@ -2,7 +2,7 @@ import { getKnownProvider } from "../agents/providers/known-providers.js";
 import type { KindOrder } from "../agents/routing/kind-resolver.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { callListeningPickKey, callListeningRows } from "./call-listening-kind.js";
-import { callDefaultVoice, speaksWithoutANamedVoice } from "./call-speech-voice.js";
+import { unnamedSpeechVoice, speaksWithoutANamedVoice } from "./call-speech-voice.js";
 import type { AgentVoiceConfig } from "./config.js";
 import { chooseLiveVoiceProvider } from "./live-voice-kind.js";
 import { hasOwnSpeakingVoice, hasOwnVoice } from "./own-voice.js";
@@ -130,7 +130,7 @@ export async function keepCallAnswers(deps: CallAnswersDeps): Promise<CallAnswer
     now.candidates.find((row) => speaksWithoutANamedVoice(deps.cfg, row.provider))?.provider ??
     chooseLiveVoiceProvider(now);
   if (wasFirst && nowFirst && wasFirst !== nowFirst) {
-    const voice = callDefaultVoice(deps.cfg, nowFirst) ? " with its default voice" : "";
+    const voice = unnamedSpeechVoice(deps.cfg, nowFirst) ? " with its default voice" : "";
     lines.push(
       `Calls of agents with no voice of their own now speak on ${nameOf(nowFirst)}${voice}, the first of the Speech list that can serve a call, not ${nameOf(wasFirst)}, the first of Live calls. Giving them a voice to keep it would move their spoken replies too, so it was not kept: order Speech, or give an agent its own voice, to change it.`,
     );

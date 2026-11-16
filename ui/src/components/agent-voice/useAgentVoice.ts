@@ -6,9 +6,15 @@ import { isLiveCallRefused, type VoiceConnectionStatus, type VoiceProviderVoiceR
 import { useVoiceConnections } from "@/hooks/useVoiceConnections";
 import { voiceProviderIds, voiceProviderLabel } from "@/lib/voice-providers";
 
-/** The agent's own call mode is realtime (Fast voice): its `callMode`, else an older file's `realtimeMode`. */
+/** The agent's own call mode is realtime: its `callMode`, else an older file's `realtimeMode` (once "Fast voice"). */
 function realtimeOn(config: AgentVoiceConfig): boolean {
-  return config.callMode ? config.callMode === "realtime" : config.realtimeMode === true;
+  return ownCallMode(config) === "realtime";
+}
+
+/** The agent's own call mode, absent when it follows the installation's; an older file's `realtimeMode` true is realtime. */
+function ownCallMode(config: AgentVoiceConfig): "chained" | "realtime" | undefined {
+  if (config.callMode === "chained" || config.callMode === "realtime") return config.callMode;
+  return config.realtimeMode === true ? "realtime" : undefined;
 }
 
 /** An agent's voice as `voice.config.get` answers it (mirrors runtime/src/voice/config.ts AgentVoiceConfig). */
@@ -69,9 +75,12 @@ export type AgentVoice = {
     saving: boolean;
     /** OpenAI's connection serves voice. */
     openAiConnected: boolean;
-    /** And takes live calls, so Fast voice can be turned on. */
+    /** And takes live calls, so its calls can be made realtime. */
     available: boolean;
-    set: (enabled: boolean) => Promise<void>;
+    /** The agent's own call mode, absent when it follows the installation's (voice routing phase 3). */
+    mode: "chained" | "realtime" | undefined;
+    /** Sets the agent's own call mode; null hands it back to the installation's. */
+    setMode: (mode: "chained" | "realtime" | null) => Promise<void>;
   };
 };
 
@@ -260,27 +269,31 @@ export function useAgentVoice(agentId: string): AgentVoice {
     }
   }, [agentId, gw]);
 
-  const setFastVoice = useCallback(
-    async (enabled: boolean) => {
+  const setCallMode = useCallback(
+    async (mode: "chained" | "realtime" | null) => {
       setFastVoiceSaving(true);
       try {
-        // The agent's call mode (voice routing phase 3): on is realtime; off clears the agent's own, so the
-        // installation's decides (chained unless the operator set it on Voice Models).
-        const res = await gw.request("voice.config.set", {
-          agentId,
-          config: { callMode: enabled ? "realtime" : null },
-        });
+        // The agent's own call mode (voice routing phase 3); null clears it, so the installation's decides (chained
+        // unless the operator set it on Voice Models › Calls).
+        const res = await gw.request("voice.config.set", { agentId, config: { callMode: mode } });
         if (!res.ok) throw new Error((res.error as { message?: string })?.message ?? "Failed to save");
         setConfig((res.payload as { config: AgentVoiceConfig }).config ?? {});
-        toast.success(enabled ? "Fast voice is on for calls with this agent" : "Fast voice is off");
+        toast.success(
+          mode === "realtime"
+            ? "Calls with this agent run realtime"
+            : mode === "chained"
+              ? "Calls with this agent listen, think and speak"
+              : "Calls with this agent follow the installation's call mode",
+        );
       } catch (err) {
-        toast.error(`Failed to change fast voice: ${err instanceof Error ? err.message : String(err)}`);
+        toast.error(`Failed to change the call mode: ${err instanceof Error ? err.message : String(err)}`);
       } finally {
         setFastVoiceSaving(false);
       }
     },
     [agentId, gw],
   );
+
 
   return {
     loading,
@@ -306,7 +319,8 @@ export function useAgentVoice(agentId: string): AgentVoice {
       saving: fastVoiceSaving,
       openAiConnected,
       available: openAiLiveCalls,
-      set: setFastVoice,
+      mode: ownCallMode(config),
+      setMode: setCallMode,
     },
   };
 }

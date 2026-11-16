@@ -191,7 +191,7 @@ Common ID-bearing routes the agent will want to build on the fly. Substitute the
 - **New chat with an agent** — `/chat/<agentId>` (blank chat, agent pre-selected; single segment; restores a concrete project when entered from All projects)
 - **Chat session** — `/chat/<sessionPath>` where `sessionPath = sessionKey.replace(/:/g, "/")` (starts `agent/…`, ≥3 segments; preserves All projects)
 - **Search scoped** — `/search?scope=sessions&pinned=1`
-- **Admin page** — `/admin/<page>` (see the Admin table above, or the `admin-ui-pages` skill for the complete list); the Agent Models sub-tabs are `/admin/models`, `/admin/models/effort`, `/admin/models/routing`, `/admin/models/simulate`, `/admin/models/web-search`; the Image Models tabs are `/admin/images` (Generation) and `/admin/images/vision` (Vision); the Voice Models tabs are `/admin/voice` (Speech), `/admin/voice/transcription`, `/admin/voice/calls` (Live calls) and `/admin/voice/health`
+- **Admin page** — `/admin/<page>` (see the Admin table above, or the `admin-ui-pages` skill for the complete list); the Agent Models sub-tabs are `/admin/models`, `/admin/models/effort`, `/admin/models/routing`, `/admin/models/simulate`, `/admin/models/web-search`; the Image Models tabs are `/admin/images` (Generation) and `/admin/images/vision` (Vision); the Voice Models tabs are `/admin/voice` (Speech), `/admin/voice/transcription`, `/admin/voice/calls` (Calls) and `/admin/voice/health` (Health)
 
 ## Rules
 

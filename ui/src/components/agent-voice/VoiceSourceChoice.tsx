@@ -58,10 +58,10 @@ export function VoiceSourceChoice({ voice, className }: { voice: AgentVoice; cla
               The first that can serve on{" "}
               <Link to="/admin/voice" className="underline underline-offset-2 hover:text-foreground">
                 Speech
-              </Link>{" "}
-              and{" "}
-              <Link to="/admin/voice/calls" className="underline underline-offset-2 hover:text-foreground">
-                Live calls
+              </Link>
+              , for replies and calls, and on{" "}
+              <Link to="/admin/voice/transcription" className="underline underline-offset-2 hover:text-foreground">
+                Listening on calls
               </Link>
               . Choosing it clears the agent&apos;s own voice.
             </span>

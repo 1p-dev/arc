@@ -108,8 +108,8 @@ export const KIND_SETTING: Readonly<Record<OtherKind, string>> = {
   speech: "agents.defaults.voiceModels.speech.<provider>",
   narration: "agents.defaults.voiceModels.narration.<provider>",
   "realtime-voice": "agents.defaults.voiceModels.realtimeVoice.<provider>",
-  "live-voice": "the Voice Models, Live calls lists (routing store)",
-  realtime: "the Voice Models, Live calls, Realtime lists (routing store)",
+  "live-voice": "the Voice Models, Calls lists (routing store)",
+  realtime: "the Voice Models, Calls, Realtime lists (routing store)",
   "call-listening": "the Voice Models, Transcription, Listening on calls lists (routing store)",
   embedding: "the Embedding Models lists (routing store)",
   judgement: "the Decision Models lists (routing store)",
@@ -495,7 +495,7 @@ export async function executeListKind(params: KindListParams) {
   }
   if (kind === "speech") {
     notes.push(
-      "The models here are each provider's pick. The order providers speak in, for spoken replies, narration and audio_say, is the routable list below (the Voice Models Spoken replies lists, routing store): a provider's id is a row, and the free Microsoft voice is one. Live calls do not read it: they start by the live-voice list. An agent whose own voice names a speech provider does not follow it either (models(action=voice)). The main agent reorders it with models(action=reorder kind=spoken-replies order=[...]).",
+      "The models here are each provider's pick. The order providers speak in, for spoken replies, narration and audio_say, is the routable list below (the Voice Models Spoken replies lists, routing store): a provider's id is a row, and the free Microsoft voice is one. A chained call for an agent with no voice of its own speaks on its first row that can serve a call (never the free Microsoft voice). An agent whose own voice names a speech provider does not follow it (models(action=voice)). The main agent reorders it with models(action=reorder kind=spoken-replies order=[...]).",
     );
   }
   if (kind === "embedding") {

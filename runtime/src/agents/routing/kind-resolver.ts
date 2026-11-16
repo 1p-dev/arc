@@ -78,10 +78,10 @@ export const LISTED_KIND_PAGES: Readonly<Record<ListedKind, string>> = {
   "pdf-reading": "Image Models > Vision > PDFs",
   transcription: "Voice Models > Transcription",
   "spoken-replies": "Voice Models > Speech",
-  "live-voice": "Voice Models > Live calls",
-  // The Live calls tab becomes Calls with the Realtime list on it (voice routing phase 3).
+  "live-voice": "Voice Models > Calls",
+  // The Live calls tab is Calls, with the Realtime list on it (voice routing phase 3).
   "call-listening": "Voice Models > Transcription > Listening on calls",
-  realtime: "Voice Models > Live calls > Realtime",
+  realtime: "Voice Models > Calls > Realtime",
   embedding: "Embedding Models",
 };
 

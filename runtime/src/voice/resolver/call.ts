@@ -2,7 +2,7 @@ import type { ProviderAccessUse } from "../../agents/providers/provider-access.j
 import { turnedOffRefusal } from "../../agents/routing/kind-resolver.js";
 import type { SpeechSocket } from "../../catalog/catalogue-format.js";
 import type { PlayerOneConfig } from "../../config/config.js";
-import { callDefaultVoice, speaksWithoutANamedVoice } from "../call-speech-voice.js";
+import { unnamedSpeechVoice, speaksWithoutANamedVoice } from "../call-speech-voice.js";
 import type { AgentVoiceConfig } from "../config.js";
 import { liveCallUse } from "../connection.js";
 import { liveVoiceTurnedOff } from "../live-voice-kind.js";
@@ -229,7 +229,7 @@ export function resolveCallRoute(question: CallRouteQuestion, deps: CallRouteDep
     ? realtime.voice
     : request.ttsVoiceId ||
       (matchesStored.tts ? agentVoice?.ttsVoiceId : undefined) ||
-      callDefaultVoice(deps.cfg, tts) ||
+      unnamedSpeechVoice(deps.cfg, tts) ||
       undefined;
 
   const listening: VoiceStep = {
