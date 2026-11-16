@@ -249,12 +249,15 @@ describe("the account a judgement call uses (the chat dispatch rule, on the real
       // A model that is not held, and a call that names none, are not refused here.
       expect(agentNamedDecisionModelRefusal(`${LEAD}/judge-a-lead`, deps)).toBeUndefined();
       expect(agentNamedDecisionModelRefusal(undefined, deps)).toBeUndefined();
-      // Allowed for decisions, the same model is not held.
+      // Allowed for decisions, the same model is not held (read again: a deps reads its store once).
       writeAuthStore({
         profiles: { [`${DECIDER}:default`]: key(DECIDER, "decider") },
         accountKindPlaces: { [`${DECIDER}:default`]: { places: { judgement: "routable" } } },
       });
-      expect(agentNamedDecisionModelRefusal(DECIDER_ROW, deps)).toBeUndefined();
+      const placed = decisionDeps([fakeAdapter(DECIDER)], {
+        kindLists: () => ({ routable: [], notRoutable: [], allowed: [DECIDER_ROW] }),
+      });
+      expect(agentNamedDecisionModelRefusal(DECIDER_ROW, placed)).toBeUndefined();
     });
 
     it("picks the allowed model once its key is allowed for decisions", async () => {

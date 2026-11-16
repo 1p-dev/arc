@@ -60,7 +60,9 @@ describe("one account, two kinds, two stored places, each honoured", () => {
   it("reads the place for the kind asked: off for chat, on for speech", () => {
     expect(readAccountPlace(store, KEY, "chat")).toBe("not_routable");
     expect(readAccountPlace(store, KEY, "spoken-replies")).toBe("routable");
-    expect(readAccountPlace(store, KEY, "judgement")).toBeUndefined();
+    // A kind the key's stored places have no entry for is one it gained after they were stored: held while it bills
+    // (the coordinator's item 5, 2026-11-16).
+    expect(readAccountPlace(store, KEY, "judgement")).toBe("not_routable");
   });
 
   it("serves the key for speech and keeps it out for chat, in the account order and the provider's answer", () => {
@@ -273,7 +275,9 @@ describe("a place stored, switched, cascaded and confirmed, against a real crede
     await addKey();
     expect(await clearAccountPlace({ profileId: KEY, kind: "image-generation", agentDir })).toBe(true);
     const store = ensureAuthProfileStore(agentDir);
-    expect(readAccountPlace(store, KEY, "image-generation")).toBeUndefined();
+    // The default for a key's use with no place, beside the places it keeps, is held while it bills (item 5).
+    expect(readAccountPlace(store, KEY, "image-generation")).toBe("not_routable");
+    expect(store.accountKindPlaces?.[KEY]?.places?.["image-generation"]).toBeUndefined();
     expect(readAccountPlace(store, KEY, "chat")).toBe("not_routable");
     expect(await clearAccountPlace({ profileId: KEY, kind: "image-generation", agentDir })).toBe(false);
   });

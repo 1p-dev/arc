@@ -2,7 +2,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { JudgementError } from "../../judge/types.js";
 
 const service = vi.hoisted(() => ({ judge: vi.fn() }));
-vi.mock("../../judge/service.js", () => ({ judge: service.judge }));
+// Nothing is held for the operator's OK here: the agent-named refusal has its own test (judge/service.accounts.test.ts).
+vi.mock("../../judge/service.js", () => ({
+  judge: service.judge,
+  agentNamedDecisionModelRefusal: () => undefined,
+  productionDeps: () => ({}),
+}));
 
 const { createDecideTool } = await import("./decide-tool.js");
 

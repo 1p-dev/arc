@@ -205,7 +205,10 @@ describe("a key placed out of transcription or video description", () => {
     const store = {
       version: 1,
       profiles: { "openai:default": { type: "api_key", provider: "openai", key: "fixture-key" } }, // secret-scan-ok: inert fixture
-      accountKindPlaces: { "openai:default": { places: { transcription: "not_routable" } } },
+      // Each kind the key serves has its place, as the add stores them: off for transcription, on for describing images.
+      accountKindPlaces: {
+        "openai:default": { places: { transcription: "not_routable", "image-description": "routable" } },
+      },
     } as unknown as AuthProfileStore;
     const transcription = order("transcription", { connected: ["openai", "groq"], authStore: store });
     expect(providers(transcription.candidates)).toEqual(["groq"]);
