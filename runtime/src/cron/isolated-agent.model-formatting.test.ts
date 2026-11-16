@@ -6,7 +6,7 @@ const {
   getModelRefStatusMock,
   normalizeModelSelectionMock,
   resolveAllowedModelRefMock,
-  resolveConfiguredModelRefMock,
+  resolveRouteMock,
   resolveHooksGmailModelMock,
 } = vi.hoisted(() => ({
   loadModelCatalogMock: vi.fn(),
@@ -15,7 +15,7 @@ const {
     typeof value === "string" && value.trim() ? value.trim() : undefined,
   ),
   resolveAllowedModelRefMock: vi.fn(),
-  resolveConfiguredModelRefMock: vi.fn(),
+  resolveRouteMock: vi.fn(),
   resolveHooksGmailModelMock: vi.fn(),
 }));
 
@@ -23,7 +23,7 @@ vi.mock("../agents/model-catalog.js", () => ({
   loadModelCatalog: loadModelCatalogMock,
 }));
 
-// Spread the real module and double only the five seams this file drives:
+// Spread the real module and double only the seams this file drives:
 // cron's selection reaches the router now (it carries the route so each
 // attempt can read its chain entry's thinking level), and the router imports
 // its own helpers from here. A fixed export list makes those imports fail at
@@ -34,8 +34,13 @@ vi.mock("../agents/model-selection.js", async (importOriginal) => ({
   getModelRefStatus: getModelRefStatusMock,
   normalizeModelSelection: normalizeModelSelectionMock,
   resolveAllowedModelRef: resolveAllowedModelRefMock,
-  resolveConfiguredModelRef: resolveConfiguredModelRefMock,
   resolveHooksGmailModel: resolveHooksGmailModelMock,
+}));
+// The default is the route asked as the fire (cronRoutingContext), so the
+// router is the seam that names it here.
+vi.mock("../agents/routing/router.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/routing/router.js")>()),
+  resolveRoute: resolveRouteMock,
 }));
 
 import { resolveCronModelSelection } from "./isolated-agent/model-selection.js";
@@ -59,11 +64,6 @@ type AgentTurnPayload = {
 
 type SelectModelOptions = {
   cfg?: Record<string, unknown>;
-  agentConfigOverride?: {
-    subagents?: {
-      model?: unknown;
-    };
-  };
   payload?: AgentTurnPayload;
   sessionEntry?: {
     modelOverride?: string;
@@ -127,8 +127,8 @@ async function selectModel(options: SelectModelOptions = {}) {
   return resolveCronModelSelection({
     cfg: cfg as never,
     cfgWithAgentDefaults: cfg as never,
-    agentConfigOverride: options.agentConfigOverride,
     sessionEntry: options.sessionEntry ?? {},
+    routingContext: { agentId: "main" },
     payload: options.payload ?? defaultPayload(),
     isGmailHook: options.isGmailHook ?? false,
   });
@@ -152,9 +152,11 @@ describe("cron model formatting and precedence edge cases", () => {
     loadModelCatalogMock.mockResolvedValue([]);
     getModelRefStatusMock.mockReturnValue({ allowed: false });
     resolveHooksGmailModelMock.mockReturnValue(null);
-    resolveConfiguredModelRefMock.mockImplementation(({ cfg }: { cfg?: Record<string, unknown> }) =>
-      resolveConfiguredModelForTest(cfg ?? {}),
-    );
+    resolveRouteMock.mockImplementation(({ cfg }: { cfg?: Record<string, unknown> }) => ({
+      primary: resolveConfiguredModelForTest(cfg ?? {}),
+      fallbacks: [],
+      source: "default",
+    }));
     resolveAllowedModelRefMock.mockImplementation(({ raw }: { raw: string }) => {
       const parsed = parseModelRef(raw);
       return "error" in parsed ? parsed : { ref: parsed };

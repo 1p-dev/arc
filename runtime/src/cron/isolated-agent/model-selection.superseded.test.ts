@@ -59,6 +59,7 @@ function selection(cfg: PlayerOneConfig, overrides: Partial<ResolveCronModelSele
     cfg,
     cfgWithAgentDefaults: cfg,
     sessionEntry: {},
+    routingContext: {},
     payload: { kind: "agentTurn", message: "digest" } as never,
     isGmailHook: false,
     ...overrides,

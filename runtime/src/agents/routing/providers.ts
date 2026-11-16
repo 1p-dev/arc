@@ -130,7 +130,7 @@ export const ROUTING_PREDICATE_PROVIDERS: Record<string, PredicateProvider> = {
   scope: {
     label: "Run scope",
     description:
-      "What kind of run this is: from the session key's scope segment OR a routingScope the caller declares on the run. Values: auto-title (chat-title generation), test (provider connectivity probe), aa (web chat), subagent, flow-runtime, voice, coding (code workers/inline coding runs), reasoning (research/analysis runs), flowdown-lint (Flowdown's semantic lint). Use it when the agent alone is too broad -- e.g. the passthrough agent serves titles AND tests. coding/reasoning also drive a built-in capability fallback (route to that role's agentic models) when no rule matches.",
+      "What kind of run this is: from the session key's scope segment OR a routingScope the caller declares on the run. Values: auto-title (chat-title generation), test (provider connectivity probe), aa (web chat), subagent, flow-runtime, voice, coding (code workers/inline coding runs), reasoning (research/analysis runs), flowdown-lint (Flowdown's semantic lint), cron (every scheduled job, with its agent). Use it when the agent alone is too broad -- e.g. the passthrough agent serves titles AND tests. coding/reasoning also drive a built-in capability fallback (route to that role's agentic models) when no rule matches.",
     get: (ctx) => ctx.scope,
   },
 };

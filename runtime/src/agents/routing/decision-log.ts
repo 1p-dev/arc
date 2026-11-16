@@ -48,8 +48,6 @@ export type ModelDecidedBy =
   | "job"
   /** The Gmail hook's configured model. */
   | "gmail-hook"
-  /** `subagents.model`, for a scheduled job. */
-  | "role-default"
   | "route";
 
 export type ModelPinnedBy = "you" | "agent" | "auto";

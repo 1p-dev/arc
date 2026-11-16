@@ -54,6 +54,7 @@ function selection(overrides: Partial<ResolveCronModelSelectionParams> = {}) {
     cfg,
     cfgWithAgentDefaults: cfg,
     sessionEntry: {},
+    routingContext: {},
     payload: { kind: "agentTurn", message: "digest" } as never,
     isGmailHook: false,
     ...overrides,

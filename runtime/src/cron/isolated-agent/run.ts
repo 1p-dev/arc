@@ -2,7 +2,6 @@ import {
   isRegisteredAgentId,
   resolveAgentConfig,
   resolveAgentDir,
-  resolveAgentModelFallbacksOverride,
   resolveAgentWorkspaceDir,
   resolveDefaultAgentId,
 } from "../../agents/agent-scope.js";
@@ -97,7 +96,7 @@ import {
   resolveCronPayloadOutcome,
   resolveSentryAckMaxChars,
 } from "./helpers.js";
-import { resolveCronModelSelection } from "./model-selection.js";
+import { cronRoutingContext, resolveCronModelSelection } from "./model-selection.js";
 import { buildCronAgentDefaultsConfig } from "./run-config.js";
 import { recordCronRunGeneration } from "./run-generation.js";
 import { fileCronRunSessionsInJobProject } from "./run-project.js";
@@ -392,8 +391,15 @@ export async function runCronIsolatedAgentTurn(params: {
   const resolvedModelSelection = await resolveCronModelSelection({
     cfg: params.cfg,
     cfgWithAgentDefaults,
-    agentConfigOverride,
     sessionEntry: cronSession.sessionEntry,
+    // What this fire is, for the router: its agent, its session and the cron
+    // scope, so its agent's own models and a rule for scheduled jobs decide its
+    // first model and its fallbacks alike (Frank, 2026-11-16).
+    routingContext: cronRoutingContext({
+      agentId,
+      sessionKey: agentSessionKey,
+      fromScheduler: params.messageOrigin !== "hook",
+    }),
     payload: params.job.payload,
     isGmailHook,
   });
@@ -404,7 +410,7 @@ export async function runCronIsolatedAgentTurn(params: {
   let model = resolvedModelSelection.model;
   // One line for the model this fire starts on and what decided it
   // (agents/routing/decision-log.ts): the job's own model, the Gmail hook's,
-  // the chat's pin, `subagents.model`, or the route asked with no context.
+  // the pin of the session it runs in, or the route asked as this fire.
   logModelRouteDecision({
     path: "job",
     job: params.job.id,
@@ -706,7 +712,10 @@ export async function runCronIsolatedAgentTurn(params: {
         runId: cronSession.sessionEntry.sessionId,
         agentDir,
         ...(authProfileId && authProfileIdSource === "user" ? { namedProfileId: authProfileId } : {}),
-        fallbacksOverride: payloadFallbacks ?? resolveAgentModelFallbacksOverride(params.cfg, agentId),
+        // The route the first model came from, asked as this fire: a rule for
+        // scheduled jobs or the agent's own models give the fallbacks too, so the
+        // first model and the rest of the chain are one answer.
+        fallbacksOverride: payloadFallbacks ?? resolvedModelSelection.route?.fallbacks,
         sessionInputTokens: fallbackCompaction.getProjectedInputTokens(),
         getProjectedInputTokens: fallbackCompaction.getProjectedInputTokens,
         // oxlint-disable-next-line typescript/unbound-method -- the compaction controller is a closure-backed object literal with no `this`.

@@ -79,6 +79,7 @@ function selection(overrides: Partial<ResolveCronModelSelectionParams> = {}) {
     cfg: CFG,
     cfgWithAgentDefaults: CFG,
     sessionEntry: {},
+    routingContext: {},
     payload: { kind: "agentTurn", message: "digest" } as never,
     isGmailHook: false,
     ...overrides,
@@ -231,19 +232,21 @@ describe("a payload naming nothing resolves exactly as it did", () => {
     );
   });
 
-  it("falls to the role default when no pin names one", async () => {
-    await expectSelected({ agentConfigOverride: { subagents: { model: ALSO_PERMITTED } } }, ALSO_PERMITTED);
+  // Frank, 2026-11-16: a job runs on its own pin, else its agent's models and the rules for jobs. `subagents.model`
+  // is the default for an agent's sub-agents, not a job's own pin, so it is no tier here any more.
+  it("takes no role default: subagents.model is for sub-agents, and the route answers", async () => {
+    await expectSelected(
+      { cfg: { ...CFG, agents: { defaults: { ...CFG.agents?.defaults, subagents: { model: ALSO_PERMITTED } } } } },
+      PERMITTED,
+    );
   });
 
-  it("falls THROUGH a pin this instance no longer permits, to the role default", async () => {
+  it("falls THROUGH a pin this instance no longer permits, to the route", async () => {
     // A stale pin is a wish, not a fact: it drops to the next tier rather than
     // killing a scheduled run, which is the one asymmetry with the run tier.
     await expectSelected(
-      {
-        sessionEntry: { modelOverride: "echo-128k", providerOverride: "player-one-dev-fake" },
-        agentConfigOverride: { subagents: { model: ALSO_PERMITTED } },
-      },
-      ALSO_PERMITTED,
+      { sessionEntry: { modelOverride: "echo-128k", providerOverride: "player-one-dev-fake" } },
+      PERMITTED,
     );
   });
 

@@ -54,6 +54,8 @@ Steps 2, 3, 4 and 6 can also hold a route **by need** (`{ need: "cheap" }`)
 instead of models: it resolves on every call to the need tier's answer, so
 it follows the catalogue and the connected accounts without naming a model.
 
+**A scheduled job** runs on its own pin first: the model named on the job, the Gmail hook's model for that hook's runs, or a pin on the chat it runs in. Otherwise it asks the router as what it is, its agent and the scope `cron`, so a rule on `scope=cron` (Advanced Routing's **Scheduled jobs**) serves it, then its agent's own models, then the default chain, and its fallbacks come from the same route (Frank, 2026-11-16). It never asks Auto: an Auto pick gives it its listed models. `subagents.model` is for an agent's sub-agents, not its scheduled jobs, and a rule on `task=job` serves the workers of a multi-agent job, not a scheduled one. Simulate a job with `{ agentId, scope: "cron" }`.
+
 **Every automatic tier asks the one rule** (below, "used automatically, or
 only when picked"). A chat's own route, an activation, a rule, the default
 chain, the capability fallback, the need tier, Auto's candidates and every
@@ -99,7 +101,7 @@ or add a suitable subscription fallback, then simulate the result.
 | `job` | a specific job id | job id |
 | `flow` | a specific flow id | flow id |
 | `channel` | message channel | `telegram`, `whatsapp`, ... |
-| `scope` | what KIND of run (caller-declared `routingScope` on the agent RPC, else the session key's scope segment) | `auto-title` (chat titles and Telegram DM topic labels), `search-ranking` (the model that ranks `context_search` results; a judgement model there runs the judgement route), `summarise-file` (`summarise_file`'s chunk summaries), `test` (provider probes), `aa` (web chats), `subagent`, `flow-runtime`, `coding` (code workers/inline coding runs), `reasoning` (research/analysis runs), `flowdown-lint` (Flowdown's semantic lint, both its review passes; with no rule it runs on the default chain), `harness:<name>` (a coding harness's own model — see below) |
+| `scope` | what KIND of run (caller-declared `routingScope` on the agent RPC, else the session key's scope segment) | `auto-title` (chat titles and Telegram DM topic labels), `search-ranking` (the model that ranks `context_search` results; a judgement model there runs the judgement route), `summarise-file` (`summarise_file`'s chunk summaries), `test` (provider probes), `aa` (web chats), `subagent`, `flow-runtime`, `coding` (code workers/inline coding runs), `reasoning` (research/analysis runs), `flowdown-lint` (Flowdown's semantic lint, both its review passes; with no rule it runs on the default chain), `cron` (every scheduled job, with its agent), `harness:<name>` (a coding harness's own model — see below) |
 
 Ops: `eq` (default), `in` (any of a list), `matches` (regex).
 

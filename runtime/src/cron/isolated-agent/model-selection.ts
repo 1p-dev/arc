@@ -3,9 +3,7 @@ import { formatTerminalModelFailureForUser } from "../../agents/model-fallback-f
 import {
   buildModelAliasIndex,
   getModelRefStatus,
-  normalizeModelSelection,
   resolveAllowedModelRef,
-  resolveConfiguredModelRef,
   resolveBareModelRef,
   resolveHooksGmailModel,
   resolveModelRefFromString,
@@ -13,6 +11,7 @@ import {
 } from "../../agents/model-selection.js";
 import { noModelToRunOnFailure } from "../../agents/no-model-failure.js";
 import type { ModelDecidedBy } from "../../agents/routing/decision-log.js";
+import { deriveRoutingContextFromSessionKey, type RoutingContext } from "../../agents/routing/providers.js";
 import { resolveRoute, type ResolvedRoute } from "../../agents/routing/router.js";
 import {
   resolveNamedEffortChoice,
@@ -35,12 +34,14 @@ type CronSessionModelOverrides = {
 export type ResolveCronModelSelectionParams = {
   cfg: PlayerOneConfig;
   cfgWithAgentDefaults: PlayerOneConfig;
-  agentConfigOverride?: {
-    subagents?: {
-      model?: unknown;
-    };
-  };
   sessionEntry: CronSessionModelOverrides;
+  /**
+   * What this fire is, as the router reads it (`cronRoutingContext`): its
+   * agent, its session and the scope its run carries. With nothing pinned the
+   * route asked with it gives the first model and the fallbacks together, so
+   * the agent's own models and a rule for scheduled jobs decide both.
+   */
+  routingContext: RoutingContext;
   payload: CronJob["payload"];
   isGmailHook: boolean;
 };
@@ -72,18 +73,38 @@ export type ResolveCronModelSelectionResult =
     };
 
 /** The tiers a scheduled job's first model comes from, as its decision line names them. */
-export type CronModelDecidedBy = Extract<
-  ModelDecidedBy,
-  "job" | "gmail-hook" | "pin" | "role-default" | "caller" | "route"
->;
+export type CronModelDecidedBy = Extract<ModelDecidedBy, "job" | "gmail-hook" | "pin" | "route">;
 
-/** The shared ladder's tier, as a job's decision line names it. */
+/** The shared ladder's tier, as a job's decision line names it: cron asks for the run and the pin alone. */
 const LADDER_DECIDED_BY: Readonly<Record<string, CronModelDecidedBy>> = {
   run: "job",
   "session-pin": "pin",
-  spawn: "caller",
-  "role-default": "role-default",
 };
+
+/** The run scope every fire of the scheduler carries, as a rule names it (Advanced Routing's "Scheduled jobs"). */
+export const CRON_ROUTING_SCOPE = "cron";
+
+/**
+ * The router's context for one scheduled fire (Frank, 2026-11-16: a job runs
+ * on its own pin, else its agent's models and the rules for jobs): its agent,
+ * the session it runs in, what that session's key says about the run, and the
+ * `cron` scope for a fire of the scheduler. A webhook's run keeps the scope
+ * its own key carries. Not `taskKind: "job"`: that names the workers of a
+ * multi-agent job (Advanced Routing's "Job workers"), which a scheduled job is
+ * not.
+ */
+export function cronRoutingContext(params: {
+  agentId: string;
+  sessionKey: string;
+  fromScheduler: boolean;
+}): RoutingContext {
+  return {
+    agentId: params.agentId,
+    sessionId: params.sessionKey,
+    ...deriveRoutingContextFromSessionKey(params.sessionKey),
+    ...(params.fromScheduler ? { scope: CRON_ROUTING_SCOPE } : {}),
+  };
+}
 
 /**
  * A ref moved to the model that replaced it, when the catalogue superseded it.
@@ -150,8 +171,19 @@ function supersedeRawModel(params: { cfg: PlayerOneConfig; raw: string; defaultP
  *
  *   The floor is an ANSWER, not an absence. A spawn with nothing named leaves
  *   the model unpinned and lets the router resolve it at run time; a cron run
- *   has to hand `runWithModelFallback` a primary, so the configured default
- *   stands in for the chain tier and the route travels beside it.
+ *   has to hand `runWithModelFallback` a primary, so the route asked with the
+ *   fire's own context (`cronRoutingContext`) stands in for the chain tier and
+ *   travels beside it, its fallbacks with it. Until 2026-11-16 it was asked
+ *   with no context, so a job's first model ignored its agent's own models and
+ *   every rule while its fallbacks followed the agent's (the production sweep,
+ *   surprise 1).
+ *
+ * What counts as the job's own pin (Frank, 2026-11-16: its own pin first,
+ * then its agent's models and the rules for jobs): the model named on the job,
+ * the Gmail hook's model for that hook's runs, and a pin on the session the
+ * fire runs in, which is the job's own session or the chat it was told to run
+ * in, whose every turn runs on that pin. `subagents.model` is not a job's: it
+ * is the default for an agent's sub-agents, and a scheduled job is not one.
  *
  * A payload model wins for the run it starts, above a pin on the session that
  * run happens in, and is never written to that pin (the operator's cron
@@ -162,18 +194,19 @@ function supersedeRawModel(params: { cfg: PlayerOneConfig; raw: string; defaultP
 export async function resolveCronModelSelection(
   params: ResolveCronModelSelectionParams,
 ): Promise<ResolveCronModelSelectionResult> {
-  // The router's default. Undefined with no provider connected: a job model,
-  // the gmail hook's model or the chat's pin may still name one, and the fire
-  // refuses at the end when none does.
-  const resolvedDefault = resolveConfiguredModelRef({ cfg: params.cfgWithAgentDefaults });
-  // The provider a bare pin is read against: the default's. With none (no
+  // The route for this fire, asked as what it is: its agent's own models and
+  // a rule for scheduled jobs decide it, and its per-entry thinking levels and
+  // fallbacks travel with the selection. No primary with no provider
+  // connected: a job model, the gmail hook's model or the session's pin may
+  // still name one, and the fire refuses at the end when none does. A rule or
+  // a Default order set to Auto pick serves its own first model here: a
+  // scheduled job never asks the decision model (Frank, 2026-11-16).
+  const route = resolveRoute({ cfg: params.cfgWithAgentDefaults, context: params.routingContext });
+  const resolvedDefault = route.primary;
+  // The provider a bare pin is read against: the route's. With none (no
   // provider connected), a bare id resolves through the catalogue.
   const defaultProvider = resolvedDefault?.provider;
   const defaultModel = resolvedDefault?.model;
-  // The same resolution `resolveConfiguredModelRef` is a thin wrapper over,
-  // asked again for the whole route so the per-entry thinking levels travel
-  // with the selection. Cached by the router, so this is a map lookup.
-  const route = resolveRoute({ cfg: params.cfgWithAgentDefaults, context: {} });
 
   let catalog: Awaited<ReturnType<typeof loadModelCatalog>> | undefined;
   const loadCatalogOnce = async () => {
@@ -212,13 +245,11 @@ export async function resolveCronModelSelection(
       provider: params.sessionEntry.providerOverride,
       effort: params.sessionEntry.thinkingLevel,
     },
-    // `subagents.model`, read from the agent config the run already resolved
-    // rather than looked up again by id.
-    roleDefault:
-      normalizeModelSelection(params.agentConfigOverride?.subagents?.model) ??
-      normalizeModelSelection(params.cfg.agents?.defaults?.subagents?.model),
-    // `subagents.thinking` has never been a cron tier either; suppress it
-    // rather than let the shared default leak a level in.
+    // `subagents.model` is the default for an agent's sub-agents, not a
+    // scheduled job's own pin, so it is no tier here; nor is
+    // `subagents.thinking`. Below the pin, the route asked with the fire's
+    // context answers.
+    roleDefault: null,
     roleDefaultEffort: null,
   };
 

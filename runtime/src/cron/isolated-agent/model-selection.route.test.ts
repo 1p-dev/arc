@@ -7,13 +7,13 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { resolveAgentModelFallbacksOverride } from "../../agents/agent-scope.js";
 import { setProvidersDbPathForTests } from "../../agents/providers/store.js";
 import { flushRouterCaches } from "../../agents/routing/router.js";
 import { setRoutingDbPathForTests, writeRoutingTable } from "../../agents/routing/store.js";
 import type { PlayerOneConfig } from "../../config/config.js";
-import { resolveCronModelSelection } from "./model-selection.js";
+import { cronRoutingContext, resolveCronModelSelection } from "./model-selection.js";
 
 const A = "player-one-dev-fake/echo-32k";
 const B = "player-one-dev-fake/echo-64k";
@@ -39,6 +39,7 @@ describe("resolveCronModelSelection carries the route", () => {
       cfg: {} as PlayerOneConfig,
       cfgWithAgentDefaults: {} as PlayerOneConfig,
       sessionEntry: {},
+      routingContext: {},
       payload: { kind: "agentTurn", message: "digest" } as never,
       isGmailHook: false,
     });
@@ -58,6 +59,7 @@ describe("resolveCronModelSelection carries the route", () => {
       cfg: {} as PlayerOneConfig,
       cfgWithAgentDefaults: {} as PlayerOneConfig,
       sessionEntry: {},
+      routingContext: {},
       payload: { kind: "agentTurn", message: "digest" } as never,
       isGmailHook: false,
     });
@@ -66,43 +68,114 @@ describe("resolveCronModelSelection carries the route", () => {
 });
 
 /**
- * TODAY's answer for a job that names no model (the production sweep,
+ * A scheduled job runs on its own pin, else its agent's own models and the
+ * rules for scheduled jobs (Frank, 2026-11-16; the production sweep,
  * private-repo/1p/plans/routable-model-lists/sections/06-production-sweep.md,
- * surprise 1): its first model comes from the router asked with no agent, task
- * or job, so neither its agent's own models nor a rule for jobs decides it,
- * while its fallbacks come from the agent's own models (run.ts hands the walk
- * `resolveAgentModelFallbacksOverride`). The decision "Does a scheduled job
- * follow its agent's models and the rules for jobs?" may change this; that
- * change edits this test on purpose.
+ * surprise 1). Until then its first model came from the router asked with no
+ * agent, task or job, while its fallbacks followed the agent's own models; this
+ * describe pinned that answer and was changed on purpose.
  */
-describe("a scheduled job with no model of its own, today", () => {
-  it("starts on the Default order, though a rule for its agent and a rule for jobs both match it", async () => {
+const FIRE = cronRoutingContext({ agentId: "main", sessionKey: "agent:main:cron:nightly", fromScheduler: true });
+
+async function fire(overrides: Partial<Parameters<typeof resolveCronModelSelection>[0]> = {}) {
+  return resolveCronModelSelection({
+    cfg: {} as PlayerOneConfig,
+    cfgWithAgentDefaults: {} as PlayerOneConfig,
+    sessionEntry: {},
+    routingContext: FIRE,
+    payload: { kind: "agentTurn", message: "digest" } as never,
+    isGmailHook: false,
+    ...overrides,
+  });
+}
+
+describe("a scheduled job with no model of its own", () => {
+  it("starts on a rule for scheduled jobs, which comes before its agent's own models", async () => {
     freshStore();
     writeRoutingTable({
       rules: [
-        { id: "jobs", when: [{ provider: "task", value: "job" }], use: { models: [B] } },
-        { id: "agent-main", when: [{ provider: "agent", value: "main" }], use: { models: [B, A] } },
+        { id: "scheduled-jobs", when: [{ provider: "scope", value: "cron" }], use: { models: [B, A] } },
+        { id: "agent-main", when: [{ provider: "agent", value: "main" }], use: { models: [A] } },
       ],
       default: { models: [A] },
     });
-    const result = await resolveCronModelSelection({
-      cfg: {} as PlayerOneConfig,
-      cfgWithAgentDefaults: {} as PlayerOneConfig,
-      sessionEntry: {},
-      payload: { kind: "agentTurn", message: "digest" } as never,
-      isGmailHook: false,
-    });
-    expect(result.ok && `${result.provider}/${result.model}`).toBe(A);
-    expect(result.ok && result.route?.source).toBe("default");
+    const result = await fire();
+    expect(result.ok && `${result.provider}/${result.model}`).toBe(B);
+    expect(result.ok && result.route?.matchedRuleId).toBe("scheduled-jobs");
+    // The first model and the fallbacks are one answer, which run.ts hands the walk.
+    expect(result.ok && result.route?.fallbacks).toEqual([A]);
   });
 
-  it("falls back along its agent's own models, not the Default order", () => {
+  it("starts on its agent's own models, and falls back along them, when no rule for jobs matches", async () => {
     freshStore();
     writeRoutingTable({
       rules: [{ id: "agent-main", when: [{ provider: "agent", value: "main" }], use: { models: [B, A] } }],
       default: { models: [A, B] },
     });
-    expect(resolveAgentModelFallbacksOverride({} as PlayerOneConfig, "main")).toEqual([A]);
+    const result = await fire();
+    expect(result.ok && `${result.provider}/${result.model}`).toBe(B);
+    expect(result.ok && result.route?.fallbacks).toEqual([A]);
+    expect(result).toMatchObject({ ok: true, decidedBy: "route" });
+  });
+
+  it("is not served by a rule for job workers, which names the workers of a multi-agent job", async () => {
+    freshStore();
+    writeRoutingTable({
+      rules: [{ id: "job-workers", when: [{ provider: "task", value: "job" }], use: { models: [B] } }],
+      default: { models: [A] },
+    });
+    const result = await fire();
+    expect(result.ok && `${result.provider}/${result.model}`).toBe(A);
+    expect(result.ok && result.route?.source).toBe("default");
+  });
+
+  it("runs on the model named on the job before any rule", async () => {
+    freshStore();
+    writeRoutingTable({
+      rules: [{ id: "scheduled-jobs", when: [{ provider: "scope", value: "cron" }], use: { models: [B] } }],
+      default: { models: [B] },
+    });
+    const result = await fire({ payload: { kind: "agentTurn", message: "digest", model: A } as never });
+    expect(result).toMatchObject({ ok: true, decidedBy: "job" });
+    expect(result.ok && `${result.provider}/${result.model}`).toBe(A);
+  });
+});
+
+// Frank, 2026-11-16: Auto runs in channel chats and not in scheduled jobs, since a job's model should be the same
+// every night. A rule or a Default order set to Auto pick serves its own first model to a job, and cron never asks
+// the decision model.
+describe("a scheduled job never asks Auto", () => {
+  it("takes an Auto pick's own first model, as routing's answer", async () => {
+    freshStore();
+    writeRoutingTable({ default: { auto: true, models: [B, A] } });
+    const result = await fire();
+    expect(result).toMatchObject({ ok: true, decidedBy: "route" });
+    expect(result.ok && `${result.provider}/${result.model}`).toBe(B);
+    expect(result.ok && result.route?.autoPick).toBeDefined();
+  });
+
+  it("has no path to the decision model: nothing in cron's model choice reads Auto", () => {
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    for (const file of ["model-selection.ts", "run.ts"]) {
+      expect(fs.readFileSync(path.join(here, file), "utf8")).not.toMatch(/auto-model\//);
+    }
+  });
+});
+
+describe("cronRoutingContext", () => {
+  it("gives a fire of the scheduler its agent, its session and the cron scope", () => {
+    expect(FIRE).toMatchObject({ agentId: "main", sessionId: "agent:main:cron:nightly", scope: "cron" });
+    expect(FIRE.taskKind).toBeUndefined();
+    // A job told to run in a chat is still a scheduled job to the router.
+    expect(
+      cronRoutingContext({ agentId: "main", sessionKey: "agent:main:aa:1234", fromScheduler: true }).scope,
+    ).toBe("cron");
+  });
+
+  it("leaves a webhook's run the scope its own key carries", () => {
+    expect(
+      cronRoutingContext({ agentId: "main", sessionKey: "agent:main:hook:gmail:abc", fromScheduler: false }).scope,
+    ).toBe("hook");
   });
 });
 
@@ -115,6 +188,7 @@ describe("resolveCronModelSelection says which tier decided", () => {
       cfg: {} as PlayerOneConfig,
       cfgWithAgentDefaults: {} as PlayerOneConfig,
       sessionEntry: {},
+      routingContext: {},
       payload: { kind: "agentTurn", message: "digest" } as never,
       isGmailHook: false,
     });

@@ -61,6 +61,7 @@ function selection(overrides: Record<string, unknown> = {}) {
     cfg,
     cfgWithAgentDefaults: cfg,
     sessionEntry: {},
+    routingContext: {},
     payload: { kind: "agentTurn", message: "digest" } as never,
     isGmailHook: false,
     ...overrides,
