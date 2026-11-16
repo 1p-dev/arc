@@ -49,6 +49,8 @@ export function RoutingList(props: RoutingListProps) {
   const rows = useMemo(() => normaliseRows(given), [given]);
   const upper = useMemo(() => rowsIn(rows, "routable"), [rows]);
   const lower = useMemo(() => (line ? rowsIn(rows, "notRoutable") : []), [rows, line]);
+  // One row, no line, no other list: nothing to order, so none of the ordering chrome is drawn.
+  const plain = props.plainWhenAlone === true && !line && rows.length === 1;
   const showSkeleton = useDelayedTrue(loading, LOADER_DELAY_MS);
   const [announcement, setAnnouncement] = useState("");
   const headingId = useId();
@@ -140,7 +142,9 @@ export function RoutingList(props: RoutingListProps) {
     else if (line && !up && row.place === "routable") commit(row, { place: "notRoutable", index: 0 }, "keyboard");
   };
 
-  const section = (place: RoutingPlace, items: RoutingRow[], heading: ReactNode, hint: ReactNode, empty: ReactNode, action?: ReactNode) => {
+  const section = (place: RoutingPlace, items: RoutingRow[], given: ReactNode, givenHint: ReactNode, empty: ReactNode, action?: ReactNode) => {
+    const heading = plain ? undefined : given;
+    const hint = plain ? undefined : givenHint;
     const id = `${headingId}-${place}`;
     const target = reorder.activeIndex !== null && reorder.drop?.zone === place;
     // The dragged row is not counted in the drop's index, so the line is found by walking the rest.
@@ -203,6 +207,7 @@ export function RoutingList(props: RoutingListProps) {
                     line={line}
                     disabled={disabled}
                     compact={compact}
+                    bare={plain}
                     dragging={dragging}
                     dragOffsetY={reorder.dragOffsetY}
                     dropLine={dropLine}

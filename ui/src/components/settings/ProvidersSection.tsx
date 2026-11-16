@@ -1995,6 +1995,7 @@ export function ProvidersSection({
           <RoutingList
             rows={accountRows.map((row) => ({ ...row, title: rowTitles.get(row.id) }))}
             line={false}
+            plainWhenAlone
             label="Accounts"
             automaticHeading={embedded ? "Accounts" : undefined}
             automaticHint="Tried in this order when more than one can serve."

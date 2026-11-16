@@ -334,6 +334,47 @@ describe("empty states, rows and the words", () => {
     expect(screen.getAllByRole("listitem")).toHaveLength(1);
   });
 
+  describe("a lone account (plainWhenAlone)", () => {
+    const chrome = () => ({
+      heading: screen.queryByRole("heading"),
+      count: document.querySelector("[data-list-count]"),
+      hint: screen.queryByText("Tried in this order when more than one can serve."),
+      grip: document.querySelector("[data-routing-grip]"),
+      rank: within(screen.getAllByRole("listitem")[0]).queryByText("1"),
+    });
+    const props = { line: false, label: "Accounts", automaticHeading: "Accounts", automaticHint: "Tried in this order when more than one can serve.", plainWhenAlone: true };
+
+    it("one account with no other list has no heading, count, subtitle, handle or number", () => {
+      render(<Page start={[row("a", "routable")]} {...props} />);
+      expect(chrome()).toEqual({ heading: null, count: null, hint: null, grip: null, rank: null });
+      expect(screen.getAllByRole("listitem")).toHaveLength(1);
+      expect(screen.getByRole("list", { name: "Accounts" })).toBeInTheDocument();
+    });
+
+    it("two accounts bring the heading, count, subtitle, handles and numbers back", () => {
+      render(<Page start={[row("a", "routable"), row("b", "routable")]} {...props} />);
+      const c = chrome();
+      expect(c.heading).toHaveTextContent("Accounts");
+      expect(c.count).toHaveTextContent("2");
+      expect(c.hint).toBeInTheDocument();
+      expect(document.querySelectorAll("[data-routing-grip]")).toHaveLength(2);
+      expect(c.rank).toBeInTheDocument();
+    });
+
+    it("one account plus a parked one keeps the chrome, since another list has an item", () => {
+      render(<Page start={[row("a", "routable"), row("b", "notRoutable")]} {...props} line />);
+      expect(screen.getByRole("heading", { name: /Accounts/ })).toBeInTheDocument();
+      expect(screen.getByText("Tried in this order when more than one can serve.")).toBeInTheDocument();
+      expect(document.querySelectorAll("[data-routing-grip]")).toHaveLength(2);
+    });
+
+    it("is opt-in: a lone row in a list that does not ask keeps its heading and handle", () => {
+      render(<Page start={[row("a", "routable")]} line={false} label="Default order" automaticHeading="Order" />);
+      expect(screen.getByRole("heading", { name: /Order/ })).toBeInTheDocument();
+      expect(document.querySelectorAll("[data-routing-grip]")).toHaveLength(1);
+    });
+  });
+
   it("a row says how it bills, a greyed row says why and keeps its grip, and a page's control sits in the row", () => {
     render(
       <Page

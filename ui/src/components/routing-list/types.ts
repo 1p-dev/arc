@@ -81,6 +81,11 @@ export interface RoutingListProps {
   onChange: (next: RoutingRow[], move: RoutingMove) => void;
   /** Draw the line and the lower list. False is a list with no line (Agent Models' default order). Default true. */
   line?: boolean;
+  /**
+   * A list of one row and nothing else (no line, no other list) is drawn as a plain card: no heading, count, hint, grip
+   * or rank, because there is nothing to order. Two rows, or any other list with a row in it, bring them all back.
+   */
+  plainWhenAlone?: boolean;
   /** The rows' headings, hints and empty states, by place. Defaults are the section 05 words. */
   automaticHeading?: ReactNode;
   automaticHint?: ReactNode;

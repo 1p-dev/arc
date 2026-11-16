@@ -28,6 +28,8 @@ export interface RoutingRowViewProps {
   line: boolean;
   disabled: boolean;
   compact: boolean;
+  /** The row alone in its list: no grip, no rank, nothing to reorder. */
+  bare?: boolean;
   dragging: boolean;
   dragOffsetY: number;
   /** A line drawn over the row's top or bottom edge: where a dragged row would land. */
@@ -97,7 +99,7 @@ export function RoutingRowView(props: RoutingRowViewProps) {
         {/* The grip is the drag source, so the rest of the row stays scrollable on touch. It takes focus for the keyboard.
             A press that is not a drag opens its menu (the list calls `onMenuOpenChange`): the single-pointer way to
             reorder (WCAG 2.2 SC 2.5.7), with no control of its own. */}
-        {row.locked ? (
+        {props.bare ? null : row.locked ? (
           <span className="w-6 shrink-0" aria-hidden="true" />
         ) : (
           <div className="relative -ml-1.5 shrink-0">
@@ -162,9 +164,11 @@ export function RoutingRowView(props: RoutingRowViewProps) {
             open && "cursor-pointer focus-visible:ring-2 focus-visible:ring-brand-icon/50",
           )}
         >
-          <span className={cn("w-4 shrink-0 text-center text-xs font-semibold tabular-nums", context.index === 0 && !lower ? "text-primary" : "text-muted-foreground/50")}>
-            {lower ? "" : context.index + 1}
-          </span>
+          {props.bare ? null : (
+            <span className={cn("w-4 shrink-0 text-center text-xs font-semibold tabular-nums", context.index === 0 && !lower ? "text-primary" : "text-muted-foreground/50")}>
+              {lower ? "" : context.index + 1}
+            </span>
+          )}
           <ProviderLogo providerId={row.provider} name={row.name} className="size-9 rounded-lg border border-border" />
           <div className="min-w-0 flex-1">
             {row.title ?? <p className="truncate text-sm font-medium text-foreground">{row.name}</p>}
@@ -222,7 +226,7 @@ export function RoutingRowView(props: RoutingRowViewProps) {
         </div>
       </div>
       {row.note || row.fix || props.status ? (
-        <div className="space-y-0.5 pb-2.5 pl-[4.5rem] pr-3 text-xs text-muted-foreground">
+        <div className={cn("space-y-0.5 pb-2.5 pr-3 text-xs text-muted-foreground", props.bare ? "pl-3" : "pl-[4.5rem]")}>
           {row.note ? <p>{row.note}</p> : null}
           {row.fix ? (
             <p className="flex flex-wrap items-center gap-x-2">
@@ -233,7 +237,7 @@ export function RoutingRowView(props: RoutingRowViewProps) {
           {props.status ? <div data-row-status>{props.status}</div> : null}
         </div>
       ) : null}
-      {props.footer ? <div className="pb-2.5 pl-[4.5rem] pr-3">{props.footer}</div> : null}
+      {props.footer ? <div className={cn("pb-2.5 pr-3", props.bare ? "pl-3" : "pl-[4.5rem]")}>{props.footer}</div> : null}
     </div>
   );
 }
