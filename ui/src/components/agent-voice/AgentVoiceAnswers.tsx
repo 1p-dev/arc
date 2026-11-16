@@ -1,4 +1,6 @@
 import { useId } from "react";
+import { VolumeX } from "lucide-react";
+import { Notice, NoticeText } from "@/components/ui/notice";
 import type { VoiceProviderVoiceRecord } from "@/gateway/voiceSettingsApi";
 import { voiceProviderLabel } from "@/lib/voice-providers";
 import { voiceUseLabel } from "@/components/settings/model-lists/voice-uses";
@@ -120,5 +122,21 @@ export function CallNow({
     <p className="text-xs text-muted-foreground" data-voice-call-now>
       {text}
     </p>
+  );
+}
+
+/**
+ * When the agent's spoken replies cannot speak, why, plainly, where its voice is chosen: the voice resolver's refusal
+ * for a spoken reply (its voice's provider has no speech on this instance, or is turned off for spoken replies), so
+ * the page never leaves an agent silent by a choice it allowed (mai, roll 92).
+ */
+export function RepliesNotSpoken({ answers }: { answers: Answers | null }) {
+  const refusal = answers?.["spoken-reply"]?.refusal;
+  if (!refusal) return null;
+  return (
+    <Notice tone="warning" data-voice-replies-not-spoken>
+      <VolumeX aria-hidden="true" />
+      <NoticeText>Spoken replies are not spoken: {refusal.message}</NoticeText>
+    </Notice>
   );
 }

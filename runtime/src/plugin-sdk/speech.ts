@@ -3,6 +3,7 @@
 export { buildElevenLabsSpeechProvider } from "../../extensions/elevenlabs/speech-provider.js";
 export { buildMicrosoftSpeechProvider } from "../../extensions/microsoft/speech-provider.js";
 export { buildOpenAISpeechProvider } from "../../extensions/openai/speech-provider.js";
+export { buildXaiSpeechProvider } from "../../extensions/xai/speech-provider.js";
 export { edgeTTS, elevenLabsTTS, inferEdgeExtension, openaiTTS } from "../tts/tts-core.js";
 export { openaiTtsModels, openaiTtsVoices } from "../tts/tts-core.js";
 export { parseTtsDirectives } from "../tts/tts-core.js";

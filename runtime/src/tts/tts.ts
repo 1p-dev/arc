@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, unlinkSync } from "node:fs";
 import path from "node:path";
 import { resolveSendableOutboundReplyParts } from "player-one/plugin-sdk/reply-payload";
+import { getKnownProvider } from "../agents/providers/known-providers.js";
 import { describeConnectionUnavailable } from "../agents/providers/provider-access-message.js";
 import {
   providerAccessStatus,
@@ -777,6 +778,7 @@ function planSpeech(params: {
       speechOrder: () => readSpeechOrder(params.cfg),
       turnedOff: (provider) => isTurnedOffForKind("spoken-replies", provider),
       turnedOffMessage: (provider) => turnedOffRefusal("spoken-replies", provider),
+      cannotSpeak: (provider) => cannotSpeakWords(provider, params.cfg),
       // A provider the agent names in its reply goes through the one-call gate, asked by the caller before this plan
       // (synthesizeSpeech): an account that bills and is not allowed waits for the operator's yes, and any other
       // provider used only when picked asks first.
@@ -795,6 +797,16 @@ function planSpeech(params: {
   };
 }
 
+/**
+ * Why a reply bound to `provider` cannot speak on this instance: no speech provider speaks it here (a voice on a
+ * provider Player One has no speech for). Undefined when one does. The voice resolver's answer, and the pages, say it.
+ */
+export function cannotSpeakWords(provider: string, cfg: PlayerOneConfig): string | undefined {
+  return getSpeechProvider(provider, cfg)
+    ? undefined
+    : `${getKnownProvider(provider)?.displayName ?? provider} has no speech on this instance, so spoken replies cannot speak with this voice. Calls may still use it.`;
+}
+
 /** Why the list has no provider that can serve, one entry for each row. */
 function describeNoSpeechProvider(list: ReturnType<typeof readSpeechOrder> | undefined): string[] {
   return (list?.order.passedOver ?? []).map((entry) => `${entry.row.key}: ${speechDropWords(entry)}`);
@@ -808,6 +820,26 @@ function notSpokenNotice(provider: TtsProvider, cfg: PlayerOneConfig, reason: st
   return `This reply was not spoken: this agent's own voice is on ${name}, which cannot speak now${
     reason ? ` (${reason})` : ""
   }, and a voice is never moved to another provider.`;
+}
+
+/**
+ * The words a reply carries when the voice resolver refused the agent's own voice before any provider was tried
+ * (turned off for spoken replies, or no speech for its provider on this instance): the same notice a failed own-voice
+ * reply gives, so the chat says why rather than nothing.
+ */
+function ownVoiceRefusalNotice(answer: VoiceAnswer | undefined, cfg: PlayerOneConfig): { notSpokenNotice?: string } {
+  const step = answer?.steps[0];
+  const refusal = answer?.refusal;
+  if (!refusal || step?.decidedBy !== "agent" || !step.provider) {
+    return {};
+  }
+  const reason =
+    refusal.code === "provider_cannot_speak"
+      ? "it has no speech on this instance"
+      : refusal.code === "provider_turned_off"
+        ? "it is turned off for spoken replies"
+        : undefined;
+  return { notSpokenNotice: notSpokenNotice(step.provider, cfg, reason) };
 }
 
 export async function textToSpeech(params: {
@@ -956,7 +988,7 @@ export async function synthesizeSpeech(params: {
     if (plan.answer) {
       logVoiceRoute(plan.answer);
     }
-    return { success: false, error: plan.error };
+    return { success: false, error: plan.error, ...ownVoiceRefusalNotice(plan.answer, params.cfg) };
   }
 
   const { config, providers, bound, list } = plan;

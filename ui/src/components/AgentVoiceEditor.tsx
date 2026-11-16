@@ -1,7 +1,7 @@
 import { useCallback, useId, useState, type ReactNode } from "react";
 import { Loader2 } from "lucide-react";
 import { SectionHeader, SubsectionHeader } from "@/components/SectionHeader";
-import { AgentVoiceAnswers, CallNow } from "@/components/agent-voice/AgentVoiceAnswers";
+import { AgentVoiceAnswers, CallNow, RepliesNotSpoken } from "@/components/agent-voice/AgentVoiceAnswers";
 import { useVoiceAnswers } from "@/components/agent-voice/useVoiceAnswers";
 import { AgentVoiceNotices } from "@/components/agent-voice/AgentVoiceNotices";
 import { CurrentVoice } from "@/components/agent-voice/CurrentVoice";
@@ -112,6 +112,7 @@ export function AgentVoiceEditor({
       <div className="max-w-2xl space-y-2">
         <FastVoiceSetting fastVoice={agentVoice.fastVoice} />
         <CallNow answers={answers} voices={voices} saved={saved} />
+        <RepliesNotSpoken answers={answers} />
       </div>
       <SpokenRepliesFold
         voice={agentVoice}

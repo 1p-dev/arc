@@ -185,6 +185,8 @@ describe("All chats › Voice", () => {
     expect(within(section).getByRole("searchbox", { name: "Search voices" })).toBeInTheDocument();
     expect(state.request).toHaveBeenCalledWith("voice.config.get", { agentId: "main", checkPlan: true });
     expect(screen.getByRole("switch", { name: "Fast voice (OpenAI Realtime)" })).toHaveAttribute("aria-checked", "false");
+    // A voice that speaks its replies says nothing about them.
+    expect(section.querySelector("[data-voice-replies-not-spoken]")).toBeNull();
   });
 
   it("is, on the new chat page with no chat yet, for the agent the greeting names", async () => {
@@ -315,6 +317,37 @@ describe("All chats › Voice", () => {
     await openVoice();
     expect(note()).toBeVisible();
     expect(note()).toHaveTextContent("Fast voice is on, so calls do not use this voice.");
+  });
+
+  // mai, roll 92: an agent whose voice could not speak a reply was shown as speaking with it.
+  it("says plainly when spoken replies cannot speak with the agent's voice", async () => {
+    const base = state.request.getMockImplementation();
+    state.request.mockImplementation(async (method: string, params: { agentId: string; route?: boolean }) => {
+      if (method === "voice.config.get" && params.route) {
+        return {
+          ok: true,
+          payload: {
+            config: state.configs[params.agentId] ?? {},
+            route: {
+              answers: {
+                "spoken-reply": {
+                  steps: [{ step: "speaking", provider: "acme", decidedBy: "agent" }],
+                  refusal: { message: "Acme has no speech on this instance, so spoken replies cannot speak with this voice." },
+                },
+              },
+            },
+          },
+        };
+      }
+      return base!(method, params as never);
+    });
+    renderPage();
+    const notice = await waitFor(() => {
+      const found = document.querySelector("[data-voice-replies-not-spoken]");
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+    expect(notice).toHaveTextContent("Spoken replies are not spoken: Acme has no speech on this instance");
   });
 
   it("turns Fast voice on through the same RPC, as the agent page's switch does", async () => {

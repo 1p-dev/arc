@@ -97,6 +97,19 @@ describe("an agent's voice explained", () => {
     });
   });
 
+  // mai, roll 92: a voice whose provider has no speech here was named as the voice replies speak with.
+  it("says a spoken reply cannot speak when the agent's voice is on a provider with no speech here", () => {
+    const route = explainAgentVoice("pip", {
+      ...deps,
+      agentVoice: { ttsProvider: "acme", ttsVoiceId: "v1" },
+      cannotSpeak: (provider) => (provider === "acme" ? "Acme has no speech on this instance." : undefined),
+    });
+    expect(route.answers["spoken-reply"]).toMatchObject({
+      refusal: { code: "provider_cannot_speak", message: "Acme has no speech on this instance." },
+      steps: [{ provider: "acme", decidedBy: "agent" }],
+    });
+  });
+
   it("names the lists for an agent that follows them: Live calls for calls, Speech for replies", () => {
     const route = explainAgentVoice("general", { ...deps, agentVoice: { ttsSpeed: 1.1 } });
     expect(route.ownVoice).toBe(false);

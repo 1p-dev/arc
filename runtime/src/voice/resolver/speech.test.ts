@@ -101,6 +101,32 @@ describe("who speaks a spoken reply", () => {
   });
 });
 
+// mai, roll 92: a voice whose provider has no speech here said it spoke; the answer now says it cannot.
+describe("a reply bound to a provider with no speech on this instance", () => {
+  it("is refused with the reason, at the level that bound it, so no page names a voice that stays silent", () => {
+    const route = resolveSpeaking(
+      { fn: "spoken-reply", agentId: "pip" },
+      deps({
+        ownProvider: () => "acme",
+        cannotSpeak: (provider) => (provider === "acme" ? "Acme has no speech here." : undefined),
+      }),
+    );
+    expect(route).toMatchObject({
+      refusal: { code: "provider_cannot_speak", message: "Acme has no speech here.", provider: "acme" },
+      answer: { steps: [{ provider: "acme", decidedBy: "agent" }] },
+    });
+    // A provider with speech is bound as before.
+    expect(
+      resolveSpeaking(
+        { fn: "spoken-reply", agentId: "pip" },
+        deps({ ownProvider: () => "openai", cannotSpeak: () => undefined }),
+      ),
+    ).toMatchObject({
+      providers: ["openai"],
+    });
+  });
+});
+
 // Frank, 2026-11-16: an agent's voice is its own identity, so its spoken replies speak with it, as its calls do.
 describe("what a spoken reply speaks with", () => {
   const elevenModel = realCatalogue.kindDefault("speech", "elevenlabs", "speech").id;

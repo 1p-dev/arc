@@ -56,7 +56,7 @@ describe("speech provider registry", () => {
 
     const providers = listSpeechProviders();
 
-    expect(providers.map((provider) => provider.id)).toEqual(["openai", "elevenlabs", "microsoft"]);
+    expect(providers.map((provider) => provider.id)).toEqual(["openai", "elevenlabs", "microsoft", "xai"]);
     expect(loadPlayerOnePluginsMock).not.toHaveBeenCalled();
   });
 
@@ -74,14 +74,21 @@ describe("speech provider registry", () => {
 
     const cfg = {} as PlayerOneConfig;
 
-    expect(listSpeechProviders(cfg).map((provider) => provider.id)).toEqual(["openai", "elevenlabs", "microsoft"]);
+    expect(listSpeechProviders(cfg).map((provider) => provider.id)).toEqual([
+      "openai",
+      "elevenlabs",
+      "microsoft",
+      "xai",
+    ]);
     expect(getSpeechProvider("edge", cfg)?.id).toBe("microsoft");
     expect(loadPlayerOnePluginsMock).toHaveBeenCalledWith({ config: cfg });
   });
 
   it("returns builtin providers when neither plugins nor active registry provide speech support", () => {
-    expect(listSpeechProviders().map((provider) => provider.id)).toEqual(["openai", "elevenlabs", "microsoft"]);
+    expect(listSpeechProviders().map((provider) => provider.id)).toEqual(["openai", "elevenlabs", "microsoft", "xai"]);
     expect(getSpeechProvider("openai")?.id).toBe("openai");
+    // mai, roll 92: xAI's speech is the core's own, whatever the plugin allowlist says, on xAI's connection.
+    expect(getSpeechProvider("xai")).toMatchObject({ id: "xai", connection: "xai" });
   });
 
   it("normalizes the legacy edge alias to microsoft", () => {

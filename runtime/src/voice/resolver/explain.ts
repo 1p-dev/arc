@@ -5,7 +5,7 @@ import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import type { RecordingTranscriberDeps } from "../../media-understanding/recording-transcriber.js";
 import { normalizeSpeechProviderId } from "../../tts/provider-registry.js";
 import { speechRowKey, type SpeechKindDeps } from "../../tts/speech-kind.js";
-import { readSpeechOrder, resolveTtsConfig } from "../../tts/tts.js";
+import { cannotSpeakWords, readSpeechOrder, resolveTtsConfig } from "../../tts/tts.js";
 import { type AgentVoiceConfig, getAgentVoiceConfig } from "../config.js";
 import { connectedVoiceProviders, voiceConnectionStatus, type VoiceConnectionStatus } from "../connection.js";
 import { hasOwnVoice } from "../own-voice.js";
@@ -58,6 +58,8 @@ export type ExplainDeps = {
   supports?: (capability: string) => boolean;
   /** The Transcription list's readers; absent, the production ones. */
   transcriberDeps?: RecordingTranscriberDeps;
+  /** Why a reply bound to a provider cannot speak on this instance (tts.ts `cannotSpeakWords`). */
+  cannotSpeak?: (provider: string) => string | undefined;
 };
 
 export function explainAgentVoice(agentId: string, deps: ExplainDeps = {}): AgentVoiceExplanation {
@@ -78,7 +80,13 @@ export function explainAgentVoice(agentId: string, deps: ExplainDeps = {}): Agen
 
   const spoken = resolveSpeaking(
     { fn: "spoken-reply", agentId },
-    { ownProvider, speechOrder: () => speechOrder(), turnedOff, turnedOffMessage },
+    {
+      ownProvider,
+      speechOrder: () => speechOrder(),
+      turnedOff,
+      turnedOffMessage,
+      cannotSpeak: deps.cannotSpeak ?? ((provider) => cannotSpeakWords(provider, cfg)),
+    },
   ).answer;
   const ttsConfig = resolveTtsConfig(cfg);
   const spokenStep = stepOf(spoken, "speaking");

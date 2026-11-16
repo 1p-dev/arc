@@ -1251,6 +1251,19 @@ describe("spoken replies choose by one list (routable model lists plan, phase 6)
     });
   });
 
+  // mai, roll 92: an agent whose own voice is on a provider with no speech here said nothing in the chat.
+  it("says why a reply goes unspoken when the agent's own voice is on a provider with no speech here", async () => {
+    agentVoices.byAgent = { narrator: { ttsProvider: "acme" } };
+    await withFetch(async (fetchMock) => {
+      const result = await tts.textToSpeech({ text: TEXT, cfg, agentId: "narrator" });
+      expect(result.success).toBe(false);
+      expect(result.error).toContain("has no speech on this instance");
+      expect(result.notSpokenNotice).toContain("own voice is on acme");
+      expect(result.notSpokenNotice).toContain("it has no speech on this instance");
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
+
   it("leaves an agent with no voice of its own to the list", async () => {
     agentVoices.byAgent = { plain: null };
     await withFetch(async () => {

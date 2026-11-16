@@ -48,6 +48,11 @@ export type SpeakingDeps = {
   turnedOffMessage: (provider: string) => string;
   /** Why a provider an agent names is refused while its row waits for the operator's OK; undefined when it is not held. */
   heldRefusal?: (provider: string) => string | undefined;
+  /**
+   * Why the provider a reply is bound to cannot speak on this instance (no speech for it here), or undefined when it
+   * can: the answer says so, rather than naming a voice that would stay silent (mai, roll 92).
+   */
+  cannotSpeak?: (provider: string) => string | undefined;
 };
 
 export type SpeakingRoute =
@@ -91,6 +96,10 @@ export function resolveSpeaking(question: SpeakingQuestion, deps: SpeakingDeps):
     const step = fixedStep(provider, decidedBy);
     if (deps.turnedOff(provider)) {
       return refuse(step, { code: "provider_turned_off", message: deps.turnedOffMessage(provider), provider });
+    }
+    const cannot = deps.cannotSpeak?.(provider);
+    if (cannot) {
+      return refuse(step, { code: "provider_cannot_speak", message: cannot, provider });
     }
     return { providers: [provider], bound: { why, provider }, answer: answerOf(step) };
   };

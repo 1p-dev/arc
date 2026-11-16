@@ -1,16 +1,24 @@
 import { buildElevenLabsSpeechProvider } from "../../extensions/elevenlabs/speech-provider.js";
 import { buildMicrosoftSpeechProvider } from "../../extensions/microsoft/speech-provider.js";
 import { buildOpenAISpeechProvider } from "../../extensions/openai/speech-provider.js";
+import { buildXaiSpeechProvider } from "../../extensions/xai/speech-provider.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { loadPlayerOnePlugins } from "../plugins/loader.js";
 import { getActivePluginRegistry } from "../plugins/runtime.js";
 import type { SpeechProviderPlugin } from "../plugins/types.js";
 import type { SpeechProviderId } from "./provider-types.js";
 
+/**
+ * The speech providers every instance has, whatever its plugin allowlist says: each speaks on its provider's
+ * connection, so it serves wherever an account of that provider exists. xAI's Grok speech joined them on 2026-11-16
+ * (mai, roll 92: an instance whose `plugins.allow` named no xai had no xAI speech, and an agent whose own voice was
+ * xAI's could not speak a reply).
+ */
 const BUILTIN_SPEECH_PROVIDER_BUILDERS = [
   buildOpenAISpeechProvider,
   buildElevenLabsSpeechProvider,
   buildMicrosoftSpeechProvider,
+  buildXaiSpeechProvider,
 ] as const satisfies readonly (() => SpeechProviderPlugin)[];
 
 function trimToUndefined(value: string | undefined): string | undefined {
