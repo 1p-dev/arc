@@ -188,7 +188,6 @@ const SHARES = [
       messages: 24,
       views: 3,
       lastViewedAt: NOW - HOUR,
-      includeToolDetails: false,
       operatorLabel: "name",
       live: true,
       includeFiles: true,

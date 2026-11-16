@@ -8,7 +8,8 @@
  * with no body, a changed one is the page as the route draws it, escaped and
  * sanitised there, parsed in an inert document and swapped in element by
  * element (only what changed is replaced, so a message already read is never
- * drawn again under the reader).
+ * drawn again under the reader; a part that appears or goes, such as the files
+ * list, is inserted or removed without redrawing what follows it).
  * A reader at or near the bottom is taken to the newest message; one who
  * scrolled up stays put and is offered "New messages ↓". The page stops
  * following, and says so, when its link stops working (ended, expired, New
@@ -69,10 +70,26 @@ addEventListener("scroll", () => {
 if (chat && typeof ResizeObserver === "function") {
   new ResizeObserver(() => { if (following) toEnd(false); }).observe(page);
 }
+const key = (el) => el.tagName + "." + el.className;
 const sync = (into, from) => {
   const have = into.children, want = from.children;
   for (let i = 0; i < want.length; i++) {
-    const next = want[i], html = next.outerHTML, held = have[i];
+    const next = want[i], html = next.outerHTML;
+    let held = have[i];
+    if (held && key(held) !== key(next)) {
+      let later = held.nextElementSibling;
+      while (later && key(later) !== key(next)) later = later.nextElementSibling;
+      if (later) {
+        while (have[i] !== later) have[i].remove();
+        held = later;
+      } else {
+        const fresh = doc.importNode(next, true);
+        served.set(fresh, html);
+        if (fresh.classList.contains("thread")) remember(fresh);
+        into.insertBefore(fresh, held);
+        continue;
+      }
+    }
     if (held && served.get(held) === html) continue;
     if (held && held.classList.contains("thread") && next.classList.contains("thread")) {
       sync(held, next);

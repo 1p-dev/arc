@@ -350,7 +350,7 @@ export async function readonlyHttpHandler(req: IncomingMessage, res: ServerRespo
   // A Live preview asking while its snapshot is unchanged: the same file, unread.
   const version = versionOf(copy, parsed.address);
   const etag = `"${version}"`;
-  if (parsed.kind === "preview" && file && !file.left && asked === etag) {
+  if (parsed.kind === "preview" && file && asked === etag) {
     return notModified(res, etag, csp);
   }
   const bytes = file ? await readReadonlyFile(copy.localId, index, snapshot.filesDir) : null;

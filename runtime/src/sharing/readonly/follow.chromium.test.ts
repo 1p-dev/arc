@@ -1,0 +1,172 @@
+/**
+ * A Live page in a real browser, through the real arm and route: Chromium
+ * runs the page's one script under the page's own CSP (a hash that did not
+ * match would leave a dead page, which jsdom cannot see), the page asks with
+ * the version it holds and gets a 304 while nothing changed, follows a new
+ * message at the bottom, offers New messages to a reader who scrolled up, and
+ * says so when the copy is ended. Skipped, saying so, on a host without
+ * Chromium.
+ */
+
+import fs from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createA2aTestEnvironment, type A2aTestEnvironment } from "../../a2a/a2a.test-helpers.js";
+import { resetA2aPeerRateLimitsForTests } from "../../a2a/http/peer-rate-limit.js";
+import type { ShareAuthority } from "../types.js";
+import { createReadonlyShare, endReadonlyShare, refreshLiveReadonlyCopy } from "./arm.js";
+import { readonlyHttpHandler, resetReadonlyPageCacheForTests, resetReadonlyReadLimitForTests } from "./route.js";
+import type { TakeReadonlyDeps } from "./take.js";
+import { READONLY_LIVE_POLL_MS } from "./types.js";
+
+// The test setup gives each run a home of its own, where Playwright's registry is empty; a development box keeps
+// its browsers under the real user's home, and the image has its own under /opt.
+process.env.PLAYWRIGHT_BROWSERS_PATH ??= path.join(os.userInfo().homedir, ".cache", "ms-playwright");
+const { chromium } = await import("playwright-core");
+const { resolvePdfChromium } = await import("../../workspaces/pdf-export/chromium-pdf.runtime.js");
+const executablePath = resolvePdfChromium();
+
+const ORIGIN = "https://p1.example";
+const CHAT = "agent:general:dashboard:browser-followed-chat";
+const PERSON: ShareAuthority = { kind: "operator", connection: { personDriven: true } };
+
+let env: A2aTestEnvironment;
+let server: Server;
+let base: string;
+let workspace: string;
+let messages: unknown[];
+
+const deps: TakeReadonlyDeps = {
+  readMessages: async () => messages,
+  secretValues: async () => [],
+  agentMessages: () => "show",
+  operatorName: () => "Frank",
+  agentName: () => "Mai",
+  chatTitle: () => "Spring shoot",
+  workspaceRoot: async () => workspace,
+  access: async () => undefined,
+};
+
+function say(role: "user" | "assistant", text: string) {
+  messages.push(role === "user" ? { role, content: text } : { role, content: [{ type: "text", text }] });
+}
+
+let clock = Date.now();
+function tick(): number {
+  clock += 1_000;
+  return clock;
+}
+
+beforeEach(async () => {
+  env = createA2aTestEnvironment("sharing-readonly-browser-");
+  vi.stubEnv("PLAYER_ONE_GATEWAY_PUBLIC_URL", ORIGIN);
+  resetA2aPeerRateLimitsForTests();
+  resetReadonlyReadLimitForTests();
+  resetReadonlyPageCacheForTests();
+  workspace = fs.mkdtempSync(path.join(os.tmpdir(), "readonly-browser-ws-"));
+  messages = [];
+  say("user", "Plan the shoot");
+  for (let n = 1; n <= 30; n += 1) {
+    say("assistant", `Earlier reply ${n}, long enough to take a line or two of the page on a narrow screen.`);
+  }
+  server = createServer((req, res) => {
+    void readonlyHttpHandler(req, res).then((handled) => {
+      if (!handled) {
+        res.writeHead(418);
+        res.end();
+      }
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+
+afterEach(async () => {
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  vi.unstubAllEnvs();
+  env.dispose();
+  fs.rmSync(workspace, { recursive: true, force: true });
+});
+
+const withChromium = executablePath ? describe : describe.skip;
+
+withChromium(`a Live page in Chromium (${executablePath ? "found" : "skipped: no Chromium on this host"})`, () => {
+  it("runs under its CSP, asks with a 304 while unchanged, follows at the bottom, offers New messages above, and stops when ended", async () => {
+    const made = await createReadonlyShare(PERSON, { sessionKey: CHAT, live: true }, tick(), deps);
+    if (!made.ok || !made.link) {
+      throw new Error(`no copy: ${JSON.stringify(made)}`);
+    }
+    const pagePath = new URL(made.link).pathname;
+    const shareId = made.view.shareId;
+    const browser = await chromium.launch({ executablePath, headless: true, chromiumSandbox: false });
+    try {
+      const page = await browser.newPage({ viewport: { width: 390, height: 640 }, reducedMotion: "reduce" });
+      const refused: string[] = [];
+      page.on("console", (message) => {
+        if (/Content Security Policy|Refused to/i.test(message.text())) {
+          refused.push(message.text());
+        }
+      });
+      const asked: number[] = [];
+      page.on("response", (response) => {
+        if (response.request().resourceType() === "fetch") {
+          asked.push(response.status());
+        }
+      });
+      await page.clock.install();
+      await page.goto(`${base}${pagePath}`);
+      // Waits read the page from here: Playwright's own waits run on animation frames, which the fake clock holds.
+      await expect.poll(() => page.evaluate(() => document.querySelector(".follow .pill") !== null)).toBe(true);
+      const atEnd = () =>
+        page.evaluate(() => {
+          const root = document.scrollingElement ?? document.documentElement;
+          return root.scrollHeight - root.clientHeight - root.scrollTop <= 80;
+        });
+      const scrolled = () => page.evaluate(() => (document.scrollingElement ?? document.documentElement).scrollTop);
+      const nextAsk = async () => {
+        const before = asked.length;
+        await page.clock.runFor(READONLY_LIVE_POLL_MS + 500);
+        await expect.poll(() => asked.length, { timeout: 5_000 }).toBeGreaterThan(before);
+      };
+
+      // A Live page opens at the newest message, and taller than the screen.
+      expect(await scrolled()).toBeGreaterThan(0);
+      expect(await atEnd()).toBe(true);
+
+      await nextAsk();
+      expect(asked.at(-1)).toBe(304);
+
+      say("assistant", "A reply the open page follows.");
+      await refreshLiveReadonlyCopy(shareId, tick(), deps);
+      await nextAsk();
+      expect(asked.at(-1)).toBe(200);
+      await expect
+        .poll(() => page.evaluate(() => document.body.textContent?.includes("A reply the open page follows.")))
+        .toBe(true);
+      await expect.poll(atEnd).toBe(true);
+
+      await page.evaluate(() => (document.scrollingElement ?? document.documentElement).scrollTo({ top: 0 }));
+      say("assistant", "Another reply, while the reader is up the page.");
+      await refreshLiveReadonlyCopy(shareId, tick(), deps);
+      await nextAsk();
+      await expect.poll(() => page.evaluate(() => document.querySelector(".follow .pill.on") !== null)).toBe(true);
+      expect(await scrolled()).toBe(0);
+      await page.evaluate(() => document.querySelector<HTMLButtonElement>(".follow .pill")?.click());
+      await expect.poll(atEnd).toBe(true);
+
+      await endReadonlyShare(PERSON, { shareId }, tick());
+      await nextAsk();
+      expect(asked.at(-1)).toBe(404);
+      await expect
+        .poll(() => page.evaluate(() => document.querySelector(".follow .note")?.textContent ?? ""))
+        .toBe("This link no longer works, so this page has stopped updating.");
+      expect(await page.evaluate(() => document.body.textContent?.includes("Another reply"))).toBe(true);
+      expect(refused).toEqual([]);
+    } finally {
+      await browser.close();
+    }
+  }, 60_000);
+});

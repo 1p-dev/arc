@@ -107,7 +107,6 @@ const COPY = {
     messages: 24,
     views: 3,
     lastViewedAt: NOW - 600_000,
-    includeToolDetails: false,
     operatorLabel: "name",
     live: scenario === "live",
     includeFiles: scenario === "live",

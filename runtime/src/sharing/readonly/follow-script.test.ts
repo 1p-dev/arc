@@ -47,8 +47,13 @@ function snapshot(replies: number): ReadonlySnapshot {
   };
 }
 
-function livePage(replies: number, version: string): string {
-  return renderReadonlyPage(snapshot(replies), TOKEN, { live: true, access: "anyone", version });
+function livePage(replies: number, version: string, offered = false): string {
+  const taken = snapshot(replies);
+  if (offered) {
+    taken.files = [{ id: "plan", name: "plan.md", mimeType: "text/plain", bytes: 12 }];
+    taken.shared = [0];
+  }
+  return renderReadonlyPage(taken, TOKEN, { live: true, access: "anyone", version });
 }
 
 type Answer = { status: number; body?: string; type?: string };
@@ -191,6 +196,26 @@ describe("a Live page follows the chat in place", () => {
     page.pill()?.click();
     expect(page.view.top).toBe(page.max());
     expect(page.pill()?.classList.contains("on")).toBe(false);
+  });
+
+  it("puts in a files list that appears, and takes out one that goes, without drawing the messages again", async () => {
+    const page = open(livePage(2, "v1"));
+    const thread = page.doc.querySelector(".thread");
+    const first = thread?.firstElementChild;
+    await page.poll({ status: 200, body: livePage(2, "v2", true) });
+    expect(page.doc.querySelector(".shared")?.textContent).toContain("plan.md");
+    expect(page.doc.querySelector(".thread")).toBe(thread);
+    expect(thread?.firstElementChild).toBe(first);
+    await page.poll({ status: 200, body: livePage(3, "v3") });
+    expect(page.doc.querySelector(".shared")).toBeNull();
+    expect(page.doc.querySelector(".thread")).toBe(thread);
+    expect(thread?.firstElementChild).toBe(first);
+    expect(thread?.textContent).toContain("Reply 3.");
+    expect([...(page.doc.querySelector("main")?.children ?? [])].map((el) => el.tagName)).toEqual([
+      "HEADER",
+      "DIV",
+      "FOOTER",
+    ]);
   });
 
   it("hides New messages once the reader scrolls down to it themselves", async () => {
