@@ -68,6 +68,8 @@ import { ExecApprovalCard } from "@/components/chat/ExecApprovalCard";
 import { createVaultApi } from "@/gateway/vaultApi";
 import { useGateway } from "@/gateway/hooks";
 import { useProjectOptional } from "@/contexts/ProjectContext";
+import { useVoiceSendRef } from "@/contexts/VoiceSendContext";
+import { voiceRepairRequest } from "@/components/voice/voiceRepairRequest";
 import { ABORT_NOTICE_RE, readAbortNotice, type AbortNotice } from "@/lib/abort-notice";
 import { isHiddenFromOperator } from "@/lib/system-entry-visibility";
 import { getAgentAvatarUrl } from "@/lib/agentAvatar";
@@ -1633,6 +1635,41 @@ const GatewayResumeFailedNotice = ({ data }: { data?: Record<string, unknown> })
   );
 };
 
+/** A voice call that a provider's terminal error ended (VoiceOrb's terminal handler): what happened, and a
+ *  "Fix voice calling" that asks the agent to sort it out. Only the operator's click sends it: the call used to send
+ *  it by itself, as the operator's turn, the moment the call ended. */
+const VoiceCallEndedNotice = ({
+  data,
+  text,
+  severity,
+}: {
+  data?: Record<string, unknown>;
+  text: string;
+  severity: SystemNoticeMeta["severity"];
+}) => {
+  const sendRef = useVoiceSendRef();
+  const agentId = typeof data?.agentId === "string" && data.agentId.trim() ? data.agentId.trim() : undefined;
+  const message = text.replace(/^Voice call ended:\s*/, "").trim() || text;
+  return (
+    <SystemNoticeStrip
+      severity={severity}
+      text={text}
+      action={
+        <button
+          type="button"
+          onClick={() => {
+            const request = voiceRepairRequest(message, agentId);
+            sendRef.current?.(request.text, request.extraSystemPrompt, request.displayText);
+          }}
+          className="inline-flex items-center px-2 py-1 rounded-lg border border-info/30 bg-info/5 text-info text-[11px] font-medium hover:bg-info/10 transition-colors"
+        >
+          Fix voice calling
+        </button>
+      }
+    />
+  );
+};
+
 /** A command the agent confirmed itself ran (runtime exec-confirm/record.ts): what ran, and the agent's reason. */
 const ExecConfirmedNotice = ({ data, text }: { data?: Record<string, unknown>; text: string }) => {
   const read = (key: string) => (typeof data?.[key] === "string" ? (data[key] as string) : "");
@@ -2213,6 +2250,14 @@ export function SystemNoticeCard(
   }
   if (system.type === "gateway-restart" && system.data?.resumeFailed === true) {
     return <GatewayResumeFailedNotice data={system.data} />;
+  }
+  if (
+    system.type === "system-notice" &&
+    system.data?.source === "voice" &&
+    system.data?.event === "error" &&
+    system.data?.terminal === true
+  ) {
+    return <VoiceCallEndedNotice data={system.data} text={text} severity={system.severity} />;
   }
   if (hasExplicitNoticeStrip(system)) {
     return (

@@ -1280,17 +1280,23 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     const visibleMessage = guidance ? `${safeMessage} ${guidance}` : safeMessage;
     const eventSessionKey = callRef.current?.sessionKey || sessionKey;
     const targetAgentId = agentIdOverride || form.agentId;
+    // The agent the call was with: the call-ended notice's "Fix voice calling" names it to that agent.
     const eventData = {
       ...(code ? { code } : {}),
       ...(details?.provider ? { provider: details.provider } : {}),
+      ...(targetAgentId ? { agentId: targetAgentId } : {}),
       terminal: true,
     };
     setError(visibleMessage);
 
     void (async () => {
-      // End both the voice-bot and runtime session before asking the chat
-      // agent to repair setup. This removes the live-voice marker first, so
-      // the repair turn is handled as an ordinary chat turn.
+      // End both the voice-bot and runtime session before the notice lands, so
+      // the live-voice marker is gone and a repair turn is an ordinary chat turn.
+      // The repair is the operator's to ask for: the notice offers "Fix voice
+      // calling" (cards.tsx, VoiceCallEndedNotice). The call never sends it
+      // itself, because a chat turn is shown as the operator's (2026-11-16: a
+      // failed call posted "Fix voice calling" as Frank's, and the agent changed
+      // its own voice on it).
       await stopCall();
       if (eventSessionKey) {
         void reportVoiceEvent(gateway, {
@@ -1300,16 +1306,6 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
           data: eventData,
         });
       }
-      voiceSendRef.current?.(
-        "Fix voice calling",
-        "The live voice call ended because the speech provider reported: " +
-          JSON.stringify(visibleMessage) + ". " +
-          "Explain the problem briefly and give the user the exact next step in chat. " +
-          "Use voice_setup(action: \"get_config\", agentId: " + JSON.stringify(targetAgentId) + ") to inspect the saved provider and voice, and whether each provider's connection can serve. " +
-          "If the provider's key needs replacing, it is the provider's connection on the Accounts page (Admin → Accounts): load the voice-setup skill for how to get it connected. " +
-          "Do not ask the user to paste an API key into ordinary chat.",
-        "Voice call ended: " + visibleMessage,
-      );
       notifyDisconnected();
     })();
   };

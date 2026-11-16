@@ -376,17 +376,17 @@ describe("VoiceOrb call finalisation", () => {
 
     gatewayEnd.resolve();
 
-    await waitFor(() => expect(state.voiceSend).toHaveBeenCalledTimes(1), { timeout: 2_000 });
-    expect(state.reportVoiceEvent).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(state.reportVoiceEvent).toHaveBeenCalledTimes(2), { timeout: 2_000 });
     expect(state.reportVoiceEvent.mock.calls[1][1]).toMatchObject({
       event: "error",
-      data: { terminal: true, provider: "openai" },
+      text: "Voice call ended: OpenAI rejected the saved voice key. Reconnect the key.",
+      data: { terminal: true, provider: "openai", agentId: "support-agent" },
     });
-    expect(state.voiceSend.mock.calls[0][1]).toContain(
-      'voice_setup(action: "get_config", agentId: "support-agent")',
-    );
     expect(state.prepareVoiceSession).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(onDisconnected).toHaveBeenCalledTimes(1));
+    // 2026-11-16: the call used to send "Fix voice calling" itself, shown as the operator's turn. Only the notice's
+    // button sends it now (system-notice-visibility.test.tsx).
+    expect(state.voiceSend).not.toHaveBeenCalled();
   });
 
   it("cleans a prepared session that arrives after unmount", async () => {

@@ -1,6 +1,7 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import { SystemNoticeCard } from "@/components/assistant-ui/thread/cards";
+import { VoiceSendProvider } from "@/contexts/VoiceSendContext";
 import { ENTRY_TYPES_WITH_NO_CARD } from "@/lib/system-entry-visibility";
 
 describe("SystemNoticeCard explicit notice visibility", () => {
@@ -256,5 +257,54 @@ describe("SystemNoticeCard explicit notice visibility", () => {
     );
 
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+// 2026-11-16: a call that a provider's terminal error ended sent "Fix voice calling" by itself, shown as the
+// operator's turn, and the agent acted on it. The notice offers it instead, and only a click sends it.
+describe("SystemNoticeCard: a voice call a provider's terminal error ended", () => {
+  const text =
+    "Voice call ended: xAI refused the call: its key may be out of credit or not allowed to use voice. Check the xAI account's credits.";
+
+  it("sends the repair request only when the operator clicks Fix voice calling", () => {
+    const send = vi.fn();
+    render(
+      <VoiceSendProvider value={{ current: send }}>
+        <SystemNoticeCard
+          system={{
+            type: "system-notice",
+            severity: "error",
+            data: { source: "voice", event: "error", terminal: true, provider: "xai", agentId: "general" },
+          }}
+          text={text}
+        />
+      </VoiceSendProvider>,
+    );
+
+    expect(screen.getByText(text)).toBeInTheDocument();
+    expect(send).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Fix voice calling" }));
+    expect(send).toHaveBeenCalledTimes(1);
+    const [sent, prompt, shown] = send.mock.calls[0] as [string, string, string];
+    expect(sent).toBe("Fix voice calling");
+    expect(shown).toBe("Fix voice calling");
+    expect(prompt).toContain('voice_setup(action: "get_config", agentId: "general")');
+    expect(prompt).toContain('"xAI refused the call: its key may be out of credit');
+    expect(prompt).not.toContain('"Voice call ended:');
+    expect(prompt).toContain("The user asked you to fix voice calling.");
+  });
+
+  it("offers no button for a voice error that did not end the call", () => {
+    render(
+      <VoiceSendProvider value={{ current: vi.fn() }}>
+        <SystemNoticeCard
+          system={{ type: "system-notice", severity: "warn", data: { source: "voice", event: "error" } }}
+          text="Voice call error."
+        />
+      </VoiceSendProvider>,
+    );
+
+    expect(screen.getByText("Voice call error.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Fix voice calling" })).toBeNull();
   });
 });
