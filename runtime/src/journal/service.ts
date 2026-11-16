@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
+import { resolveProjectIdByIdOrName } from "../projects/store.js";
 import { readJournalBranch, type JournalBranchReader } from "./branch.js";
-import { parseJournalWrite, type JournalWriteFields } from "./fields.js";
+import { JOURNAL_ALL_PROJECTS, parseJournalWrite, type JournalWriteFields } from "./fields.js";
 import { identifyJournalSession, type JournalIdentity } from "./identity.js";
 import type { JournalScopeResolved } from "./query-plan.js";
 import { parseJournalRead } from "./read-filters.js";
@@ -19,7 +20,24 @@ export type JournalServiceDeps = {
   now: () => number;
   identify: (sessionKey: string) => JournalIdentity | null;
   branch: JournalBranchReader;
+  /** A project's id from its id or exact name; null when it names no single project. */
+  findProject: (idOrName: string) => string | null;
 };
+
+/** `resolveProjectIdByIdOrName`, with a name that matches no project, or several, as null. */
+function findProjectInStore(idOrName: string): string | null {
+  try {
+    return resolveProjectIdByIdOrName(idOrName);
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      (error.message === "project_not_found" || error.message === "project_name_ambiguous")
+    ) {
+      return null;
+    }
+    throw error;
+  }
+}
 
 let defaultStore: JournalStore | null = null;
 
@@ -30,6 +48,7 @@ function defaultDeps(): JournalServiceDeps {
     now: Date.now,
     identify: identifyJournalSession,
     branch: readJournalBranch,
+    findProject: findProjectInStore,
   };
 }
 
@@ -46,7 +65,14 @@ export type JournalAppendResult =
   | JournalRefusal;
 
 export type JournalQueryResult =
-  | { ok: true; page: JournalPage; scope: JournalScopeResolved["kind"]; branchTruncated: boolean }
+  | {
+      ok: true;
+      page: JournalPage;
+      scope: JournalScopeResolved["kind"];
+      /** The project the read kept to; null when it read every project. */
+      project: string | null;
+      branchTruncated: boolean;
+    }
   | JournalRefusal;
 
 const unknownSession = (sessionKey: string): JournalRefusal => ({
@@ -113,13 +139,42 @@ export async function appendJournalEntry(
     role: identity.role,
     teams: identity.teams,
     arc: identity.arc,
+    project: identity.project,
   });
   return { ok: true, ...written, identity };
 }
 
 /**
+ * The project a read keeps to: the one it names, by id or exact name; none for
+ * `all`; and the reader's own when it names none. A reader that is not a
+ * session and names none reads every project.
+ */
+function projectToRead(
+  asked: string | null,
+  reader: JournalIdentity | null,
+  deps: JournalServiceDeps,
+): { ok: true; value: string | null } | JournalRefusal {
+  if (asked === null) {
+    return { ok: true, value: reader?.project ?? null };
+  }
+  if (asked.toLowerCase() === JOURNAL_ALL_PROJECTS) {
+    return { ok: true, value: null };
+  }
+  const id = deps.findProject(asked);
+  return id
+    ? { ok: true, value: id }
+    : {
+        ok: false,
+        code: "invalid_field",
+        field: "project",
+        message: `project names no single project here: give a project's id or exact name, or ${JOURNAL_ALL_PROJECTS} for every project.`,
+      };
+}
+
+/**
  * Read the journal. `readerSessionKey` is the session reading, when there is
- * one: its branch is the default scope, and a branch or tree scope needs it.
+ * one: its branch is the default scope, its project the default project, and
+ * a branch or tree scope needs it.
  */
 export function queryJournal(
   params: { readerSessionKey: string | null; raw: Record<string, unknown>; maxBytes: number },
@@ -132,29 +187,33 @@ export function queryJournal(
   if (!filters.ok) {
     return { ok: false, code: "invalid_field", field: filters.field, message: filters.message };
   }
-  let scope: JournalScopeResolved = { kind: "all" };
+  const position = filters.value.scope;
+  if (position !== "all" && !params.readerSessionKey) {
+    return {
+      ok: false,
+      code: "invalid_field",
+      field: "scope",
+      message: `scope ${position} needs the session whose ${position} to read; name it, or read scope all.`,
+    };
+  }
+  // The reader's own row places its branch or tree, and gives the project a read naming none keeps to.
+  const reader = params.readerSessionKey ? deps.identify(params.readerSessionKey) : null;
+  if (params.readerSessionKey && !reader) {
+    return unknownSession(params.readerSessionKey);
+  }
+  const project = projectToRead(filters.value.project, reader, deps);
+  if (!project.ok) {
+    return project;
+  }
+  let scope: JournalScopeResolved = { kind: "all", project: project.value };
   let branchTruncated = false;
-  if (filters.value.scope !== "all") {
-    if (!params.readerSessionKey) {
-      return {
-        ok: false,
-        code: "invalid_field",
-        field: "scope",
-        message: `scope ${filters.value.scope} needs the session whose ${filters.value.scope} to read; name it, or read scope all.`,
-      };
-    }
-    const reader = deps.identify(params.readerSessionKey);
-    if (!reader) {
-      return unknownSession(params.readerSessionKey);
-    }
-    if (filters.value.scope === "tree") {
-      scope = { kind: "tree", rootKey: reader.rootKey };
-    } else {
-      const branch = deps.branch(reader.sessionKey);
-      branchTruncated = branch.truncated;
-      scope = { kind: "branch", rootKey: reader.rootKey, sessionKeys: branch.sessionKeys };
-    }
+  if (reader && position === "tree") {
+    scope = { kind: "tree", rootKey: reader.rootKey, project: project.value };
+  } else if (reader && position === "branch") {
+    const branch = deps.branch(reader.sessionKey);
+    branchTruncated = branch.truncated;
+    scope = { kind: "branch", rootKey: reader.rootKey, sessionKeys: branch.sessionKeys, project: project.value };
   }
   const page = deps.store.readPage({ filters: filters.value, scope, maxBytes: params.maxBytes });
-  return { ok: true, page, scope: scope.kind, branchTruncated };
+  return { ok: true, page, scope: scope.kind, project: project.value, branchTruncated };
 }

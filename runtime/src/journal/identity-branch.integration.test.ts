@@ -7,6 +7,8 @@ import { clearConfigCache, writeConfigFile, type PlayerOneConfig } from "../conf
 import { saveSessionStore, type SessionEntry } from "../config/sessions.js";
 import { setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
 import { loadSessionEntry } from "../gateway/session-utils.lookup.js";
+import { createProject, resolveProjectIdByIdOrName, setSessionProjectId } from "../projects/store.js";
+import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { readLeadEntryFromStore } from "../sessions/session-lineage-stamp.js";
 import { lineageFromEntry } from "../sessions/session-lineage.js";
 import { withStateDirEnv } from "../test-helpers/state-dir-env.js";
@@ -21,7 +23,8 @@ import { appendJournalEntry, queryJournal } from "./service.js";
  * must agree on the form of a session key, or a branch read comes back empty
  * while every faked test passes (review of lane C, finding 6). Both real here:
  * a session store on disk, a catalogue projected by the session-start path,
- * and keys given in another case than the store holds.
+ * and keys given in another case than the store holds. The writer's project
+ * is real too: its filing in 1p.db, the stranger's under a project of its own.
  */
 
 const MAIN = "agent:main:main";
@@ -58,7 +61,7 @@ afterEach(() => {
 });
 
 describe("the journal's writer identity and reader branch, both real", () => {
-  it("a worker's entry, written under a differently cased key, is in its manager's branch and nobody else's", async () => {
+  it("a worker's entry, written under a differently cased key, is in its manager's branch and nobody else's, in its writer's project", async () => {
     await withStateDirEnv("journal-identity-branch-", async ({ stateDir }) => {
       setSessionsDbPathForTests(path.join(stateDir, "sessions.db"));
       setChatCatalogDbPathForTests(path.join(stateDir, "1p.db"));
@@ -79,11 +82,15 @@ describe("the journal's writer identity and reader branch, both real", () => {
         });
       }
 
+      const elsewhere = createProject({ name: "Elsewhere" });
+      setSessionProjectId(STRANGER, elsewhere.id);
+
       const deps = {
         store: memoryJournal().store,
         now: () => 1_000,
         identify: identifyJournalSession,
         branch: readJournalBranch,
+        findProject: resolveProjectIdByIdOrName,
       };
       for (const [key, note] of [
         [WORKER.toUpperCase(), "Building the store"],
@@ -110,6 +117,15 @@ describe("the journal's writer identity and reader branch, both real", () => {
       expect(branchOf(MAIN).map((e) => e.who)).toEqual(["worker-one"]);
       expect(branchOf(WORKER).map((e) => e.who)).toEqual(["worker-one"]);
       expect(branchOf(STRANGER).map((e) => e.who)).toEqual(["stranger"]);
+
+      // Each entry carries its writer's filing; a read keeps to the reader's own unless it names another.
+      const everywhere = (reader: string, raw: Record<string, unknown> = {}) => {
+        const read = queryJournal({ readerSessionKey: reader, raw: { scope: "all", ...raw }, maxBytes: 100_000 }, deps);
+        return read.ok ? read.page.entries.map((e) => [e.who, e.project]) : [];
+      };
+      expect(everywhere(MAIN)).toEqual([["worker-one", DEFAULT_PROJECT_ID]]);
+      expect(everywhere(STRANGER)).toEqual([["stranger", elsewhere.id]]);
+      expect(everywhere(MAIN, { project: "elsewhere" })).toEqual([["stranger", elsewhere.id]]);
     });
   });
 });

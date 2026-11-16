@@ -23,11 +23,14 @@ const ONE: JournalScopeResolved = {
 };
 const TREE: JournalScopeResolved = { kind: "tree", rootKey: "agent:main:main" };
 const ALL: JournalScopeResolved = { kind: "all" };
+const PROJECT: JournalScopeResolved = { kind: "all", project: "proj-b" };
+const BRANCH_IN_PROJECT: JournalScopeResolved = { ...BRANCH, project: "proj-b" };
 
 const { db } = memoryJournal();
 seedRows(db, 500, (index) => ({
   rootKey: index % 2 ? "agent:main:main" : "agent:main:other",
   sessionKey: `agent:main:subagent:w${index % 7}`,
+  project: `proj-${"abc"[index % 3]}`,
   status: (["active", "waiting", "blocked", "completed", "failed"] as const)[index % 5],
   taskId: index % 3 ? `task-${index % 11}` : null,
   who: `worker-${index % 9}`,
@@ -57,6 +60,9 @@ describe("each read walks the index for its most selective filter", () => {
     ["a file name", { file: "f3.ts" }, BRANCH, "idx_journal_files_name"],
     ["a file path", { file: "src/journal/f3.ts", status: "active" }, ALL, "idx_journal_files_name"],
     ["text, which no index answers", { text: "deploy" }, ALL, "idx_journal_entries_at"],
+    ["one project, everywhere", {}, PROJECT, "idx_journal_entries_project"],
+    ["one project and a status, everywhere", { status: "active" }, PROJECT, "idx_journal_entries_project"],
+    ["the caller's branch in its project", {}, BRANCH_IN_PROJECT, "idx_journal_entries_root"],
   ])("%s uses %s, in order, with no sort", (_name, overrides, scope, index) => {
     for (const cursor of [null, CURSOR]) {
       const plan = planDetails(readFilters({ ...overrides, cursor }), scope);

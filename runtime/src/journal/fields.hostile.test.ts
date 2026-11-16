@@ -94,6 +94,7 @@ describe("a journal read", () => {
         minScale: null,
         minUrgency: null,
         arc: null,
+        project: null,
         file: null,
         taskId: null,
         who: null,

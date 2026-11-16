@@ -1,0 +1,164 @@
+import { describe, expect, it } from "vitest";
+import { createJournalTool } from "../agents/tools/journal-tool.js";
+import { ARC, arcServiceDeps, memoryJournal, PROJECTS } from "./journal.test-helpers.js";
+import { appendJournalEntry, queryJournal, type JournalServiceDeps } from "./service.js";
+
+/**
+ * Every journal entry carries its writer's project, stamped by the journal
+ * from the writer's filing, and a read keeps to the reader's project unless it
+ * names another or all (private-repo/1p/tasks/journal-tagged-with-its-project.md).
+ * The ARC fixture is an arc across two projects: `away` is a worker under the
+ * manager, filed under another project from the rest.
+ */
+
+type Who = (typeof ARC)[keyof typeof ARC];
+
+function arc(): JournalServiceDeps {
+  return arcServiceDeps(memoryJournal().store);
+}
+
+async function write(deps: JournalServiceDeps, who: Who, raw: Record<string, unknown> = {}) {
+  const result = await appendJournalEntry(
+    {
+      sessionKey: who.sessionKey,
+      raw: { kind: "status", scale: "task", urgency: "routine", status: "active", note: `from ${who.who}`, ...raw },
+      idemKey: null,
+    },
+    deps,
+  );
+  if (!result.ok) {
+    throw new Error(result.message);
+  }
+  return result;
+}
+
+function read(deps: JournalServiceDeps, reader: Who | null, raw: Record<string, unknown> = {}) {
+  const result = queryJournal({ readerSessionKey: reader?.sessionKey ?? null, raw, maxBytes: 1_000_000 }, deps);
+  if (!result.ok) {
+    throw new Error(result.message);
+  }
+  return result;
+}
+
+const writers = (deps: JournalServiceDeps, reader: Who | null, raw: Record<string, unknown> = {}) =>
+  read(deps, reader, raw)
+    .page.entries.map((entry) => entry.who)
+    .toSorted();
+
+async function everyoneWrites(deps: JournalServiceDeps): Promise<void> {
+  for (const who of [ARC.main, ARC.manager, ARC.worker1, ARC.away, ARC.stranger]) {
+    await write(deps, who);
+  }
+}
+
+describe("a journal entry's project", () => {
+  it("is its writer's filing, stamped by the journal: a project in the fields is not the writer's to say", async () => {
+    const deps = arc();
+    const written = await write(deps, ARC.worker1, { project: PROJECTS.away.id });
+    expect(written.identity.project).toBe(PROJECTS.build.id);
+    expect(read(deps, null).page.entries).toMatchObject([{ who: "worker-one", project: PROJECTS.build.id }]);
+  });
+
+  it("the journal tool refuses a project on a write, by name", async () => {
+    const tool = createJournalTool({ sessionKey: ARC.worker1.sessionKey }, arc);
+    await expect(
+      tool.execute("call-1", {
+        action: "write",
+        kind: "status",
+        scale: "task",
+        urgency: "routine",
+        status: "active",
+        note: "x",
+        project: PROJECTS.away.id,
+      }),
+    ).rejects.toThrow(/write does not take project/);
+  });
+});
+
+describe("a journal read's project", () => {
+  it("is the reader's own by default, in its branch and in every tree", async () => {
+    const deps = arc();
+    await everyoneWrites(deps);
+    expect(read(deps, ARC.manager).project).toBe(PROJECTS.build.id);
+    // The away worker is in the manager's branch, but in another project.
+    expect(writers(deps, ARC.manager)).toEqual(["build-manager", "worker-one"]);
+    expect(writers(deps, ARC.manager, { scope: "all" })).toEqual(["build-manager", "main", "stranger", "worker-one"]);
+    expect(writers(deps, ARC.away, { scope: "all" })).toEqual(["worker-away"]);
+  });
+
+  it("names another project by its id or exact name, or every project with all", async () => {
+    const deps = arc();
+    await everyoneWrites(deps);
+    expect(writers(deps, ARC.manager, { project: PROJECTS.away.id })).toEqual(["worker-away"]);
+    expect(writers(deps, ARC.manager, { project: "away" })).toEqual(["worker-away"]);
+    const all = read(deps, ARC.manager, { project: "all" });
+    expect(all.project).toBeNull();
+    expect(all.page.entries.map((entry) => entry.who).toSorted()).toEqual([
+      "build-manager",
+      "worker-away",
+      "worker-one",
+    ]);
+  });
+
+  it("a project that names none here is refused by field, without repeating it", () => {
+    const result = queryJournal(
+      { readerSessionKey: ARC.manager.sessionKey, raw: { project: "no-such-project" }, maxBytes: 1_000 },
+      arc(),
+    );
+    expect(result).toMatchObject({ ok: false, code: "invalid_field", field: "project" });
+    expect(JSON.stringify(result)).not.toContain("no-such-project");
+  });
+
+  it("a reader that is not a session reads every project unless it names one", async () => {
+    const deps = arc();
+    await everyoneWrites(deps);
+    expect(read(deps, null).project).toBeNull();
+    expect(writers(deps, null)).toHaveLength(5);
+    expect(writers(deps, null, { project: PROJECTS.away.id })).toEqual(["worker-away"]);
+  });
+
+  it("the tool says which project it read, and names each entry's only on a read of every project", async () => {
+    const deps = arc();
+    await everyoneWrites(deps);
+    const run = async (raw: Record<string, unknown>) => {
+      const result = await createJournalTool({ sessionKey: ARC.manager.sessionKey }, () => deps).execute("", {
+        action: "read",
+        ...raw,
+      });
+      return JSON.parse((result.content[0] as { text: string }).text) as {
+        project: string;
+        entries: Array<Record<string, unknown>>;
+      };
+    };
+    const own = await run({});
+    expect(own.project).toBe(PROJECTS.build.id);
+    expect(own.entries.every((entry) => !("project" in entry))).toBe(true);
+    const every = await run({ project: "all" });
+    expect(every.project).toBe("all");
+    expect(every.entries).toEqual(
+      expect.arrayContaining([expect.objectContaining({ who: "worker-away", project: PROJECTS.away.id })]),
+    );
+  });
+});
+
+describe("a blurb recorded in the journal", () => {
+  it("is found by project and division while it waits, and shows as answered afterwards", async () => {
+    const deps = arc();
+    const blurb = { kind: "event", urgency: "notable", scale: "task", taskId: "R-a1b2" };
+    await write(deps, ARC.worker1, { ...blurb, status: "waiting", note: "Which login: email or phone?" });
+    await write(deps, ARC.away, { ...blurb, taskId: "R-c3d4", status: "waiting", note: "Elsewhere's question" });
+
+    const waiting = { kind: "event", status: "waiting", division: "team-build" };
+    expect(read(deps, ARC.manager, waiting).page.entries).toMatchObject([{ taskId: "R-a1b2", who: "worker-one" }]);
+    expect(read(deps, ARC.away, waiting).page.entries).toMatchObject([{ taskId: "R-c3d4", who: "worker-away" }]);
+    expect(read(deps, ARC.away, { ...waiting, project: PROJECTS.build.name }).page.entries).toMatchObject([
+      { taskId: "R-a1b2" },
+    ]);
+
+    const later = arcServiceDeps(deps.store, () => 2_000);
+    await write(later, ARC.manager, { ...blurb, status: "completed", note: "Decided: email." });
+    expect(
+      read(later, ARC.worker1, { taskId: "R-a1b2", scope: "tree" }).page.entries.map((entry) => entry.status),
+    ).toEqual(["completed", "waiting"]);
+  });
+});

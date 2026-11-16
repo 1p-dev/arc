@@ -17,6 +17,7 @@ function deps(rows: Record<string, Row>): JournalIdentityDeps {
   return {
     load: (sessionKey) => ({ canonicalKey: sessionKey.toLowerCase(), entry: rows[sessionKey.toLowerCase()] }),
     readLead: (sessionKey) => rows[sessionKey],
+    projectOf: (sessionKey) => (sessionKey === MAIN ? "proj-main" : "proj-work"),
   };
 }
 
@@ -39,6 +40,7 @@ describe("a journal writer's identity", () => {
       role: null,
       teams: [],
       arc: null,
+      project: "proj-work",
     });
   });
 
@@ -51,6 +53,7 @@ describe("a journal writer's identity", () => {
       role: null,
       teams: [],
       arc: null,
+      project: "proj-main",
     });
   });
 

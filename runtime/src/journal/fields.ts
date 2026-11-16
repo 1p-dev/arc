@@ -45,6 +45,9 @@ export type JournalUrgency = (typeof JOURNAL_URGENCIES)[number];
 export const JOURNAL_SCOPES = ["branch", "tree", "all"] as const;
 export type JournalScope = (typeof JOURNAL_SCOPES)[number];
 
+/** What a read names as its project to read every project's entries, the untagged among them. */
+export const JOURNAL_ALL_PROJECTS = "all";
+
 export const JOURNAL_LIMITS = {
   noteChars: 1_000,
   /** An event is one short plaintext line. */
@@ -57,6 +60,8 @@ export const JOURNAL_LIMITS = {
   teamChars: 64,
   /** An arc's identifier: the session key at the top of its tree. */
   arcChars: 256,
+  /** A project's id or its name, as a read names it. */
+  projectChars: 256,
   textChars: 200,
   /** 30 days: a reader asks for minutes or hours; `since` reaches further back. */
   withinMinutesMax: 30 * 24 * 60,
@@ -88,6 +93,12 @@ export type JournalReadFilters = {
   minUrgency: JournalUrgency | null;
   /** Only entries written inside this arc (its identifier, as entries carry it). */
   arc: string | null;
+  /**
+   * The project the read asked for: a project's id or exact name, or
+   * `JOURNAL_ALL_PROJECTS`; null when it named none, which keeps to the
+   * reader's own. The service resolves it (`service.ts`), as it resolves the scope.
+   */
+  project: string | null;
   file: string | null;
   taskId: string | null;
   who: string | null;

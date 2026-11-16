@@ -62,6 +62,8 @@ export type NewJournalEntry = {
   teams: readonly string[];
   /** The arc the writer belongs to (`identity.ts`); null outside one. */
   arc: string | null;
+  /** The project the writer's session is filed under (`identity.ts`). */
+  project: string;
 };
 
 export type JournalEntryView = {
@@ -83,6 +85,8 @@ export type JournalEntryView = {
   teams: string[];
   /** The arc it was written in; null outside one, or before arcs were stamped. */
   arc: string | null;
+  /** The project its writer was filed under; null on an entry not yet tagged (`project-backfill.ts`). */
+  project: string | null;
 };
 
 export type JournalPage = {
@@ -125,6 +129,7 @@ function view(row: JournalRow, files: string[]): JournalEntryView {
     role: row.role as ArcRole | null,
     teams: parseJournalTeams(row.teams),
     arc: row.arc,
+    project: row.project,
   };
 }
 
@@ -199,8 +204,8 @@ export function createJournalStore(deps: JournalStoreDeps = defaultDeps): Journa
             .prepare(
               `INSERT INTO journal_entries
                  (at, who, session_key, manager_key, root_key, status, task_id, note, idem_key, role, teams,
-                  kind, scale, urgency, arc)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                  kind, scale, urgency, arc, project)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             )
             .run(
               entry.at,
@@ -219,6 +224,7 @@ export function createJournalStore(deps: JournalStoreDeps = defaultDeps): Journa
               entry.scale,
               entry.urgency,
               entry.arc,
+              entry.project,
             );
           const id = Number(inserted.lastInsertRowid);
           const file = db.prepare("INSERT INTO journal_files (entry_id, at, path, name) VALUES (?, ?, ?, ?)");

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createJournalTool } from "../agents/tools/journal-tool.js";
-import { ARC, arcServiceDeps, memoryJournal } from "./journal.test-helpers.js";
+import { ARC, arcServiceDeps, memoryJournal, PROJECTS } from "./journal.test-helpers.js";
 import { pruneJournal } from "./prune.js";
 import { appendJournalEntry, queryJournal } from "./service.js";
 
@@ -17,7 +17,14 @@ describe("a session whose entries have all been pruned", () => {
     const { store } = memoryJournal();
     const deps = arcServiceDeps(store, () => (clock += 1));
     const write = (sessionKey: string, note: string) =>
-      appendJournalEntry({ sessionKey, raw: { status: "waiting", note }, idemKey: null }, deps);
+      appendJournalEntry(
+        {
+          sessionKey,
+          raw: { kind: "status", scale: "task", urgency: "routine", status: "waiting", note },
+          idemKey: null,
+        },
+        deps,
+      );
     await write(ARC.worker2.sessionKey, "Waiting on the review");
     for (let index = 0; index < 20; index += 1) {
       await write(ARC.worker1.sessionKey, `step ${index}`);
@@ -37,6 +44,6 @@ describe("a session whose entries have all been pruned", () => {
     const result = (await tool.execute("call-1", { action: "read", who: ARC.worker2.sessionKey })) as {
       content: Array<{ text: string }>;
     };
-    expect(JSON.parse(result.content[0].text)).toEqual({ scope: "branch", entries: [] });
+    expect(JSON.parse(result.content[0].text)).toEqual({ scope: "branch", project: PROJECTS.build.id, entries: [] });
   });
 });

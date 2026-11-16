@@ -4,10 +4,13 @@
  *
  * A caller here is an operator connection, not a session, so it names the
  * session it writes for or reads around. The entry's writer, manager and root
- * still come from that session's own row (`identity.ts`); nothing in the
- * params can set them, and a param the method does not take is refused by
- * name. A malformed param is an `INVALID_REQUEST` error frame naming the
- * field; an unknown session is an answer `{ ok: false, code, message }`.
+ * still come from that session's own row (`identity.ts`), its project among
+ * them; nothing in the params can set them, and a param the method does not
+ * take is refused by name. A read that names a session keeps to that
+ * session's project unless it names another, or `all`; one that names no
+ * session reads every project unless it names one. A malformed param is an
+ * `INVALID_REQUEST` error frame naming the field; an unknown session is an
+ * answer `{ ok: false, code, message }`.
  */
 
 import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
@@ -50,6 +53,7 @@ const QUERY_PARAMS = new Set([
   "minScale",
   "minUrgency",
   "arc",
+  "project",
   "file",
   "taskId",
   "who",
@@ -128,6 +132,7 @@ export function createJournalHandlers(deps?: () => JournalServiceDeps): GatewayR
         role: identity.role,
         divisions: identity.teams,
         arc: identity.arc,
+        project: identity.project,
       });
     }),
 
@@ -169,6 +174,8 @@ export function createJournalHandlers(deps?: () => JournalServiceDeps): GatewayR
       respond(true, {
         ok: true,
         scope: result.scope,
+        // Null when the read named every project, or named no session to take one from.
+        project: result.project,
         // An entry's division ids, stored as `teams`, are `divisions` on the wire.
         entries: result.page.entries.map(({ teams, ...entry }) => ({ ...entry, divisions: teams })),
         next: result.page.next ? encodeJournalCursor(result.page.next) : null,

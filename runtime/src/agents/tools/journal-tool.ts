@@ -2,6 +2,7 @@ import { Type } from "@sinclair/typebox";
 import { encodeJournalCursor } from "../../journal/cursor.js";
 import { JournalUnavailableError } from "../../journal/database.js";
 import {
+  JOURNAL_ALL_PROJECTS,
   JOURNAL_KINDS,
   JOURNAL_LIMITS,
   JOURNAL_SCALES,
@@ -45,6 +46,7 @@ export const JOURNAL_TOOL_DESCRIPTION =
   "action=read returns entries newest first, from your own branch (you and every session below you) unless scope says tree or all; filter by since, until or withinMinutes, status, kind, minScale (that scale and everything above it: goal is the board view, step shows all), minUrgency (that urgency and above), file (a file name or the tail of a path), taskId, who (a label or session key), division, arc, role and text. " +
   "Read at the resolution you need: minScale milestone for a summary, minUrgency major for what needs attention. " +
   "Every entry is stamped with its writer's role and the division ids it belongs to (its own division, the one it leads, and every division above it); division reads a division and every division below it, across your whole tree unless scope says otherwise. " +
+  "Every entry is stamped with its writer's project too, and every read keeps to your chat's project unless project names another (its id or exact name) or says all, which an arc over several projects needs. " +
   "A result with next has more: pass it back as cursor.";
 
 /** The tool's arguments, which a coding harness's `journal` on the Player One MCP takes too (`mcp-server/tools/session-arc.ts`). */
@@ -75,6 +77,12 @@ export const JournalInput = Type.Object(
       Type.String({
         maxLength: JOURNAL_LIMITS.arcChars,
         description: "read: only entries written in this arc, by the identifier entries carry.",
+      }),
+    ),
+    project: Type.Optional(
+      Type.String({
+        maxLength: JOURNAL_LIMITS.projectChars,
+        description: `read: entries of this project, by its id or exact name, or ${JOURNAL_ALL_PROJECTS} for every project (default: your chat's project).`,
       }),
     ),
     note: Type.Optional(
@@ -143,6 +151,7 @@ const READ_ONLY: readonly string[] = [
   "minScale",
   "minUrgency",
   "arc",
+  "project",
   "scope",
   "since",
   "until",
@@ -172,8 +181,12 @@ function misplacedParameters(params: Record<string, unknown>): string | null {
     : `read does not take ${present.join(", ")}: those are for a write.`;
 }
 
-/** One entry as the model reads it: the time as ISO, and empty fields left out. */
-function entryForModel(entry: JournalEntryView, withRoot: boolean): Record<string, unknown> {
+/**
+ * One entry as the model reads it: the time as ISO, and empty fields left out.
+ * The root only on a read of every tree, the project only on a read of every
+ * project: otherwise each entry would repeat what the read said once.
+ */
+function entryForModel(entry: JournalEntryView, show: { root: boolean; project: boolean }): Record<string, unknown> {
   return {
     at: new Date(entry.at).toISOString(),
     who: entry.who,
@@ -181,7 +194,8 @@ function entryForModel(entry: JournalEntryView, withRoot: boolean): Record<strin
     ...(entry.role ? { role: entry.role } : {}),
     ...(entry.teams.length > 0 ? { divisions: entry.teams } : {}),
     ...(entry.managerKey ? { manager: entry.managerKey } : {}),
-    ...(withRoot ? { root: entry.rootKey } : {}),
+    ...(show.root ? { root: entry.rootKey } : {}),
+    ...(show.project && entry.project ? { project: entry.project } : {}),
     kind: entry.kind,
     scale: entry.scale,
     urgency: entry.urgency,
@@ -257,9 +271,11 @@ async function act(
     throw new ToolInputError(result.message);
   }
   const { page } = result;
+  const show = { root: result.scope === "all", project: result.project === null };
   return jsonResult({
     scope: result.scope,
-    entries: page.entries.map((entry) => entryForModel(entry, result.scope === "all")),
+    project: result.project ?? JOURNAL_ALL_PROJECTS,
+    entries: page.entries.map((entry) => entryForModel(entry, show)),
     ...(page.next ? { next: encodeJournalCursor(page.next) } : {}),
     ...(page.next && page.windowFull
       ? {

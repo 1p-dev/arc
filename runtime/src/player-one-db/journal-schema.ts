@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 
 /** The journal database's schema version, kept in `PRAGMA user_version`. */
-export const JOURNAL_DB_SCHEMA_VERSION = 4;
+export const JOURNAL_DB_SCHEMA_VERSION = 5;
 
 /**
  * The schema of the arc journal's own database, journal.db
@@ -55,6 +55,13 @@ export const JOURNAL_DB_SCHEMA_VERSION = 4;
  * every row and its id; a new file is made with the six. Dropping the old
  * table drops its indexes and triggers, so the rebuild makes them again in
  * the same transaction.
+ *
+ * Version 5 (projects): `project` is the id of the project the writer's
+ * session was filed under at the moment of writing, stamped from its row in
+ * 1p.db (`journal/identity.ts`), with an index so a read keeps to one project
+ * through it. An entry written before has none, and is tagged once from its
+ * writer's filing when the journal opens (`journal/project-backfill.ts`); the
+ * index covers the untagged rows too, so finding them is one probe.
  */
 export function ensureJournalSchema(db: DatabaseSync): void {
   const stored = Number((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version);
@@ -68,6 +75,7 @@ export function ensureJournalSchema(db: DatabaseSync): void {
   addColumnIfMissing(db, "scale", COLUMN_DEFINITIONS.scale);
   addColumnIfMissing(db, "urgency", COLUMN_DEFINITIONS.urgency);
   addColumnIfMissing(db, "arc", COLUMN_DEFINITIONS.arc);
+  addColumnIfMissing(db, "project", COLUMN_DEFINITIONS.project);
   rebuildEntriesForStatuses(db);
   ensureEntriesIndexesAndTriggers(db);
   db.exec(`PRAGMA user_version = ${JOURNAL_DB_SCHEMA_VERSION};`);
@@ -118,6 +126,9 @@ function ensureEntriesIndexesAndTriggers(db: DatabaseSync): void {
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_journal_entries_arc
       ON journal_entries(arc, at, id) WHERE arc IS NOT NULL;
+
+    CREATE INDEX IF NOT EXISTS idx_journal_entries_project
+      ON journal_entries(project, at, id);
   `);
   db.exec(`
     CREATE TABLE IF NOT EXISTS journal_teams (
@@ -154,6 +165,7 @@ const COLUMN_DEFINITIONS = {
   scale: "TEXT NOT NULL DEFAULT 'task' CHECK (scale IN ('step', 'task', 'milestone', 'goal'))",
   urgency: "TEXT NOT NULL DEFAULT 'routine' CHECK (urgency IN ('routine', 'notable', 'major', 'emergency'))",
   arc: "TEXT",
+  project: "TEXT",
 } as const;
 
 /** The status CHECK, with every status `journal/fields.ts` takes. */
@@ -189,7 +201,8 @@ const ENTRIES_COLUMNS = `
       kind        ${COLUMN_DEFINITIONS.kind},
       scale       ${COLUMN_DEFINITIONS.scale},
       urgency     ${COLUMN_DEFINITIONS.urgency},
-      arc         ${COLUMN_DEFINITIONS.arc}
+      arc         ${COLUMN_DEFINITIONS.arc},
+      project     ${COLUMN_DEFINITIONS.project}
     `;
 
 /**

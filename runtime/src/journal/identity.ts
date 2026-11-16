@@ -1,4 +1,5 @@
 import { loadSessionEntry } from "../gateway/session-utils.lookup.js";
+import { getSessionProjectId } from "../projects/store.js";
 import { readArcTeamEntryFromStore } from "../sessions/arc-team-store.js";
 import { arcTeamSetOf, readArcTeamPlace, type ArcTeamEntryReader } from "../sessions/arc-team.js";
 import { lineageFromEntry } from "../sessions/session-lineage.js";
@@ -19,6 +20,13 @@ import { JOURNAL_LIMITS } from "./fields.js";
  * team it leads and the team of every session above it (`sessions/arc-team.ts`),
  * so no agent ever types a team id into an entry (Frank, 2026-11-10). Each
  * row is read once for both.
+ *
+ * Its project is the one its session is filed under now, from 1p.db: every
+ * entry carries it, so a read keeps to the reader's project by default (Frank,
+ * 2026-11-16: "everything is tagged in the journal, so an agent can specify
+ * project id by default"). This is the one place the tag is set; no agent
+ * types it, and every writer (the tool, `journal.append`, the runtime's own
+ * task events) comes through here.
  */
 
 export type JournalIdentity = {
@@ -35,6 +43,8 @@ export type JournalIdentity = {
    * null. Stamped on every entry so a read can keep to one arc.
    */
   arc: string | null;
+  /** The id of the project the session is filed under; the default project when it is filed under none. */
+  project: string;
 };
 
 export type JournalIdentityDeps = {
@@ -44,9 +54,15 @@ export type JournalIdentityDeps = {
   };
   /** A row above the writer, for its lineage and its team. */
   readLead: ArcTeamEntryReader;
+  /** The project a session is filed under (`projects/store.ts`). */
+  projectOf: (sessionKey: string) => string;
 };
 
-const defaultDeps: JournalIdentityDeps = { load: loadSessionEntry, readLead: readArcTeamEntryFromStore };
+const defaultDeps: JournalIdentityDeps = {
+  load: loadSessionEntry,
+  readLead: readArcTeamEntryFromStore,
+  projectOf: getSessionProjectId,
+};
 
 /** The session's identity, or null when the session store holds no such session. */
 export function identifyJournalSession(
@@ -77,5 +93,6 @@ export function identifyJournalSession(
     role: teams.length > 0 ? (arcRoleOf(place?.role) ?? null) : null,
     teams,
     arc: teams.length > 0 ? lineage.rootKey : null,
+    project: deps.projectOf(canonicalKey),
   };
 }

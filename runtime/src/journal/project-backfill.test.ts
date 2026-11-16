@@ -1,0 +1,111 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ensureJournalSchema, JOURNAL_DB_SCHEMA_VERSION } from "../player-one-db/journal-schema.js";
+import { DEFAULT_PROJECT_ID } from "../projects/types.js";
+import { getJournalDb, setJournalDbPathForTests } from "./database.js";
+import { memoryJournal, readFilters } from "./journal.test-helpers.js";
+import { tagUntaggedJournalEntries } from "./project-backfill.js";
+
+/**
+ * Entries written before the journal stamped projects still read: each is
+ * tagged once, when the journal opens, with the project its writer is filed
+ * under now (`project-backfill.ts`), so a reader's default keeps finding them.
+ */
+
+const W1 = "agent:main:subagent:w1";
+const W2 = "agent:main:subagent:w2";
+
+/** A version 4 journal: the table as it was before projects, with two writers' entries. */
+function versionFourFile(file: string): void {
+  const db = new DatabaseSync(file);
+  db.exec(`
+    CREATE TABLE journal_entries (
+      id INTEGER PRIMARY KEY, at INTEGER NOT NULL, who TEXT NOT NULL, session_key TEXT NOT NULL,
+      manager_key TEXT, root_key TEXT NOT NULL,
+      status TEXT NOT NULL CHECK (status IN ('active', 'waiting', 'blocked', 'stopped', 'completed', 'failed')),
+      task_id TEXT, note TEXT NOT NULL, idem_key TEXT, role TEXT, teams TEXT,
+      kind TEXT NOT NULL DEFAULT 'status', scale TEXT NOT NULL DEFAULT 'task',
+      urgency TEXT NOT NULL DEFAULT 'routine', arc TEXT
+    );
+    INSERT INTO journal_entries (at, who, session_key, root_key, status, note)
+      VALUES (1, 'w1', '${W1}', 'agent:main:main', 'active', 'one'),
+             (2, 'w2', '${W2}', 'agent:main:main', 'active', 'two'),
+             (3, 'w1', '${W1}', 'agent:main:main', 'completed', 'three');
+    PRAGMA user_version = 4;
+  `);
+  db.close();
+}
+
+let directory: string | null = null;
+let open: DatabaseSync | null = null;
+
+afterEach(() => {
+  setJournalDbPathForTests(null);
+  open?.close();
+  open = null;
+  if (directory) {
+    fs.rmSync(directory, { recursive: true, force: true });
+    directory = null;
+  }
+});
+
+function oldFile(): string {
+  directory = fs.mkdtempSync(path.join(os.tmpdir(), "journal-project-"));
+  const file = path.join(directory, "journal.db");
+  versionFourFile(file);
+  return file;
+}
+
+describe("entries written before projects were stamped", () => {
+  it("an upgraded file gains the project column and its index, the old entries untagged until tagged", () => {
+    open = new DatabaseSync(oldFile());
+    ensureJournalSchema(open);
+    expect(open.prepare("PRAGMA user_version").get()).toEqual({ user_version: JOURNAL_DB_SCHEMA_VERSION });
+    expect(open.prepare("SELECT project FROM journal_entries").all()).toEqual([
+      { project: null },
+      { project: null },
+      { project: null },
+    ]);
+    const indexes = open.prepare("SELECT name FROM sqlite_master WHERE type = 'index'").all();
+    expect(indexes).toEqual(expect.arrayContaining([{ name: "idx_journal_entries_project" }]));
+  });
+
+  it("are each tagged with their writer's project, once: a second pass finds nothing and reads no filing", () => {
+    open = new DatabaseSync(oldFile());
+    ensureJournalSchema(open);
+    const filings = vi.fn((keys: string[]) => new Map(keys.map((key) => [key, key === W1 ? "proj-a" : "proj-b"])));
+    expect(tagUntaggedJournalEntries(open, filings)).toBe(3);
+    expect(filings).toHaveBeenCalledWith(expect.arrayContaining([W1, W2]));
+    expect(open.prepare("SELECT session_key, project FROM journal_entries ORDER BY id").all()).toEqual([
+      { session_key: W1, project: "proj-a" },
+      { session_key: W2, project: "proj-b" },
+      { session_key: W1, project: "proj-a" },
+    ]);
+    expect(tagUntaggedJournalEntries(open, filings)).toBe(0);
+    expect(filings).toHaveBeenCalledTimes(1);
+  });
+
+  it("are tagged when the gateway's connection opens the file, with the default project for a chat filed under none", () => {
+    setJournalDbPathForTests(oldFile());
+    const rows = getJournalDb().prepare("SELECT project FROM journal_entries").all();
+    expect(rows).toEqual([
+      { project: DEFAULT_PROJECT_ID },
+      { project: DEFAULT_PROJECT_ID },
+      { project: DEFAULT_PROJECT_ID },
+    ]);
+  });
+
+  it("one left untagged is read only by a read of every project", () => {
+    const { db: journal, store } = memoryJournal();
+    journal
+      .prepare("INSERT INTO journal_entries (at, who, session_key, root_key, status, note) VALUES (1, 'w', ?, ?, ?, ?)")
+      .run(W1, "agent:main:main", "active", "untagged");
+    const page = (project: string | null) =>
+      store.readPage({ filters: readFilters(), scope: { kind: "all", project }, maxBytes: 10_000 }).entries;
+    expect(page("proj-build")).toEqual([]);
+    expect(page(null)).toMatchObject([{ note: "untagged", project: null }]);
+  });
+});

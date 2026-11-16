@@ -19,7 +19,8 @@ import {
  * A journal read's filters, parsed once where the read arrives (the tool or
  * `journal.query`). Every filter is optional; the scope defaults to the
  * caller's own branch when there is a caller (its tree when it names a team),
- * and the limit to twenty.
+ * the project to the caller's own (`service.ts` resolves it), and the limit to
+ * twenty.
  */
 
 const refuse = (field: string, message: string): JournalFieldRefusal => ({ ok: false, field, message });
@@ -130,6 +131,10 @@ export function parseJournalRead(
   if (!arc.ok) {
     return arc;
   }
+  const project = text(raw.project, "project", JOURNAL_LIMITS.projectChars);
+  if (!project.ok) {
+    return project;
+  }
   const file = text(raw.file, "file", JOURNAL_LIMITS.pathChars);
   if (!file.ok) {
     return file;
@@ -192,6 +197,7 @@ export function parseJournalRead(
       minScale: minScale.value,
       minUrgency: minUrgency.value,
       arc: arc.value,
+      project: project.value,
       file: file.value,
       taskId: taskId.value,
       who: who.value,

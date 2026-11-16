@@ -7,6 +7,7 @@ import { ensureJournalSchema, JOURNAL_DB_SCHEMA_VERSION } from "../player-one-db
 import { resolveJournalDbFilePath } from "../player-one-db/journal-store-path.js";
 import { copyStoreBeforeMigration, readUserVersionSchema } from "../player-one-db/store-pre-migration-copy.js";
 import { runSqliteWrite } from "../player-one-db/write-slot.js";
+import { tagUntaggedJournalEntries } from "./project-backfill.js";
 
 /**
  * The arc journal's own database, `<stateDir>/journal.db`.
@@ -132,7 +133,23 @@ export function getJournalDb(): DatabaseSync {
     throw new JournalUnavailableError(error);
   }
   openFailureLogged = false;
+  tagEntriesWithProjects(database);
   return database;
+}
+
+/**
+ * Entries with no project are tagged once the file is open (`project-backfill.ts`).
+ * A failure leaves them untagged and the journal working: the next open tries again.
+ */
+function tagEntriesWithProjects(db: DatabaseSync): void {
+  try {
+    const tagged = tagUntaggedJournalEntries(db);
+    if (tagged > 0) {
+      log.info(`evt=journal-entries-tagged-with-project entries=${tagged}`);
+    }
+  } catch (error) {
+    log.warn(`evt=journal-entries-untagged: ${error instanceof Error ? error.message : String(error)}`);
+  }
 }
 
 /**

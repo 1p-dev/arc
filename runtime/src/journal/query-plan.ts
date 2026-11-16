@@ -7,18 +7,23 @@ import { JOURNAL_SCALES, JOURNAL_URGENCIES, type JournalReadFilters } from "./fi
  * Every read walks ONE index newest first, named with `INDEXED BY` so the plan
  * cannot drift with the data, and stops after `scanRows` rows whatever the
  * other filters are. The most selective filter present drives the walk (a
- * file name, a task, a writer, a team, the caller's branch or tree, a status,
- * else time; a team walks `journal_teams` as a file name walks
+ * file name, a task, a writer, a team, the caller's branch or tree, a project,
+ * a status, else time; a team walks `journal_teams` as a file name walks
  * `journal_files`); everything else is checked on the rows the walk yields,
  * here, in `keep`. So no read reads the whole table: one that finds too little
  * in its window says so with a cursor, and the next read resumes where it
  * stopped.
  */
 
-export type JournalScopeResolved =
+/** Where a read reaches in the tree, and the one project it keeps to. */
+export type JournalScopeResolved = (
   | { kind: "all" }
   | { kind: "tree"; rootKey: string }
-  | { kind: "branch"; rootKey: string; sessionKeys: readonly string[] };
+  | { kind: "branch"; rootKey: string; sessionKeys: readonly string[] }
+) & {
+  /** The id of the project the read keeps to; absent or null, every project, untagged entries among them. */
+  project?: string | null;
+};
 
 export type JournalRow = {
   id: number;
@@ -38,6 +43,8 @@ export type JournalRow = {
   urgency: string;
   /** The arc the writer belonged to; null outside one. */
   arc: string | null;
+  /** The project the writer's session was filed under; null on an entry not yet tagged. */
+  project: string | null;
   /** The file-name walk only: the path of the file row that matched. */
   matched_path?: string;
 };
@@ -52,9 +59,9 @@ export type JournalScanPlan = {
 };
 
 const COLUMNS =
-  "id, at, who, session_key, manager_key, root_key, status, task_id, note, role, teams, kind, scale, urgency, arc";
+  "id, at, who, session_key, manager_key, root_key, status, task_id, note, role, teams, kind, scale, urgency, arc, project";
 const E_COLUMNS =
-  "e.id, e.at, e.who, e.session_key, e.manager_key, e.root_key, e.status, e.task_id, e.note, e.role, e.teams, e.kind, e.scale, e.urgency, e.arc";
+  "e.id, e.at, e.who, e.session_key, e.manager_key, e.root_key, e.status, e.task_id, e.note, e.role, e.teams, e.kind, e.scale, e.urgency, e.arc, e.project";
 
 /** The walks that go through a side table, joined back to the entry: a file name, or a team. */
 const SIDE_WALKS = {
@@ -137,6 +144,9 @@ function chooseDriver(filters: JournalReadFilters, scope: JournalScopeResolved):
   if (scope.kind !== "all") {
     return { index: "idx_journal_entries_root", equals: [["root_key", scope.rootKey]] };
   }
+  if (scope.project) {
+    return { index: "idx_journal_entries_project", equals: [["project", scope.project]] };
+  }
   if (filters.status !== null) {
     return { index: "idx_journal_entries_status", equals: [["status", filters.status]] };
   }
@@ -151,6 +161,7 @@ function keepFor(
   // The team walk has matched the team already; any other walk checks it here.
   const team = driver.side === "t" ? null : filters.team;
   const members = scope.kind === "branch" ? new Set(scope.sessionKeys) : null;
+  const project = scope.project ?? null;
   const whoKey = sessionKeyNamed(filters.who);
   const needle = filters.text?.toLowerCase() ?? null;
   const minScale = filters.minScale === null ? 0 : JOURNAL_SCALES.indexOf(filters.minScale);
@@ -167,6 +178,7 @@ function keepFor(
     (minUrgency === 0 || JOURNAL_URGENCIES.indexOf(row.urgency as never) >= minUrgency) &&
     (filters.arc === null || row.arc === filters.arc) &&
     (scope.kind === "all" || row.root_key === scope.rootKey) &&
+    (project === null || row.project === project) &&
     (members === null || members.has(row.session_key)) &&
     (fileSuffix === null || endsWithPath(row.matched_path, fileSuffix)) &&
     (needle === null || row.note.toLowerCase().includes(needle));

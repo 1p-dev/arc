@@ -10,8 +10,17 @@ import { createJournalStore, type JournalStore, type NewJournalEntry } from "./s
  * under it with two workers, and a stranger in another tree. Identities come
  * from this table, as they would from the session store; branches from it too.
  * Main leads team-build, whose manager and workers are in it; the stranger has
- * a team of its own in its own tree.
+ * a team of its own in its own tree. Every one is filed under the Build
+ * project but `away`, a worker under the manager filed under another: an arc
+ * across two projects.
  */
+
+/** The projects the ARC sessions are filed under, by id and by name. */
+export const PROJECTS = {
+  build: { id: "proj-build", name: "Build" },
+  away: { id: "proj-away", name: "Away" },
+} as const;
+
 export const ARC = {
   main: {
     sessionKey: "agent:main:main",
@@ -21,6 +30,7 @@ export const ARC = {
     role: null,
     teams: ["team-build"],
     arc: "agent:main:main",
+    project: PROJECTS.build.id,
   },
   manager: {
     sessionKey: "agent:main:subagent:mgr",
@@ -30,6 +40,7 @@ export const ARC = {
     role: "manager",
     teams: ["team-build"],
     arc: "agent:main:main",
+    project: PROJECTS.build.id,
   },
   worker1: {
     sessionKey: "agent:main:subagent:w1",
@@ -39,6 +50,7 @@ export const ARC = {
     role: "worker",
     teams: ["team-build"],
     arc: "agent:main:main",
+    project: PROJECTS.build.id,
   },
   worker2: {
     sessionKey: "agent:main:subagent:w2",
@@ -48,6 +60,7 @@ export const ARC = {
     role: "worker",
     teams: ["team-build"],
     arc: "agent:main:main",
+    project: PROJECTS.build.id,
   },
   stranger: {
     sessionKey: "agent:other:subagent:x",
@@ -57,12 +70,28 @@ export const ARC = {
     role: "worker",
     teams: ["team-other"],
     arc: "agent:other:main",
+    project: PROJECTS.build.id,
+  },
+  away: {
+    sessionKey: "agent:main:subagent:away",
+    who: "worker-away",
+    managerKey: "agent:main:subagent:mgr",
+    rootKey: "agent:main:main",
+    role: "worker",
+    teams: ["team-build"],
+    arc: "agent:main:main",
+    project: PROJECTS.away.id,
   },
 } as const satisfies Record<string, Omit<JournalIdentity, "teams"> & { teams: readonly string[] }>;
 
 const BELOW: Record<string, string[]> = {
-  "agent:main:main": ["agent:main:subagent:mgr", "agent:main:subagent:w1", "agent:main:subagent:w2"],
-  "agent:main:subagent:mgr": ["agent:main:subagent:w1", "agent:main:subagent:w2"],
+  "agent:main:main": [
+    "agent:main:subagent:mgr",
+    "agent:main:subagent:w1",
+    "agent:main:subagent:w2",
+    "agent:main:subagent:away",
+  ],
+  "agent:main:subagent:mgr": ["agent:main:subagent:w1", "agent:main:subagent:w2", "agent:main:subagent:away"],
 };
 
 export function arcServiceDeps(store: JournalStore, now: () => number = () => 1_000): JournalServiceDeps {
@@ -74,6 +103,10 @@ export function arcServiceDeps(store: JournalStore, now: () => number = () => 1_
     now,
     identify: (sessionKey) => byKey.get(sessionKey) ?? null,
     branch: (sessionKey) => ({ sessionKeys: [sessionKey, ...(BELOW[sessionKey] ?? [])], truncated: false }),
+    findProject: (idOrName) =>
+      Object.values(PROJECTS).find(
+        (project) => project.id === idOrName || project.name.toLowerCase() === idOrName.toLowerCase(),
+      )?.id ?? null,
   };
 }
 
@@ -102,6 +135,7 @@ export function entry(overrides: Partial<NewJournalEntry> = {}): NewJournalEntry
     role: null,
     teams: [],
     arc: null,
+    project: PROJECTS.build.id,
     ...overrides,
   };
 }
@@ -116,6 +150,7 @@ export function readFilters(overrides: Partial<JournalReadFilters> = {}): Journa
     minScale: null,
     minUrgency: null,
     arc: null,
+    project: null,
     file: null,
     taskId: null,
     who: null,
@@ -132,8 +167,9 @@ export function readFilters(overrides: Partial<JournalReadFilters> = {}): Journa
 export function seedRows(db: DatabaseSync, count: number, shape: (index: number) => Partial<NewJournalEntry>): void {
   const insert = db.prepare(
     `INSERT INTO journal_entries
-       (at, who, session_key, manager_key, root_key, status, task_id, note, role, teams, kind, scale, urgency, arc)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (at, who, session_key, manager_key, root_key, status, task_id, note, role, teams, kind, scale, urgency, arc,
+        project)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   const file = db.prepare("INSERT INTO journal_files (entry_id, at, path, name) VALUES (?, ?, ?, ?)");
   db.exec("BEGIN");
@@ -154,6 +190,7 @@ export function seedRows(db: DatabaseSync, count: number, shape: (index: number)
       row.scale,
       row.urgency,
       row.arc,
+      row.project,
     );
     for (const path of row.files) {
       file.run(lastInsertRowid, row.at, path, path.split("/").at(-1) ?? path);

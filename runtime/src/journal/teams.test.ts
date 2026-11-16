@@ -54,8 +54,10 @@ function arcDeps(rows: Record<string, ArcTeamFields> = ROWS): { deps: JournalSer
         identifyJournalSession(sessionKey, {
           load: (key) => ({ canonicalKey: key, entry: read(key) }),
           readLead: read,
+          projectOf: () => "proj-ui",
         }),
       branch: (sessionKey) => ({ sessionKeys: [sessionKey], truncated: false }),
+      findProject: () => null,
     },
   };
 }
