@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { isThrownPlatformRefusal } from "../agents/tools/tool-refusal.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
+import { textFromUnknown } from "../shared/unknown-text.js";
 import { VaultAccessDeniedError } from "../vault/service.js";
 import { googleWorkspaceScopes, normalizeGoogleWorkspaceOptions } from "./google-workspace-config.js";
 import { GoogleWorkspaceAccessTokenProjector, serializeGoogleWorkspaceOAuthBundle } from "./google-workspace-oauth.js";
@@ -568,6 +569,58 @@ describe("generic connection service", () => {
         projectId: "project-1",
         actions: ["discover", "use"],
       },
+    );
+  });
+
+  it("says a Google sign-in that Google revoked needs reconnecting, before a use is prepared or a call made", async () => {
+    const requestUse = vi.fn();
+    const fetch = vi.fn(
+      async (_url: string | URL | Request) => new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400 }),
+    );
+    const service = createConnectionService({
+      callbackUrl: "https://tenant.example.test/connections/google-workspace/callback",
+      deliver: vi.fn(),
+      store: {} as any,
+      fetch: fetch as unknown as typeof globalThis.fetch,
+      service: {
+        checkItemAccess: vi.fn(async () => ({ allowed: true, item: connectedGoogleItem() })),
+        getManagedItem: vi.fn(async () => ({ ...connectedGoogleItem(), currentVersion: 1 })),
+        resolveForIntegration: vi.fn(async () =>
+          serializeGoogleWorkspaceOAuthBundle({
+            clientId: "client-id",
+            clientSecret: "client-secret", // secret-scan-ok: fixture
+            refreshToken: "refresh-token", // secret-scan-ok: fixture
+            scopes: ["https://www.googleapis.com/auth/calendar"],
+          }),
+        ),
+        requestUse,
+      } as any,
+    });
+    const connectionRef = {
+      source: "connection" as const,
+      provider: "player-one" as const,
+      adapter: "google-workspace",
+      id: "google-account-1",
+    };
+    const caller = { agentId: "main", sessionKey: "agent:main:chat-1", projectId: "project-1" };
+    const revoked = { name: "ConnectionFailure", code: "needs_reconnect", adapter: "google-workspace" };
+
+    await expect(service.runtime.prepareUse({ connectionRef, capability: "calendar", caller })).rejects.toMatchObject(
+      revoked,
+    );
+    await expect(
+      service.runtime.request({
+        connectionRef,
+        capability: "calendar",
+        method: "GET",
+        path: "/calendar/v3/users/me/calendarList",
+        caller,
+      }),
+    ).rejects.toMatchObject(revoked);
+    expect(requestUse).not.toHaveBeenCalled();
+    // Only Google's token endpoint was asked: no call reached the API with a dead sign-in.
+    expect(fetch.mock.calls.every(([url]) => textFromUnknown(url).startsWith("https://oauth2.googleapis.com/"))).toBe(
+      true,
     );
   });
 

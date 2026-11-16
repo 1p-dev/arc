@@ -3,6 +3,7 @@ import { getVaultService } from "../vault/runtime.js";
 import { VaultAccessDeniedError, type VaultSearchResult, type VaultService } from "../vault/service.js";
 import type { VaultAuthorizationContext, VaultRef, VaultStoredItem } from "../vault/types.js";
 import { aggregateDriveReadiness } from "./cloud-drive/readiness.js";
+import { ConnectionFailure } from "./failures.js";
 import { GOOGLE_WORKSPACE_API_TARGETS, GOOGLE_WORKSPACE_DISCOVERY_TARGETS } from "./google-workspace-api-targets.js";
 import { handleGoogleWorkspaceOAuthCallback } from "./google-workspace-callback.js";
 import { assertGoogleOAuthClientSource, parseGoogleOAuthClientSourceMaterial } from "./google-workspace-client.js";
@@ -839,6 +840,34 @@ export function isConnectedGoogleWorkspaceItem(item: GoogleWorkspaceItemView): b
   );
 }
 
+/**
+ * A short-lived token for the connection, refreshed when it has run out. A sign-in Google has
+ * revoked fails here as `needs_reconnect`, before a use is prepared and before the gateway's own call.
+ */
+async function connectionAccessToken(
+  item: { id: string; projectId?: string },
+  deps: GoogleWorkspaceConnectionAdapterDependencies & {
+    accessTokenProjector: Pick<GoogleWorkspaceAccessTokenProjector, "projectBundle">;
+  },
+): Promise<string> {
+  const service = deps.service ?? (await getVaultService());
+  const stored = await service.getManagedItem(connectionOperatorContext(item.projectId), item.id);
+  let material: Buffer | undefined;
+  let projected: Awaited<ReturnType<GoogleWorkspaceAccessTokenProjector["projectBundle"]>> | undefined;
+  try {
+    material = await service.resolveForIntegration(googleWorkspaceRuntimeContext(item.projectId), item.id);
+    projected = await deps.accessTokenProjector.projectBundle({
+      material,
+      itemId: item.id,
+      itemVersion: stored.currentVersion,
+    });
+    return projected.token.toString("utf8"); // secret-scan-ok: short-lived token for the gateway's own call
+  } finally {
+    projected?.token.fill(0);
+    material?.fill(0);
+  }
+}
+
 export function createGoogleWorkspaceConnectionAdapter(
   dependencies: GoogleWorkspaceConnectionAdapterDependencies,
 ): GoogleWorkspaceConnectionAdapter {
@@ -865,22 +894,15 @@ export function createGoogleWorkspaceConnectionAdapter(
     disconnect: async (input) => await disconnect(input, deps),
     acceptsConnectionItem: (item: ConnectionItemView) => isConnectedGoogleWorkspaceItem(item),
     use: googleWorkspaceUse,
-    requestToken: async ({ item }) => {
-      const service = deps.service ?? (await getVaultService());
-      const stored = await service.getManagedItem(connectionOperatorContext(item.projectId), item.id);
-      let material: Buffer | undefined;
-      let projected: Awaited<ReturnType<GoogleWorkspaceAccessTokenProjector["projectBundle"]>> | undefined;
+    requestToken: async ({ item }) => await connectionAccessToken(item, deps),
+    checkUsable: async ({ item }) => {
       try {
-        material = await service.resolveForIntegration(googleWorkspaceRuntimeContext(item.projectId), item.id);
-        projected = await deps.accessTokenProjector.projectBundle({
-          material,
-          itemId: item.id,
-          itemVersion: stored.currentVersion,
-        });
-        return projected.token.toString("utf8"); // secret-scan-ok: short-lived token for the gateway's own call
-      } finally {
-        projected?.token.fill(0);
-        material?.fill(0);
+        await connectionAccessToken(item, deps);
+      } catch (error) {
+        if (error instanceof ConnectionFailure) {
+          throw error;
+        }
+        // Anything else, such as Google being unreachable, is for the call itself to report.
       }
     },
     authorizeUse: async (input) => await authorizeGoogleWorkspaceUse(input, deps),

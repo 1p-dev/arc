@@ -1,4 +1,5 @@
 import type { VaultAuthorizationContext, VaultUseBinding, VaultUseSession } from "../vault/types.js";
+import { ConnectionFailure } from "./failures.js";
 
 export type GoogleWorkspaceMaterialProjectionInput = {
   material: Buffer; // secret-scan-ok
@@ -189,7 +190,13 @@ function cacheKey(itemId: string, itemVersion: number): string {
 
 function reconnectError(errorCode?: string): Error {
   if (errorCode === "invalid_grant" || errorCode === "invalid_client") {
-    return new Error("Google Workspace connection needs to be reconnected");
+    // Named, as the other providers' projectors name it, so an agent is told to reconnect and is
+    // handed the Connect card. The wording stays: the drive and mailbox checks read it.
+    return new ConnectionFailure(
+      "needs_reconnect",
+      "Google Workspace connection needs to be reconnected",
+      GOOGLE_WORKSPACE_BROKER_CONSUMER,
+    );
   }
   return new Error("Google Workspace access token refresh failed");
 }
