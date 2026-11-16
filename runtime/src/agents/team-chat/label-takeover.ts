@@ -76,7 +76,7 @@ export type LabelTakeoverDeps = {
     label: string,
   ) => Array<{ sessionKey: string; entry: SessionEntry }>;
   /** Every session holding the label, in every agent's store. */
-  findHoldersAnywhere: (cfg: PlayerOneConfig, label: string) => Array<{ agentId: string; sessionKey: string }>;
+  findHoldersAnywhere: (cfg: PlayerOneConfig, label: string) => Array<{ sessionKey: string }>;
   isBelow: (ancestorKey: string, sessionKey: string) => boolean;
   isRunActive: (sessionId: string) => boolean;
   /** Whether any session below the holder is running, so its position is still at work. */
@@ -167,8 +167,10 @@ export function positionAgentBelow(params: {
   const caller = params.callerSessionKey;
   const agents = new Set<string>();
   for (const row of deps.findHoldersAnywhere(params.cfg, params.label)) {
+    // The agent the key names, as `planLabelTakeover` reads it: a single shared
+    // store reports every row under the default agent.
     if (row.sessionKey !== caller && deps.isBelow(caller, row.sessionKey)) {
-      agents.add(row.agentId);
+      agents.add(resolveAgentIdFromSessionKey(row.sessionKey));
     }
   }
   return agents.size === 1 ? [...agents][0] : undefined;

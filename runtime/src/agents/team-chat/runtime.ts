@@ -26,7 +26,6 @@ import {
 import { resolveAgentProjectScope } from "../agent-project-scope.js";
 import { applySessionHandOver } from "../session-hand-over-apply.js";
 import { resolveNamedEffortChoice } from "../session-model-authority.js";
-import { resolveSubagentReach } from "../subagent-reach.js";
 import { jsonResult, textResult } from "../tools/common.js";
 import { compactionSettingsTurnRefusal, readCompactionSettingsParam } from "../tools/compaction-settings-param.js";
 import { readRunTurnOrigin } from "../turn-origin.js";
@@ -41,6 +40,7 @@ import {
   type TeamChatRuntimeDeps,
   type TeamChatSessionPin,
 } from "./runtime-thread.js";
+import { resolveStartPosition } from "./start-position.js";
 import { resolveStartTeam, START_TEAM_DEPS, type StartTeam } from "./start-team.js";
 import {
   checkAgentChatTargetAccess,
@@ -364,32 +364,14 @@ export function createAgentChatRuntime(
         return jsonResult({ status: "error", error: arcStart.message });
       }
       arcPlace = arcStart.value;
-      // A label a session below holds is a position: a start that gives it and
-      // names no agent is for that session's agent, so the replacement takes
-      // the position over rather than making a second session with the label.
-      const label = typeof args.label === "string" ? args.label.trim() : "";
-      const namesAgent = typeof args.agentId === "string" && args.agentId.trim() !== "";
-      if (label && !namesAgent) {
-        const holder = deps.labelTakeover.positionAgent({
-          cfg: context.cfg,
-          label,
-          callerSessionKey: context.requesterSessionKey,
-          reach: resolveSubagentReach({
-            sessionKey: context.requesterSessionKey,
-            sandboxed: options.sandboxed,
-            runId: options.runId,
-            senderIsOwner: options.senderIsOwner,
-          }),
-        });
-        if (holder && args.among != null) {
-          return jsonResult({
-            status: "error",
-            error: `A session of ${holder} below you holds the label ${label}, so this start takes its position as ${holder}: leave among out, or choose another label. No session was created.`,
-          });
-        }
-        if (holder) {
-          args = { ...args, agentId: holder };
-        }
+      // A label a session below holds is a position, so a start that gives it
+      // and names no agent is for that session's agent (`start-position.ts`).
+      const position = resolveStartPosition({ args, context, deps, options });
+      if (!position.ok) {
+        return position.result;
+      }
+      if (position.agentId) {
+        args = { ...args, agentId: position.agentId };
       }
       // The core team the new session works in, and, when the start names no
       // agent, the one placement chooses, which is then started as if named.

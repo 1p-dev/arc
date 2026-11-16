@@ -121,9 +121,10 @@ describe("teammate action=start replacing a session in its position", () => {
     handOverFails?: boolean;
     claimFails?: boolean;
     options?: Record<string, unknown>;
-    /** The sessions every store holds the label in, and whether each is below the starter. */
-    holders?: Array<{ agentId: string; sessionKey: string }>;
+    /** The sessions every store holds the label in, whether each is below the starter, or a store that fails. */
+    holders?: Array<{ sessionKey: string }>;
     below?: boolean;
+    holdersFail?: boolean;
   }) {
     const operations: string[] = [];
     const created: Array<Record<string, unknown> | undefined> = [];
@@ -159,7 +160,15 @@ describe("teammate action=start replacing a session in its position", () => {
     const positionAgent = vi.fn((args: Parameters<typeof positionAgentBelow>[0]) =>
       positionAgentBelow({
         ...args,
-        deps: { findHoldersAnywhere: () => params.holders ?? [], isBelow: () => params.below ?? false },
+        deps: {
+          findHoldersAnywhere: () => {
+            if (params.holdersFail) {
+              throw new Error("database is locked");
+            }
+            return params.holders ?? [];
+          },
+          isBelow: () => params.below ?? false,
+        },
       }),
     );
     // Placement is not under test here: asked, it answers with a sentence.
@@ -284,7 +293,7 @@ describe("teammate action=start replacing a session in its position", () => {
   // holds, and names no agent, is for that session's agent.
   describe("with no agent named", () => {
     const OWN_RUN = { sandboxed: false, runId: "run-own" };
-    const HOLDER = { agentId: "worker", sessionKey: "agent:worker:subagent:a2a-old" };
+    const HOLDER = { sessionKey: "agent:worker:subagent:a2a-old" };
     const noAgent = (extra: Record<string, unknown> = {}) =>
       start({ agentId: undefined, label: "release-notes-writer", ...extra });
 
@@ -306,13 +315,15 @@ describe("teammate action=start replacing a session in its position", () => {
       expect(place).not.toHaveBeenCalled();
     });
 
-    it("and the label held only outside the caller's subtree, places the work as today", async () => {
-      const { execute, plan, place, created } = takeoverHarness({
-        plan: planned,
-        options: OWN_RUN,
-        holders: [HOLDER],
-        below: false,
-      });
+    it.each([
+      ["the label is held only outside the caller's subtree", { holders: [HOLDER], below: false, options: OWN_RUN }],
+      ["the caller's reach is narrowed", { holders: [HOLDER], below: true, options: {} }],
+      [
+        "the holder's agent cannot be started here",
+        { holders: [{ sessionKey: "agent:claude:acp:a2a-old" }], below: true, options: OWN_RUN },
+      ],
+    ])("places the work as today when %s", async (_case, setup) => {
+      const { execute, plan, place, created } = takeoverHarness({ plan: planned, ...setup });
       const result = await execute(noAgent());
 
       expect(place).toHaveBeenCalledTimes(1);
@@ -337,13 +348,25 @@ describe("teammate action=start replacing a session in its position", () => {
       expect(place).not.toHaveBeenCalled();
       expect(created).toEqual([]);
     });
+
+    it("with a store that cannot be read, is refused and places nothing, never reading it as free", async () => {
+      const { execute, place, created } = takeoverHarness({ plan: planned, options: OWN_RUN, holdersFail: true });
+      const result = await execute(noAgent());
+
+      expect(result.details).toMatchObject({
+        status: "error",
+        error: expect.stringMatching(/^Who holds the label release-notes-writer could not be read/),
+      });
+      expect(place).not.toHaveBeenCalled();
+      expect(created).toEqual([]);
+    });
   });
 
   it("a start naming an agent other than the holder's starts that agent, as today", async () => {
     const { execute, plan, place, positionAgent, created } = takeoverHarness({
       plan: { kind: "none" },
       options: { sandboxed: false, runId: "run-own" },
-      holders: [{ agentId: "worker", sessionKey: "agent:worker:subagent:a2a-old" }],
+      holders: [{ sessionKey: "agent:worker:subagent:a2a-old" }],
       below: true,
     });
     const result = await execute(start({ agentId: "writer", label: "release-notes-writer" }));

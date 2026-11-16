@@ -173,6 +173,22 @@ describe("positionAgentBelow: the agent whose session below the caller holds the
     expect(position(OTHER_ROOT)).toBeUndefined();
     expect(position(MANAGER, "children")).toBeUndefined();
   });
+
+  // Review of the follow-up, finding 1: a single shared store reports every row
+  // under the default agent, so the agent is read off the session's key.
+  it("reads the agent off the holder's key, and is nothing when sessions of two agents below hold it", () => {
+    const held = (...sessionKeys: string[]) =>
+      positionAgentBelow({
+        cfg,
+        label: LABEL,
+        callerSessionKey: MAIN,
+        reach: "descendants",
+        deps: { findHoldersAnywhere: () => sessionKeys.map((sessionKey) => ({ sessionKey })), isBelow: () => true },
+      });
+
+    expect(held(OLD_WORKER)).toBe("worker");
+    expect(held(OLD_WORKER, SIBLING)).toBeUndefined();
+  });
 });
 
 const plan = (callerSessionKey: string, extra: Partial<LabelTakeoverDeps> = {}, reach = "descendants" as const) =>
