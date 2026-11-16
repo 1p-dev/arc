@@ -7,7 +7,11 @@
  */
 
 import { resolveSessionAgentIds } from "../agents/agent-scope.js";
-import { isNarrationModelAlias, realtimeVoicesFor } from "../canon/voice-speech-models.js";
+import {
+  isNarrationModelAlias,
+  REALTIME_PROVIDER_CAPABILITY,
+  realtimeVoicesFor,
+} from "../canon/voice-speech-models.js";
 import { loadConfig } from "../config/config.js";
 import { normalizeAgentId } from "../routing/session-key.js";
 import { type AgentVoiceConfig, getAgentVoiceConfig, setAgentVoiceConfig } from "./config.js";
@@ -22,6 +26,7 @@ import { readElevenLabsAccount, readElevenLabsVoice } from "./elevenlabs-api.js"
 import { followVoiceLists, hasOwnSpeakingVoice, staleOnProviderChange } from "./own-voice.js";
 import { listProviderVoices } from "./provider-voices.js";
 import { inferredOwnSpeechProvider } from "./resolver/call.js";
+import { realtimeWithOptions } from "./resolver/realtime.js";
 import { voiceBotSupports } from "./tunnel-slot.js";
 import { liveCallSpeechModel } from "./voice-models.js";
 
@@ -50,7 +55,7 @@ function providerDefaults(provider: string): VoiceProviderDefaults | undefined {
 function voiceSource(ownVoice: boolean): string {
   return ownVoice
     ? "This agent has a voice of its own: its calls, and its spoken replies when a speech provider is stored, use it whatever the Voice Models lists say. follow_lists clears it so the lists decide."
-    : "This agent follows the voice lists: spoken replies and audio_say speak on the first provider of Speech that can serve, and calls start on the first of Live calls (Admin > Voice Models). set_voice gives it a voice of its own.";
+    : "This agent follows the voice lists: spoken replies and audio_say speak on the first provider of Speech that can serve; a chained call speaks on the first row of Speech that can serve a call and listens on the first of Listening on calls; a realtime call runs on the first row of Realtime that can serve, unless its Realtime with names a provider (Admin > Voice Models). set_voice gives it a voice of its own.";
 }
 
 /** What set_voice's result says about the models it did not store. */
@@ -246,8 +251,33 @@ export async function runVoiceSetupAction(action: string, params: Record<string,
         if (params.callMode !== undefined && !callMode) {
           return fail("invalid_params", "callMode is realtime or chained.");
         }
+        // Realtime with: the provider the agent's realtime calls run on, and its voice there (resolver/realtime.ts).
+        const realtimeProvider =
+          typeof params.realtimeProvider === "string" ? params.realtimeProvider.trim().toLowerCase() : "";
+        if (realtimeProvider && !Object.hasOwn(REALTIME_PROVIDER_CAPABILITY, realtimeProvider)) {
+          return fail(
+            "invalid_params",
+            `realtimeProvider is one of ${Object.keys(REALTIME_PROVIDER_CAPABILITY).join(", ")}.`,
+          );
+        }
+        const realtimeVoice = typeof params.realtimeVoice === "string" ? params.realtimeVoice.trim().toLowerCase() : "";
+        const stored = provider || callMode || realtimeProvider || realtimeVoice ? getAgentVoiceConfig(agentId) : null;
+        if (realtimeVoice) {
+          const on = realtimeProvider || stored?.realtimeProvider?.trim().toLowerCase();
+          if (!on) {
+            return fail("missing_params", "realtimeVoice is a voice of realtimeProvider's: name the provider too.");
+          }
+          if (!(realtimeVoicesFor(on) ?? []).includes(realtimeVoice)) {
+            return fail(
+              "invalid_voice",
+              `Unknown ${on} realtime voice '${realtimeVoice}'. Run voices with provider ${on} and choose one of the returned IDs.`,
+            );
+          }
+        }
         const patch: Partial<AgentVoiceConfig> = {
           ...(callMode ? { callMode } : {}),
+          ...(realtimeProvider ? { realtimeProvider } : {}),
+          ...(realtimeVoice ? { realtimeVoice } : {}),
           sttProvider: provider || undefined,
           ttsProvider: provider || undefined,
           ttsVoiceId: voiceId || defaults?.ttsVoiceId,
@@ -261,9 +291,8 @@ export async function runVoiceSetupAction(action: string, params: Record<string,
         };
         // A model, voice or name stored for another provider cannot run on this one, so a provider change drops it
         // unless the call names a new one, the provider a stored voice names none for included.
-        const stored = provider || callMode ? getAgentVoiceConfig(agentId) : null;
         const remove = [
-          ...(provider
+          ...(provider || realtimeProvider
             ? staleOnProviderChange(
                 stored,
                 patch,
@@ -282,10 +311,19 @@ export async function runVoiceSetupAction(action: string, params: Record<string,
         // live calls speak with instead, for the voice-bot connected now.
         const live =
           ttsModel && provider ? liveCallSpeechModel(loadConfig(), provider, ttsModel, voiceBotSupports) : undefined;
+        // A Realtime with that cannot serve now is stored all the same; the result says its calls run as Default.
+        const realtimeWith =
+          realtimeProvider &&
+          !realtimeWithOptions(loadConfig(), connectedVoiceProviders(), voiceBotSupports).some(
+            (option) => option.provider === realtimeProvider,
+          )
+            ? `${realtimeProvider} has no Realtime row that can serve now, so this agent's realtime calls run as Default until it has; voice(action=explain, function=call) says why.`
+            : undefined;
         return ok({
           agentId,
           config,
           models: MODELS_FOLLOW_DEFAULTS,
+          ...(realtimeWith ? { realtimeWith } : {}),
           ...(live?.unfit
             ? {
                 liveCalls: live.model

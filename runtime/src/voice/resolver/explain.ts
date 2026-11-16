@@ -38,8 +38,11 @@ export type AgentVoiceExplanation = {
     listensWith: { provider?: string; model?: string; decidedBy: VoiceLevel };
     /** `voice` absent: the provider's default voice. */
     speaksWith: { provider?: string; model?: string; voice?: string; decidedBy: VoiceLevel };
-    /** The realtime model a call runs on: OpenAI's, or xAI's on a voice-bot that runs it. */
-    fastVoice?: { provider: string; model?: string; voice: string };
+    /**
+     * The realtime model a call runs on (OpenAI's, or xAI's on a voice-bot that runs it) and its voice, while the call
+     * runs realtime. `decidedBy` above is `agent` when the agent's Realtime with chose it.
+     */
+    realtime?: { provider: string; model?: string; voice: string };
   };
   /** Spoken replies: the provider, and the voice it speaks them with. */
   speech: { decidedBy: VoiceLevel; provider?: string; voice?: string };
@@ -155,7 +158,7 @@ export function explainAgentVoice(agentId: string, deps: ExplainDeps = {}): Agen
   const listening = stepOf(call, "listening");
   const speaking = stepOf(call, "speaking");
   const conversing = stepOf(call, "conversing");
-  const fastVoice: AgentVoiceExplanation["call"]["fastVoice"] = conversing?.voice
+  const realtime: AgentVoiceExplanation["call"]["realtime"] = conversing?.voice
     ? {
         provider: conversing.candidates?.[0]?.provider || FAST_VOICE_PROVIDER,
         ...optional("model", conversing.model),
@@ -174,7 +177,7 @@ export function explainAgentVoice(agentId: string, deps: ExplainDeps = {}): Agen
       call,
     },
     // A realtime call hears, thinks and speaks on its one speech-to-speech model (dev host roll 99): both directions
-    // name it, decided by the call mode, as the Calls tab does.
+    // name it, decided by the level that chose its row (its Realtime with, else the call mode), as the Calls tab does.
     call: conversing
       ? {
           decidedBy: conversing.decidedBy,
@@ -189,7 +192,7 @@ export function explainAgentVoice(agentId: string, deps: ExplainDeps = {}): Agen
             ...optional("voice", conversing.voice),
             decidedBy: conversing.decidedBy,
           },
-          ...(fastVoice ? { fastVoice } : {}),
+          ...(realtime ? { realtime } : {}),
         }
       : {
           decidedBy: speaking?.decidedBy ?? "list",

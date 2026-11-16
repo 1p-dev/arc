@@ -78,7 +78,9 @@ describe("the agent's call mode", () => {
     expect(choice("Default")).toHaveAttribute("aria-checked", "true");
     expect(choice("Realtime")).not.toBeDisabled();
     expect(screen.getByText("Realtime is Beta")).toBeInTheDocument();
-    expect(screen.getByText(/OpenAI's speech-to-speech model hears, thinks and speaks/)).toBeInTheDocument();
+    // It names no provider: Realtime with, under it, names the one the calls run on.
+    const said = screen.getByText(/Realtime: one speech-to-speech model hears, thinks and speaks/);
+    expect(said).not.toHaveTextContent("OpenAI");
     expect(screen.getByText(/Default follows the installation's call mode/)).toBeInTheDocument();
   });
 

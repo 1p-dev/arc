@@ -35,6 +35,7 @@ import { getOperatorExtensions } from "../plugins/operator-extensions/state.js";
 import type { AgentVoiceConfig } from "./config.js";
 import { FAST_VOICE_END_CALL_TOOL, FAST_VOICE_TOOLS, type FastVoiceTool } from "./fast-voice-tool-specs.js";
 import { buildRealtimeVoiceContext, type RealtimeVoiceContext } from "./realtime-context.js";
+import type { VoicePassedBy } from "./resolver/answer.js";
 import { realtimeCallChoice } from "./resolver/realtime.js";
 
 /** What a fast-voice call's Realtime session is given. */
@@ -43,8 +44,13 @@ export type RealtimeVoiceSession = {
   provider: string;
   model: string;
   voice: string;
-  /** Who chose realtime: the agent's own call mode (`call-mode`) or the installation's (`config`). */
-  decidedBy: "call-mode" | "config";
+  /**
+   * The level that chose the row: the agent's own Realtime with (`agent`), else who chose realtime, its own call mode
+   * (`call-mode`) or the installation's (`config`).
+   */
+  decidedBy: "agent" | "call-mode" | "config";
+  /** The provider the agent's Realtime with names, when it could not serve and the call runs as Default: why. */
+  passedBy?: VoicePassedBy;
   instructions: string;
   /** What the model may call, in no provider's format: the voice bot runs each over the tunnel. Empty for a voice bot that cannot. */
   tools: FastVoiceTool[];
@@ -493,6 +499,7 @@ export async function resolveRealtimeVoiceSession(params: {
     model: choice.model,
     voice: choice.voice,
     decidedBy: choice.decidedBy,
+    ...(choice.passedBy ? { passedBy: choice.passedBy } : {}),
     instructions: await buildRealtimeVoiceInstructions({
       agentId: params.agentId,
       sessionKey: params.sessionKey,

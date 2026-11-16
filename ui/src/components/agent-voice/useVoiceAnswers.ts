@@ -5,7 +5,15 @@ import { useGateway, useGatewayStatus } from "@/gateway/hooks";
  * One step of a voice function as the voice resolver answers it (`voice.config.get` with `route`, `answers`;
  * runtime/src/voice/resolver/answer.ts). Only what this read-out draws.
  */
-export type Step = { step: string; provider?: string; voice?: string; decidedBy: string; fixed?: boolean };
+export type Step = {
+  step: string;
+  provider?: string;
+  voice?: string;
+  decidedBy: string;
+  fixed?: boolean;
+  /** The rows it passed by, and why: on a realtime call, the provider its Realtime with names when that cannot serve. */
+  passedBy?: { key: string; why: string }[];
+};
 export type Answer = { mode?: string; steps: Step[]; refusal?: { message: string } };
 export type Answers = Partial<Record<"call" | "spoken-reply" | "audio-say" | "transcription", Answer>>;
 

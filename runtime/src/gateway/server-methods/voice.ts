@@ -63,7 +63,7 @@ import { listProviderVoices } from "../../voice/provider-voices.js";
 import { resolveRealtimeVoiceSession } from "../../voice/realtime-mode.js";
 import { chainedCallProvider, inferredOwnSpeechProvider, resolveCallRoute } from "../../voice/resolver/call.js";
 import { logCallRoute, VOICE_ROUTE_EVENT } from "../../voice/resolver/log.js";
-import { realtimeCallChoice } from "../../voice/resolver/realtime.js";
+import { realtimeCallChoice, realtimeWithOptions } from "../../voice/resolver/realtime.js";
 import {
   armVoiceSessionPreparationLease,
   browserVoiceSession,
@@ -180,6 +180,22 @@ async function readVoiceRoute(agentId: string, config: AgentVoiceConfig) {
   } catch (error) {
     logVoice.warn(
       `voice.config.get: no route for agent=${agentId}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return undefined;
+  }
+}
+
+/**
+ * The providers an agent's Realtime with can name now, each with the realtime model a call there runs on and its
+ * voices (the voice resolver's `realtimeWithOptions`); undefined when they cannot be read, so the voice settings still
+ * answer.
+ */
+function readRealtimeWithOptions() {
+  try {
+    return realtimeWithOptions(loadConfig(), connectedVoiceProviders(), connectedVoiceBotSupports);
+  } catch (error) {
+    logVoice.warn(
+      `voice.config.get: no Realtime with options: ${error instanceof Error ? error.message : String(error)}`,
     );
     return undefined;
   }
@@ -447,6 +463,7 @@ export const voiceHandlers: GatewayRequestHandlers = {
                   model: realtime.model,
                   voice: realtime.voice,
                   decidedBy: realtime.decidedBy,
+                  ...(realtime.passedBy ? { passedBy: realtime.passedBy } : {}),
                 },
               }
             : {}),
@@ -976,6 +993,8 @@ export const voiceHandlers: GatewayRequestHandlers = {
     // (the Voice Models tabs name the agents that bypass a list; the agent's voice page; the `models` tool's `voice`
     // read).
     const route = params?.route === true ? await readVoiceRoute(agentId, config) : undefined;
+    // `realtimeWith` asks what the agent's Realtime with can name now (its control on the agent's voice page).
+    const realtimeWith = params?.realtimeWith === true ? readRealtimeWithOptions() : undefined;
     respond(true, {
       agentId,
       config,
@@ -984,6 +1003,7 @@ export const voiceHandlers: GatewayRequestHandlers = {
       voiceEnabled: hasVoiceBotUrl(),
       ...(voicePlan ? { voicePlan } : {}),
       ...(route ? { route } : {}),
+      ...(realtimeWith ? { realtimeWith } : {}),
     });
   },
 
@@ -1040,6 +1060,10 @@ export const voiceHandlers: GatewayRequestHandlers = {
               ...(patch.callMode && stored?.realtimeMode !== undefined ? (["realtimeMode"] as const) : []),
               // A null call mode clears the agent's own, so the installation's decides (the Fast voice switch off).
               ...((patch as Record<string, unknown>).callMode === null ? (["callMode", "realtimeMode"] as const) : []),
+              // A null Realtime with is Default: its provider and voice go, so the Realtime list decides.
+              ...((patch as Record<string, unknown>).realtimeProvider === null
+                ? (["realtimeProvider", "realtimeVoice"] as const)
+                : []),
             ];
       const updated =
         params?.followLists === true

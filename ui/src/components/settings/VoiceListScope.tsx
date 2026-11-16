@@ -15,12 +15,17 @@ export type AgentVoiceRoute = {
     decidedBy: string;
     listensWith?: { provider?: string; model?: string; decidedBy?: string };
     speaksWith: { provider?: string; model?: string; voice?: string; decidedBy?: string };
-    /** Present when the call runs realtime, on one speech-to-speech model. */
-    fastVoice?: { provider: string; model?: string; voice?: string };
+    /** Present when the call runs realtime, on one speech-to-speech model; `decidedBy` `agent` is its Realtime with. */
+    realtime?: { provider: string; model?: string; voice?: string };
   };
   speech: { decidedBy: string; provider?: string };
-  /** Each function's answer; a call that would not start carries its refusal. */
-  answers?: { call?: { refusal?: { message: string } } };
+  /**
+   * Each function's answer; a call that would not start carries its refusal, and a realtime call's conversing step
+   * what it passed by (the provider its Realtime with names, when that cannot serve).
+   */
+  answers?: {
+    call?: { refusal?: { message: string }; steps?: Array<{ step: string; passedBy?: { key: string; why: string }[] }> };
+  };
 };
 
 /** Reads each agent's route; a failed read leaves that agent out. */
@@ -98,6 +103,10 @@ function bypassing(
         : [];
     }
     if (route.call.decidedBy === "call-mode") return [{ id: agent.id, name, why: "its call mode, Realtime", fastVoice: true }];
+    // Its Realtime with names the provider its realtime calls run on (2026-11-17).
+    if (route.call.realtime && route.call.decidedBy === "agent") {
+      return [{ id: agent.id, name, why: `its Realtime with, ${voiceProviderLabel(route.call.realtime.provider)}`, fastVoice: true }];
+    }
     // The installation's call mode runs it realtime: no switch of the agent's to hand back.
     if (route.call.decidedBy === "config") return [{ id: agent.id, name, why: "the installation's call mode, realtime" }];
     if (route.call.decidedBy === "agent") {
@@ -131,7 +140,7 @@ export function VoiceListScope({ tab }: { tab: "speech" }) {
 
 /**
  * Under "Right now" on a Voice Models tab, the voice resolver's answer for the agents the list does not decide for:
- * each agent whose own voice, or Fast voice on a call, decides instead, linking to its
+ * each agent whose own voice, or its call mode or Realtime with on a call, decides instead, linking to its
  * voice settings, where "Follow the voice lists" hands it back.
  */
 export function VoiceRightNowAgents({ tab }: { tab: "speech" | "calls" }) {
@@ -156,7 +165,7 @@ export function VoiceRightNowAgents({ tab }: { tab: "speech" | "calls" }) {
         </span>
       ))}
       . To hand one back to the list, choose Follow the voice lists in its voice settings
-      {bypass.some((entry) => entry.fastVoice) ? ", or set its call mode back there" : ""}.
+      {bypass.some((entry) => entry.fastVoice) ? ", or set its call mode or Realtime with back there" : ""}.
     </p>
   );
 }

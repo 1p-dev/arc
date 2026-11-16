@@ -131,6 +131,27 @@ describe("a call's choices", () => {
     expect(route.ttsCredentialId).toBeUndefined();
   });
 
+  it("runs a realtime call on the provider its Realtime with named, as named, and carries what it passed by", () => {
+    const route = ask({
+      agentVoice: { callMode: "realtime", realtimeProvider: "xai" },
+      realtime: { provider: "xai", model: "grok-voice-think-fast-2.0", voice: "rex", decidedBy: "agent" },
+    });
+    expect(route.answer.steps[0]).toMatchObject({ step: "conversing", provider: "xai", decidedBy: "agent" });
+    expect(route.answer.steps[0]?.candidates[0]?.access).toBe("named");
+    expect(route.chosen).toEqual({
+      tts: { provider: "xai", decidedBy: "agent" },
+      stt: { provider: "xai", decidedBy: "agent" },
+    });
+    expect(route.ttsUse).toMatchObject({ onPurpose: true });
+
+    const passed = { key: "xai", why: "its connection cannot serve voice now" };
+    const fallback = ask({
+      agentVoice: { callMode: "realtime", realtimeProvider: "xai" },
+      realtime: { provider: "openai", model: "gpt-realtime", voice: "marin", decidedBy: "call-mode", passedBy: passed },
+    });
+    expect(fallback.answer.steps[0]).toMatchObject({ provider: "openai", decidedBy: "call-mode", passedBy: [passed] });
+  });
+
   it("refuses a provider turned off for live calls, saying what it chose", () => {
     list.provider = "openai";
     list.off = ["openai"];

@@ -168,8 +168,8 @@ export function VoiceAgentsSection() {
         </h2>
         <p className="text-sm text-muted-foreground mt-1">
           The voice each agent speaks with, and what its calls listen, think and speak with, and why. What it has not
-          chosen for itself follows the lists on the Speech, Transcription and Calls tabs. Change an agent&apos;s voice
-          and call mode on its page.
+          chosen for itself follows the lists on the Speech, Transcription and Calls tabs. Change an agent&apos;s voice,
+          call mode and Realtime with on its page.
         </p>
       </div>
       {voices === null ? (

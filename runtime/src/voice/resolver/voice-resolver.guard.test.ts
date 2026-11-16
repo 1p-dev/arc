@@ -38,8 +38,8 @@ const RESOLVER_DIR = "src/voice/resolver/";
 /** A call's providers and models: its lists' orders (speaking, listening, the retired Live calls) and its choosers. */
 const CALL_CHOICE =
   /\b(?:chooseLiveVoiceProvider|liveVoiceKindOrder|callSpeakingKindOrder|callListeningKindOrder|chooseCallListening|inferVoiceProvider|inferVoiceProviderBy|inferListeningProvider|chooseCallProviders|liveTranscriptionModel|liveCallSpeechModel)\b/;
-/** Whether a call runs realtime, and on which model and voice. */
-const REALTIME_CHOICE = /\b(?:realtimeVoiceEnabled|realtimeVoiceFor|realtimeCallChoice)\b/;
+/** Whether a call runs realtime, and on which model and voice, or what an agent's Realtime with can name. */
+const REALTIME_CHOICE = /\b(?:realtimeVoiceEnabled|realtimeVoiceFor|realtimeCallChoice|realtimeWithOptions)\b/;
 /** The Spoken replies list's order and its candidates. */
 const SPEECH_ORDER = /\b(?:readSpeechOrder|speechCandidates|speechKindOrder)\b/;
 /** The Transcription list's chain. */
@@ -71,8 +71,9 @@ const REALTIME: Allowed = new Map([
   ["src/voice/realtime-mode.ts", "rule: builds the realtime session from the resolver's choice, asked through it"],
   [
     "src/gateway/server-methods/voice.ts",
-    "not a choice: the plan check asks the resolver whether a call runs realtime, to check the voice it would speak",
+    "not a choice: the plan check asks the resolver whether a call runs realtime, to check the voice it would speak, and the agent's voice page asks what its Realtime with can name",
   ],
+  ["src/voice/setup-tool.ts", "not a choice: set_voice says whether the Realtime with it stored can serve now"],
 ]);
 
 const SPEECH: Allowed = new Map([

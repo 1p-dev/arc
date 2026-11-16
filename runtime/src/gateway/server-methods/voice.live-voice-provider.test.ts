@@ -524,3 +524,46 @@ describe("following the voice lists", () => {
     expect(reply.payload).toMatchObject({ ownVoice: false });
   });
 });
+
+// 2026-11-17: Realtime with, on the agent's voice page, names the provider and voice its realtime calls run on.
+describe("an agent's Realtime with", () => {
+  type Reply = { ok: boolean; payload?: Record<string, unknown> };
+  async function method(name: "voice.config.get" | "voice.config.set", params: Record<string, unknown>) {
+    let reply: Reply = { ok: false };
+    await voiceHandlers[name]({
+      params,
+      respond(success: boolean, payload?: Record<string, unknown>) {
+        reply = { ok: success, payload };
+      },
+    } as never);
+    return reply;
+  }
+
+  it("is Default again when set to null: its provider and voice go", async () => {
+    getAgentVoiceConfig.mockReturnValue({ realtimeProvider: "xai", realtimeVoice: "rex" });
+    await method("voice.config.set", { agentId: "main", config: { realtimeProvider: null, realtimeVoice: null } });
+    expect(setAgentVoiceConfig).toHaveBeenLastCalledWith(
+      "main",
+      { realtimeProvider: null, realtimeVoice: null },
+      expect.any(String),
+      { remove: ["realtimeProvider", "realtimeVoice"] },
+    );
+  });
+
+  it("drops the voice another provider left when it names a new provider with no voice", async () => {
+    getAgentVoiceConfig.mockReturnValue({ realtimeProvider: "openai", realtimeVoice: "cedar" });
+    await method("voice.config.set", { agentId: "main", config: { realtimeProvider: "xai" } });
+    expect(setAgentVoiceConfig).toHaveBeenLastCalledWith("main", { realtimeProvider: "xai" }, expect.any(String), {
+      remove: ["realtimeVoice"],
+    });
+  });
+
+  it("answers, when asked, the providers it can name now, each with its realtime model and voices", async () => {
+    const reply = await method("voice.config.get", { agentId: "main", realtimeWith: true });
+    const options = reply.payload?.realtimeWith as Array<{ provider: string; voices: string[]; defaultVoice: string }>;
+    // A voice service that does not announce xAI's realtime calls: OpenAI's row alone.
+    expect(options.map((option) => option.provider)).toEqual(["openai"]);
+    expect(options[0]?.voices).toContain(options[0]?.defaultVoice);
+    expect((await method("voice.config.get", { agentId: "main" })).payload).not.toHaveProperty("realtimeWith");
+  });
+});

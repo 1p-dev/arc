@@ -15,6 +15,7 @@
 import { resolveSessionAgentIds } from "../../agents/agent-scope.js";
 import { executeListKind, LIVE_CALLS_RETIRED } from "../../agents/tools/models-kinds.js";
 import { createModelsTool } from "../../agents/tools/models.js";
+import { REALTIME_PROVIDER_CAPABILITY } from "../../canon/voice-speech-models.js";
 import { loadConfig } from "../../config/config.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
 import { type AgentVoiceConfig, setAgentVoiceConfig } from "../config.js";
@@ -69,6 +70,8 @@ const OWN_SETTINGS: Readonly<Record<string, ReadonlyArray<keyof AgentVoiceConfig
   "listens-with": ["sttProvider", "sttModel"],
   // The installation's call mode decides again; an older file's Fast voice switch goes with it.
   "call-mode": ["callMode", "realtimeMode"],
+  // Realtime with is Default again: its realtime calls run on the Realtime list (or its own voice's provider).
+  "realtime-with": ["realtimeProvider", "realtimeVoice"],
 };
 
 function text(data: Record<string, unknown>) {
@@ -135,6 +138,17 @@ const VoiceInput = {
       enum: ["chained", "realtime"],
       description:
         "set_voice: the agent's call mode: realtime (a speech-to-speech model of the Realtime list hears, thinks and speaks; Call mode on the agent's page) or chained (it listens, thinks with its own model and speaks). clear_voice with setting call-mode returns it to the installation's.",
+    },
+    realtimeProvider: {
+      type: "string",
+      enum: Object.keys(REALTIME_PROVIDER_CAPABILITY),
+      description:
+        "set_voice: Realtime with, the provider the agent's realtime calls run on (Realtime with on its voice page), outranking its own voice's provider and the Realtime list. One with no row that can serve now leaves its calls to Default, and explain says why. clear_voice with setting realtime-with returns it to Default.",
+    },
+    realtimeVoice: {
+      type: "string",
+      description:
+        "set_voice: the voice on realtimeProvider's realtime model (voices with that provider lists them). Absent: its own voice there when the model speaks it, else the provider's default.",
     },
     setting: {
       type: "string",
@@ -255,6 +269,8 @@ export function createVoiceTool(ctx: NonNullable<Parameters<typeof createModelsT
               narrationModel: str(params.narrationModel),
               narrationStability: params.narrationStability,
               ...(str(params.callMode) ? { callMode: str(params.callMode) } : {}),
+              ...(str(params.realtimeProvider) ? { realtimeProvider: str(params.realtimeProvider) } : {}),
+              ...(str(params.realtimeVoice) ? { realtimeVoice: str(params.realtimeVoice) } : {}),
             },
             caller,
           );

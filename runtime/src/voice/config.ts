@@ -118,6 +118,18 @@ export type AgentVoiceConfig = {
    * file written before it (`agentCallMode`): true is `realtime`.
    */
   callMode?: "chained" | "realtime";
+  /**
+   * Realtime with: the provider this agent's realtime calls run on (a provider of the Realtime list: `openai`, or `xai`
+   * where the voice service runs it), on its voice page or `set_voice`. Absent: Default, the Realtime list's first row
+   * that can serve, or the agent's own voice provider's row when it has one. A provider with no row that can serve now
+   * leaves the call to Default, and the voice resolver's answer says why (resolver/realtime.ts).
+   */
+  realtimeProvider?: string;
+  /**
+   * The voice on `realtimeProvider`'s realtime model. Absent, or one the model does not list: the voice Default takes
+   * there (the agent's own voice when the model speaks it, else the provider's default voice).
+   */
+  realtimeVoice?: string;
   sttProvider?: string;
   sttModel?: string;
   sttLanguage?: string;

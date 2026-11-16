@@ -59,7 +59,7 @@ describe("an agent's own voice", () => {
     expect(hasOwnSpeakingVoice({ ttsModel: "eleven_v4" })).toBe(true);
   });
 
-  it("is cleared by following the lists, on disk, keeping speed, language, instructions and Fast voice", () => {
+  it("is cleared by following the lists, on disk, keeping speed, language, instructions, Fast voice and Realtime with", () => {
     setAgentVoiceConfig("support", {
       ttsProvider: "elevenlabs",
       ttsVoiceId: "h8eW5xfRUGVJrZhAFxqK",
@@ -73,6 +73,8 @@ describe("an agent's own voice", () => {
       ttsInstructions: "warm",
       realtimeMode: false,
       narrationStability: 0.5,
+      realtimeProvider: "xai",
+      realtimeVoice: "rex",
     });
 
     const followed = followVoiceLists("support");
@@ -85,6 +87,9 @@ describe("an agent's own voice", () => {
       ttsInstructions: "warm",
       realtimeMode: false,
       narrationStability: 0.5,
+      // Realtime with is no list's choice: the Realtime list is the only one it outranks.
+      realtimeProvider: "xai",
+      realtimeVoice: "rex",
     });
   });
 
@@ -125,6 +130,13 @@ describe("a voice moved to another provider", () => {
     ]);
     expect(staleOnProviderChange(stored, { ttsProvider: "ElevenLabs", ttsVoiceId: "other" })).toEqual([]);
     expect(staleOnProviderChange(null, { ttsProvider: "xai" })).toEqual([]);
+  });
+
+  it("drops the Realtime with voice when Realtime with names another provider, unless the patch names one", () => {
+    const stored = { realtimeProvider: "openai", realtimeVoice: "cedar" };
+    expect(staleOnProviderChange(stored, { realtimeProvider: "xai" })).toEqual(["realtimeVoice"]);
+    expect(staleOnProviderChange(stored, { realtimeProvider: "xai", realtimeVoice: "rex" })).toEqual([]);
+    expect(staleOnProviderChange(stored, { realtimeProvider: "OpenAI" })).toEqual([]);
   });
 
   it("drops a model stored with no provider when its inferred provider is left, and keeps listening, which no longer follows", () => {

@@ -112,7 +112,7 @@ export async function executeReorder(params: Record<string, unknown>) {
 
 /** What the `voice` read says of each level. */
 const LEVEL_WORDS =
-  "decidedBy, highest first: request = named by the call itself; agent = the agent's own voice (voice set_voice; clear_voice clears it); call-mode = the agent's own call mode ran the call realtime (Call mode on its voice page; voice set_voice callMode); call = a reconnect stays on its call's choice; list = the Voice Models list for that use; config = the installation's call mode ran the call realtime, or a transcriber the config names or one on this machine ran before the list.";
+  "decidedBy, highest first: request = named by the call itself; agent = the agent's own voice (voice set_voice; clear_voice clears it), and on a realtime call its Realtime with (voice set_voice realtimeProvider; clear_voice setting realtime-with); call-mode = the agent's own call mode ran the call realtime (Call mode on its voice page; voice set_voice callMode); call = a reconnect stays on its call's choice; list = the Voice Models list for that use; config = the installation's call mode ran the call realtime, or a transcriber the config names or one on this machine ran before the list.";
 
 /** `voice`: what the agent's voice takes for voice notes, spoken replies and calls, and why. */
 export async function executeVoiceRoute(agentId: string) {
@@ -142,7 +142,7 @@ export async function executeVoiceRoute(agentId: string) {
       // Every function's full answer from the voice resolver: each step's provider, model, voice, the level that
       // decided it, whether it is fixed or fails over, and the rows it passed by.
       ...(route.answers ? { answers: route.answers } : {}),
-      note: `transcription = voice notes, recordings and audio attachments; speech = spoken replies (in the agent's own voice on its provider, as its calls); call = a live call started from a chat (listensWith, speaksWith, and fastVoice when it runs the call); answers = every function (spoken-reply, audio-say, narration, phone-speech, transcription, call). ${LEVEL_WORDS}`,
+      note: `transcription = voice notes, recordings and audio attachments; speech = spoken replies (in the agent's own voice on its provider, as its calls); call = a live call started from a chat (listensWith, speaksWith, and realtime, the realtime model and voice, when one runs the call); answers = every function (spoken-reply, audio-say, narration, phone-speech, transcription, call). ${LEVEL_WORDS}`,
     });
   });
 }

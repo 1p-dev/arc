@@ -8,10 +8,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
 import { speaksOnLiveCalls } from "../canon/voice-speech-models.js";
 
-const { getAgentVoiceConfig, voiceConnectionStatus, setAgentVoiceConfig } = vi.hoisted(() => ({
+const { getAgentVoiceConfig, voiceConnectionStatus, setAgentVoiceConfig, realtimeWithOptions } = vi.hoisted(() => ({
   getAgentVoiceConfig: vi.fn(),
   voiceConnectionStatus: vi.fn(),
   setAgentVoiceConfig: vi.fn((_agentId: string, patch: Record<string, unknown>) => patch),
+  // What Realtime with can name now: OpenAI's row alone, as on a voice service that runs no other provider's.
+  realtimeWithOptions: vi.fn(() => [{ provider: "openai", model: "gpt-realtime", voices: [], defaultVoice: "marin" }]),
 }));
 
 vi.mock("./connection.js", async (importOriginal) => ({
@@ -23,6 +25,10 @@ vi.mock("./connection.js", async (importOriginal) => ({
 vi.mock("./provider-voices.js", () => ({ listProviderVoices: vi.fn() }));
 vi.mock("./elevenlabs-api.js", () => ({ readElevenLabsAccount: vi.fn(), readElevenLabsVoice: vi.fn() }));
 vi.mock("./config.js", () => ({ getAgentVoiceConfig, setAgentVoiceConfig }));
+vi.mock("./resolver/realtime.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./resolver/realtime.js")>()),
+  realtimeWithOptions,
+}));
 
 const { createVoiceSetupTool } = await import("./setup-tool.js");
 
@@ -123,6 +129,30 @@ describe("set_voice", () => {
     expect(stored().remove).toEqual(["realtimeMode"]);
     setAgentVoiceConfig.mockClear();
     expect(await setVoice({ callMode: "turbo" })).toMatchObject({ error: "invalid_params" });
+    expect(setAgentVoiceConfig).not.toHaveBeenCalled();
+  });
+
+  // The operator could not find where to run an agent's realtime calls on Grok (2026-11-17): Realtime with.
+  it("sets Realtime with, the provider and voice its realtime calls run on, dropping the voice another provider's left", async () => {
+    const grokVoice = realCatalogue.kindDefault("realtime", "xai", "realtime-voice").row.voices[0];
+    getAgentVoiceConfig.mockReturnValue({ realtimeProvider: "openai", realtimeVoice: "cedar" });
+    const result = await setVoice({ realtimeProvider: "XAI", realtimeVoice: grokVoice.toUpperCase() });
+    expect(stored().patch).toMatchObject({ realtimeProvider: "xai", realtimeVoice: grokVoice });
+    expect(stored().remove).toEqual([]);
+    // xAI has no row that can serve now: stored all the same, and the result says its calls run as Default.
+    expect(String(result.realtimeWith)).toContain("run as Default");
+
+    await setVoice({ realtimeProvider: "xai" });
+    expect(stored().remove).toEqual(["realtimeVoice"]);
+    expect(await setVoice({ realtimeProvider: "openai" })).not.toHaveProperty("realtimeWith");
+  });
+
+  it("refuses a Realtime with provider that runs no realtime calls, a voice its model does not list, or a voice alone", async () => {
+    expect(await setVoice({ realtimeProvider: "elevenlabs" })).toMatchObject({ error: "invalid_params" });
+    expect(await setVoice({ realtimeProvider: "xai", realtimeVoice: "not-a-grok-voice" })).toMatchObject({
+      error: "invalid_voice",
+    });
+    expect(await setVoice({ realtimeVoice: "cedar" })).toMatchObject({ error: "missing_params" });
     expect(setAgentVoiceConfig).not.toHaveBeenCalled();
   });
 

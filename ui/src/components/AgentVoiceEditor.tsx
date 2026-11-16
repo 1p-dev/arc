@@ -6,6 +6,7 @@ import { useVoiceAnswers } from "@/components/agent-voice/useVoiceAnswers";
 import { AgentVoiceNotices } from "@/components/agent-voice/AgentVoiceNotices";
 import { CurrentVoice } from "@/components/agent-voice/CurrentVoice";
 import { CallModeSetting } from "@/components/agent-voice/CallModeSetting";
+import { RealtimeWithSetting } from "@/components/agent-voice/RealtimeWithSetting";
 import { SpokenRepliesFold } from "@/components/agent-voice/SpokenRepliesFold";
 import { VoicePicker } from "@/components/agent-voice/VoicePicker";
 import { VoiceProviderChoice } from "@/components/agent-voice/VoiceProviderChoice";
@@ -19,12 +20,13 @@ import { useAgentVoice } from "@/components/agent-voice/useAgentVoice";
  * titles the pane, it is a group under it (`nested`, an `h3` titled "<agent>'s voice", on Chat settings' Calls tab).
  *
  * Ordered by what decides what (Frank, 2026-11-16: "it has gotten a bit messy - plus when fast voice is on then most
- * of the rest of the stuff can be hidden"): the notices, then Fast voice, which decides how calls run while it is on,
+ * of the rest of the stuff can be hidden"): the notices, then Call mode, which decides how calls run, and under it,
+ * while its calls are realtime, Realtime with, the provider and voice they run on (`RealtimeWithSetting`, 2026-11-17),
  * then where the voice comes from (its own, or the Voice Models lists), then the provider's voices (`VoicePicker`).
- * While Fast voice is on, the source and the voices decide only spoken replies outside calls, so they fold under one
- * closed row that says the current choice (`SpokenRepliesFold`, which keeps them mounted); nothing in them changes. One component in both
+ * While its calls are realtime, the source and the voices fold under one closed row that says the current choice
+ * (`SpokenRepliesFold`, which keeps them mounted); nothing in them changes. One component in both
  * homes, rather than tabs, because the source and the voice are one setting serving calls and replies alike while
- * Fast voice is off. Under Fast voice, one line says what a call uses now (`CallNow`); the voices have a provider choice
+ * calls are chained. Under Call mode, one line says what a call uses now (`CallNow`); the voices have a provider choice
  * when more than one is connected (`VoiceProviderChoice`, Frank, 2026-11-16: "how do i select grok"); last, what the
  * agent uses now for each voice use and which level decided it (`AgentVoiceAnswers`). Both read the voice resolver's
  * answer once (`useVoiceAnswers`).
@@ -53,7 +55,7 @@ export function AgentVoiceEditor({
   // The voice resolver's answers, read again after every save: what a call uses now, and every use at the foot.
   const answers = useVoiceAnswers(
     agentId,
-    `${serverConfig.updatedAt ?? ""}|${agentVoice.ownVoice}|${agentVoice.fastVoice.mode ?? "default"}`,
+    `${serverConfig.updatedAt ?? ""}|${agentVoice.ownVoice}|${agentVoice.fastVoice.mode ?? "default"}|${agentVoice.realtimeWith.provider ?? ""}:${agentVoice.realtimeWith.voice ?? ""}`,
   );
   const saved = { id: serverConfig.ttsVoiceId, name: serverConfig.ttsVoiceName };
 
@@ -99,6 +101,9 @@ export function AgentVoiceEditor({
   // Chat settings' Calls tab keeps the voice's source and picker under one row; the agent's page does while its calls
   // run realtime, when the voice decides only spoken replies outside calls.
   const voiceFolded = nested || fastVoiceOn;
+  // Realtime with, under Call mode, wherever its calls are realtime: its own Realtime, or Default on an installation
+  // whose calls are realtime.
+  const realtimeCalls = agentVoice.fastVoice.mode === "realtime" || (agentVoice.fastVoice.mode === undefined && fastVoiceOn);
 
   // One section on the page frame: its header, the notices and Fast voice on the page, then the voice's source and
   // the voices, whose list is the one surface. No card holds the rest.
@@ -118,7 +123,8 @@ export function AgentVoiceEditor({
       <AgentVoiceNotices voice={agentVoice} />
       <div className="max-w-2xl space-y-2">
         <CallModeSetting fastVoice={agentVoice.fastVoice} />
-        <CallNow answers={answers} voices={voices} saved={saved} />
+        {realtimeCalls ? <RealtimeWithSetting realtimeWith={agentVoice.realtimeWith} className="pt-2" /> : null}
+        <CallNow answers={answers} voices={voices} saved={saved} ownMode={agentVoice.fastVoice.mode} />
         <RepliesNotSpoken answers={answers} />
       </div>
       <SpokenRepliesFold

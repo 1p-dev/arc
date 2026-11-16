@@ -143,6 +143,36 @@ describe("explain", () => {
     });
   });
 
+  // 2026-11-17: an agent's Realtime with names its realtime calls' provider, and explain says how to change it.
+  it("points a realtime call its Realtime with decided at Realtime with, and one it could not serve at what passed it by", async () => {
+    const { explainView } = await import("./explain-view.js");
+    const conversing = (decidedBy: string, passedBy: Array<{ key: string; why: string }>) => ({
+      agentId: "mai",
+      ownVoice: false,
+      answers: {
+        call: {
+          fn: "call",
+          mode: "realtime",
+          steps: [{ step: "conversing", provider: "xai", decidedBy, fixed: true, candidates: [], passedBy }],
+        },
+      },
+    });
+    type View = { functions: Record<string, { steps: Array<{ change: string; passedBy?: unknown[] }> }> };
+    const named = explainView(conversing("agent", []) as unknown as Parameters<typeof explainView>[0]) as View;
+    expect(named.functions.call.steps[0].change).toContain("Realtime with on its voice page");
+    expect(named.functions.call.steps[0].change).toContain("setting=realtime-with");
+    const passed = explainView(
+      conversing("call-mode", [
+        { key: "xai", why: "its connection cannot serve voice now" },
+      ]) as unknown as Parameters<typeof explainView>[0],
+    ) as View;
+    expect(passed.functions.call.steps[0].passedBy).toEqual([
+      { key: "xai", why: "its connection cannot serve voice now" },
+    ]);
+    expect(passed.functions.call.steps[0].change).toContain("its Realtime with names xai, which cannot serve now");
+    expect(passed.functions.call.steps[0].change).toContain("realtimeProvider");
+  });
+
   it("answers one function when asked, and refuses one it does not know", async () => {
     const one = (await run({ action: "explain", function: "call" })) as { functions: Record<string, unknown> };
     expect(Object.keys(one.functions)).toEqual(["call"]);
@@ -253,6 +283,26 @@ describe("an agent's own voice", () => {
     });
     expect(state.setAgentVoiceConfig).toHaveBeenLastCalledWith("nova", {}, undefined, {
       remove: ["sttProvider", "sttModel"],
+    });
+  });
+
+  it("sets Realtime with through set_voice, and clear_voice with realtime-with returns it to Default", async () => {
+    await run({ action: "set_voice", agent: "nova", realtimeProvider: "xai", realtimeVoice: "rex" }, "agent:nova:main");
+    expect(state.setupAction).toHaveBeenLastCalledWith(
+      "set_voice",
+      expect.objectContaining({ agentId: "nova", realtimeProvider: "xai", realtimeVoice: "rex" }),
+      { sessionKey: "agent:nova:main" },
+    );
+    const schema = createVoiceTool({ sessionKey: "agent:main:main" }).parameters as unknown as {
+      properties: Record<string, { enum?: string[] }>;
+    };
+    expect(schema.properties.realtimeProvider.enum).toEqual(["openai", "xai"]);
+    expect(await run({ action: "clear_voice", agent: "nova", setting: "realtime-with" })).toMatchObject({
+      status: "ok",
+      cleared: "realtime-with",
+    });
+    expect(state.setAgentVoiceConfig).toHaveBeenLastCalledWith("nova", {}, undefined, {
+      remove: ["realtimeProvider", "realtimeVoice"],
     });
   });
 });

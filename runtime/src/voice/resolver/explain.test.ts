@@ -85,7 +85,7 @@ describe("an agent's voice explained", () => {
     });
     expect(route.call.speaksWith.model).toBeTruthy();
     expect(route.call.listensWith.model).toBeTruthy();
-    expect(route.call.fastVoice).toBeUndefined();
+    expect(route.call.realtime).toBeUndefined();
     // A spoken reply speaks on the agent's provider in its own voice (Frank, 2026-11-16: an agent's voice is its own
     // identity), as its calls and audio_say do.
     expect(route.speech).toMatchObject({ decidedBy: "agent", provider: "elevenlabs", voice: "h8eW5xfRUGVJrZhAFxqK" });
@@ -151,16 +151,16 @@ describe("an agent's voice explained", () => {
     expect(route.call).toMatchObject({
       decidedBy: "call-mode",
       speaksWith: { provider: "openai", decidedBy: "call-mode" },
-      fastVoice: { provider: "openai" },
+      realtime: { provider: "openai" },
     });
-    expect(route.call.fastVoice?.voice).toBeTruthy();
+    expect(route.call.realtime?.voice).toBeTruthy();
     // Both directions are the one speech-to-speech model, as the Calls tab shows it (dev host roll 99).
     expect(route.call.listensWith).toMatchObject({
       provider: "openai",
-      model: route.call.fastVoice?.model,
+      model: route.call.realtime?.model,
       decidedBy: "call-mode",
     });
-    expect(route.call.speaksWith.model).toBe(route.call.fastVoice?.model);
+    expect(route.call.speaksWith.model).toBe(route.call.realtime?.model);
     expect(route.answers.call.mode).toBe("realtime");
     expect(route.answers.call.steps[0]).toMatchObject({ step: "conversing", decidedBy: "call-mode" });
     expect(route.speech).toMatchObject({ decidedBy: "agent", provider: "openai" });
@@ -171,8 +171,27 @@ describe("an agent's voice explained", () => {
       agentVoice: { realtimeMode: true },
     });
     expect(offline.call.decidedBy).toBe("list");
-    expect(offline.call.fastVoice).toBeUndefined();
+    expect(offline.call.realtime).toBeUndefined();
     expect(offline.answers.call.mode).toBe("chained");
+  });
+
+  it("names the agent's Realtime with as deciding a realtime call, and says when the provider it names cannot serve", () => {
+    const named = explainAgentVoice("general", {
+      ...deps,
+      agentVoice: { callMode: "realtime", realtimeProvider: "openai", realtimeVoice: "cedar" },
+    });
+    expect(named.call).toMatchObject({ decidedBy: "agent", realtime: { provider: "openai", voice: "cedar" } });
+    expect(named.answers.call.steps[0]).toMatchObject({ step: "conversing", decidedBy: "agent", passedBy: [] });
+
+    // A voice service that does not announce xAI's realtime calls cannot run them: Default decides, and says why.
+    const passed = explainAgentVoice("general", {
+      ...deps,
+      agentVoice: { callMode: "realtime", realtimeProvider: "xai" },
+    });
+    expect(passed.call).toMatchObject({ decidedBy: "call-mode", realtime: { provider: "openai" } });
+    expect(passed.answers.call.steps[0]?.passedBy).toEqual([
+      { key: "xai", why: "the voice service does not run its realtime calls" },
+    ]);
   });
 
   it("answers voice notes from the Transcription list alone, whatever the machine has", () => {

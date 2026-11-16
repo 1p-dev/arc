@@ -183,7 +183,7 @@ describe("All chats › Voice", () => {
     expect(within(section).queryByRole("searchbox", { name: "Search voices" })).toBeNull();
     await openVoice();
     expect(within(section).getByRole("searchbox", { name: "Search voices" })).toBeInTheDocument();
-    expect(state.request).toHaveBeenCalledWith("voice.config.get", { agentId: "main", checkPlan: true });
+    expect(state.request).toHaveBeenCalledWith("voice.config.get", { agentId: "main", checkPlan: true, realtimeWith: true });
     const mode = screen.getByRole("group", { name: "Call mode" });
     expect(within(mode).getByRole("radio", { name: "Default" })).toHaveAttribute("aria-checked", "true");
     // A voice that speaks its replies says nothing about them.
@@ -194,7 +194,7 @@ describe("All chats › Voice", () => {
     renderPage(null, "nova");
     expect(screen.getByRole("heading", { name: "Nova's voice" })).toBeInTheDocument();
     await waitFor(() => expect(voiceRow()).toHaveTextContent("Nina · ElevenLabs"));
-    expect(state.request).toHaveBeenCalledWith("voice.config.get", { agentId: "nova", checkPlan: true });
+    expect(state.request).toHaveBeenCalledWith("voice.config.get", { agentId: "nova", checkPlan: true, realtimeWith: true });
   });
 
   it("saves the agent's voice with Save, for that agent alone, through the agent's voice RPC", async () => {
@@ -278,8 +278,9 @@ describe("All chats › Voice", () => {
       expect(found).toBeTruthy();
       return found as HTMLElement;
     });
-    expect(line).toHaveTextContent("A call runs realtime now: OpenAI");
-    expect(line).toHaveTextContent("While its calls are realtime, that decides every call, whatever voice is chosen below.");
+    // It names the provider and voice and what chose them, pointing at Realtime with (2026-11-17).
+    expect(line).toHaveTextContent("A call runs realtime now: OpenAI, Marin (its call mode, Realtime; Realtime with: Default).");
+    expect(line).not.toHaveTextContent("whatever voice");
     // The tab keeps to the call: what the agent uses for every use stays on the agent's page.
     expect(tab("calls").querySelector("[data-agent-voice-answers]")).toBeNull();
   });
@@ -351,7 +352,8 @@ describe("All chats › Voice", () => {
     expect(note()).not.toBeVisible();
     await openVoice();
     expect(note()).toBeVisible();
-    expect(note()).toHaveTextContent("Its calls run realtime, so they do not use this voice.");
+    expect(note()).toHaveTextContent("Its calls run realtime, on what Realtime with names.");
+    expect(note()).toHaveTextContent("This voice speaks the agent's replies outside calls.");
   });
 
   // mai, roll 92: an agent whose voice could not speak a reply was shown as speaking with it.

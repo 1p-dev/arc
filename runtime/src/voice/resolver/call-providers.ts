@@ -20,8 +20,9 @@ import type { InferredListening } from "./call-listening.js";
  * Which provider a live call listens and speaks on, and the level that decided
  * it, in the order `voice.session.start` reads them:
  *
- * - `call-mode`: the agent's own call mode, realtime, while OpenAI is connected; the
- *   whole call runs on OpenAI Realtime;
+ * - `call-mode`: the agent's own call mode (or `config`, the installation's) runs the call
+ *   realtime, both directions on its Realtime row's provider (`agent` when the agent's
+ *   Realtime with named that provider);
  * - `request`: the call named a provider (the Voice Harness does);
  * - `agent`: the agent's own voice (own-voice.ts);
  * - `call`: a reconnect stays on the providers its call started on;
@@ -163,8 +164,11 @@ export type CallProviderChoice = { provider: string; decidedBy: VoiceDecidingLev
  * follows speaking. A realtime call takes both to its Realtime row's provider (OpenAI unless the row is another's).
  */
 export function chooseCallProviders(input: {
-  /** The call runs realtime, chosen by the agent's own call mode (`call-mode`) or the installation's (`config`). */
-  realtime?: "call-mode" | "config";
+  /**
+   * The call runs realtime, and the level that chose its row: the agent's Realtime with (`agent`), else its own call
+   * mode (`call-mode`) or the installation's (`config`).
+   */
+  realtime?: "agent" | "call-mode" | "config";
   /** The provider of the realtime call's row (resolver/realtime.ts); absent, OpenAI. */
   realtimeProvider?: string;
   request: { sttProvider?: string; ttsProvider?: string };

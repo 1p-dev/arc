@@ -14,8 +14,9 @@ import { listeningProvidersForModel } from "./resolver/call-listening.js";
  *
  * "Follow the voice lists" (the agent's voice panel, `voice.config.set` with
  * `followLists`, `voice_setup` `follow_lists`) removes these fields and keeps
- * the rest: speed, instructions, language, narration stability and the Fast
- * voice switch are not a provider choice.
+ * the rest: speed, instructions, language, narration stability, the call mode
+ * and Realtime with (the provider and voice its realtime calls run on, which
+ * no list but Realtime decides) are not a choice the voice lists make.
  */
 export const AGENT_OWN_VOICE_FIELDS = [
   "ttsProvider",
@@ -55,8 +56,9 @@ export function followVoiceLists(agentId: string, stateDir?: string): AgentVoice
 /**
  * What a patch that moves an agent's voice to another provider leaves stale: a voice, a model or a voice name stored
  * for the provider it leaves, unless the patch names a new one. A speech provider change drops the voice, its name and
- * the speech and narration models; a listening provider change drops the listening model. A pick for one provider never reaches
- * another's call (the Voice settings picker, `voice.config.set`, `voice_setup set_voice`).
+ * the speech and narration models; a listening provider change drops the listening model; a Realtime with provider
+ * change drops its voice. A pick for one provider never reaches another's call (the Voice settings picker,
+ * `voice.config.set`, `voice_setup set_voice`).
  *
  * `inferred` is the speech provider the stored voice is on when it names none (`chainedCallProvider`: the one its
  * model or voice belongs to, or the one voice provider connected): a model or voice stored with no provider is still
@@ -90,6 +92,10 @@ export function staleOnProviderChange(
   const listensOn = stored?.sttProvider?.trim() || (byModel.length === 1 ? byModel[0] : undefined);
   if (moved(listensOn, patch.sttProvider?.trim()) && unnamed("sttModel")) {
     stale.push("sttModel");
+  }
+  // Realtime with: a voice is its provider's, so naming another provider drops the voice unless the patch names one.
+  if (moved(stored?.realtimeProvider, patch.realtimeProvider) && unnamed("realtimeVoice")) {
+    stale.push("realtimeVoice");
   }
   return stale;
 }

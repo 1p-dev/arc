@@ -33,8 +33,24 @@ export interface AgentVoiceConfig {
   realtimeMode?: boolean;
   /** The agent's call mode (runtime voice/config.ts): realtime is Fast voice; absent, the installation's. */
   callMode?: "chained" | "realtime";
+  /** Realtime with: the provider its realtime calls run on; absent, Default (the Realtime list). */
+  realtimeProvider?: string;
+  /** The voice on that provider's realtime model. */
+  realtimeVoice?: string;
   updatedAt?: string;
 }
+
+/**
+ * A provider Realtime with can name now, as `voice.config.get` with `realtimeWith` answers it (the voice resolver's
+ * `realtimeWithOptions`): the realtime model a call there runs on, its voices, and the voice it speaks with by default.
+ */
+export type RealtimeWithOption = {
+  provider: string;
+  model: string;
+  modelName?: string;
+  voices: string[];
+  defaultVoice: string;
+};
 
 /** Whether the account's plan lets the saved voice speak (`voice.config.get` with `checkPlan`). */
 export type AgentVoicePlan = { refused: boolean; voiceId?: string; message?: string };
@@ -82,6 +98,17 @@ export type AgentVoice = {
     /** Sets the agent's own call mode; null hands it back to the installation's. */
     setMode: (mode: "chained" | "realtime" | null) => Promise<void>;
   };
+  /** Realtime with: the provider and voice the agent's realtime calls run on (voice routing, 2026-11-17). */
+  realtimeWith: {
+    /** The saved provider, absent for Default. */
+    provider: string | undefined;
+    voice: string | undefined;
+    /** What it can name now; empty until read, or when nothing can serve. */
+    options: RealtimeWithOption[];
+    saving: boolean;
+    /** Saves a provider and voice; null is Default, which hands the choice back to the Realtime list. */
+    choose: (choice: { provider: string; voice: string } | null) => Promise<void>;
+  };
 };
 
 /**
@@ -109,6 +136,8 @@ export function useAgentVoice(agentId: string): AgentVoice {
   const [voices, setVoices] = useState<VoiceProviderVoiceRecord[]>([]);
   const [voicesLoading, setVoicesLoading] = useState(false);
   const [fastVoiceSaving, setFastVoiceSaving] = useState(false);
+  const [realtimeOptions, setRealtimeOptions] = useState<RealtimeWithOption[]>([]);
+  const [realtimeSaving, setRealtimeSaving] = useState(false);
 
   const voiceModels = useVoiceModels();
   const agentProvider = config.ttsProvider?.trim().toLowerCase() || undefined;
@@ -132,10 +161,12 @@ export function useAgentVoice(agentId: string): AgentVoice {
   // OpenAI's connection able to serve voice and to take live calls: one with an endpoint of its own takes none.
   const openAiConnected = connected.includes("openai");
   const openAiLiveCalls = openAiConnected && !connections.some((entry) => entry.provider === "openai" && isLiveCallRefused(entry));
-  // The provider it speaks with, the one it listens with, and OpenAI while fast voice is on.
+  // The provider it speaks with, the one it listens with, and while its calls are realtime the provider its Realtime
+  // with names (OpenAI for Default, the Realtime list's lead).
   const callConnections = useMemo(() => {
     const listen = config.sttProvider?.trim().toLowerCase() || undefined;
-    const ids = new Set([provider, listen, realtimeOn(config) ? "openai" : undefined].filter(Boolean));
+    const realtime = realtimeOn(config) ? config.realtimeProvider?.trim().toLowerCase() || "openai" : undefined;
+    const ids = new Set([provider, listen, realtime].filter(Boolean));
     return connections.filter((entry) => ids.has(entry.provider));
   }, [connections, provider, config, config.sttProvider]);
 
@@ -155,7 +186,7 @@ export function useAgentVoice(agentId: string): AgentVoice {
   useEffect(() => {
     let cancelled = false;
     if (readFor.current !== agentId) setLoading(true);
-    gw.request("voice.config.get", { agentId, checkPlan: true })
+    gw.request("voice.config.get", { agentId, checkPlan: true, realtimeWith: true })
       .then((res) => {
         if (cancelled) return;
         if (res.ok && res.payload) {
@@ -164,8 +195,10 @@ export function useAgentVoice(agentId: string): AgentVoice {
             ownVoice?: boolean;
             voiceEnabled?: boolean;
             voicePlan?: AgentVoicePlan;
+            realtimeWith?: RealtimeWithOption[];
           };
           setConfig(payload.config ?? {});
+          setRealtimeOptions(Array.isArray(payload.realtimeWith) ? payload.realtimeWith : []);
           setOwnVoice(payload.ownVoice === true);
           setVoicePlan(payload.voicePlan);
           setVoiceEnabled(payload.voiceEnabled !== false);
@@ -294,6 +327,31 @@ export function useAgentVoice(agentId: string): AgentVoice {
     [agentId, gw],
   );
 
+  const chooseRealtimeWith = useCallback(
+    async (choice: { provider: string; voice: string } | null) => {
+      setRealtimeSaving(true);
+      try {
+        // The agent's own realtime provider and voice, which the runtime's voice resolver reads when a call starts;
+        // null is Default, which removes both.
+        const patch = choice
+          ? { realtimeProvider: choice.provider, realtimeVoice: choice.voice }
+          : { realtimeProvider: null, realtimeVoice: null };
+        const res = await gw.request("voice.config.set", { agentId, config: patch });
+        if (!res.ok) throw new Error((res.error as { message?: string })?.message ?? "Failed to save");
+        setConfig((res.payload as { config: AgentVoiceConfig }).config ?? {});
+        toast.success(
+          choice
+            ? `Realtime calls with this agent run on ${voiceProviderLabel(choice.provider)}, ${realtimeVoiceName(choice.voice)}`
+            : "Realtime calls with this agent follow the Realtime list",
+        );
+      } catch (err) {
+        toast.error(`Failed to change Realtime with: ${err instanceof Error ? err.message : String(err)}`);
+      } finally {
+        setRealtimeSaving(false);
+      }
+    },
+    [agentId, gw],
+  );
 
   return {
     loading,
@@ -322,5 +380,17 @@ export function useAgentVoice(agentId: string): AgentVoice {
       mode: ownCallMode(config),
       setMode: setCallMode,
     },
+    realtimeWith: {
+      provider: config.realtimeProvider?.trim().toLowerCase() || undefined,
+      voice: config.realtimeVoice?.trim().toLowerCase() || undefined,
+      options: realtimeOptions,
+      saving: realtimeSaving,
+      choose: chooseRealtimeWith,
+    },
   };
+}
+
+/** A realtime voice's name: its id with a capital, as the runtime names built-in voices (provider-voices.ts). */
+export function realtimeVoiceName(voice: string): string {
+  return voice ? voice[0].toUpperCase() + voice.slice(1) : voice;
 }

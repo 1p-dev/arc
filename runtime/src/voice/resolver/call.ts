@@ -8,7 +8,7 @@ import { liveVoiceTurnedOff } from "../live-voice-kind.js";
 import { hasOwnSpeakingVoice } from "../own-voice.js";
 import { unnamedSpeechVoice, speaksWithoutANamedVoice } from "../unnamed-speech-voice.js";
 import { defaultVoiceModelFor, liveCallSpeechModel } from "../voice-models.js";
-import { accessFor, type VoiceAnswer, type VoiceRefusal, type VoiceStep } from "./answer.js";
+import { accessFor, type VoiceAnswer, type VoicePassedBy, type VoiceRefusal, type VoiceStep } from "./answer.js";
 import { inferListeningProvider, type InferredListening } from "./call-listening.js";
 import {
   chooseCallProviders,
@@ -28,7 +28,7 @@ import { realtimeCallChoice } from "./realtime.js";
  * choices (`call`).
  *
  * The precedence, for each direction: the call mode (realtime takes both to
- * the Realtime list's row), the request, the agent's own setting, the call
+ * its Realtime row: the agent's Realtime with, else the list's), the request, the agent's own setting, the call
  * already running, then the list: Speech's order on the rows that serve a
  * call for speaking, Listening on calls for listening. The model: the
  * request's, else the agent's own on the same provider, else the list's row,
@@ -55,10 +55,17 @@ export type CallRouteQuestion = {
   /** The call already running under the same chat: a reconnect. */
   call?: { sttProvider?: string; ttsProvider?: string; sttCredentialId?: string; ttsCredentialId?: string };
   /**
-   * The realtime session realtime-mode.ts built from `realtimeCallChoice`, when the call runs realtime, and who chose
-   * realtime: the agent's own call mode (`call-mode`, the default) or the installation's (`config`).
+   * The realtime session realtime-mode.ts built from `realtimeCallChoice`, when the call runs realtime, and the level
+   * that chose its row: the agent's own Realtime with (`agent`), else its own call mode (`call-mode`, the default) or
+   * the installation's (`config`). `passedBy`: the provider its Realtime with names, which could not serve.
    */
-  realtime?: { provider?: string; model: string; voice: string; decidedBy?: "call-mode" | "config" };
+  realtime?: {
+    provider?: string;
+    model: string;
+    voice: string;
+    decidedBy?: "agent" | "call-mode" | "config";
+    passedBy?: VoicePassedBy;
+  };
   agentVoice: AgentVoiceConfig | null | undefined;
   /** The voice providers whose connection can serve voice now. */
   connected: readonly string[];
@@ -261,7 +268,7 @@ export function resolveCallRoute(question: CallRouteQuestion, deps: CallRouteDep
           decidedBy: realtime.decidedBy ?? "call-mode",
           fixed: true,
           candidates: [{ provider: stt, model: realtime.model, access: "named" }],
-          passedBy: [],
+          passedBy: realtime.passedBy ? [realtime.passedBy] : [],
         },
         listening,
         speaking,
@@ -317,6 +324,7 @@ export function resolveNewChatCall(
               model: realtime.model,
               voice: realtime.voice,
               decidedBy: realtime.decidedBy,
+              ...(realtime.passedBy ? { passedBy: realtime.passedBy } : {}),
             },
           }
         : {}),

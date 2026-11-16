@@ -17,8 +17,8 @@ import { defaultVoiceModelFor } from "./voice-models.js";
  * (`realtimeCallProviders`: OpenAI's, and xAI's on a voice-bot that announces `realtime-xai-v1`). The provider's pick
  * (the installation's realtime pick, else the catalogue's default) is its row in the order; its other realtime models
  * are offered below the line. Another provider's rows all start under "Only when you pick it", as xAI's Speech row does: the
- * operator moves one up or allows it, or an agent whose own voice is on that provider brings its pick up for its own
- * calls (`ownProvider`).
+ * operator moves one up or allows it, or an agent whose Realtime with names that provider, or whose own voice is on it,
+ * brings its pick up for its own calls (`ownProvider`).
  *
  * Read once, when a realtime call starts (an agent's call mode, else the installation's), fixed for the call.
  * The call mode is the operator's choice, so a realtime call runs on its row's account as named, as Fast voice did.
@@ -33,8 +33,9 @@ export type RealtimeDeps = {
   /** What the connected voice-bot announced: which providers' realtime rows it can run. Absent, OpenAI's alone. */
   supports?: VoiceBotSupports;
   /**
-   * The provider of the calling agent's own voice: its pick joins the order for that agent's calls even while it is
-   * offered below the line, under the same account and consent rules. Absent for the list as the Calls tab draws it.
+   * The provider the calling agent's Realtime with names, else its own voice's: its pick joins the order for that
+   * agent's calls even while it is offered below the line, under the same account and consent rules. Absent for the
+   * list as the Calls tab draws it.
    */
   ownProvider?: string;
 };
@@ -45,8 +46,9 @@ export function realtimeRows(
   ownProvider?: string,
 ): KindRow[] {
   return realtimeCallProviders(supports).flatMap((provider) => {
-    // OpenAI's pick, and the calling agent's own voice provider's, are used by themselves. Every other provider's rows
-    // start below the line, so no call moves to a provider by itself when the voice-bot starts running it.
+    // OpenAI's pick, and the one the calling agent names (its Realtime with, else its own voice's), are used by
+    // themselves. Every other provider's rows start below the line, so no call moves to a provider by itself when the
+    // voice-bot starts running it.
     const leads = provider === FAST_VOICE_PROVIDER || provider === ownProvider;
     const pick = leads ? defaultVoiceModelFor(cfg, "realtimeVoice", provider) : undefined;
     return curatedKindModels("realtime", provider)

@@ -536,7 +536,7 @@ describe("Admin > Voice Models > Calls: each agent's voice and calls", () => {
         call: {
           decidedBy: "call-mode",
           speaksWith: { provider: "openai" },
-          fastVoice: { provider: "openai", model: "fixture-realtime", voice: "marin" },
+          realtime: { provider: "openai", model: "fixture-realtime", voice: "marin" },
         },
         speech: { decidedBy: "agent", provider: speech.provider },
       },
@@ -562,12 +562,60 @@ describe("Admin > Voice Models > Calls: each agent's voice and calls", () => {
     expect(first.querySelector("[data-agent-name-cell]")?.className).toContain("sticky");
     await waitFor(() => expect(within(first).getByText("Realtime (its call mode)")).toBeTruthy());
     expect(within(first).getByText("The realtime model")).toBeTruthy();
+    // Its Realtime with is Default, which the cells name (2026-11-17).
+    expect(within(first).getAllByText("Realtime, Realtime with: Default")).toHaveLength(2);
 
     expect(within(second).getByText("No voice set")).toBeTruthy();
     expect(within(second).getByText("Follows the defaults")).toBeTruthy();
     expect(within(second).getByText("Listen, think, speak")).toBeTruthy();
     expect(within(second).getByText("Listening on calls")).toBeTruthy();
     expect(within(second).getByText("Speech")).toBeTruthy();
+  });
+
+  // 2026-11-17: the operator could not find where an agent's realtime calls are made to run on Grok.
+  it("shows an agent's Realtime with: the provider it names, or Default when that cannot serve, and why", async () => {
+    state.agents = [
+      { id: "fixture-agent-a", name: "Fixture Agent A" },
+      { id: "fixture-agent-b", name: "Fixture Agent B" },
+    ];
+    state.voiceConfigs = {
+      "fixture-agent-a": { realtimeProvider: "xai" },
+      "fixture-agent-b": { callMode: "realtime", realtimeProvider: "xai" },
+    };
+    state.voiceRoutes = {
+      // The installation's call mode runs A realtime, on the provider its Realtime with names.
+      "fixture-agent-a": {
+        call: {
+          decidedBy: "agent",
+          speaksWith: { provider: "xai" },
+          realtime: { provider: "xai", model: "fixture-grok", voice: "rex" },
+        },
+        speech: { decidedBy: "list", provider: "microsoft" },
+      },
+      // B's names xAI, which cannot serve now, so the Realtime list decides.
+      "fixture-agent-b": {
+        call: {
+          decidedBy: "call-mode",
+          speaksWith: { provider: "openai" },
+          realtime: { provider: "openai", model: "fixture-realtime", voice: "marin" },
+        },
+        speech: { decidedBy: "list", provider: "microsoft" },
+        answers: {
+          call: {
+            steps: [{ step: "conversing", passedBy: [{ key: "xai", why: "its connection cannot serve voice now" }] }],
+          },
+        },
+      },
+    };
+    renderAgents();
+    const table = await screen.findByRole("table", { name: "Agents' voices" });
+    await waitFor(() => expect(within(table).getAllByText(/^Realtime \(/)).toHaveLength(2));
+    const [, first, second] = within(table).getAllByRole("row");
+    expect(within(first).getByText("Realtime (the installation's call mode)")).toBeTruthy();
+    expect(within(first).getAllByText("Realtime, its Realtime with")).toHaveLength(2);
+    expect(within(second).getByText("Realtime (its call mode)")).toBeTruthy();
+    expect(within(second).getAllByText("Realtime, Realtime with: Default, as xAI cannot serve now")).toHaveLength(2);
+    expect(screen.getByText(/Change an agent's voice, call mode and Realtime with on its page/)).toBeTruthy();
   });
 
   it("says which model live calls speak with under an agent's own speech model a call cannot stream", async () => {
@@ -707,6 +755,11 @@ describe("Admin > Voice Models: Test on a row that runs on an account", () => {
 describe("Admin > Voice Models: what a list is for, and who it does not decide for", () => {
   const ownVoice = { call: { decidedBy: "agent", speaksWith: { provider: "elevenlabs" } }, speech: { decidedBy: "agent", provider: "elevenlabs" } };
   const fastVoice = { call: { decidedBy: "call-mode", speaksWith: { provider: "openai" } }, speech: { decidedBy: "list", provider: "microsoft" } };
+  // Its Realtime with names xAI, which its realtime calls run on (2026-11-17).
+  const realtimeWith = {
+    call: { decidedBy: "agent", speaksWith: { provider: "xai" }, realtime: { provider: "xai", voice: "rex" } },
+    speech: { decidedBy: "list", provider: "microsoft" },
+  };
   const followsLists = { call: { decidedBy: "list", speaksWith: { provider: "openai" } }, speech: { decidedBy: "list", provider: "microsoft" } };
 
   beforeEach(() => {
@@ -766,6 +819,18 @@ describe("Admin > Voice Models: what a list is for, and who it does not decide f
     expect(bypass.textContent).toContain("its call mode, Realtime");
     expect(bypass.textContent).toContain("Follow the voice lists");
     expect(within(bypass).queryByRole("link", { name: "Fixture Lists" })).toBeNull();
+  });
+
+  it("names on Calls an agent whose Realtime with chose its realtime calls' provider, and how to hand it back", async () => {
+    state.voiceRoutes = { "fixture-own": followsLists, "fixture-fast": realtimeWith, "fixture-lists": followsLists };
+    renderAt("/admin/voice/calls");
+    const bypass = await waitFor(() => {
+      const found = document.querySelector("[data-voice-list-bypass]");
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+    expect(bypass.textContent).toContain("Fixture Fast (its Realtime with, xAI)");
+    expect(bypass.textContent).toContain("or set its call mode or Realtime with back there");
   });
 
   it("names nobody when every agent follows the list", async () => {

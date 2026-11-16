@@ -3,9 +3,41 @@
  * voice switch), else the installation's (`agents.defaults.callMode`, chained unset); a realtime call runs on the
  * Realtime list's first row that can serve, and runs chained when none can.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { KindOrder } from "../../agents/routing/kind-resolver.js";
-import { agentCallMode, callModeOf, realtimeCallChoice, realtimeVoiceFor } from "./realtime.js";
+import { VOICE_TUNNEL_CAPABILITY_REALTIME_XAI } from "../../canon/voice-speech-models.js";
+import { agentCallMode, callModeOf, realtimeCallChoice, realtimeVoiceFor, realtimeWithOptions } from "./realtime.js";
+
+// The Realtime list as realtime-kind.ts builds it, for the tests that do not hand in an order: OpenAI's pick leads, and
+// xAI's joins only on a voice service that runs it, for a call that brings it up (`ownProvider`), as it starts below
+// the line.
+vi.mock("../realtime-kind.js", async () => {
+  const { realtimeCallProviders } = await import("../../canon/voice-speech-models.js");
+  return {
+    realtimeKindOrder: (deps: {
+      connected: readonly string[];
+      ownProvider?: string;
+      supports?: (capability: string) => boolean;
+    }) =>
+      ({
+        routable: [],
+        notRoutable: [],
+        off: [],
+        customised: false,
+        candidates: [
+          ...(deps.connected.includes("openai") ? [{ key: "openai/gpt-realtime-x", provider: "openai" }] : []),
+          ...(deps.ownProvider === "xai" &&
+          deps.connected.includes("xai") &&
+          realtimeCallProviders(deps.supports).includes("xai")
+            ? [{ key: "xai/grok-voice-think-fast-2.0", provider: "xai" }]
+            : []),
+        ],
+        passedOver: [],
+      }) as unknown as KindOrder,
+  };
+});
+
+const runsXai = (capability: string) => capability === VOICE_TUNNEL_CAPABILITY_REALTIME_XAI;
 
 const order =
   (keys: string[]) =>
@@ -93,5 +125,95 @@ describe("a realtime call on another provider", () => {
     expect(realtimeVoiceFor({ ttsProvider: "xai", ttsVoiceId: "not-a-grok-voice" }, "xai")).toBe("eve");
     expect(realtimeVoiceFor({ ttsProvider: "openai", ttsVoiceId: "eve" }, "xai")).toBe("eve");
     expect(realtimeVoiceFor({ ttsProvider: "openai", ttsVoiceId: "cedar" })).toBe("cedar");
+  });
+});
+
+// The operator could not find where to make an agent's realtime calls run on Grok (2026-11-17): Realtime with, under
+// Call mode, names the provider and voice, outranking the agent's own voice's provider and the Realtime list.
+describe("an agent's Realtime with", () => {
+  it("runs its realtime calls on the provider it names, over its own voice's provider, decided by the agent", () => {
+    const agent = {
+      callMode: "realtime" as const,
+      ttsProvider: "openai",
+      ttsVoiceId: "cedar",
+      realtimeProvider: "xai",
+      realtimeVoice: "Rex",
+    };
+    expect(realtimeCallChoice({}, agent, ["openai", "xai"], undefined, runsXai)).toEqual({
+      provider: "xai",
+      model: "grok-voice-think-fast-2.0",
+      voice: "rex",
+      decidedBy: "agent",
+    });
+    // The installation's call mode runs it realtime: the agent's Realtime with still names the row.
+    expect(
+      realtimeCallChoice(
+        { agents: { defaults: { callMode: "realtime" } } },
+        { realtimeProvider: "xai" },
+        ["openai", "xai"],
+        undefined,
+        runsXai,
+      ),
+    ).toMatchObject({ provider: "xai", voice: "eve", decidedBy: "agent" });
+  });
+
+  it("decides nothing while its calls run chained", () => {
+    expect(
+      realtimeCallChoice({}, { callMode: "chained", realtimeProvider: "xai" }, ["xai"], undefined, runsXai),
+    ).toBeUndefined();
+  });
+
+  it("speaks the provider's default voice when its saved voice is not one the model lists", () => {
+    expect(
+      realtimeCallChoice(
+        {},
+        { callMode: "realtime", ttsProvider: "elevenlabs", realtimeProvider: "xai", realtimeVoice: "marin" },
+        ["openai", "xai"],
+        undefined,
+        runsXai,
+      ),
+    ).toMatchObject({ provider: "xai", voice: "eve" });
+    // A voice saved for one provider never reaches another's call.
+    expect(realtimeVoiceFor({ realtimeProvider: "xai", realtimeVoice: "rex" }, "openai")).toBe("marin");
+  });
+
+  it("leaves the call to Default when its provider cannot serve, and says why", () => {
+    const agent = { callMode: "realtime" as const, realtimeProvider: "xai", realtimeVoice: "rex" };
+    // A voice service that does not run xAI's realtime calls.
+    const notRun = realtimeCallChoice({}, agent, ["openai", "xai"]);
+    expect(notRun).toMatchObject({
+      provider: "openai",
+      model: "gpt-realtime-x",
+      voice: "marin",
+      decidedBy: "call-mode",
+    });
+    expect(notRun?.passedBy).toEqual({
+      key: "xai",
+      why: "the voice service does not run its realtime calls",
+    });
+    // xAI not connected for voice.
+    expect(realtimeCallChoice({}, agent, ["openai"], undefined, runsXai)?.passedBy?.why).toBe(
+      "its connection cannot serve voice now",
+    );
+    // Nothing named, nothing passed by.
+    expect(realtimeCallChoice({}, { callMode: "realtime" }, ["openai"])?.passedBy).toBeUndefined();
+  });
+});
+
+describe("what Realtime with can name", () => {
+  it("is each provider of the Realtime list whose row would serve a call naming it, with that row's voices", () => {
+    const options = realtimeWithOptions({}, ["openai", "xai"], runsXai);
+    expect(options.map((option) => [option.provider, option.model, option.defaultVoice])).toEqual([
+      ["openai", "gpt-realtime-x", "marin"],
+      ["xai", "grok-voice-think-fast-2.0", "eve"],
+    ]);
+    const xai = options[1];
+    expect(xai.voices).toEqual(expect.arrayContaining(["eve", "rex"]));
+    expect(xai.modelName).toMatch(/Grok/);
+  });
+
+  it("leaves out a provider the voice service does not run, or whose connection cannot serve", () => {
+    expect(realtimeWithOptions({}, ["openai", "xai"]).map((option) => option.provider)).toEqual(["openai"]);
+    expect(realtimeWithOptions({}, ["xai"], runsXai).map((option) => option.provider)).toEqual(["xai"]);
   });
 });
