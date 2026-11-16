@@ -2206,7 +2206,11 @@ describe("agentCommand", () => {
         auto = spy;
 
         await agentCommand(
-          { message: "Fix the failing test", sessionKey: "agent:main:main", runContext: { routing: { scope: "coding" } } },
+          {
+            message: "Fix the failing test",
+            sessionKey: "agent:main:main",
+            runContext: { routing: { scope: "coding" } },
+          },
           runtime,
         );
 

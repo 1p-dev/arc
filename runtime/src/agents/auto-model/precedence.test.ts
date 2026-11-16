@@ -15,8 +15,16 @@ const table: ModelRoutingConfig = {
   rules: [
     { id: "main-chain", when: [{ provider: "agent", value: "main" }], use: { models: ["openai/gpt-4.1-mini"] } },
     { id: "code", when: [{ provider: "scope", value: "coding" }], use: { models: ["openai/gpt-5.2"] } },
-    { id: "coder-auto", when: [{ provider: "agent", value: "coder" }], use: { auto: true, models: ["openai/gpt-5.2"] } },
-    { id: "think-auto", when: [{ provider: "scope", value: "reasoning" }], use: { auto: true, models: ["openai/gpt-5.2"] } },
+    {
+      id: "coder-auto",
+      when: [{ provider: "agent", value: "coder" }],
+      use: { auto: true, models: ["openai/gpt-5.2"] },
+    },
+    {
+      id: "think-auto",
+      when: [{ provider: "scope", value: "reasoning" }],
+      use: { auto: true, models: ["openai/gpt-5.2"] },
+    },
   ],
 };
 
@@ -57,9 +65,9 @@ describe("autoRoutePlan, for a chat started on Auto", () => {
       narrowTo: [],
     });
     // A run that declares coding but meets the agent's chain first is not served by the coding route.
-    expect(
-      autoRoutePlan({ route: ruleRoute("main-chain"), startedOnAuto: true, ownScope: "coding", table }).kind,
-    ).toBe("classify");
+    expect(autoRoutePlan({ route: ruleRoute("main-chain"), startedOnAuto: true, ownScope: "coding", table }).kind).toBe(
+      "classify",
+    );
   });
 
   it("overrides a rule set to Auto pick too: the chat's own pick is Auto itself", () => {

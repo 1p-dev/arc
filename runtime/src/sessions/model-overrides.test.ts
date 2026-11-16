@@ -186,10 +186,17 @@ describe("model switch attribution (#331)", () => {
       ...freshEntry(),
       autoModelChoice: { via: "classified", model: "openai/gpt-5.2", route: "coding" },
     };
-    applyModelOverrideToSessionEntry({ entry, selection: { provider: "openai", model: "gpt-5.2" }, initiatedBy: "auto" });
+    applyModelOverrideToSessionEntry({
+      entry,
+      selection: { provider: "openai", model: "gpt-5.2" },
+      initiatedBy: "auto",
+    });
     expect(entry.autoModelChoice).toEqual({ via: "classified", model: "openai/gpt-5.2", route: "coding" });
 
-    const result = applyModelOverrideToSessionEntry({ entry, selection: { provider: "anthropic", model: "claude-opus-5" } });
+    const result = applyModelOverrideToSessionEntry({
+      entry,
+      selection: { provider: "anthropic", model: "claude-opus-5" },
+    });
     expect(entry.autoModelChoice).toBeUndefined();
     expect(result.updated).toBe(true);
   });

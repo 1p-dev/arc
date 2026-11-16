@@ -20,9 +20,9 @@ import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { providerConsumerLabel } from "../../canon/provider-account-subject.js";
 import { getSessionContextUsage } from "../../sessions/context-usage.js";
 import { loadSessionMeta } from "../../sessions/session-files.js";
-import { autoChoiceWords } from "../auto-model/precedence.js";
 import { backfillAccountProfiles } from "../auth-profiles/account-identity.js";
 import { checkOnboardStatus, type OnboardStatus, type ProviderInfo } from "../auth-profiles/onboard-status.js";
+import { autoChoiceWords } from "../auto-model/precedence.js";
 import { resolveProviderDisplay } from "../providers/provider-display.js";
 import {
   automaticRoutingStatus,
