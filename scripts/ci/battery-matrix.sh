@@ -330,10 +330,16 @@ while read -r lane; do
   # runtime-turn-path), which run steadier on a runner with no neighbours.
   # Everything else, and any lane added later until it is named here, runs on
   # the NAS: the e2e and mesh slices that boot gateways, the big runtime and
-  # tests-unit slices, and the type-checks and type-aware lint that need 6 GB.
+  # tests-unit slices, and the type-checks that need 6 GB.
+  #
+  # runtime-lint is the one exception, and it is hosted for now (Frank, 16 Nov:
+  # "yes for now"): the type-aware lint was SIGKILLed when the NAS ran out of
+  # memory (the 4.0.32 release battery), so it runs on a hosted runner like the
+  # other lanes that install only the runtime tree. Move it back when the NAS
+  # has the memory.
   case "$lane" in
     ui | ui-build | ui-dev-boot | web-sdk | tc-web-sdk | tc-ui | search-indexer | tc-searchidx | \
-      runtime-boundaries | runtime-line | runtime-browser | runtime-commands | runtime-auto-reply | \
+      runtime-lint | runtime-boundaries | runtime-line | runtime-browser | runtime-commands | runtime-auto-reply | \
       runtime-agents-timing | runtime-concurrency | runtime-turn-path) pool=hosted ;;
     *) pool=nas ;;
   esac
