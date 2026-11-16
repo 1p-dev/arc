@@ -6,6 +6,7 @@ import type {
 import type { OAuthProvider } from "../orchestration/types.js";
 import type { VaultRef } from "../vault/types.js";
 import type { VaultItemProvenance, VaultUseLimits, VaultUsePolicy } from "../vault/types.js";
+import type { TokenFreeLinkRule } from "./answer-links.js";
 
 export type ConnectionAuthKind = "oauth1" | "oauth2" | "api-key" | "basic" | "service-account" | "custom";
 export type ConnectionAccess = string;
@@ -165,6 +166,8 @@ export type ConnectionUseSpec = {
   purpose: string;
   policy: VaultUsePolicy;
   limits?: Partial<VaultUseLimits>;
+  /** Keys in the API's answers whose values open content with no token, taken out of the gateway's own call. */
+  tokenFreeLinks?: readonly TokenFreeLinkRule[];
 };
 
 /** One call to a provider's API that the gateway makes itself, adding the token on the way out. */
@@ -186,8 +189,11 @@ export type ConnectionRequestResult = {
   contentType?: string;
   /** The answer as text; absent for one that is not text, which `bytes` then sizes. */
   body?: string;
+  /** The size of the answer as the provider sent it, before anything was taken out of `body`. */
   bytes: number;
   truncated: boolean;
+  /** How many links that open content with no token were taken out of `body`. */
+  linksLeftOut?: number;
 };
 
 export type ConnectionPrepareUseResult = {

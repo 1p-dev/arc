@@ -89,6 +89,7 @@ function byoUseSpec(
       responseMode: "full",
     },
     limits: { maxConcurrentRequests: descriptor.manifest.defaults.maxConcurrentRequests },
+    ...(target.tokenFreeLinks?.length ? { tokenFreeLinks: target.tokenFreeLinks } : {}),
   };
 }
 

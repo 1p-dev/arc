@@ -389,6 +389,7 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
             input: params,
             token: async () => await adapter.requestToken!({ item }),
             fetch: dependencies.fetch ?? globalThis.fetch,
+            tokenFreeLinks: spec.tokenFreeLinks,
           }),
       );
     },

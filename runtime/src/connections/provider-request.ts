@@ -1,4 +1,5 @@
 import type { VaultHttpUsePolicy } from "../vault/types.js";
+import { tokenFreeLinkKeys, withoutTokenFreeLinks, type TokenFreeLinkRule } from "./answer-links.js";
 import { ConnectionFailure } from "./failures.js";
 import type { ConnectionRequestInput, ConnectionRequestResult } from "./types.js";
 
@@ -117,6 +118,8 @@ export async function providerRequest(input: {
   input: ConnectionRequestInput;
   token: () => Promise<string>;
   fetch: typeof globalThis.fetch;
+  /** The API's keys whose values open content with no token, from the capability's spec. */
+  tokenFreeLinks?: readonly TokenFreeLinkRule[];
 }): Promise<ConnectionRequestResult> {
   const { policy } = input;
   const adapter = input.input.connectionRef.adapter;
@@ -147,7 +150,9 @@ export async function providerRequest(input: {
   } catch {
     throw new Error(`${policy.host} could not be reached, or tried to redirect.`);
   }
-  const { bytes, truncated } = await readBounded(response);
+  const read = await readBounded(response);
+  const { bytes } = read;
+  let truncated = read.truncated;
   const contentType = response.headers.get("content-type") ?? undefined;
   const textual = !contentType || TEXT_TYPE.test(contentType);
   let text = textual ? new TextDecoder().decode(bytes) : undefined;
@@ -155,11 +160,20 @@ export async function providerRequest(input: {
   if (text?.includes(token)) {
     text = text.replaceAll(token, "[token]");
   }
+  // Nor a link that opens a file with no token: from the agent it could go anywhere.
+  let linksLeftOut = 0;
+  if (text !== undefined) {
+    const kept = withoutTokenFreeLinks(text, tokenFreeLinkKeys(input.tokenFreeLinks ?? [], input.input.path));
+    text = kept.text;
+    linksLeftOut = kept.leftOut;
+    truncated ||= kept.cut;
+  }
   return {
     status: response.status,
     ...(contentType ? { contentType } : {}),
     ...(text === undefined ? {} : { body: text }),
     bytes: bytes.byteLength,
     truncated,
+    ...(linksLeftOut > 0 ? { linksLeftOut } : {}),
   };
 }
