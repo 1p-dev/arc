@@ -173,6 +173,7 @@ describe("ClearType guards", () => {
     // the active row; it takes the opaque muted tone in every state.
     const sidebar = readFileSync("src/components/sidebar/Sidebar.tsx", "utf8");
     expect(sidebar).not.toContain("text-sidebar-primary-foreground/70");
-    expect(sidebar.match(/<span className="text-muted-foreground"> – \{scopedAgentName\}<\/span>/g)).toHaveLength(2);
+    // Both places that name the agent (the nav node, the pinned row) keep the tone; the pinned row's name is null under All projects.
+    expect(sidebar.match(/<span className="text-muted-foreground"> – \{(?:scopedAgentName|newChatAgentName)\}<\/span>/g)).toHaveLength(2);
   });
 });

@@ -89,6 +89,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
 });
 
 async function renderTab(readOnly = false) {
@@ -605,19 +606,26 @@ describe("the compaction tab's settings", () => {
       expect(within(idle).getByRole("switch")).not.toBeChecked();
     });
 
-    it("shows the next and the last check, and leaves them out when there are none", async () => {
-      overrides = {
-        idle: {
-          ...IDLE_ON,
-          nextCheckAt: Date.now() + 40 * 60_000,
-          lastCheck: { at: Date.now() - 3_600_000, outcome: "skipped" },
-        },
-      };
+    // The clock is pinned (the Date only, so waitFor still runs): the lines show a bare time for today and a
+    // date with the time for another day, so a run just before midnight put "next check" on tomorrow.
+    it.each([
+      ["midday", new Date(2026, 10, 16, 12, 0, 0)],
+      ["ten minutes before midnight", new Date(2026, 10, 16, 23, 50, 0)],
+    ] as const)("shows the next and the last check, and leaves them out when there are none, at %s", async (_name, now) => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(now);
+      const time = (at: number) => new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }).format(at);
+      const dayAndTime = (at: number) =>
+        new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(at);
+      const next = now.getTime() + 40 * 60_000;
+      const last = now.getTime() - 3_600_000;
+      overrides = { idle: { ...IDLE_ON, nextCheckAt: next, lastCheck: { at: last, outcome: "skipped" } } };
       await renderTab();
 
+      const sameDay = (at: number) => new Date(at).toDateString() === now.toDateString();
       const idle = region("While idle");
-      expect(idle).toHaveTextContent(/Next check at \d/);
-      expect(idle).toHaveTextContent(/Last check .*: left the chat alone\./);
+      expect(idle).toHaveTextContent(`Next check at ${sameDay(next) ? time(next) : dayAndTime(next)}.`);
+      expect(idle).toHaveTextContent(`Last check ${sameDay(last) ? time(last) : dayAndTime(last)}: left the chat alone.`);
       cleanup();
 
       overrides = {};
