@@ -10,6 +10,8 @@
  * kind's list once, as the pages do, so each held row is logged once at boot (`consent-held.ts`), with one summary.
  */
 
+import { gainedBillingKinds } from "../agents/auth-profiles/routability.js";
+import { ensureAuthProfileStore } from "../agents/auth-profiles/store.js";
 import { heldChatRows } from "../agents/routing/chat-row-routability.js";
 import { formatErrorMessage } from "../infra/errors.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -35,13 +37,31 @@ export function heldRowsOf(payload: ModelPurposesPayload): string[] {
   );
 }
 
+/** The event name of the gained-kinds census, for a log sweep. */
+export const GAINED_KINDS_EVENT = "account_kinds_gained";
+
+/** The accounts' kinds gained after their places were stored, held while they bill, as `provider:kind` (no account ids). */
+function gainedKindsOfStore(): string[] {
+  try {
+    const store = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+    return gainedBillingKinds(store).flatMap((entry) => entry.kinds.map((kind) => `${entry.provider}:${kind}`));
+  } catch {
+    return [];
+  }
+}
+
 /** Run the check: every kind's list and chat's allowed models, once. Returns how many rows wait for the operator's OK. */
-export function checkNeedsOkAtBoot(deps: { payload?: () => ModelPurposesPayload; chat?: () => string[] } = {}): number {
+export function checkNeedsOkAtBoot(
+  deps: { payload?: () => ModelPurposesPayload; chat?: () => string[]; gained?: () => string[] } = {},
+): number {
   try {
     const kinds = heldRowsOf((deps.payload ?? modelPurposesPayload)());
     const chat = (deps.chat ?? heldChatRows)().map((key) => `chat:${key}`);
     const held = [...kinds, ...chat];
     log.info(`evt=${NEEDS_OK_BOOT_CHECK_EVENT} held=${held.length}${held.length > 0 ? ` rows=${held.join(",")}` : ""}`);
+    // How many uses an account gained after its places were stored are held until the operator's yes (item 5).
+    const gained = (deps.gained ?? gainedKindsOfStore)();
+    log.info(`evt=${GAINED_KINDS_EVENT} held=${gained.length}${gained.length > 0 ? ` uses=${gained.join(",")}` : ""}`);
     return held.length;
   } catch (err) {
     log.warn(`evt=${NEEDS_OK_BOOT_CHECK_EVENT} failed error=${formatErrorMessage(err)}`);

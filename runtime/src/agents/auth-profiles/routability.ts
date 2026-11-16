@@ -20,6 +20,7 @@ import {
   type NewAccountPlacement,
   type NotRoutableReason,
   placementsForNewAccount,
+  placeOfUnstoredKind,
   resolveAccountRoutability,
   type RoutableKind,
 } from "../../canon/account-routability.js";
@@ -41,14 +42,24 @@ import type { AuthProfileStore } from "./types.js";
  * THE ONE READER of an account's place (routing experience): where the account
  * is placed for `kind`, or undefined when it never was (routable). Chat's place
  * is the old `accountPlace` field, kept as it was so a rollback reads it; every
- * other kind's is in `accountKindPlaces`. Nothing else reads either field.
+ * other kind's is in `accountKindPlaces`. Nothing else reads either field. A kind
+ * an account with stored places has no entry for is one it gained after they were
+ * decided: the canon answers for it (`placeOfUnstoredKind`), held while it bills.
  */
 export function readAccountPlace(
   store: AuthProfileStore,
   profileId: string,
   kind: RoutableKind,
 ): AccountPlace | undefined {
-  return kind === "chat" ? store.accountPlace?.[profileId] : store.accountKindPlaces?.[profileId]?.places?.[kind];
+  if (kind === "chat") {
+    return store.accountPlace?.[profileId];
+  }
+  const record = store.accountKindPlaces?.[profileId];
+  const stored = record?.places?.[kind];
+  if (stored !== undefined || !record) {
+    return stored;
+  }
+  return placeOfUnstoredKind({ hasStoredPlaces: true, canBill: storedProfileCanBill(store, profileId) });
 }
 
 /** Whether the last step of adding this account is still open: its uses that can bill are held off. */
@@ -353,6 +364,24 @@ export function otherPlanAccountServesChat(params: {
   now?: number;
 }): boolean {
   return planCoveredKinds(params).has("chat");
+}
+
+/**
+ * The kinds each stored account serves now that its stored places have no entry for, while it can bill: the kinds it
+ * gained after its places were decided, held until the operator's yes (canon `placeOfUnstoredKind`). For the boot
+ * census, which says how many there are on an instance. Chat keeps its own field and is never counted.
+ */
+export function gainedBillingKinds(store: AuthProfileStore): Array<{ profileId: string; provider: string; kinds: RoutableKind[] }> {
+  return Object.entries(store.profiles ?? {}).flatMap(([profileId, credential]) => {
+    const record = store.accountKindPlaces?.[profileId];
+    if (!record || !storedProfileCanBill(store, profileId)) {
+      return [];
+    }
+    const kinds = servedKindsOfStoredProfile(store, profileId).filter(
+      (kind) => kind !== "chat" && record.places?.[kind] === undefined,
+    );
+    return kinds.length > 0 ? [{ profileId, provider: credential.provider, kinds }] : [];
+  });
 }
 
 /** Whether a stored API key is a local endpoint's stand-in: it bills nothing. */

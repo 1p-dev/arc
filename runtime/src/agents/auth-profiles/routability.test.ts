@@ -7,10 +7,12 @@ import { resolveAuthProfileOrder } from "./order.js";
 import { upsertAuthProfileWithLock } from "./profiles.js";
 import {
   chatRoutabilityOfProfile,
+  gainedBillingKinds,
   newAccountPlacements,
   otherPlanAccountServesChat,
   partitionRoutableProfiles,
   providerRoutability,
+  readAccountPlace,
 } from "./routability.js";
 import { selectAuthProfile } from "./select.js";
 import { clearRuntimeAuthProfileStoreSnapshots, ensureAuthProfileStore } from "./store.js";
@@ -332,5 +334,46 @@ describe("an account's place, kept with its credentials and decided once at the 
       "utf8",
     );
     expect(ensureAuthProfileStore(agentDir).accountPlace).toEqual({ [SUB]: "not_routable" });
+  });
+});
+
+// The coordinator's item 5 under Frank's rule (2026-11-16): a use an account gained after its places were stored is not
+// used automatically until the operator's yes, while it bills. An account with no stored places keeps today's answer.
+describe("a kind an account gained after its places were stored", () => {
+  const key = { type: "api_key" as const, provider: "openai", key: "sk-o" }; // secret-scan-ok
+  const plan = { type: "oauth" as const, provider: "openai-codex", access: "a", refresh: "r", expires: Date.now() + HOUR };
+
+  it("holds a key's gained use until the operator's yes, and counts it for the census", () => {
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: { "openai:key": key },
+      accountKindPlaces: { "openai:key": { places: { "image-generation": "routable" } } },
+    };
+    expect(readAccountPlace(store, "openai:key", "image-generation")).toBe("routable");
+    expect(readAccountPlace(store, "openai:key", "transcription")).toBe("not_routable");
+    expect(providerRoutability({ store, provider: "openai", kind: "transcription" })).toMatchObject({
+      routable: false,
+      canBill: true,
+    });
+    expect(gainedBillingKinds(store)).toEqual([
+      expect.objectContaining({ profileId: "openai:key", provider: "openai", kinds: expect.arrayContaining(["transcription"]) }),
+    ]);
+    // The operator's yes for the use is its place: once stored, it is used automatically.
+    store.accountKindPlaces = { "openai:key": { places: { "image-generation": "routable", transcription: "routable" } } };
+    expect(providerRoutability({ store, provider: "openai", kind: "transcription" })).toEqual({ routable: true });
+  });
+
+  it("keeps today's answer for an account with no stored places, and for a use that cannot bill", () => {
+    const never: AuthProfileStore = { version: 1, profiles: { "openai:key": key } };
+    expect(readAccountPlace(never, "openai:key", "transcription")).toBeUndefined();
+    expect(providerRoutability({ store: never, provider: "openai", kind: "transcription" })).toEqual({ routable: true });
+    expect(gainedBillingKinds(never)).toEqual([]);
+    const signIn: AuthProfileStore = {
+      version: 1,
+      profiles: { "openai-codex:me": plan },
+      accountKindPlaces: { "openai-codex:me": { places: {} } },
+    };
+    expect(readAccountPlace(signIn, "openai-codex:me", "image-description")).toBeUndefined();
+    expect(gainedBillingKinds(signIn)).toEqual([]);
   });
 });

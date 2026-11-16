@@ -67,11 +67,12 @@ function keyAccounts(
     accountPlace: Object.fromEntries(
       ids.flatMap(([provider, id]) => (keys[provider].chat ? [[id, keys[provider].chat]] : [])),
     ),
+    // A key never placed for making images has no record: one with a record but no entry gained the kind after its
+    // places were stored, which holds it while it bills (canon placeOfUnstoredKind).
     accountKindPlaces: Object.fromEntries(
-      ids.map(([provider, id]) => [
-        id,
-        { places: keys[provider].images ? { "image-generation": keys[provider].images } : {} },
-      ]),
+      ids.flatMap(([provider, id]) =>
+        keys[provider].images ? [[id, { places: { "image-generation": keys[provider].images } }]] : [],
+      ),
     ),
   } as unknown as AuthProfileStore;
 }

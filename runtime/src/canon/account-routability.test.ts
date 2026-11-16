@@ -8,6 +8,7 @@ import {
   placementAtUpgrade,
   placementForNewAccount,
   placementsForNewAccount,
+  placeOfUnstoredKind,
   type RoutableKind,
   resolveAccountRoutability,
 } from "./account-routability.js";
@@ -135,5 +136,14 @@ describe("the phase 1 upgrade places the keys already connected once, by the sam
   it("answers 3: a key whose provider an operator-written chain names stays routable", () => {
     expect(CHAIN_KEYS_STAY_ROUTABLE_AT_UPGRADE).toBe(true);
     expect(placementAtUpgrade({ ...base, providerNamedInWrittenChain: true })).toBe("routable");
+  });
+});
+
+// The coordinator's item 5 under Frank's rule (2026-11-16).
+describe("an account's place for a kind it has no stored place for", () => {
+  it("is held when its places were stored and it can bill, and routable otherwise, as before", () => {
+    expect(placeOfUnstoredKind({ hasStoredPlaces: true, canBill: true })).toBe("not_routable");
+    expect(placeOfUnstoredKind({ hasStoredPlaces: true, canBill: false })).toBeUndefined();
+    expect(placeOfUnstoredKind({ hasStoredPlaces: false, canBill: true })).toBeUndefined();
   });
 });

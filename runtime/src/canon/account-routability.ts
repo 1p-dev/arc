@@ -22,9 +22,13 @@
  * answers for each kind it serves, and the answers are stored. They are never
  * evaluated again: removing the subscription later does not make a key
  * routable, and adding one later does not demote it. Only the operator moves an
- * account. An account with no stored place for a kind (a subscription, an
- * included account, a keyless endpoint, a key added by a path that bypasses the
- * store's add) is routable for it.
+ * account. An account with no stored place at all (a subscription, an included
+ * account, a keyless endpoint, a key added by a path that bypasses the store's
+ * add, or one from before Used for existed) is routable for every kind. An
+ * account whose places WERE stored, and that serves a kind it has no place for,
+ * gained that kind after its places were decided (a catalogue update, a new
+ * call voice): a use of it that can bill is not used automatically until the
+ * operator's yes ({@link placeOfUnstoredKind}).
  *
  * A PLAN COVERS A KIND when a subscription or an included account that serves
  * the kind is connected and not switched off (a sign-in that has lapsed still
@@ -77,6 +81,17 @@ export const EXISTING_KEYS_TAKE_NEW_DEFAULT = true;
 
 /** Answer 3: at the upgrade, a key whose provider an operator-written chain names stays routable. */
 export const CHAIN_KEYS_STAY_ROUTABLE_AT_UPGRADE = true;
+
+/**
+ * Where an account stands for a kind it has no stored place for (the coordinator's item 5 under Frank's rule,
+ * 2026-11-16: nothing that can bill is used automatically until the operator said yes, for that use). An account whose
+ * places were stored GAINED the kind after they were decided, so a use of it that can bill is held until their yes;
+ * one that cannot bill, and an account with no stored places at all (from before Used for existed, or never placed),
+ * keep the old answer, routable, so an upgrade holds nothing it did not hold before. Undefined: no place, routable.
+ */
+export function placeOfUnstoredKind(facts: { hasStoredPlaces: boolean; canBill: boolean }): AccountPlace | undefined {
+  return facts.hasStoredPlaces && facts.canBill ? "not_routable" : undefined;
+}
 
 /**
  * The rule for an account's place for one kind: the stored place (the

@@ -8,7 +8,7 @@ vi.mock("../logging/subsystem.js", () => ({
 vi.mock("./server-methods/model-purposes.js", () => ({ modelPurposesPayload: vi.fn() }));
 vi.mock("../agents/routing/chat-row-routability.js", () => ({ heldChatRows: vi.fn(() => []) }));
 
-import { checkNeedsOkAtBoot, NEEDS_OK_BOOT_CHECK_EVENT } from "./needs-ok-boot-check.js";
+import { checkNeedsOkAtBoot, GAINED_KINDS_EVENT, NEEDS_OK_BOOT_CHECK_EVENT } from "./needs-ok-boot-check.js";
 import type { PurposeListRow, PurposeLists } from "./server-methods/model-purpose-lists.js";
 import type { ModelPurposesPayload } from "./server-methods/model-purposes.js";
 
@@ -51,7 +51,7 @@ describe("the startup check for rows that wait for the operator's OK", () => {
       },
       liveVoice: { lists: lists([row("openai", { needsOk: true })]) },
     } as unknown as ModelPurposesPayload;
-    expect(checkNeedsOkAtBoot({ payload: () => payload, chat: () => ["xai/grok-5"] })).toBe(3);
+    expect(checkNeedsOkAtBoot({ payload: () => payload, chat: () => ["xai/grok-5"], gained: () => [] })).toBe(3);
     expect(logged.info).toHaveBeenCalledWith(
       `evt=${NEEDS_OK_BOOT_CHECK_EVENT} held=3 rows=imageGeneration:xai/grok-imagine-image-2.0,live-voice:openai,chat:xai/grok-5`,
     );
@@ -59,7 +59,7 @@ describe("the startup check for rows that wait for the operator's OK", () => {
 
   it("says nothing is held on an instance where every allow has its account's yes", () => {
     const payload = { revision: 1, purposes: {} } as unknown as ModelPurposesPayload;
-    expect(checkNeedsOkAtBoot({ payload: () => payload, chat: () => [] })).toBe(0);
+    expect(checkNeedsOkAtBoot({ payload: () => payload, chat: () => [], gained: () => [] })).toBe(0);
     expect(logged.info).toHaveBeenCalledWith(`evt=${NEEDS_OK_BOOT_CHECK_EVENT} held=0`);
   });
 
@@ -67,7 +67,17 @@ describe("the startup check for rows that wait for the operator's OK", () => {
     const payload = () => {
       throw new Error("no store");
     };
-    expect(checkNeedsOkAtBoot({ payload, chat: () => [] })).toBe(0);
+    expect(checkNeedsOkAtBoot({ payload, chat: () => [], gained: () => [] })).toBe(0);
     expect(logged.warn).toHaveBeenCalledWith(expect.stringContaining(`evt=${NEEDS_OK_BOOT_CHECK_EVENT} failed`));
+  });
+});
+
+// The coordinator's item 5 (2026-11-16): a use an account gained after its places were stored waits for the operator's
+// yes while it bills. The census says how many on each instance, by provider and use, never by account id.
+describe("the census of uses gained after an account's places were stored", () => {
+  it("counts them and names each provider's use", () => {
+    const payload = { revision: 1, purposes: {} } as unknown as ModelPurposesPayload;
+    checkNeedsOkAtBoot({ payload: () => payload, chat: () => [], gained: () => ["xai:live-voice", "google:transcription"] });
+    expect(logged.info).toHaveBeenCalledWith(`evt=${GAINED_KINDS_EVENT} held=2 uses=xai:live-voice,google:transcription`);
   });
 });
