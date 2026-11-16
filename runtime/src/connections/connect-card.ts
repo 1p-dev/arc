@@ -1,8 +1,9 @@
+import { CONNECTIONS_PAGE_PATH } from "./runtime.js";
 import type { ConnectionManifest } from "./types.js";
 
 /** The page's own address for connecting one provider: it opens that provider's steps. */
 export function connectPagePath(adapter: string): string {
-  return `/admin/connections?connect=${encodeURIComponent(adapter)}`;
+  return `${CONNECTIONS_PAGE_PATH}?connect=${encodeURIComponent(adapter)}`;
 }
 
 /**
