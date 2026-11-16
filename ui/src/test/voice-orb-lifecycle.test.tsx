@@ -389,6 +389,112 @@ describe("VoiceOrb call finalisation", () => {
     expect(state.voiceSend).not.toHaveBeenCalled();
   });
 
+  // 2026-11-16: nothing appears in the chat as the operator's words unless they wrote or clicked them. A tap on Voice
+  // call that finds something missing tells the thread (a card with its own button), and sends no chat message.
+  it.each([
+    {
+      name: "no voice provider is connected",
+      arrange: () => state.refreshCredentials.mockResolvedValue([{ provider: "elevenlabs", connected: false }]),
+      need: { kind: "connect", agentId: "support-agent" },
+    },
+    {
+      name: "the agent has no voice",
+      arrange: () => state.gateway.request.mockResolvedValue({ ok: true, payload: { config: {} } }),
+      need: { kind: "voice", agentId: "support-agent" },
+    },
+  ])("shows a setup card and sends nothing when $name", async ({ arrange, need }) => {
+    arrange();
+    const onSetupNeeded = vi.fn();
+    const onDisconnected = vi.fn();
+    render(
+      <MemoryRouter>
+        <VoiceOrb
+          autoStart
+          statusRight
+          agentId="support-agent"
+          sessionKey="agent:support-agent:aa:voice-setup"
+          onDisconnected={onDisconnected}
+          onSetupNeeded={onSetupNeeded}
+        />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(onSetupNeeded).toHaveBeenCalledWith(need));
+    await waitFor(() => expect(onDisconnected).toHaveBeenCalled());
+    expect(onSetupNeeded).toHaveBeenCalledTimes(1);
+    expect(state.voiceSend).not.toHaveBeenCalled();
+    expect(state.prepareVoiceSession).not.toHaveBeenCalled();
+  });
+
+  it("asks the gateway to resume a reply a drop cut off, and sends no chat message", async () => {
+    state.prepareVoiceSession.mockResolvedValue({
+      sessionId: "",
+      sessionKey: "agent:main:aa:voice-resume",
+      callId: "call-resume",
+      instanceId: "attempt-resume",
+      voiceBotUrl: "https://voice.example",
+      session: { sttProvider: "elevenlabs", ttsProvider: "elevenlabs" },
+    });
+    state.startPreparedVoiceBotSession.mockResolvedValue({
+      sessionId: "voice-session-resume",
+      sessionKey: "agent:main:aa:voice-resume",
+      callId: "call-resume",
+      wsUrl: "/ws/voice-session-resume",
+    });
+    renderOrb(vi.fn(), "agent:main:aa:voice-resume");
+    await waitFor(() => expect(state.connect).toHaveBeenCalledTimes(1));
+
+    act(() => state.callbacks?.onBotStartedSpeaking?.());
+    act(() => state.callbacks?.onDisconnected?.());
+
+    await waitFor(() =>
+      expect(state.reportVoiceEvent).toHaveBeenCalledWith(
+        state.gateway,
+        expect.objectContaining({ event: "reconnected", resume: true }),
+      ),
+    );
+    const report = state.reportVoiceEvent.mock.calls.find((call) => call[1]?.event === "reconnected")?.[1];
+    expect(report).toMatchObject({
+      sessionKey: "agent:main:aa:voice-resume",
+      resume: true,
+      callId: "call-resume",
+      instanceId: "attempt-resume",
+      data: { mode: "bot-speaking" },
+    });
+    expect(state.voiceSend).not.toHaveBeenCalled();
+  });
+
+  it("asks for no resume when the drop came between turns", async () => {
+    state.prepareVoiceSession.mockResolvedValue({
+      sessionId: "",
+      sessionKey: "agent:main:aa:voice-idle-drop",
+      callId: "call-idle-drop",
+      instanceId: "attempt-idle-drop",
+      voiceBotUrl: "https://voice.example",
+      session: { sttProvider: "elevenlabs", ttsProvider: "elevenlabs" },
+    });
+    state.startPreparedVoiceBotSession.mockResolvedValue({
+      sessionId: "voice-session-idle-drop",
+      sessionKey: "agent:main:aa:voice-idle-drop",
+      callId: "call-idle-drop",
+      wsUrl: "/ws/voice-session-idle-drop",
+    });
+    renderOrb(vi.fn(), "agent:main:aa:voice-idle-drop");
+    await waitFor(() => expect(state.connect).toHaveBeenCalledTimes(1));
+
+    act(() => state.callbacks?.onDisconnected?.());
+
+    await waitFor(() =>
+      expect(state.reportVoiceEvent).toHaveBeenCalledWith(
+        state.gateway,
+        expect.objectContaining({ event: "reconnected" }),
+      ),
+    );
+    const report = state.reportVoiceEvent.mock.calls.find((call) => call[1]?.event === "reconnected")?.[1];
+    expect(report?.resume).toBeUndefined();
+    expect(state.voiceSend).not.toHaveBeenCalled();
+  });
+
   it("cleans a prepared session that arrives after unmount", async () => {
     const preparation = deferred<{
       sessionId: string;
@@ -492,8 +598,10 @@ describe("VoiceOrb call finalisation", () => {
     });
   });
 
-  it("blocks every start while credentials are missing but prompts chat once", async () => {
+  // Each tap shows the setup card again (the thread replaces it); none sends a chat message (2026-11-16).
+  it("blocks every start while credentials are missing, and only reports what is missing", async () => {
     state.refreshCredentials.mockResolvedValue([]);
+    const onSetupNeeded = vi.fn();
     const view = render(
       <MemoryRouter>
         <VoiceOrb
@@ -501,6 +609,7 @@ describe("VoiceOrb call finalisation", () => {
           statusRight
           agentId="main"
           sessionKey="agent:main:aa:voice-lifecycle"
+          onSetupNeeded={onSetupNeeded}
         />
       </MemoryRouter>,
     );
@@ -513,6 +622,7 @@ describe("VoiceOrb call finalisation", () => {
           statusRight
           agentId="main"
           sessionKey="agent:main:aa:voice-lifecycle"
+          onSetupNeeded={onSetupNeeded}
         />
       </MemoryRouter>,
     );
@@ -524,13 +634,16 @@ describe("VoiceOrb call finalisation", () => {
           statusRight
           agentId="main"
           sessionKey="agent:main:aa:voice-lifecycle"
+          onSetupNeeded={onSetupNeeded}
         />
       </MemoryRouter>,
     );
 
     await waitFor(() => expect(state.refreshCredentials).toHaveBeenCalledTimes(2));
     expect(state.prepareVoiceSession).not.toHaveBeenCalled();
-    expect(state.voiceSend).toHaveBeenCalledTimes(1);
+    expect(onSetupNeeded).toHaveBeenCalledTimes(2);
+    expect(onSetupNeeded).toHaveBeenCalledWith({ kind: "connect", agentId: "main" });
+    expect(state.voiceSend).not.toHaveBeenCalled();
   });
 
   it("ends an active runtime session when the orb unmounts", async () => {

@@ -32,6 +32,15 @@ function isDuplicateVoiceInterruption(system: EntryFacts): boolean {
 }
 
 /**
+ * The typed input of the turn that continues a reply a dropped call cut off
+ * (runtime voice/voice-resume.ts). The operator sees the reconnect notice
+ * beside it; this one is the agent's instruction, not news for them.
+ */
+function isVoiceResumeTurn(system: EntryFacts): boolean {
+  return system.type === "system-notice" && system.data?.source === "voice" && system.data?.event === "resume";
+}
+
+/**
  * Whether the card is told to draw nothing for this entry: the deliberate
  * hides. The card reads this one; the converter reads it through
  * {@link drawsNothingForOperator}.
@@ -41,6 +50,7 @@ export function isHiddenFromOperator(system: EntryFacts | undefined): boolean {
   return (
     isSurfacePresenceNotice(system) ||
     isDuplicateVoiceInterruption(system) ||
+    isVoiceResumeTurn(system) ||
     // The wake that starts a turn for a member the agent shared with.
     system.type === "share-wake"
   );

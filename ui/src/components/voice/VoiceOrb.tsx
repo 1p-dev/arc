@@ -20,7 +20,7 @@ import {
 } from "@/contexts/ChatModelContext";
 import { useProjectOptional } from "@/contexts/ProjectContext";
 import { useVoiceSettings } from "@/contexts/VoiceSettingsContext";
-import { useVoiceSendRef } from "@/contexts/VoiceSendContext";
+import type { VoiceSetupNeed } from "./voiceRepairRequest";
 import { useGateway } from "@/gateway/hooks";
 import { useVoiceConnections } from "@/hooks/useVoiceConnections";
 import { useWakeLock } from "@/hooks/useWakeLock";
@@ -438,6 +438,8 @@ export interface VoiceOrbProps {
   autoStart?: boolean;
   /** Called when the call ends and the orb returns to idle. */
   onDisconnected?: () => void;
+  /** A tap on Voice call found something missing (no provider connected, no voice): the thread shows a card for it. */
+  onSetupNeeded?: (need: VoiceSetupNeed) => void;
   /** Place the status text to the right of the orb instead of below. */
   statusRight?: boolean;
   /** Place call controls beside the orb instead of below it. */
@@ -455,7 +457,7 @@ export interface VoiceOrbProps {
   resumed?: boolean;
 }
 
-export default function VoiceOrb({ size = 200, className, autoStart, onDisconnected, statusRight, controlsBeside, sessionKey, agentId: agentIdOverride, onSessionCreated, onResponseActivityChange, resumed }: VoiceOrbProps) {
+export default function VoiceOrb({ size = 200, className, autoStart, onDisconnected, onSetupNeeded, statusRight, controlsBeside, sessionKey, agentId: agentIdOverride, onSessionCreated, onResponseActivityChange, resumed }: VoiceOrbProps) {
   const waveformRef = useRef<HTMLCanvasElement>(null);
 
   const [phase, setPhase] = useState<OrbPhase>("idle");
@@ -533,7 +535,6 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   const chatModel = useChatModelOptional();
   const applyPendingSessionSettings = chatModel?.applyPendingSessionSettings;
   const confirmPendingSessionSettings = chatModel?.confirmPendingSessionSettings;
-  const voiceSendRef = useVoiceSendRef();
   const { refresh: refreshConnections, ready } = useVoiceConnections();
 
   const notifyDisconnected = useCallback(() => {
@@ -545,10 +546,20 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   // Record a voice call event as an in-line system transcript entry on the
   // call's session (errors and connection events). Ref-wrapped so the
   // long-lived WS client callbacks always see the current session.
-  const reportEventRef = useRef<(event: VoiceEventKind, text?: string, data?: Record<string, unknown>) => void>();
-  reportEventRef.current = (event, text, data) => {
+  const reportEventRef = useRef<(
+    event: VoiceEventKind,
+    text?: string,
+    data?: Record<string, unknown>,
+    extra?: { resume?: boolean },
+  ) => void>();
+  reportEventRef.current = (event, text, data, extra) => {
     const key = callRef.current?.sessionKey || sessionKey;
-    if (key) reportVoiceEvent(gateway, { sessionKey: key, event, text, data });
+    if (!key) return;
+    // A resume names the call, so the gateway continues only the call still live on the chat.
+    const call = extra?.resume && callRef.current
+      ? { callId: callRef.current.callId, instanceId: callRef.current.instanceId }
+      : {};
+    reportVoiceEvent(gateway, { sessionKey: key, event, text, data, ...(extra?.resume ? { resume: true, ...call } : {}) });
   };
 
   // Debounce voice error entries (one per 30s max).
@@ -562,9 +573,6 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     code?: string,
     details?: VoiceErrorDetails,
   ) => void>();
-
-  // Track setup prompts so we only block once per missing item.
-  const promptedCredentialsRef = useRef(false);
 
   // Latest "joining a chat that already has history" flag, read at call-start
   // time. A ref so establishVoiceConnection sees the current value (and is not
@@ -740,13 +748,11 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       if (interrupted) {
         client.sendInterruptedTextContext(interrupted);
       }
-      voiceSendRef.current?.(
-        "Please continue where you left off.",
-        "Voice was briefly disconnected while you were speaking. Continue naturally from where you left off. Keep it concise.",
-        "Voice reconnect: continue",
-      );
+      // The continue itself is the gateway's: the reconnect report asks for it (`resume`, recoverCall), and it runs on
+      // a typed entry (runtime voice-resume.ts). It used to be sent from here as "Please continue where you left
+      // off.", a chat message shown as the operator's (2026-11-16).
     }
-  }, [voiceSendRef]);
+  }, []);
 
   const buildRequestData = useCallback(() => {
     const request = normaliseForm(form);
@@ -1169,6 +1175,8 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
                 : "between turns"
           }).`,
           { reason, mode, attempt: reconnectAttemptCountRef.current },
+          // Cut off mid-reply: the gateway starts the turn that continues it.
+          { resume: mode === "bot-speaking" },
         );
         sendModeSpecificReconnectActions(mode);
         return;
@@ -1343,24 +1351,15 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       const freshConnections = await refreshConnections();
       assertVoiceGeneration(callGenerationRef.current, generation);
 
-      // No voice provider able to serve always blocks the call. Only the chat setup
-      // prompt is one-shot, so a second click cannot fall through into /start.
+      // No voice provider able to serve always blocks the call. The thread shows a
+      // card saying so (VoiceSetupCard); only its button asks the agent for help,
+      // since a chat message is shown as the operator's (2026-11-16).
       if (!freshConnections.some((connection) => connection.connected)) {
-        if (!promptedCredentialsRef.current) {
-          promptedCredentialsRef.current = true;
-          voiceSendRef.current?.(
-            "Set up voice calling",
-            "The user tapped the voice call button but no voice provider is connected. " +
-              "Load the voice-setup skill now with skills_load({ skill: \"voice-setup\" }) and follow it to walk them through setup. " +
-              "Voice runs on the provider's connection: let them choose OpenAI or ElevenLabs and connect it on the Accounts page, or with the providers tool.",
-            "Set up voice calling",
-          );
-        }
+        onSetupNeeded?.({ kind: "connect", ...(targetAgentId ? { agentId: targetAgentId } : {}) });
         setPhase("idle");
         notifyDisconnected();
         return;
       }
-      promptedCredentialsRef.current = false;
 
       // Block if the target agent has no voice configured.
       if (targetAgentId) {
@@ -1371,14 +1370,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
             config?: { ttsVoiceId?: string; ttsProvider?: string };
           } | undefined)?.config;
           if (!agentConfig?.ttsVoiceId) {
-            voiceSendRef.current?.(
-              "Pick a voice",
-              "The user tapped the voice call button but agent \"" + targetAgentId + "\" has no voice assigned. " +
-                "Load the voice-setup skill, let the user choose OpenAI or ElevenLabs, then follow the skill to validate the key and assign a voice. " +
-                "When calling set_voice, include agentId and provider. " +
-                "They can also preview available voices in the agent details page under the Voice tab.",
-              "Pick a voice for " + targetAgentId,
-            );
+            onSetupNeeded?.({ kind: "voice", agentId: targetAgentId });
             setPhase("idle");
             notifyDisconnected();
             return;
@@ -1428,12 +1420,12 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     gateway,
     notifyDisconnected,
     onSessionCreated,
+    onSetupNeeded,
     ready,
     refreshConnections,
     sessionKey,
     setResponseActivity,
     stopReconnectSound,
-    voiceSendRef,
   ]);
   const handleClick = useCallback(() => {
     if (statusRight) {

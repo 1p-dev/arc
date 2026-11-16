@@ -114,7 +114,16 @@ export type VoiceEventKind = "error" | "no-response" | "reconnected" | "interrup
  */
 export function reportVoiceEvent(
   gateway: GatewayClient,
-  params: { sessionKey: string; event: VoiceEventKind; text?: string; data?: Record<string, unknown> },
+  params: {
+    sessionKey: string;
+    event: VoiceEventKind;
+    text?: string;
+    data?: Record<string, unknown>;
+    /** On `reconnected`: the voice was cut off mid-reply, so the gateway starts the turn that continues it. */
+    resume?: boolean;
+    callId?: string;
+    instanceId?: string;
+  },
 ): void {
   void gateway
     .request("voice.event", params as unknown as Record<string, unknown>)

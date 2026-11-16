@@ -71,6 +71,8 @@ import { createBlockGrowthTracker, createBottomSpacer, createFollowSkip, holdsRe
 import { createThreadLanding } from "./thread-landing";
 import { listEndKeyOf, PrependAnchorHold, settlePrependHold } from "./prepend-anchor";
 import { registerScrollerHold } from "@/lib/keep-in-place";
+import { VoiceSetupCard } from "@/components/voice/VoiceSetupCard";
+import type { VoiceSetupNeed } from "@/components/voice/voiceRepairRequest";
 
 // The orb and the voice client it carries load the first time voice mode starts, not with every chat.
 const VoiceOrb = lazyWithRetry(() => import("@/components/voice/VoiceOrb"));
@@ -843,6 +845,15 @@ const Thread = ({
     return () => observer.disconnect();
   }, []);
   const { sessionKey: runtimeSessionKey, agentName: composerAgentId } = useChatComposer();
+  // What a tap on Voice call found missing (VoiceOrb's onSetupNeeded): a card above the composer, gone on dismiss,
+  // on its button, on the next call and on another chat.
+  const [voiceSetupNeed, setVoiceSetupNeed] = useState<VoiceSetupNeed | null>(null);
+  useEffect(() => {
+    if (voiceMode) setVoiceSetupNeed(null);
+  }, [voiceMode]);
+  useEffect(() => {
+    setVoiceSetupNeed(null);
+  }, [runtimeSessionKey]);
   const contentRef = useRef<HTMLDivElement>(null);
   // Less than a pixel of room above the first row, taking up the fraction of a move when older rows come in, so the
   // scroll that holds the reader's place is whole (prepend-anchor.tsx).
@@ -1889,6 +1900,11 @@ const Thread = ({
             }}
           >
             {isMobile && <ThreadRibbonBand active={ribbonsActive} placement="above-composer" />}
+            {voiceSetupNeed && !voiceMode && (
+              <div className={composerColumnClass}>
+                <VoiceSetupCard need={voiceSetupNeed} onDone={() => setVoiceSetupNeed(null)} />
+              </div>
+            )}
             <Composer extra={composerExtra} footnote={centered ? composerFootnote : undefined} placeholder={placeholder} compact={compact} started={messageCount > 0} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideSpeakBack={hideSpeakBack} hideVoiceCall={hideVoiceCall} hideVoiceMessage={hideVoiceMessage} onSend={scrollToBottom} homeQuickActions={!voiceSessionKey} keyboardOpen={keyboardOpen} />
           </div>
         )}
@@ -1923,6 +1939,7 @@ const Thread = ({
               size={isMobile ? Math.min(140, Math.round(window.innerWidth * 0.5)) : 200}
               autoStart
               onDisconnected={onVoiceEnd}
+              onSetupNeeded={setVoiceSetupNeed}
               statusRight
               controlsBeside={isMobile}
               sessionKey={voiceSessionKey}

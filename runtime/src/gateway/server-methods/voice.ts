@@ -959,7 +959,27 @@ export const voiceHandlers: GatewayRequestHandlers = {
         });
       }
       logVoice.info(`voice.event ${event} ${sessionKey}`);
-      respond(true, { ok: true, messageId: result.messageId });
+      // A reconnect that cut the agent off mid-reply asks for the turn that continues it (`resume: true`). The
+      // gateway starts it on a typed entry (voice-resume.ts), so nothing appears in the chat as the operator's words.
+      let resume: string | undefined;
+      if (event === "reconnected" && params?.resume === true) {
+        try {
+          const { startVoiceResume } = await import("../../voice/voice-resume.js");
+          resume = await startVoiceResume({
+            sessionKey,
+            callId: readVoiceParam(params, "callId", "call_id") as string | undefined,
+            instanceId: readVoiceParam(params, "instanceId", "instance_id") as string | undefined,
+            attempt: typeof extraData.attempt === "number" ? extraData.attempt : undefined,
+          });
+        } catch (error) {
+          resume = "failed";
+          logVoice.warn(
+            `voice.event reconnected ${sessionKey}: the resume turn did not start: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+        logVoice.info(`voice.event reconnected ${sessionKey} resume=${resume}`);
+      }
+      respond(true, { ok: true, messageId: result.messageId, ...(resume ? { resume } : {}) });
     } catch (error) {
       respond(false, undefined, {
         code: "voice_event_error",

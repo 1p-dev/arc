@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { SystemNoticeCard } from "@/components/assistant-ui/thread/cards";
 import { VoiceSendProvider } from "@/contexts/VoiceSendContext";
-import { ENTRY_TYPES_WITH_NO_CARD } from "@/lib/system-entry-visibility";
+import { ENTRY_TYPES_WITH_NO_CARD, isHiddenFromOperator } from "@/lib/system-entry-visibility";
 
 describe("SystemNoticeCard explicit notice visibility", () => {
   it("announces an interrupted response as a polite, atomic status", () => {
@@ -292,6 +292,22 @@ describe("SystemNoticeCard: a voice call a provider's terminal error ended", () 
     expect(prompt).toContain('"xAI refused the call: its key may be out of credit');
     expect(prompt).not.toContain('"Voice call ended:');
     expect(prompt).toContain("The user asked you to fix voice calling.");
+  });
+
+  it("draws nothing for the typed input of the turn that resumes a reply a drop cut off", () => {
+    const system = {
+      type: "system-notice",
+      severity: "info" as const,
+      data: { source: "voice", event: "resume", callId: "call-1", instanceId: "attempt-1", attempt: 1 },
+    };
+    expect(isHiddenFromOperator(system)).toBe(true);
+    const { container } = render(
+      <SystemNoticeCard
+        system={system}
+        text="The live voice call dropped while you were speaking, and has reconnected."
+      />,
+    );
+    expect(container).toBeEmptyDOMElement();
   });
 
   it("offers no button for a voice error that did not end the call", () => {
