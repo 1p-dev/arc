@@ -105,10 +105,11 @@ export function realtimeCallChoice(
   if (mode.mode !== "realtime") {
     return undefined;
   }
-  const candidates = (order ?? ((connected) => realtimeKindOrder({ cfg, connected, supports })))(
-    connectedProviders,
-  ).candidates;
   const own = agentVoice?.ttsProvider?.trim().toLowerCase();
+  // The agent's own voice provider's pick joins the order for this agent's calls even while it is below the line.
+  const candidates = (
+    order ?? ((connected) => realtimeKindOrder({ cfg, connected, supports, ...(own ? { ownProvider: own } : {}) }))
+  )(connectedProviders).candidates;
   const row = (own ? candidates.find((candidate) => candidate.provider === own) : undefined) ?? candidates[0];
   const split = row ? splitKindKey(row.key) : undefined;
   if (!split) {
