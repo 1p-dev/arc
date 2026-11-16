@@ -89,18 +89,36 @@ export function AgentVoiceEditor({
   }
 
   const fastVoiceOn = agentVoice.fastVoice.on;
+  // Chat settings' Calls tab keeps the voice's source and picker under one row; the agent's page does while Fast voice
+  // is on, when the voice decides only spoken replies outside calls.
+  const voiceFolded = nested || fastVoiceOn;
 
   // One section on the page frame: its header, the notices and Fast voice on the page, then the voice's source and
   // the voices, whose list is the one surface. No card holds the rest.
   return (
     <section aria-labelledby={headingId} data-testid="agent-voice" data-fast-voice={fastVoiceOn ? "on" : "off"} className="space-y-6">
-      {header(fastVoiceOn ? undefined : <CurrentVoice config={serverConfig} voices={voices} />)}
+      {/* The voice in a line, where the fold's row does not already say it (Fast voice off on the agent's page). */}
+      {header(
+        voiceFolded ? undefined : (
+          <CurrentVoice
+            config={serverConfig}
+            voices={voices}
+            ownVoice={agentVoice.ownVoice}
+            providerLabel={agentVoice.providerLabel}
+          />
+        ),
+      )}
       <AgentVoiceNotices voice={agentVoice} />
       <div className="max-w-2xl space-y-2">
         <FastVoiceSetting fastVoice={agentVoice.fastVoice} />
         <CallNow answers={answers} voices={voices} saved={saved} />
       </div>
-      <SpokenRepliesFold voice={agentVoice} folded={fastVoiceOn} unsaved={draftVoiceId !== savedVoiceId}>
+      <SpokenRepliesFold
+        voice={agentVoice}
+        folded={voiceFolded}
+        fastVoiceOn={fastVoiceOn}
+        unsaved={draftVoiceId !== savedVoiceId}
+      >
         <VoiceSourceChoice voice={agentVoice} className="max-w-2xl" />
         <VoiceProviderChoice voice={agentVoice} />
         <VoicePicker voice={agentVoice} draftVoiceId={draftVoiceId} onChoose={setDraftVoiceId} onSave={() => void handleSave()} />

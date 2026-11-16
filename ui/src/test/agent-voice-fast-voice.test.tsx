@@ -181,7 +181,8 @@ describe("the agent's Voice section", () => {
     const section = screen.getByTestId("agent-voice");
     const heading = within(section).getByRole("heading", { level: 2, name: "Voice" });
     const header = heading.closest("header")!;
-    expect(header).toHaveTextContent("No voice chosen, so it speaks with the provider's default.");
+    // No voice of its own: the lists decide, which is said once (mai, 2026-11-16).
+    expect(header).toHaveTextContent("No voice of its own: it follows the voice lists.");
 
     // The count, Refresh and Save act on the list, so they sit in its toolbar, not the section's header.
     const toolbar = await waitFor(() => screen.getByTestId("agent-voice-toolbar"));

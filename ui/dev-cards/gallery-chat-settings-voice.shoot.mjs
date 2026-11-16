@@ -107,6 +107,12 @@ async function checkRowsAligned(page, name, desktop) {
 
 async function checkOff(page, name) {
   const section = page.getByTestId("agent-voice");
+  // Chat settings' Calls tab keeps the voice under one row, closed: open it to see the source and the voices.
+  const row = section.getByRole("button", { name: /^Voice/ });
+  if ((await row.count()) > 0) {
+    await row.click();
+    await sleep(300);
+  }
   await section.locator("[data-voice-choice]").first().waitFor({ timeout: 30_000 });
   check((await section.locator("[data-voice-source]").getByRole("radio").count()) === 2, `${name}: two source radios`);
   check((await section.getByText(/either way/).count()) === 0, `${name}: no "either way" note`);

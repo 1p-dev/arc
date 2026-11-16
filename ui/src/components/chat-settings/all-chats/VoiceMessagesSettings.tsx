@@ -42,7 +42,7 @@ export function VoiceMessagesSettings({
     <section aria-label="Voice messages" data-voice-messages className="space-y-3">
       <p className="text-xs leading-[18px] text-muted-foreground" data-voice-messages-scope>
         {speakBackHere
-          ? "Speak back is this chat's. The rest are kept in this browser, for every chat."
+          ? "Kept in this browser, for every chat, except Speak back, which is this chat's."
           : "Kept in this browser, for every chat."}
       </p>
       <VoiceOptionsBody
