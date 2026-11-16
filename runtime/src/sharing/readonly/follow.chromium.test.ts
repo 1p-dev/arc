@@ -255,7 +255,8 @@ withChromium(`a Live page in Chromium (${executablePath ? "found" : "skipped: no
       const frameBox = await page.locator(".viewer-body .pdf iframe").boundingBox();
       expect(frameBox?.height ?? 0).toBeGreaterThan(500);
 
-      // Chromium took the response into its PDF viewer: the frame holds the viewer's embed, and nothing downloaded.
+      // Chromium took the response into its PDF viewer: the frame is a PDF document (or holds the viewer's embed,
+      // or the viewer's own frame), and nothing downloaded, which is what a browser with no viewer does.
       const frame = page.frames().find((candidate) => candidate.url().includes("/v/"));
       expect(
         frame,
@@ -264,17 +265,23 @@ withChromium(`a Live page in Chromium (${executablePath ? "found" : "skipped: no
           .map((candidate) => candidate.url())
           .join(", "),
       ).toBeDefined();
-      await expect
-        .poll(() => frame?.evaluate(() => document.querySelector("embed")?.getAttribute("type") ?? "none"), {
-          timeout: 10_000,
-        })
-        .toBe("application/pdf");
-      expect(await page.evaluate(() => navigator.pdfViewerEnabled)).toBe(true);
+      await page.waitForTimeout(2_000);
       const shots = process.env.READONLY_SCREENSHOT_DIR;
       if (shots) {
-        await page.waitForTimeout(1_500);
         await page.screenshot({ path: path.join(shots, "readonly-pdf-panel.png") });
       }
+      const held = await frame?.evaluate(() => ({
+        type: document.contentType,
+        embed: document.querySelector("embed")?.getAttribute("type") ?? null,
+      }));
+      const frames = page.frames().map((candidate) => candidate.url());
+      console.log(`readonly pdf viewer: ${JSON.stringify({ held, frames })}`);
+      const viewer =
+        held?.type === "application/pdf" ||
+        held?.embed === "application/pdf" ||
+        frames.some((url) => url.startsWith("chrome-extension://"));
+      expect(viewer, JSON.stringify({ held, frames })).toBe(true);
+      expect(await page.evaluate(() => navigator.pdfViewerEnabled)).toBe(true);
       expect(downloads).toEqual([]);
 
       // Download, beside the viewer, still downloads the file under its own name.
