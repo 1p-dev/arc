@@ -43,10 +43,13 @@ export function hasInstanceReach(visibility: SessionToolsVisibility): boolean {
 }
 
 export function instanceScopeRefusal(visibility: SessionToolsVisibility): string {
-  const reach = visibility === "self" ? "this session alone" : "its own tree";
+  const reach =
+    visibility === "self"
+      ? "it may see only itself, so it has nothing to list"
+      : "it may list its own tree: leave scope out to list it";
   return (
     `Session list: scope "instance" is not available here. This session's visibility is "${visibility}" ` +
-    `(a sandboxed agent, or tools.sessions.visibility), so it may list ${reach}. Leave scope out to list it.`
+    `(a sandboxed agent, or tools.sessions.visibility), so ${reach}.`
   );
 }
 

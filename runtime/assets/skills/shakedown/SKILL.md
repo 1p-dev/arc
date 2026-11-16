@@ -286,7 +286,7 @@ A helper on a contended instance can take minutes just to start: the box is shar
 
 - A probe with no verdict file once its budget plus a five-minute grace has passed is `fail`, reason "no verdict". Record it and move on.
 - **Never delete a helper session -- not before its verdict file exists, and not after the run either** (see Cleanup: sessions and chats are kept as evidence). If you are giving up on a probe, leave the session alone and note its `sessionKey` in the report -- its transcript is the only evidence of what went wrong. Cleaning up a silent helper is how you turn "still starting" into "failed", permanently.
-- If a whole wave produces no verdict files, stop and check `oc_resource_status` and `oc_sessions_list` before dispatching another. Something instance-wide is wrong, and firing more probes into it just makes noise.
+- If a whole wave produces no verdict files, stop and check `oc_resource_status` and `oc_sessions_list` with `scope: "instance"` before dispatching another. Something instance-wide is wrong, and firing more probes into it just makes noise.
 - **A nudge is a turn, so space them: one per lane per two to three minutes at the fastest.** A burst of nudges queues a burst of turns, and the lane spends them re-reading the same prompt rather than working. A lane in `waiting_for_user` needs an **answer**, not a nudge -- nudging it re-queues its question and it will never move. A lane that has printed its verdict line is finished; nudging it again starts fresh work on a lane you are about to tear down.
 
 ### Hand the driver's seat over before you run out of it

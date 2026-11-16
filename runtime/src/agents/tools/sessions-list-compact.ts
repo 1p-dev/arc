@@ -2,7 +2,6 @@ import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import {
   sessionTreeKind,
   sessionTreeState,
-  type SessionSubtree,
   type SessionTreeNode,
 } from "../../sessions/session-subtree.js";
 import { isEmbeddedPiRunActive } from "../pi-embedded-runner/runs.js";
@@ -94,13 +93,9 @@ export function compactSessionRow(params: {
   return compact;
 }
 
-/** The running sessions of a tree the caller may see, the whole tree and not one page. */
-export function countRunning(
-  tree: SessionSubtree,
-  visible: (key: string) => boolean,
-): { sessions: number; running: number } {
-  const shown = tree.nodes.filter((node) => visible(node.key));
-  return { sessions: shown.length, running: shown.filter((node) => node.state === "running").length };
+/** How many of the tree's sessions the caller may see, and how many run now: the whole tree, not one page. */
+export function countRunning(visible: readonly SessionTreeNode[]): { sessions: number; running: number } {
+  return { sessions: visible.length, running: visible.filter((node) => node.state === "running").length };
 }
 
 function updatedPhrase(updatedAt: number | undefined): string {

@@ -109,6 +109,7 @@ function seedInstance(): void {
   seedCatalogue(A_W2, DIV_A, MGMT, 2);
   seedCatalogue(B_W1, DIV_B, MGMT, 2);
   seedCatalogue(A_W1_HELPER, A_W1, MGMT, 3);
+  seedCatalogue("agent:main:dashboard:groceries", null, "agent:main:dashboard:groceries", 0);
   seedCatalogue("agent:main:dashboard:trip", null, "agent:main:dashboard:trip", 0);
   seedCatalogue("agent:main:subagent:trip-helper", "agent:main:dashboard:trip", "agent:main:dashboard:trip", 1);
 }
@@ -188,8 +189,9 @@ function listedKeys(result: unknown): string[] {
   return ((result as { details: CompactDetails }).details.sessions ?? []).map((row) => row.key).toSorted();
 }
 
+/** The tool's own listing: the last one, after any the visibility guard made to check a tree. */
 function listRequest(gateway: ReturnType<typeof fakeGateway>): ListParams | undefined {
-  return gateway.mock.calls.find(([request]) => request.method === "sessions.list")?.[0].params;
+  return gateway.mock.calls.filter(([request]) => request.method === "sessions.list").at(-1)?.[0].params;
 }
 
 beforeEach(() => {
@@ -253,10 +255,10 @@ describe("sessions_list lists the caller's own tree by default", () => {
     // A stale catalogue row: it says B_W1 hangs under DIV_A, its own row says DIV_B.
     getChatCatalogDb().prepare(`UPDATE session_index SET leadKey = ? WHERE sessionKey = ?`).run(DIV_A, B_W1);
     const result = await listFor(DIV_A).tool.execute("p1", {});
-    expect(listedKeys(result)).not.toContain(B_W1);
+    expect(listedKeys(result)).toEqual([A_W1, A_W2, A_W1_HELPER].toSorted());
   });
 
-  it("asks the gateway nothing when nothing hangs below the caller, and points to the instance", async () => {
+  it("asks the gateway nothing when nothing hangs below an indexed chat, and points to the instance", async () => {
     const { tool, gateway } = listFor("agent:main:dashboard:groceries");
     const result = await tool.execute("e1", {});
     expect(listRequest(gateway)).toBeUndefined();
@@ -300,6 +302,37 @@ describe("the tree scope widens nothing", () => {
     const result = await listFor(A_W1, { config }).tool.execute("n1", {});
     expect(listedKeys(result)).toEqual([]);
     expect((result.details as CompactDetails).tree).toMatchObject({ sessions: 0 });
+    expect(text(result)).not.toContain(A_W1_HELPER);
+  });
+
+  it("names no parent the caller may not see", async () => {
+    // Another agent's helper, hidden with agent-to-agent off, with a child of the caller's own agent.
+    const below = "agent:main:subagent:div-a-worker-1-helper-child";
+    seedSession(below, A_W1_HELPER, { label: "deep" });
+    seedCatalogue(below, A_W1_HELPER, MGMT, 4);
+    const config = {
+      tools: { sessions: { visibility: "all" }, agentToAgent: { enabled: false } },
+    } as PlayerOneConfig;
+    const result = await listFor(A_W1, { config }).tool.execute("n3", {});
+    expect(listedKeys(result)).toEqual([below]);
+    expect((result.details as CompactDetails).sessions[0]?.parentKey).toBeNull();
+    expect(text(result)).not.toContain(A_W1_HELPER);
+  });
+
+  it("keeps a caller whose visibility is its tree to what that visibility shows, counted alike", async () => {
+    const { tool, gateway } = listFor(MGMT, {
+      config: { tools: { sessions: { visibility: "tree" } } } as PlayerOneConfig,
+    });
+    resolutionTesting.setDepsForTest({ callGateway: gateway as never });
+    try {
+      const result = await tool.execute("n4", {});
+      // tools.sessions.visibility "tree" shows the sessions it started itself.
+      expect(listedKeys(result)).toEqual([DIV_A, DIV_B].toSorted());
+      expect(listRequest(gateway)?.keys?.toSorted()).toEqual([DIV_A, DIV_B].toSorted());
+      expect(text(result)).toMatch(/^Your tree: 2 sessions below you, 1 running\.\n- /);
+    } finally {
+      resolutionTesting.setDepsForTest();
+    }
   });
 
   it("keeps a sandboxed caller to the sessions it started itself", async () => {

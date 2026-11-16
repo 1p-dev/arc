@@ -7,7 +7,7 @@ import {
   PUBLIC_CHATS_PARAM_DESCRIPTION,
   UNTRUSTED_CHAT_NOTICE,
 } from "../../sessions/public-chat.js";
-import type { SessionSubtree } from "../../sessions/session-subtree.js";
+import type { SessionSubtree, SessionTreeNode } from "../../sessions/session-subtree.js";
 import { optionalStringEnum } from "../schema/typebox.js";
 import type { AnyAgentTool } from "./common.js";
 import { jsonResult, textResult } from "./common.js";
@@ -150,9 +150,24 @@ export function createSessionsListTool(opts?: {
       const displayKeyOf = (key: string) =>
         resolveDisplaySessionKey({ key, alias, mainKey, mainTargetKey: mainSessionKey });
 
-      // The tree scope lists only what the subtree read proves below the
-      // caller; the gateway then filters, counts and pages that set as it
-      // pages the instance, so both scopes take the same filters.
+      const a2aPolicy = createAgentToAgentPolicy(cfg, {
+        requesterSandboxed: opts?.sandboxed === true,
+      });
+      const visibilityGuard = await createSessionVisibilityGuard({
+        action: "list",
+        requesterSessionKey: effectiveRequesterKey,
+        visibility,
+        a2aPolicy,
+        publicChats: params[PUBLIC_CHATS_PARAM] === true,
+      });
+      // Public sandboxed agents' chats left out because the reader did not opt
+      // in: counted, so an empty page does not read as "no such chats".
+      let publicChatsHidden = 0;
+
+      // The tree scope lists what the subtree read proves below the caller
+      // and the guard lets it see; the gateway then filters, counts and pages
+      // that set as it pages the instance, so both scopes take the same
+      // filters and a total never counts a session the caller may not see.
       let tree: SessionSubtree | undefined;
       if (scope === "tree") {
         try {
@@ -165,10 +180,27 @@ export function createSessionsListTool(opts?: {
           });
         }
       }
-      const treeNodes = tree ? new Map(tree.nodes.map((node) => [node.key, node])) : undefined;
+      const treeNodes = new Map<string, SessionTreeNode>();
+      for (const node of tree?.nodes ?? []) {
+        const access = visibilityGuard.check(node.key);
+        if (access.allowed) {
+          treeNodes.set(node.key.toLowerCase(), node);
+        } else if (access.reason === "public_chat") {
+          publicChatsHidden += 1;
+        }
+      }
+      // A parent is named only when the caller may see it: the caller itself,
+      // or a session of its tree the guard let through.
+      const visibleParent = (node: SessionTreeNode | undefined): string | null => {
+        const parent = node?.parentKey;
+        if (!parent || !tree) {
+          return null;
+        }
+        return parent === tree.sessionKey || treeNodes.has(parent.toLowerCase()) ? displayKeyOf(parent) : null;
+      };
 
       const list: ListedPage | undefined =
-        treeNodes && treeNodes.size === 0
+        tree && treeNodes.size === 0
           ? { sessions: [], total: 0 }
           : await gatewayCall<ListedPage>({
               method: "sessions.list",
@@ -180,7 +212,7 @@ export function createSessionsListTool(opts?: {
                 includeGlobal: !restrictToSpawned,
                 includeUnknown: !restrictToSpawned,
                 spawnedBy: restrictToSpawned ? effectiveRequesterKey : undefined,
-                ...(treeNodes ? { keys: [...treeNodes.keys()] } : {}),
+                ...(tree ? { keys: [...treeNodes.values()].map((node) => node.key) } : {}),
                 agentId: filterAgentId,
                 search,
                 regex,
@@ -192,22 +224,9 @@ export function createSessionsListTool(opts?: {
 
       const sessions = Array.isArray(list?.sessions) ? list.sessions : [];
       const storePath = typeof list?.path === "string" ? list.path : undefined;
-      const a2aPolicy = createAgentToAgentPolicy(cfg, {
-        requesterSandboxed: opts?.sandboxed === true,
-      });
-      const visibilityGuard = await createSessionVisibilityGuard({
-        action: "list",
-        requesterSessionKey: effectiveRequesterKey,
-        visibility,
-        a2aPolicy,
-        publicChats: params[PUBLIC_CHATS_PARAM] === true,
-      });
       const rows: SessionListRow[] = [];
       const compactRows: CompactSessionRow[] = [];
       const historyTargets: Array<{ row: SessionListRow; resolvedKey: string; publicChat: boolean }> = [];
-      // Public sandboxed agents' chats left out because the reader did not opt
-      // in: counted, so an empty page does not read as "no such chats".
-      let publicChatsHidden = 0;
 
       for (const entry of sessions) {
         if (!entry || typeof entry !== "object") {
@@ -250,11 +269,11 @@ export function createSessionsListTool(opts?: {
         const displayKey = displayKeyOf(key);
 
         if (!full) {
-          const node = treeNodes?.get(key);
+          const node = treeNodes.get(key.toLowerCase());
           compactRows.push(
             compactSessionRow({
               key: displayKey,
-              parentKey: node?.parentKey ? displayKeyOf(node.parentKey) : null,
+              parentKey: visibleParent(node),
               internalKey: key,
               label: visitorText(entry.label, "label"),
               title:
@@ -320,17 +339,11 @@ export function createSessionsListTool(opts?: {
         total: serverTotal,
         count: compactRows.length,
         sessions: compactRows,
-        ...(tree
-          ? {
-              tree: {
-                ...countRunning(tree, (key) => visibilityGuard.check(key).allowed),
-                truncated: tree.truncated,
-              },
-            }
-          : {}),
+        ...(tree ? { tree: { ...countRunning([...treeNodes.values()]), truncated: tree.truncated } } : {}),
         ...notes,
       };
-      return textResult(renderCompactListing(listing, displayKeyOf(effectiveRequesterKey)), listing);
+      const callerKey = displayKeyOf(tree?.sessionKey ?? effectiveRequesterKey);
+      return textResult(renderCompactListing(listing, callerKey), listing);
     },
   };
 }
