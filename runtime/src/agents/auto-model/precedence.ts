@@ -52,16 +52,21 @@ export function autoRoutePlan(params: {
       ? { kind: "pick", ruleId: route.autoPick.ruleId, narrowTo: route.autoPick.models }
       : { kind: "classify", narrowTo: defaultPick };
   }
-  if (
-    route.primary &&
-    route.source === "rule" &&
-    !route.autoPick &&
-    route.matchedRuleId &&
-    ownScope &&
-    ownScope in WORK_KIND_TEXT &&
-    ruleRoutesScope(params.table, route.matchedRuleId, ownScope)
-  ) {
-    return { kind: "route", ruleId: route.matchedRuleId };
+  if (ownScope && ownScope in WORK_KIND_TEXT) {
+    // The operator's rule for the run's own kind of work serves it: in its own
+    // order, or, when it is itself an Auto pick, by one choice among its models.
+    if (route.autoPick?.ruleId && ruleRoutesScope(params.table, route.autoPick.ruleId, ownScope)) {
+      return { kind: "pick", ruleId: route.autoPick.ruleId, narrowTo: route.autoPick.models };
+    }
+    if (
+      route.primary &&
+      route.source === "rule" &&
+      !route.autoPick &&
+      route.matchedRuleId &&
+      ruleRoutesScope(params.table, route.matchedRuleId, ownScope)
+    ) {
+      return { kind: "route", ruleId: route.matchedRuleId };
+    }
   }
   return { kind: "classify", narrowTo: defaultPick };
 }

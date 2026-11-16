@@ -16,6 +16,7 @@ const table: ModelRoutingConfig = {
     { id: "main-chain", when: [{ provider: "agent", value: "main" }], use: { models: ["openai/gpt-4.1-mini"] } },
     { id: "code", when: [{ provider: "scope", value: "coding" }], use: { models: ["openai/gpt-5.2"] } },
     { id: "coder-auto", when: [{ provider: "agent", value: "coder" }], use: { auto: true, models: ["openai/gpt-5.2"] } },
+    { id: "think-auto", when: [{ provider: "scope", value: "reasoning" }], use: { auto: true, models: ["openai/gpt-5.2"] } },
   ],
 };
 
@@ -38,6 +39,15 @@ describe("autoRoutePlan, for a chat started on Auto", () => {
     expect(autoRoutePlan({ route: ruleRoute("code"), startedOnAuto: true, ownScope: "coding", table })).toEqual({
       kind: "route",
       ruleId: "code",
+    });
+  });
+
+  it("lets the route for the declared kind of work choose among its own models when it is an Auto pick", () => {
+    const route = defaultRoute({ autoPick: { models: ["openai/gpt-5.2"], ruleId: "think-auto" } });
+    expect(autoRoutePlan({ route, startedOnAuto: true, ownScope: "reasoning", table })).toEqual({
+      kind: "pick",
+      ruleId: "think-auto",
+      narrowTo: ["openai/gpt-5.2"],
     });
   });
 

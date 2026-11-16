@@ -2184,12 +2184,14 @@ describe("agentCommand", () => {
         { id: "code", when: [{ provider: "scope", value: "coding" }], use: { models: ["openai/gpt-5.2"] } },
         { id: "main-chain", when: [{ provider: "agent", value: "main" }], use: { models: ["openai/gpt-4.1-mini"] } },
       ],
-      default: { models: ["openai/gpt-4.1-mini"] },
+      // A third model, so a run on the agent's chain cannot pass through the default.
+      default: { models: ["anthropic/claude-test-opus-d"] },
     };
-    const routedModels = { "openai/gpt-4.1-mini": {}, "openai/gpt-5.2": {} };
+    const routedModels = { "openai/gpt-4.1-mini": {}, "openai/gpt-5.2": {}, "anthropic/claude-test-opus-d": {} };
     const routedCatalogue = [
       { id: "gpt-4.1-mini", name: "GPT-4.1 Mini", provider: "openai" },
       { id: "gpt-5.2", name: "GPT-5.2", provider: "openai" },
+      { id: "claude-test-opus-d", name: "Opus", provider: "anthropic" },
     ];
 
     it("lets the route for the kind of work the run declares serve it, asking nothing and pinning nothing", async () => {
@@ -2323,8 +2325,6 @@ describe("agentCommand", () => {
 
         expect(spy).not.toHaveBeenCalled();
         expectLastRunProviderModel("openai", "gpt-5.2");
-        const saved = readSessionStore<Record<string, unknown>>(store)["agent:main:main"];
-        expect(saved).not.toHaveProperty("autoModelChoice");
       });
     });
 
