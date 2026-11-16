@@ -125,6 +125,17 @@ describe("the section helpers", () => {
     expect(noteIntroSection(withIntro)).toBe("About Ada");
   });
 
+  it("answers a section named like the title as not unique, and keeps the title through text before it and fenced #s", () => {
+    expect(replaceNoteSection("# Notes\n\nx\n\n## Notes\n\ny\n", "Notes", "z")).toMatchObject({
+      ok: false,
+      code: "not_unique",
+    });
+    const preamble = replaceNoteSection("Preamble.\n\n# T\n\nintro\n\n## A\n\nx\n", "T", "new");
+    expect(preamble.ok && preamble.notes).toBe("Preamble.\n\n# T\n\nnew\n\n## A\n\nx\n");
+    // A `# ` line inside a code fence is not a second level-1 heading.
+    expect(noteIntroSection("# T\n\n```\n# not a heading\n```\n\n## A\n")).toBe("T");
+  });
+
   it("has no title when the note has several # headings: each is a section that runs to the next #", () => {
     const several = "# Work\n\nEngineer.\n\n## Team\n\nTwo people.\n\n# Home\n\nMalta.\n";
     expect(noteIntroSection(several)).toBeUndefined();
@@ -134,19 +145,25 @@ describe("the section helpers", () => {
     expect(noteIntroSection("## A\n\nx\n\n# B\n")).toBeUndefined();
   });
 
-  it("replaces a title that has no heading under it with just the lines below it", () => {
+  it("replaces a title's bulleted intro without touching the sections below it (the note that was wiped)", () => {
     const replaced = replaceNoteSection("# Title\n\n* a\n\n## A\n\nx\n\n## B\n\ny\n", "Title", "* a2");
     expect(replaced).toEqual({ ok: true, added: false, notes: "# Title\n\n* a2\n\n## A\n\nx\n\n## B\n\ny\n" });
   });
 
   it("refuses a replace that would cut the notes by more than half, naming the sizes and a way out", () => {
-    const big = `## Big\n\n${"Long detail.\n".repeat(40)}\n## Small\n\nOne line.\n`;
+    const big = `## Big\n\n${"Long detail.\n".repeat(100)}\n## Small\n\nOne line.\n`;
     const refused = replaceNoteSection(big, "Big", "x");
     expect(refused).toMatchObject({ ok: false, code: "removes_too_much" });
     expect(refused.ok ? "" : refused.message).toMatch(/from \d+ to \d+ bytes, more than half/);
     expect(refused.ok ? "" : refused.message).toMatch(/narrower section/);
-    // A cut that keeps more than half of the note is allowed.
-    expect(replaceNoteSection(big, "Big", "Long detail.\n".repeat(30))).toMatchObject({ ok: true });
+    // Keeping just over half of the note is allowed; keeping just under half is refused.
+    expect(replaceNoteSection(big, "Big", "Long detail.\n".repeat(50))).toMatchObject({ ok: true });
+    expect(replaceNoteSection(big, "Big", "Long detail.\n".repeat(45))).toMatchObject({
+      ok: false,
+      code: "removes_too_much",
+    });
+    // A small note's cut is an ordinary edit, however large a share of it: there is no narrower section to name.
+    expect(replaceNoteSection("## Pet\n\nCat and dog.\n", "Pet", "")).toMatchObject({ ok: true });
     // A section that grows, or a new one, can never trip it.
     expect(replaceNoteSection(big, "Small", "y".repeat(2000))).toMatchObject({ ok: true });
     expect(replaceNoteSection("", "New", "z")).toMatchObject({ ok: true, added: true });

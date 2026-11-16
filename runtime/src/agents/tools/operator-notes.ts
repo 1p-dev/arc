@@ -8,7 +8,7 @@
  * language. A section runs to the next heading of its level or higher, so a
  * `##` section keeps its `###` parts; the note's `#` title is only its intro
  * (`replaceNoteSection`), and a replace that would cut the notes by more than
- * half is refused. Every notes write is revision-checked (the revision a read
+ * half (and by 512 bytes or more) is refused. Every notes write is revision-checked (the revision a read
  * returned, so two agents cannot overwrite each other), size-capped
  * (`OPERATOR_AGENT_NOTES_MAX_BYTES`),
  * and checked by the store before anything is stored (`updateContact`): the
@@ -48,6 +48,13 @@ import { isAgentJailed } from "../policy/local-resource-principal.js";
 export const OPERATOR_NOTES_TOOL_NAME = "operator_notes";
 
 type ToolResult = Record<string, unknown>;
+
+/**
+ * The smallest cut `replaceNoteSection` ever refuses. On a note of a few lines
+ * "more than half" is an ordinary edit, not a wipe, and refusing it leaves the
+ * agent no narrower section to take; the incident it exists for lost 1896 bytes.
+ */
+const MIN_REFUSED_CUT_BYTES = 512;
 
 const INTRO_COVERS =
   "This heading is the note's title. As a section it is the intro: only the lines under it, before the next heading. replace_section on it leaves every other section alone.";
@@ -120,10 +127,10 @@ export type SectionReplacement =
  * intro, the lines up to the next heading of any level. A section that is not
  * there is added at the end as a `##` heading. The heading line itself is kept.
  *
- * A replacement that would cut the notes by more than half is refused as
- * `removes_too_much`: an agent that names a section far wider than it meant
- * (this once took a note from 2272 bytes to 376) is told to pick a narrower
- * one, and nothing is written.
+ * A replacement that would cut the notes by more than half, and by at least
+ * `MIN_REFUSED_CUT_BYTES`, is refused as `removes_too_much`: an agent that names
+ * a section far wider than it meant (this once took a note from 2272 bytes to
+ * 376) is told to pick a narrower one, and nothing is written.
  */
 export function replaceNoteSection(notes: string, section: string, content: string): SectionReplacement {
   const lines = notes.split("\n");
@@ -153,7 +160,7 @@ export function replaceNoteSection(notes: string, section: string, content: stri
   const result = `${replaced.replace(/\s+$/, "")}\n`;
   const bytesBefore = Buffer.byteLength(notes, "utf8");
   const bytesAfter = Buffer.byteLength(result, "utf8");
-  if (bytesAfter * 2 < bytesBefore) {
+  if (bytesBefore - bytesAfter >= MIN_REFUSED_CUT_BYTES && bytesAfter * 2 < bytesBefore) {
     return {
       ok: false,
       code: "removes_too_much",
