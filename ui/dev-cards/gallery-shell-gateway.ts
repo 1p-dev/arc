@@ -222,14 +222,58 @@ function shareRowFor({ sessionKey, pendingRequests }: GallerySharing) {
 }
 
 /** What each read answers over the chat list `CHATS`; anything else is `{}`. */
+/** What the bell shows (`createShellGateway({ bell })`): a provider signed out, which turns it red, and a notice. */
+export interface GalleryBell {
+  alert: boolean;
+  notices: boolean;
+}
+
+/** The provider issue of `bell.alert`: the first subscription account signed out, as a real expiry reports it. */
+function signedOutIssue() {
+  return {
+    profileId: "anthropic:default",
+    provider: "anthropic",
+    label: "default",
+    reason: "auth",
+    severity: "error",
+    title: "Signed out",
+    message: "This account's sign-in has expired.",
+    action: "reconnect",
+    actionLabel: "Reconnect",
+    attention: true,
+    credentialType: "oauth",
+    source: "oauth_refresh",
+  };
+}
+
+/** The notice of `bell.notices`: news from an agent, read only, as operator_notify leaves it. */
+function galleryNotice() {
+  return {
+    id: "notice-1",
+    token: "token-notice-1", // secret-scan-ok: the fixture request's reply id
+    question: "The nightly build is green and the release notes are drafted.",
+    source: { kind: "agent", agentId: "main" },
+    urgency: "normal",
+    channels: ["in-app"],
+    status: "cancelled",
+    cancelReason: "notify_only",
+    expectReply: false,
+    unread: true,
+    createdAt: new Date(Date.now() - 12 * 60_000).toISOString(),
+  };
+}
+
 function answer(
   method: string,
   params: Record<string, unknown>,
   CHATS: ChatRow[],
   sharing: GallerySharing | null,
   projects: typeof PROJECTS,
+  bell: GalleryBell,
 ): unknown {
   switch (method) {
+    case "operator.listRequests":
+      return { requests: params.unreadNotices && bell.notices ? [galleryNotice()] : [] };
     case "shares.list":
       // Only the chat that shares has any; the store reads one chat at a time.
       return { ok: true, shares: sharing && params.sessionKey === sharing.sessionKey ? [shareRowFor(sharing)] : [] };
@@ -296,7 +340,7 @@ function answer(
     case "ui.prefs.get":
       return { prefs: {} };
     case "providers.health":
-      return { updatedAt: Date.now(), issues: [] };
+      return { updatedAt: Date.now(), issues: bell.alert ? [signedOutIssue()] : [] };
     case "onboard.status":
       // Two subscription accounts and a local model server, so the corner's provider segment reads "3 ok" as an
       // instance with providers does, rather than a bare 0.
@@ -355,10 +399,11 @@ class FakeGateway {
     private readonly chats: ChatRow[],
     private readonly sharing: GallerySharing | null,
     private readonly projects: typeof PROJECTS,
+    private readonly bell: GalleryBell,
   ) {}
 
   async request(method: string, params: Record<string, unknown> = {}): Promise<ResponseFrame> {
-    return { type: "res", id: method, ok: true, payload: answer(method, params, this.chats, this.sharing, this.projects) };
+    return { type: "res", id: method, ok: true, payload: answer(method, params, this.chats, this.sharing, this.projects, this.bell) };
   }
 
   on(event: string, handler: (payload: unknown) => void): () => void {
@@ -387,12 +432,22 @@ class FakeGateway {
 
 /**
  * A connected stand-in gateway; `chats: false` gives the empty chat list (the first-run look), `sharing` one chat that
- * shares, `projects` that many more projects after the two.
+ * shares, `projects` that many more projects after the two, `bell` a provider alert and a notice for the bell.
  */
 export function createShellGateway(
-  { chats = true, sharing = null, projects = 0 }: { chats?: boolean; sharing?: GallerySharing | null; projects?: number } = {},
+  {
+    chats = true,
+    sharing = null,
+    projects = 0,
+    bell = { alert: false, notices: false },
+  }: { chats?: boolean; sharing?: GallerySharing | null; projects?: number; bell?: GalleryBell } = {},
 ): GatewayClient {
-  return new FakeGateway(chats ? ALL_CHATS : [], sharing, [...PROJECTS, ...extraProjects(projects)]) as unknown as GatewayClient;
+  return new FakeGateway(chats ? ALL_CHATS : [], sharing, [...PROJECTS, ...extraProjects(projects)], bell) as unknown as GatewayClient;
+}
+
+/** The galleries' `alert=1` (a provider signed out, so the bell is red) and `notices=1` (a notice in the bell). */
+export function galleryBell(params: URLSearchParams): GalleryBell {
+  return { alert: params.get("alert") === "1", notices: params.get("notices") === "1" };
 }
 
 /** The galleries' `projects=<n>`: how many more projects the gateway lists, up to 200. */

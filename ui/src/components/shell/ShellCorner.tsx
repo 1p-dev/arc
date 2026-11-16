@@ -19,18 +19,12 @@
  * it current; the first write comes from offsetWidth, which is all jsdom has.
  *
  * At every width and never on Admin (B4); Layout decides that and passes the
- * job stats it already fetches for the resources panel. On a phone (B1 as
- * overturned) the readouts are left out, the pill with them: provider status
- * and resources show as their round controls instead (a readout's
- * `renderRound`), so their panels and alerts stay within reach there (the
- * verify:audit finding A6), and so does jobs while jobs run, with its
- * running count as the circle's badge (B68). The bell-only corner takes no
- * round forms, on a phone or a desktop (B33, B68). Then come the round
- * widgets, the bell and the chevron,
- * each with a finger's reach of about 44px around its mock size, and the
- * popovers keep their phone widths. The phone's lane also holds the open
- * chat's controls (B48); where the corner would reach them, it keeps only the
- * bell and the chevron (usePhoneLaneCornerLean).
+ * job stats it already fetches for the resources panel. On a phone the corner
+ * is the bell alone, on every page that has one (private-repo/1p/plans/
+ * mobile-shell/, section 04; Frank, 2026-11-15): the chosen readouts are rows
+ * in the bell's sheet, one press away, and their alerts turn the bell red
+ * (mobile/PhoneCorner). With at most four controls in the phone's top row,
+ * nothing measures the row or gives way any more.
  *
  * Provider status leads the row and the menu whatever the stored order
  * (B74): both go through orderCornerWidgets, and the rest keep their order.
@@ -46,9 +40,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import OperatorInbox from "@/components/OperatorInbox";
-import { useUsageData } from "@/gateway/jobsApi";
-import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { PhoneCorner } from "@/mobile/PhoneCorner";
 import { useSystemResources } from "@/monitors/hooks";
 import {
   SHOWS_WHILE_ACTIVE_HINT,
@@ -57,17 +50,14 @@ import {
   type CornerWidget,
   type CornerWidgetContext,
 } from "./corner-items";
-import { usePhoneLaneCornerLean } from "./phone-lane";
 import { CORNER_PILL_CLASS, CORNER_POPUP_PLACEMENT, SEGMENT_ICON_STROKE, ShellTouchReach } from "./corner-segments";
 import { PanelsToggle } from "@/components/panels/PanelsToggle";
 import { CornerSearchButton } from "./CornerSearchButton";
 import { usePanelsOpen } from "@/lib/panels-open-store";
-import { isFullCornerRoute, useCornerWidgets, useShellCorner } from "./useShellCorner";
+import { isFullCornerRoute, useCornerWidgets, useShellCorner, useTokensToday } from "./useShellCorner";
 
 /** The corner's inset from the page column's right edge (Layout's `right-3`). */
 export const SHELL_CORNER_INSET_PX = 12;
-/** The token figure is a day total from indexed rollups; a minute is plenty. */
-const TOKENS_POLL_MS = 60_000;
 /**
  * The 24px chevron sits centred in the 32px row, 4px above the row's bottom
  * edge. The menu's nub hangs 8px below the row, as every popup from the
@@ -76,13 +66,6 @@ const TOKENS_POLL_MS = 60_000;
  */
 const CHEVRON_ROW_INSET_PX = (32 - 24) / 2;
 
-/** YYYY-MM-DD in the operator's own clock, the form usage.summary takes. */
-function localDateKey(date: Date): string {
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${date.getFullYear()}-${month}-${day}`;
-}
-
 export interface ShellCornerProps {
   activeJobs: number;
   scheduledTasks: number;
@@ -90,14 +73,17 @@ export interface ShellCornerProps {
   onSearch?: () => void;
 }
 
-export function ShellCorner({ activeJobs, scheduledTasks, onSearch }: ShellCornerProps) {
+export function ShellCorner(props: ShellCornerProps) {
+  const isMobile = useIsMobile();
+  return isMobile ? <PhoneCorner activeJobs={props.activeJobs} scheduledTasks={props.scheduledTasks} /> : <DesktopCorner {...props} />;
+}
+
+function DesktopCorner({ activeJobs, scheduledTasks, onSearch }: ShellCornerProps) {
   const { pathname } = useLocation();
   // Tabs open beside the chat shrink the corner to the bell (private-repo/1p/plans/panels/ ruling 9).
   const panelsOpen = usePanelsOpen();
   const full = isFullCornerRoute(pathname) && !panelsOpen;
-  // Below md the readouts stay unmounted, so a phone fetches nothing for them.
-  const isMobile = useIsMobile();
-  const showReadouts = full && !isMobile;
+  const showReadouts = full;
   const widgets = useCornerWidgets();
   const { items, enabled, toggle, reset } = useShellCorner();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -108,15 +94,12 @@ export function ShellCorner({ activeJobs, scheduledTasks, onSearch }: ShellCorne
   // shows or the menu is open, where its row previews the figure as the
   // mock's does ("1.2M tok") whether or not it is ticked.
   const { data: resources } = useSystemResources();
-  const today = localDateKey(new Date());
-  const tokensEnabled = full && ((showReadouts && enabled("tokens")) || menuOpen);
-  const { data: usage, refetch: refetchUsage } = useUsageData(today, today, tokensEnabled);
-  useVisiblePolling(refetchUsage, tokensEnabled, TOKENS_POLL_MS);
+  const tokensToday = useTokensToday(full && ((showReadouts && enabled("tokens")) || menuOpen));
 
   const snapshot = resources?.available ? resources.snapshot : null;
   const ctx: CornerWidgetContext = {
     agentsRunning: resources?.available ? resources.agentsRunning : null,
-    tokensToday: usage?.totals.totalTokens ?? null,
+    tokensToday,
     memory: snapshot
       ? {
           workingSetBytes: snapshot.memory.workingSetBytes,
@@ -136,15 +119,7 @@ export function ShellCorner({ activeJobs, scheduledTasks, onSearch }: ShellCorne
       .filter((widget): widget is CornerWidget => widget !== undefined && !isCornerWidgetDormant(widget, ctx)),
   );
   const readouts = showReadouts ? chosen.filter((widget) => widget.kind === "readout") : [];
-  // On a phone the pill is left out; a readout with a round form shows that
-  // instead, ahead of the icon widgets as the pill is on the desktop.
-  const allRounds = full && isMobile ? chosen.filter((widget) => widget.kind === "readout" && widget.renderRound) : [];
-  const allIcons = full ? chosen.filter((widget) => widget.kind === "icon") : [];
-  // In the phone's lane the chat's controls keep their pill; where the corner
-  // would reach them it keeps only the bell and the chevron (B48, phone-lane).
-  const lean = usePhoneLaneCornerLean(rootRef, [...allRounds, ...allIcons].map((widget) => widget.key).join(" "));
-  const rounds = lean ? [] : allRounds;
-  const icons = lean ? [] : allIcons;
+  const icons = full ? chosen.filter((widget) => widget.kind === "icon") : [];
 
   useLayoutEffect(() => {
     const root = rootRef.current;
@@ -167,14 +142,13 @@ export function ShellCorner({ activeJobs, scheduledTasks, onSearch }: ShellCorne
       ref={rootRef}
       data-shell-corner-root
       data-shell-corner-mode={full ? "full" : "bell"}
-      data-shell-corner-lean={lean ? "" : undefined}
       // The round widgets and the chevron are circles, so they opt out of the
       // global squircle as the mock's .round does (dev-skills/ui-surfaces);
       // .shell-float rounds the surfaced ones, and this the bare chevron.
       className="pointer-events-auto flex items-center gap-2 overflow-visible"
     >
       {/* Search leads the row on a desktop (B75); the phone keeps it in the drawer's title row. */}
-      {onSearch && !isMobile ? <CornerSearchButton onOpen={onSearch} /> : null}
+      {onSearch ? <CornerSearchButton onOpen={onSearch} /> : null}
       {readouts.length > 0 ? (
         // One pill for every readout; hidden while none of them has a figure
         // to show yet, so an empty pill never floats on its own.
@@ -184,9 +158,6 @@ export function ShellCorner({ activeJobs, scheduledTasks, onSearch }: ShellCorne
           ))}
         </div>
       ) : null}
-      {rounds.map((widget) => (
-        <Fragment key={widget.key}>{widget.renderRound?.(ctx)}</Fragment>
-      ))}
       {icons.map((widget) => (
         <Fragment key={widget.key}>{widget.render(ctx)}</Fragment>
       ))}

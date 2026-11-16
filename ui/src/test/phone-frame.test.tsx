@@ -56,7 +56,7 @@ afterEach(() => {
 function renderShell() {
   return render(
     <MemoryRouter>
-      <PhoneShell corner={<span data-testid="corner" />} cornerAnchor="bell">
+      <PhoneShell corner={<span data-testid="corner" />}>
         <main data-testid="page" />
       </PhoneShell>
     </MemoryRouter>,

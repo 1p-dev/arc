@@ -448,8 +448,6 @@ describe("the floating row's one surface (B34)", () => {
       "components/OperatorInbox.tsx",
       "components/system-resources/SystemResourcesChip.tsx",
       "components/shell/provider-status/ProviderStatusIndicator.tsx",
-      // The jobs widget's round form (B68).
-      "components/shell/corner-segments.tsx",
     ]) {
       expect(read(file), file).toContain('"shell-float w-8",');
     }

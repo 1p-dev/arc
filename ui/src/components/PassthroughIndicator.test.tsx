@@ -98,7 +98,10 @@ describe("passthrough indicator", () => {
  * shows its live state and the panel opens only when chosen.
  */
 describe("background services tab", () => {
-  const layout = readFileSync("src/components/shell/provider-status/ProviderStatusIndicator.tsx", "utf8");
+  // The control, its panel and the state they share (split so the phone's bell sheet draws the same panel).
+  const layout = ["ProviderStatusIndicator.tsx", "ProviderStatusPanel.tsx", "useProviderStatus.ts"]
+    .map((file) => readFileSync(`src/components/shell/provider-status/${file}`, "utf8"))
+    .join("\n");
 
   it("is a tab in the provider strip, not a row under the panels", () => {
     expect(layout).toContain("BACKGROUND_STATUS_TAB_VALUE");

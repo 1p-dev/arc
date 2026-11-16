@@ -369,8 +369,6 @@ function AppShellLayout() {
       {STICKER_CORNER_ENABLED && <NewStickerCorner />}
     </main>
   );
-  const cornerAnchor = isFullCornerRoute(location.pathname) && !panelsOpen ? "full" : "bell";
-
   // A phone: the frame with its rows and the Menu (mobile/PhoneShell,
   // private-repo/1p/plans/mobile-shell/).
   if (isMobile) {
@@ -380,7 +378,6 @@ function AppShellLayout() {
           corner={isAdminSurface || offlineReadingMode ? null : (
             <ShellCorner activeJobs={stats.runsActive} scheduledTasks={stats.scheduledTasksEnabled} />
           )}
-          cornerAnchor={cornerAnchor}
           banner={(
             <>
               <SkipToContent />

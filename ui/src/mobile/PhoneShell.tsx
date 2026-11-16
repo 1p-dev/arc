@@ -18,8 +18,6 @@ import { TopRow } from "./TopRow";
 export interface PhoneShellProps {
   /** The status corner (ShellCorner), or null where there is none (Admin, offline reading). */
   corner: ReactNode | null;
-  /** Whether the corner shows its full set (a chat route without tabs) or the bell alone. */
-  cornerAnchor: "full" | "bell";
   /** The safe-mode warning, above everything but the clock's room. */
   banner?: ReactNode;
   /** The page: the /search scope strip, then <main>. */
@@ -33,7 +31,7 @@ export interface PhoneShellProps {
  * the chat's controls, the page's assistant (a button that opens its sheet) and the bell (none on Admin); and the
  * bar holds Chat, Home and Admin, which never change.
  */
-export default function PhoneShell({ corner, cornerAnchor, banner = null, children }: PhoneShellProps) {
+export default function PhoneShell({ corner, banner = null, children }: PhoneShellProps) {
   const location = useLocation();
   const haptic = useHaptic();
   const offlineReadingMode = useOfflineReadingMode();
@@ -81,7 +79,6 @@ export default function PhoneShell({ corner, cornerAnchor, banner = null, childr
             onLaneSlot={setLaneSlot}
             assist={assistAvailable ? <AssistButton /> : null}
             corner={corner}
-            cornerAnchor={cornerAnchor}
           />
         ) : null}
         edge={offlineReadingMode ? null : (

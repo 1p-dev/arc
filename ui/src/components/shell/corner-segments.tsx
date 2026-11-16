@@ -204,47 +204,6 @@ export function JobsSegment({ count }: { count: number }) {
   );
 }
 
-/**
- * The jobs widget's round form (B68), for the corner's round row on a phone,
- * where the pill is left out. A 32px circle on the floating row's surface
- * (.shell-float, B34), as provider status and resources are there, holding
- * the briefcase, with the spinning count as a badge on its top right corner.
- * The badge is ActiveJobsCount as the segment draws it, placed where the
- * mock's .badge sits on the bell: 3px above the circle and 3px past it. Its
- * ring's outer edge is 1.5px beyond the pill, so it reaches 4.5px past the
- * circle and stays inside the row's 8px gap. The whole circle is the one control and
- * opens the active jobs, as the segment does; the badge is part of it, not a
- * button of its own. Its name is the segment's, "3 active jobs". The digits
- * stay plain flow content beneath the ring, as ActiveJobsCount says, and the
- * finger's reach comes before the badge, so nothing paints above the turning
- * ring. The corner shows it only while jobs run (B43).
- */
-export function JobsRound({ count }: { count: number }) {
-  const navigate = useNavigate();
-  return (
-    <button
-      type="button"
-      data-shell-corner-round="jobs"
-      title="Active jobs"
-      aria-label={`${count} active ${count === 1 ? "job" : "jobs"}`}
-      onClick={() => navigate(ACTIVE_JOBS_ROUTE)}
-      className={cn(
-        "relative flex shrink-0 items-center justify-center text-foreground transition-colors hover:bg-accent",
-        // The floating row's surface (.shell-float, B34) as a 32px circle.
-        "shell-float w-8",
-      )}
-    >
-      <Briefcase className={SEGMENT_ICON_CLASS} strokeWidth={SEGMENT_ICON_STROKE} aria-hidden="true" />
-      {/* On a phone, where this round form stands in for the segment, a
-          finger gets about 44px (dev-skills/ui-responsive). */}
-      <ShellTouchReach />
-      <span aria-hidden="true" data-shell-corner-round-badge="" className="absolute -right-[3px] -top-[3px] flex">
-        <ActiveJobsCount count={count} />
-      </span>
-    </button>
-  );
-}
-
 export function ScheduledSegment({ count }: { count: number }) {
   return (
     <CornerSegment to={SCHEDULED_ROUTE} title="Scheduled tasks">

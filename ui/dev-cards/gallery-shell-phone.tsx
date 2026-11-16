@@ -17,8 +17,9 @@
  * - `model=<provider/id>`: the replies' model (default `anthropic/claude-opus-4-6`), for a footer with a long name.
  * - `when=old`: every message three days old, so a footer's time carries its date ("9:41 AM (Oct 9)") and leaves the
  *   model and usage a narrower line.
- * - `rounds=<n>`: how many round widgets the lane's corner stand-in shows before its bell and chevron (default 2, a
- *   phone's provider status and resources), so a corner wide enough to reach the chat controls can be set up.
+ * - The corner is the real one (ShellCorner, the bell alone on a phone: mobile shell section 04), read from the shell
+ *   gallery's stand-in gateway with two jobs running. `alert=1` signs a provider out, so the bell is red; `notices=1`
+ *   puts a notice in it; `bell=open` opens its sheet, and `bell=providers` its provider status in the sheet's place.
  * - `drawer=1`: the real phone Menu in place of the sidebar icon's stand-in, as PhoneShell mounts it: the icon is
  *   `SidebarToggle`, the drawer's trigger, and `PhoneMenu` brings its left-edge swipe region and the real
  *   sidebar, read from the shell gallery's stand-in gateway (gallery-shell-gateway.ts). The gateway and the providers
@@ -43,13 +44,14 @@
 import { StrictMode, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
-import { Activity, Bell, ChevronDown, PanelLeft } from "lucide-react";
+import { PanelLeft } from "lucide-react";
 import "../src/index.css";
 import Thread from "../src/components/assistant-ui/thread";
 import { useIsMobile } from "../src/hooks/use-mobile";
 import { useKeyboardOpen } from "../src/hooks/use-keyboard-open";
 import { SHELL_PHONE_ROW_PX } from "../src/components/shell/usePhoneShellRow";
-import { PhoneLaneSlotContext, usePhoneLaneCornerLean } from "../src/components/shell/phone-lane";
+import { PhoneLaneSlotContext } from "../src/components/shell/phone-lane";
+import { ShellCorner } from "../src/components/shell/ShellCorner";
 import { ProjectProvider } from "../src/contexts/ProjectContext";
 import { SessionProvider } from "../src/contexts/SessionContext";
 import { ChatModelProvider } from "../src/contexts/ChatModelContext";
@@ -71,7 +73,7 @@ import { TrashActionProvider } from "../src/contexts/TrashActionContext";
 import { SidebarCollapseProvider } from "../src/contexts/SidebarCollapseContext";
 import { SiteAssistProvider } from "../src/site-assist/SiteAssistContext";
 import { INSTALLED_APP_CLASS } from "../src/lib/installed-app";
-import { createShellGateway, galleryExtraProjects } from "./gallery-shell-gateway";
+import { createShellGateway, galleryBell, galleryExtraProjects } from "./gallery-shell-gateway";
 import { ChatHeaderControls } from "../src/components/assistant-ui/thread/ChatHeaderControls";
 import { NewChatControls } from "../src/components/assistant-ui/thread/NewChatControls";
 import { GALLERY_SESSION_KEY, GalleryChat, createGalleryThreads, gallerySharing, publishGalleryCall } from "./gallery-shell-thread";
@@ -81,7 +83,7 @@ const theme = params.get("theme") === "dark" ? "dark" : "light";
 const threadParam = params.get("thread");
 const threadKind = threadParam === "short" || threadParam === "new" ? threadParam : "long";
 const withControls = params.get("controls") !== "0";
-const ROUNDS = Math.max(0, Math.min(6, Number(params.get("rounds") ?? 2) || 0));
+const bellView = params.get("bell");
 const withDrawer = params.get("drawer") === "1";
 const readOnly = params.get("readonly") === "1";
 if (params.get("call") === "1") publishGalleryCall();
@@ -92,38 +94,41 @@ document.documentElement.classList.toggle(INSTALLED_APP_CLASS, params.get("app")
 const THREADS = createGalleryThreads({ model: params.get("model"), when: params.get("when") });
 
 /**
- * The lane's status corner (ShellCorner on a phone): `rounds` round widgets, the bell and the chevron, giving way to
- * the chat controls through the real hook (usePhoneLaneCornerLean), so it keeps only the bell and the chevron where
- * its full set would reach them (private-repo/1p/plans/ui-shell/, B48). Drawn, not live: the real one reads the gateway.
+ * The real status corner, as Layout mounts it on a phone: the bell alone, its sheet holding the notifications and the
+ * corner's readouts as rows. `bell=open` presses the bell once it is drawn, and `bell=providers` then the provider
+ * status row, so a shot can catch the sheet and its nested panel.
  */
-function CornerStandIn() {
-  const rootRef = useRef<HTMLDivElement>(null);
-  const keys = Array.from({ length: ROUNDS }, (_, i) => `round-${i}`);
-  const lean = usePhoneLaneCornerLean(rootRef, keys.join(" "));
-  const round = "shell-float flex h-8 w-8 shrink-0 items-center justify-center text-muted-foreground";
+function GalleryCorner() {
+  useEffect(() => {
+    if (!bellView) return;
+    // StrictMode runs this twice in development: each run clears its own timers, so the bell is pressed once.
+    const timers = new Set<number>();
+    const press = (selector: string, then?: () => void) => {
+      const timer = window.setInterval(() => {
+        const target = document.querySelector<HTMLElement>(selector);
+        if (!target) return;
+        window.clearInterval(timer);
+        timers.delete(timer);
+        target.click();
+        then?.();
+      }, 100);
+      timers.add(timer);
+    };
+    press("[data-shell-bell]", () => {
+      if (bellView === "providers") press("[data-bell-readout='providers']");
+    });
+    return () => {
+      for (const timer of timers) window.clearInterval(timer);
+    };
+  }, []);
   return (
-    <div
-      ref={rootRef}
-      data-shell-corner-root
-      data-shell-corner-lean={lean ? "" : undefined}
-      className="pointer-events-auto flex items-center gap-2"
-    >
-      {lean ? null : keys.map((key) => (
-        <span key={key} data-corner-round className={round}>
-          <Activity className="h-4 w-4" strokeWidth={1.75} />
-        </span>
-      ))}
-      <span data-corner-bell className={round}>
-        <Bell className="h-4 w-4" strokeWidth={1.75} />
-      </span>
-      <span data-corner-chevron className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-muted-foreground">
-        <ChevronDown className="h-4 w-4" strokeWidth={1.75} />
-      </span>
-    </div>
+    <GatewayScope>
+      <ShellCorner activeJobs={2} scheduledTasks={1} />
+    </GatewayScope>
   );
 }
 
-const drawerGateway = createShellGateway({ sharing: gallerySharing(params), projects: galleryExtraProjects(params) });
+const drawerGateway = createShellGateway({ sharing: gallerySharing(params), projects: galleryExtraProjects(params), bell: galleryBell(params) });
 const drawerQueryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
 /** The stand-in gateway and the providers the sidebar and the chat's controls read (the shell gallery's stack). */
@@ -197,7 +202,7 @@ function Shell({ children }: { children: ReactNode }) {
       <div className="text-foreground">
         <PhoneFrame
           headRowsPx={SHELL_PHONE_ROW_PX}
-          topRow={<TopRow toggle={toggle} onLaneSlot={setLaneSlot} corner={<CornerStandIn />} cornerAnchor="full" />}
+          topRow={<TopRow toggle={toggle} onLaneSlot={setLaneSlot} corner={<GalleryCorner />} />}
           edge={withDrawer ? (
             <DrawerScope>
               <PhoneMenu open={menuOpen} onOpenChange={setMenuOpen} triggerRef={trigger} />

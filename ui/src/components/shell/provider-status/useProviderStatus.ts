@@ -1,0 +1,401 @@
+/**
+ * The provider status's state, apart from where it is drawn (private-repo/1p/plans/mobile-shell/, section 04,
+ * "the bell"): the accounts and their tiles, the alerts with their mutes and their attention, the strip's scroll, the
+ * refresh and the account window's choice. The desktop corner's trigger (ProviderStatusIndicator) holds it for its
+ * popover; on a phone the bell holds it, so the bell turns red on a provider alert and its sheet draws the same panel
+ * (ProviderStatusPanel) in its place. `open` is whether the panel is on screen, wherever it is drawn.
+ */
+import { useMemo, useState, useEffect, useRef, useCallback } from "react";
+import {
+  useProviderUsage,
+  useProviderAccounts,
+  useProviderCooldownState,
+  useProviderHealth,
+} from "@/gateway/jobsApi";
+import type { ProviderAccountIssue } from "@/gateway/providerUsage";
+import { useGatewayStatus } from "@/gateway/hooks";
+import { useRoutingApi } from "@/gateway/routing";
+import { useGatewayClients } from "@/components/PassthroughIndicator";
+import { useAlertAttention } from "@/hooks/use-alert-attention";
+import { getHiddenHorizontalItemValues, getHorizontalScrollState } from "@/lib/horizontal-scroll";
+import { firstDegradedProviderTabValue } from "@/lib/provider-status-tabs";
+import {
+  isProviderAlertMuted,
+  loadProviderAlertMutes,
+  reconcileProviderAlertMutes,
+  saveProviderAlertMutes,
+  withProviderAlertsSeen,
+  type ProviderAlertMutes,
+  type ProviderAlertStates,
+} from "@/lib/provider-alert-mutes";
+import {
+  BACKGROUND_STATUS_TAB_VALUE,
+  STATUS_TAB_WIDTH_PX,
+  buildHeaderChips,
+  buildHeaderStatusTabs,
+  cooldownForChip,
+  headerChipAlertStateKey,
+  headerStatusFreshness,
+  sortHeaderChipsByProviderOrder,
+} from "./header-chips";
+import { headerChipTileState, type HeaderTileState } from "./tile-state";
+import { orderChipsActiveFirst, tileOrderParts } from "./tile-order";
+import { useHeldTileOrder } from "./useHeldTileOrder";
+import { useSessionTokenUsage } from "./useSessionTokenUsage";
+import { useAccountUses } from "./useAccountUses";
+
+/** The strip track's width inside its 3px inset, and the gap between tiles. */
+function stripTrackMetrics(list: HTMLElement): { inner: number; gap: number } {
+  const style = getComputedStyle(list);
+  return {
+    inner: list.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0),
+    gap: parseFloat(style.columnGap) || 0,
+  };
+}
+
+export function useProviderStatus() {
+  const { status: gatewayStatus } = useGatewayStatus();
+  const { data: providerData, refreshing: usageRefreshing, refetch: refetchProviderUsage } = useProviderUsage();
+  const { data: accounts } = useProviderAccounts();
+  const { data: cooldowns, refetch: refetchCooldowns } = useProviderCooldownState();
+  const { data: providerHealth, refetch: refetchProviderHealth } = useProviderHealth();
+  const ollamaTokens = useSessionTokenUsage("ollama"); // secret-scan-ok: a token count, not a secret
+  const grokTokens = useSessionTokenUsage("xai"); // secret-scan-ok: a token count, not a secret
+  const [open, setOpen] = useState(false);
+  const [selectedTab, setSelectedTab] = useState<string | null>(null);
+  const [detailsChipKey, setDetailsChipKey] = useState<string | null>(null);
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  const [alertMutes, setAlertMutes] = useState<ProviderAlertMutes>(loadProviderAlertMutes);
+  const tabsListRef = useRef<HTMLDivElement>(null);
+  const [tabScroll, setTabScroll] = useState({ canScrollLeft: false, canScrollRight: false });
+  const [hiddenTabValues, setHiddenTabValues] = useState<string[]>([]);
+  // Each tile's width when the track is too narrow for them all (null: the
+  // tile class's own 96px). See fitTilesToTrack.
+  const [tileBasis, setTileBasis] = useState<number | null>(null);
+
+  // The operator's provider order, the same list the Accounts page sorts its
+  // cards by. Read when the panel opens as well as on connect, so a reorder
+  // made on that page is reflected the next time the panel is looked at
+  // instead of on the next reload.
+  const routingApi = useRoutingApi();
+  const [providerOrder, setProviderOrder] = useState<string[]>([]);
+  useEffect(() => {
+    if (gatewayStatus !== "connected") return;
+    let cancelled = false;
+    void routingApi.getTable().then(
+      (table) => {
+        if (!cancelled) setProviderOrder(table.providerOrder ?? []);
+      },
+      () => { /* routing store unavailable: keep the built-in order */ },
+    );
+    return () => { cancelled = true; };
+  }, [routingApi, gatewayStatus, open]);
+
+  const unorderedChips = useMemo(
+    () =>
+      buildHeaderChips({
+        providers: providerData?.providers ?? [],
+        accounts: accounts ?? null,
+        ollamaTokens,
+        grokTokens,
+      }),
+    [accounts, grokTokens, ollamaTokens, providerData?.providers],
+  );
+  const usualChips = useMemo(
+    () => sortHeaderChipsByProviderOrder(unorderedChips, providerOrder, accounts?.accountOrder),
+    [unorderedChips, providerOrder, accounts?.accountOrder],
+  );
+  const healthIssues = useMemo(
+    () =>
+      Object.fromEntries(
+        (providerHealth?.issues ?? []).map((issue) => [issue.profileId, issue]),
+      ) as Record<string, ProviderAccountIssue>,
+    [providerHealth?.issues],
+  );
+  // What each tile says, from the same feeds as its alert, so a tile and its detail never disagree.
+  const tileStates = useMemo<Record<string, HeaderTileState>>(
+    () =>
+      Object.fromEntries(
+        usualChips.map((chip) => [
+          chip.key,
+          headerChipTileState(
+            chip,
+            cooldownForChip(cooldowns, chip.profileId),
+            chip.profileId ? (healthIssues[chip.profileId] ?? null) : null,
+          ),
+        ]),
+      ),
+    [usualChips, cooldowns, healthIssues],
+  );
+  // The strip's order (./tile-order.ts): active accounts first, those whose provider supplies usage ahead, each part
+  // in the usual order, as one list. Held still while the panel is open, so nothing moves under the operator's eye.
+  const liveTileParts = useMemo(() => tileOrderParts(usualChips, tileStates), [usualChips, tileStates]);
+  const {
+    parts: tileParts,
+    hold: holdTileOrder,
+    holdAfterRefresh: holdTileOrderAfterRefresh,
+    release: releaseTileOrder,
+  } = useHeldTileOrder(liveTileParts, usageRefreshing);
+  const chips = useMemo(() => orderChipsActiveFirst(usualChips, tileParts), [usualChips, tileParts]);
+  const tabs = useMemo(() => buildHeaderStatusTabs(chips), [chips]);
+  // Polled here rather than inside the panel: the tab strip shows the live
+  // count, so the figure has to exist whether or not that tab is the open one.
+  const backgroundClients = useGatewayClients();
+  // With nothing chosen, the first tile: the first active account, by the order above.
+  const activeTab =
+    selectedTab
+    && (selectedTab === BACKGROUND_STATUS_TAB_VALUE
+      || tabs.some((tab) => tab.value === selectedTab))
+      ? selectedTab
+      : (tabs[0]?.value ?? BACKGROUND_STATUS_TAB_VALUE);
+  const alertStates = useMemo<ProviderAlertStates>(
+    () =>
+      Object.fromEntries(
+        chips.map((chip) => [
+          chip.key,
+          headerChipAlertStateKey(
+            chip,
+            cooldownForChip(cooldowns, chip.profileId),
+            chip.profileId ? (healthIssues[chip.profileId] ?? null) : null,
+          ),
+        ]),
+      ),
+    [chips, cooldowns, healthIssues],
+  );
+  const { alertCount, mutedAlertCount, activeAlertKeys } = useMemo(() => {
+    let active = 0;
+    let muted = 0;
+    const nextActiveAlertKeys: string[] = [];
+    for (const chip of chips) {
+      const stateKey = alertStates[chip.key] ?? null;
+      if (!stateKey) continue;
+      if (isProviderAlertMuted(alertMutes, chip.key, stateKey)) muted += 1;
+      else {
+        active += 1;
+        nextActiveAlertKeys.push(JSON.stringify([chip.key, stateKey]));
+      }
+    }
+    return {
+      alertCount: active,
+      mutedAlertCount: muted,
+      activeAlertKeys: nextActiveAlertKeys,
+    };
+  }, [alertMutes, alertStates, chips]);
+  const hasProviderAlert = alertCount > 0;
+  const providerAlertsReady = providerData !== null && accounts !== null;
+  const {
+    acknowledge: acknowledgeProviderAlerts,
+    shouldAnimate: shouldAnimateProviderAlert,
+  } = useAlertAttention(activeAlertKeys, { ready: providerAlertsReady, selected: open });
+  // The attention motion runs three times and stops, the button staying red
+  // (B50, the 2026-07-13 ruling). Keyed on the alerts themselves, so a new or
+  // changed alert remounts the animated pieces and plays them again.
+  const providerAttentionKey = activeAlertKeys.join("|");
+  const anyCooldown = chips.some((chip) => cooldownForChip(cooldowns, chip.profileId));
+  const detailsChip = detailsChipKey
+    ? (chips.find((chip) => chip.key === detailsChipKey) ?? null)
+    : null;
+
+  useEffect(() => {
+    if (!open) return;
+    setNowTick(Date.now());
+    const id = setInterval(() => setNowTick(Date.now()), anyCooldown ? 1000 : 30_000);
+    return () => clearInterval(id);
+  }, [open, anyCooldown]);
+
+  useEffect(() => {
+    setAlertMutes((current) =>
+      reconcileProviderAlertMutes(current, alertStates, providerAlertsReady),
+    );
+  }, [alertStates, providerAlertsReady]);
+
+  useEffect(() => {
+    saveProviderAlertMutes(alertMutes);
+  }, [alertMutes]);
+
+  const updateTabScroll = useCallback(() => {
+    const list = tabsListRef.current;
+    if (!list) return;
+    const next = getHorizontalScrollState(list);
+    const viewport = list.getBoundingClientRect();
+    const hidden = getHiddenHorizontalItemValues({
+      viewportLeft: viewport.left,
+      viewportRight: viewport.right,
+      items: Array.from(list.querySelectorAll<HTMLElement>("[data-status-tab-value]"), (item) => {
+        const bounds = item.getBoundingClientRect();
+        return {
+          value: item.dataset.statusTabValue ?? "",
+          left: bounds.left,
+          right: bounds.right,
+        };
+      }),
+    });
+    setTabScroll((current) =>
+      current.canScrollLeft === next.canScrollLeft && current.canScrollRight === next.canScrollRight
+        ? current
+        : next,
+    );
+    setHiddenTabValues((current) =>
+      current.length === hidden.length && current.every((value, index) => value === hidden[index])
+        ? current
+        : hidden,
+    );
+  }, []);
+
+  // On a track too narrow for every tile (a phone, or a capped panel), the
+  // tiles share its width in whole tiles. With the track's snap, every resting
+  // position then shows whole tiles only, and no value is cut through its
+  // digits at either edge ("18/36/55" read "3/36/55"). A track wide enough
+  // for all of them is unchanged: the tiles grow to fill it as before. The
+  // 1px of slack keeps a panel sized for all its tiles from dropping to one
+  // tile fewer per page over a rounding error.
+  const fitTilesToTrack = useCallback(() => {
+    const list = tabsListRef.current;
+    if (!list) return;
+    const { inner, gap } = stripTrackMetrics(list);
+    if (inner <= 0) return;
+    const perPage = Math.max(1, Math.floor((inner + gap + 1) / (STATUS_TAB_WIDTH_PX + gap)));
+    const next = Math.max(STATUS_TAB_WIDTH_PX, (inner - (perPage - 1) * gap) / perPage);
+    setTileBasis((current) => (current !== null && Math.abs(current - next) < 0.25 ? current : next));
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const list = tabsListRef.current;
+    if (!list) return;
+
+    const measure = () => {
+      fitTilesToTrack();
+      updateTabScroll();
+    };
+    const frame = window.requestAnimationFrame(measure);
+    const observer = new ResizeObserver(measure);
+    observer.observe(list);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+    // tileBasis: re-measure the scroll state once the tiles take a new width.
+  }, [open, tabs, tileBasis, fitTilesToTrack, updateTabScroll]);
+
+  // The arrows page by a track's width of whole tiles, and the snap lands
+  // each page on a tile's start.
+  const scrollTabs = useCallback((direction: -1 | 1) => {
+    const list = tabsListRef.current;
+    if (!list) return;
+    const { inner, gap } = stripTrackMetrics(list);
+    list.scrollBy({ left: direction * Math.max(STATUS_TAB_WIDTH_PX, inner + gap), behavior: "smooth" });
+  }, []);
+
+  const selectStatusTab = useCallback((value: string) => {
+    setSelectedTab(value);
+    window.requestAnimationFrame(() => {
+      const list = tabsListRef.current;
+      const trigger = Array.from(
+        list?.querySelectorAll<HTMLElement>("[data-status-tab-value]") ?? [],
+      ).find((item) => item.dataset.statusTabValue === value);
+      trigger?.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+    });
+  }, []);
+
+  const hiddenTabs = tabs.filter((tab) => hiddenTabValues.includes(tab.value));
+  const tileStyle = tileBasis === null ? undefined : { flexBasis: tileBasis };
+  const refreshLocalProviderStatus = useCallback(() => {
+    refetchCooldowns();
+    refetchProviderHealth();
+  }, [refetchCooldowns, refetchProviderHealth]);
+  // The footer's refresh is the panel's, not one tab's: usage is the slow read
+  // an operator is usually waiting on, and cooldowns/health are cheap local
+  // reads that would otherwise stay as stale as whenever the panel opened.
+  // The tiles take their new order once the usage read lands, not while it is under way. The account on show stays
+  // chosen, so the detail below does not switch to whichever tile lands first.
+  const refreshProviderPanel = useCallback(() => {
+    refetchProviderUsage();
+    refreshLocalProviderStatus();
+    setSelectedTab(activeTab);
+    holdTileOrderAfterRefresh();
+  }, [activeTab, holdTileOrderAfterRefresh, refetchProviderUsage, refreshLocalProviderStatus]);
+  const activeChip = tabs.find((tab) => tab.value === activeTab)?.chip ?? null;
+  const panelFreshness = headerStatusFreshness(activeChip, providerData?.updatedAt, nowTick);
+  // Spin for the runtime's own in-flight read as well as ours, so the icon
+  // tells the truth whoever asked.
+  const refreshInFlight = usageRefreshing || Boolean(activeChip?.provider?.refreshing);
+  // How the selected account bills, for its chips here and in the account window opened from it.
+  const { usesFor } = useAccountUses(activeChip?.profileId, open);
+  // Closed, the strip follows the live order, so it opens in the order of that moment and holds it.
+  const handleOpenChange = useCallback((nextOpen: boolean) => {
+    setOpen(nextOpen);
+    if (!nextOpen) {
+      releaseTileOrder();
+      return;
+    }
+    holdTileOrder();
+    refreshLocalProviderStatus();
+    const firstDegradedTab = firstDegradedProviderTabValue(tabs, alertStates);
+    if (firstDegradedTab) selectStatusTab(firstDegradedTab);
+    acknowledgeProviderAlerts();
+    setAlertMutes((current) => withProviderAlertsSeen(current, alertStates));
+  }, [
+    acknowledgeProviderAlerts,
+    alertStates,
+    holdTileOrder,
+    refreshLocalProviderStatus,
+    releaseTileOrder,
+    selectStatusTab,
+    tabs,
+  ]);
+
+  const triggerLabel = hasProviderAlert
+    ? `Provider status (${alertCount} alert${alertCount === 1 ? "" : "s"})`
+    : mutedAlertCount > 0
+      ? `Provider status (${mutedAlertCount} alert${mutedAlertCount === 1 ? "" : "s"} muted)`
+      : "Provider status";
+  const triggerTitle = hasProviderAlert
+    ? "Provider alert: open status"
+    : mutedAlertCount > 0
+      ? "Provider alerts muted: open status"
+      : "Provider status";
+
+  return {
+    open,
+    setOpen,
+    handleOpenChange,
+    accounts,
+    chips,
+    tabs,
+    activeTab,
+    setSelectedTab,
+    alertStates,
+    alertMutes,
+    setAlertMutes,
+    tileStates,
+    nowTick,
+    tileStyle,
+    tabsListRef,
+    tabScroll,
+    updateTabScroll,
+    scrollTabs,
+    hiddenTabs,
+    selectStatusTab,
+    backgroundClients,
+    cooldowns,
+    healthIssues,
+    usesFor,
+    refreshLocalProviderStatus,
+    refreshProviderPanel,
+    refreshInFlight,
+    panelFreshness,
+    detailsChip,
+    detailsChipKey,
+    setDetailsChipKey,
+    alertCount,
+    mutedAlertCount,
+    hasProviderAlert,
+    shouldAnimateProviderAlert,
+    providerAttentionKey,
+    triggerLabel,
+    triggerTitle,
+  };
+}
+
+export type ProviderStatus = ReturnType<typeof useProviderStatus>;

@@ -54,6 +54,8 @@ import { ShareRequestsInboxSection } from "@/components/sharing/ShareRequestsInb
 import { withoutShareRequestBellRows } from "@/components/sharing/share-bell";
 import { useRefreshShares, useShareJoinRequests } from "@/components/sharing/useChatShares";
 import { chatPathForSessionKey } from "@/lib/chat-routes";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { BellSheet, type BellStatus } from "@/mobile/BellSheet";
 
 /**
  * A notice (operator_notify): closed as soon as it is sent, because nothing
@@ -249,8 +251,13 @@ const runPriority: Record<Run["status"], number> = {
  * with its nub and all four corners rounded (CORNER_POPUP_PLACEMENT, B45;
  * data-shell-corner), and a new arrival shakes and rings the bell three
  * times, then stops (B50).
+ *
+ * On a phone the bell is the whole status corner (private-repo/1p/plans/mobile-shell/, section 04): the panel is
+ * the one sheet (mobile/BellSheet), the corner's readouts are its rows under the notifications (`status`, from
+ * mobile/usePhoneBellStatus), and their alerts turn the bell's badge red as they turned their segments red.
  */
-export default function OperatorInbox() {
+export default function OperatorInbox({ status }: { status?: BellStatus } = {}) {
+  const phone = useIsMobile();
   const gateway = useGateway();
   const navigate = useNavigate();
   const navigateInProject = useProjectAwareNavigate();
@@ -863,7 +870,11 @@ export default function OperatorInbox() {
     [markRead, navigateInProject, openingMessageId, resolveSessionKey, startingMessageId],
   );
 
-  const shouldFlash = hasFreshUnread && effectiveUnread > 0;
+  // On a phone the corner's readouts are rows of the bell's sheet (mobile shell section 04), so their alerts are the
+  // bell's: counted on its red badge, red while they last as the segments are, and a new one shakes it.
+  const alarms = phone ? (status?.alarms ?? 0) : 0;
+  const shouldFlash = (hasFreshUnread && effectiveUnread > 0) || (alarms > 0 && Boolean(status?.animate));
+  const flashKey = `${flashRun}-${alarms > 0 ? (status?.attentionKey ?? "") : ""}`;
   // Bell state derived purely from the unread mailbox + pending request
   // queue. Single source of truth: the runtime already emits a mailbox
   // message for every job/task lifecycle event (Job complete / Task
@@ -877,78 +888,709 @@ export default function OperatorInbox() {
   // those are cumulative and a stale failure from days ago would keep
   // the bell red forever. The mailbox is delta-correct: Mark all read
   // clears it, new events bring it back.
-  const showFailed = negativeUnread > 0;
+  const needsLook = negativeUnread + alarms;
+  const showFailed = needsLook > 0;
   const showDone = !showFailed && positiveUnreadCount > 0;
-  const highlightFailed = hasUnseenNotifications && showFailed;
+  const highlightFailed = (hasUnseenNotifications && negativeUnread > 0) || alarms > 0;
   const highlightDone = hasUnseenNotifications && showDone;
+  const trigger = (
+    <button
+      data-shell-bell=""
+      className={cn(
+        "group relative flex items-center justify-center transition-all",
+        // The floating row's surface (.shell-float, B34) as a 32px circle.
+        "shell-float w-8",
+        // Neutral in every state. Open, it takes the pressed tone the mock
+        // gives its round buttons.
+        "text-foreground hover:bg-accent data-[state=open]:bg-accent",
+      )}
+      aria-label={
+        showFailed
+          ? `Needs attention (${needsLook} alerts)`
+          : showDone
+            ? `Tasks complete (${positiveUnreadCount})`
+            : "Operator alerts"
+      }
+      title={
+        showFailed
+          ? "Needs attention — click to review"
+          : showDone
+            ? "Tasks complete — click to dismiss"
+            : "Operator alerts"
+      }
+    >
+      {/* The row's glyph: 16px at the 1.75 stroke (the mock's svg.i). A new
+          arrival shakes it and rings the circle three times, then both
+          stop (B50); the shake moves a wrapper span, since Chrome cannot
+          run a transform animation on an svg on the compositor. */}
+      <span key={flashKey} className={cn("inline-flex", shouldFlash && "alert-bell-icon-flash")}>
+        <Bell className="h-4 w-4" strokeWidth={SEGMENT_ICON_STROKE} aria-hidden="true" />
+      </span>
+      {shouldFlash ? (
+        <span key={`ripple-${flashKey}`} aria-hidden="true" data-alert-ripple className="alert-bell-ripple" />
+      ) : null}
+      {/*
+       * The badge carries the state on a neutral bell:
+       *   red   -> count of negative unread (incl. pending requests)
+       *   green -> count of positive unread
+       *   quiet -> either count once it has been seen (the mock's
+       *            .badge.quiet, the muted tone)
+       * No badge when nothing's unread.
+       * The badge is the mock's (private-repo/1p/plans/ui-shell/ B16, B32): a 16px pill
+       * on an opaque fill with 10px semibold digits at -3px top and right
+       * of the circle, no ring, round rather than squircle.
+      */}
+      {showFailed || showDone ? (
+        <span
+          className={cn(
+            "absolute -right-[3px] -top-[3px] z-10 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-semibold leading-4 [corner-shape:round]",
+            highlightFailed
+              ? "bg-destructive text-destructive-foreground"
+              : highlightDone
+                ? "bg-success text-success-foreground"
+                : "bg-muted-foreground text-background",
+          )}
+        >
+          {showFailed
+            ? needsLook > 9 ? "9+" : needsLook
+            : positiveUnreadCount > 9 ? "9+" : positiveUnreadCount}
+        </span>
+      ) : null}
+      {/* A finger gets about 44px (dev-skills/ui-responsive). */}
+      <ShellTouchReach />
+    </button>
+  );
+  const head = (
+    <>
+      <div className="flex items-center justify-between px-4 py-3 border-b border-border">
+        <span className="text-sm font-semibold text-foreground">Operator Alerts</span>
+        {activeMessages.length + pendingRequests.length > 0 && (
+          <button
+            onClick={() => {
+              // "Mark all read" should map to the operator's mental model:
+              // clear EVERYTHING that's keeping the bell red. Mailbox
+              // markAllRead handles the messages; we also fire-and-forget
+              // cancel each pending operator_request so a stale unanswered
+              // ask doesn't leave the bell red indefinitely.
+              void markAllRead();
+              for (const req of pendingRequests) {
+                void cancelRequest(req.id).catch(() => {});
+              }
+            }}
+            className="text-xs text-muted-foreground hover:text-foreground transition-colors"
+          >
+            Mark all read
+          </button>
+        )}
+      </div>
+      <div className="flex items-center justify-between px-4 py-2.5 border-b border-border bg-muted/20">
+        <div className="flex items-center gap-2">
+          {soundEnabled ? (
+            <Volume2 className="w-3.5 h-3.5 text-muted-foreground" />
+          ) : (
+            <VolumeX className="w-3.5 h-3.5 text-muted-foreground" />
+          )}
+          <span className="text-xs text-foreground">Sound alerts</span>
+        </div>
+        <Switch
+          checked={soundEnabled}
+          onCheckedChange={(checked) => setSoundEnabled(Boolean(checked))}
+          aria-label="Toggle alert sound"
+        />
+      </div>
+    </>
+  );
+  const list = (
+    <>
+      <ShareRequestsInboxSection
+        requests={shareJoinRequests}
+        onAnswered={refreshShareRequests}
+        onOpenChat={(sessionKey) => {
+          setOpen(false);
+          navigate(chatPathForSessionKey(sessionKey));
+        }}
+      />
+      {execApprovals.length > 0 || expiredExecApprovals.length > 0 ? (
+        <section className="border-b border-border">
+          <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-muted/90 px-4 py-1.5 backdrop-blur-sm">
+            <Terminal className="h-3.5 w-3.5 text-destructive" />
+            <span className="flex-1 text-xs font-semibold text-foreground">
+              Command approvals
+            </span>
+            <span className="text-[10px] tabular-nums text-muted-foreground">
+              {execApprovals.length}
+            </span>
+          </div>
+          {execApprovals.map((approval) => {
+            const command =
+              approval.request.commandPreview?.trim() || approval.request.command.trim();
+            const resolving = resolvingExecApprovalId === approval.id;
+            const sessionKey = approval.request.sessionKey?.trim();
+            const alwaysAllow = describeAlwaysAllow(approval.request);
+            const programs = approvalProgramsOf(approval.request);
+            const alwaysChoice = describeAlwaysChoice({
+              recursiveForceDelete: approval.request.recursiveForceDelete,
+              programs,
+              agentName: agentNameOf(approval.request.agentId),
+            });
+            const answer = (decision: "allow-once" | "allow-always" | "deny") => {
+              void resolveExecApproval(approval.id, decision).then((result) => {
+                if (!result.ok) toast.error(resolveFailureText(result));
+              });
+            };
+            return (
+              <div
+                key={approval.id}
+                className="border-b border-border/50 bg-destructive/5 px-4 py-3"
+              >
+                <div className="flex items-start gap-2">
+                  <ProgramIcon program={programs[0] ?? ""} className="mt-0.5 h-3.5 w-3.5 text-muted-foreground" />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-semibold text-foreground">
+                      {approvalQuestion(approval.request, agentNameOf(approval.request.agentId))}
+                    </p>
+                    {/* Capped and scrollable, never clipped: on a 390px
+                        phone a wrapped command needs several times the
+                        height it once had, and the buttons stay on screen. */}
+                    <p
+                      data-exec-approval-command={approval.id}
+                      className="mt-1 max-h-24 touch-pan-x touch-pan-y touch-pinch-zoom overflow-auto overscroll-contain whitespace-pre-wrap break-words rounded bg-muted/60 px-2 py-1 font-mono text-[11px] text-foreground/80"
+                    >
+                      {command}
+                    </p>
+                    <p className="mt-1 text-[11px] text-muted-foreground">
+                      {timeAgo(new Date(approval.createdAtMs).toISOString())}
+                    </p>
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={resolving}
+                        title="Run it this time only"
+                        onClick={() => answer("allow-once")}
+                        className="inline-flex items-center gap-1 rounded-xl bg-primary px-2.5 py-1 text-[11px] font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
+                      >
+                        <Play className="h-3 w-3" />
+                        Once
+                      </button>
+                      {alwaysAllow.offered ? (
+                        <button
+                          type="button"
+                          disabled={resolving}
+                          title={alwaysChoice.title}
+                          onClick={() => answer("allow-always")}
+                          className="inline-flex items-center gap-1 rounded-xl border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50"
+                        >
+                          <InfinityIcon className="h-3 w-3" />
+                          {alwaysChoice.label}
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        disabled={resolving}
+                        title="Not this time"
+                        onClick={() => answer("deny")}
+                        className="inline-flex items-center gap-1 rounded-xl border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50"
+                      >
+                        <X className="h-3 w-3" />
+                        No
+                      </button>
+                      {sessionKey ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpen(false);
+                            navigateInProject(`/chat/${sessionKey.replaceAll(":", "/")}`);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-xl px-2 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                        >
+                          <ExternalLink className="h-3 w-3" />
+                          Open chat
+                        </button>
+                      ) : null}
+                    </div>
+                    {alwaysAllow.offered && alwaysChoice.note ? (
+                      <p className="mt-1 text-[11px] text-muted-foreground" data-exec-approval-always-note>
+                        {alwaysChoice.note}
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+          {/* Expired prompts stay on the list for an hour, marked and
+              without actions. They carry no badge -- nothing needs doing --
+              but they are the only answer to "the agent said it asked me
+              and I never saw a prompt". */}
+          {expiredExecApprovals.map((approval) => {
+            const command =
+              approval.request.commandPreview?.trim() || approval.request.command.trim();
+            const sessionKey = approval.request.sessionKey?.trim();
+            return (
+              <div
+                key={approval.id}
+                className="border-b border-border/50 px-4 py-3 opacity-70"
+                data-exec-approval-expired={approval.id}
+              >
+                <div className="flex items-start gap-2">
+                  <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-muted-foreground" />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-semibold text-muted-foreground">
+                      {approvalQuestion(approval.request, agentNameOf(approval.request.agentId))}
+                    </p>
+                    <p
+                      data-exec-approval-command={approval.id}
+                      className="mt-1 max-h-24 touch-pan-x touch-pan-y touch-pinch-zoom overflow-auto overscroll-contain whitespace-pre-wrap break-words rounded bg-muted/40 px-2 py-1 font-mono text-[11px] text-muted-foreground"
+                    >
+                      {command}
+                    </p>
+                    <p className="mt-1 text-[11px] text-muted-foreground">
+                      {expiredApprovalMessage(approval.expiredAtMs ?? approval.expiresAtMs)}
+                    </p>
+                    {sessionKey ? (
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpen(false);
+                            navigateInProject(`/chat/${sessionKey.replaceAll(":", "/")}`);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-xl px-2 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                        >
+                          <ExternalLink className="h-3 w-3" />
+                          Open chat
+                        </button>
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </section>
+      ) : null}
+      {notificationGroups.length === 0 &&
+      execApprovals.length === 0 &&
+      expiredExecApprovals.length === 0 &&
+      shareJoinRequests.length === 0 ? (
+        <p className="text-xs text-muted-foreground text-center py-8">No alerts</p>
+      ) : (
+        notificationGroups.map((group) => (
+          <section key={group.key}>
+            <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-muted/90 px-4 py-1.5 backdrop-blur-sm">
+              <FolderKanban className="h-3.5 w-3.5 shrink-0 text-brand-icon" />
+              <span className="min-w-0 flex-1 truncate text-xs font-semibold text-foreground">
+                {group.name}
+              </span>
+              {currentProjectId !== undefined && group.projectId === currentProjectId ? (
+                <span className="text-[10px] font-medium text-brand-icon">Current</span>
+              ) : null}
+              <span className="text-[10px] tabular-nums text-muted-foreground">
+                {group.requests.length + group.messages.length}
+              </span>
+            </div>
+            {group.requests.length > 0 ? (
+              <div className="border-b border-border">
+                {group.requests.map((req) => {
+                  // A notice: read only, no answer box (#880). Opening
+                  // its source or dismissing it marks it read.
+                  if (isNotice(req)) {
+                    const critical = req.urgency === "critical";
+                    return (
+                      <div
+                        key={req.id}
+                        data-operator-notice={req.id}
+                        className="px-4 py-3 border-b border-border/50"
+                      >
+                        <div className="flex items-start gap-2">
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full shrink-0 mt-1.5 ${
+                              req.unread
+                                ? critical
+                                  ? "bg-destructive"
+                                  : "bg-[hsl(var(--status-done))]"
+                                : "bg-muted-foreground/40"
+                            }`}
+                          />
+                          <div className="flex-1 min-w-0">
+                            <p className="text-xs text-foreground mb-0.5 whitespace-pre-wrap break-words">
+                              {req.question}
+                            </p>
+                            <p className="text-[11px] text-muted-foreground">
+                              {req.source.kind} · {timeAgo(req.createdAt)}
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                readNotices([req.id]);
+                                void openOperatorRequestContext(req);
+                              }}
+                              disabled={openingRequestId === req.id}
+                              className="mt-1 inline-flex items-center gap-1 rounded-xl border border-border bg-card px-2 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
+                              title="Open the chat or job this notice came from"
+                            >
+                              <ExternalLink className="h-3 w-3" />
+                              Open source
+                            </button>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              dismissNotice(req.id);
+                            }}
+                            className="shrink-0 p-0.5 rounded hover:bg-muted transition-colors"
+                            title="Dismiss"
+                          >
+                            <X className="w-3 h-3 text-muted-foreground" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  }
+                  // Critical repair nudge: open Help and send the repair
+                  // request. It stays red because background services are down.
+                  if (isSiteAssistNudge(req)) {
+                    const action = req.action!;
+                    return (
+                      <div
+                        key={req.id}
+                        className="px-4 py-3 border-b border-border/50 bg-destructive/5"
+                      >
+                        <div className="flex items-start gap-2">
+                          <span className="w-1.5 h-1.5 rounded-full bg-destructive shrink-0 mt-1.5" />
+                          <div className="flex-1 min-w-0">
+                            <p className="text-xs font-semibold text-foreground mb-0.5 whitespace-pre-wrap break-words">
+                              {req.question}
+                            </p>
+                            <p className="text-[11px] text-muted-foreground">
+                              {req.source.kind} · {timeAgo(req.createdAt)}
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                openSiteAssistNudge(req);
+                              }}
+                              disabled={openingRequestId === req.id}
+                              className="mt-1.5 inline-flex items-center gap-1 rounded-xl border border-destructive/40 bg-destructive/10 px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-destructive/20 disabled:opacity-50"
+                              title="Open Help and send this repair request"
+                            >
+                              <MessageSquarePlus className="h-3 w-3" />
+                              {action.label || "Fix with Player One"}
+                            </button>
+                          </div>
+                          <button
+                            onClick={() => {
+                              void cancelRequest(req.id);
+                            }}
+                            className="shrink-0 p-0.5 rounded hover:bg-muted transition-colors"
+                            title="Dismiss"
+                          >
+                            <X className="w-3 h-3 text-muted-foreground" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  }
+                  if (isRestoreSettingsNudge(req)) {
+                    const action = req.action!;
+                    return (
+                      <div
+                        key={req.id}
+                        className="border-b border-border/50 bg-destructive/5 px-4 py-3"
+                      >
+                        <div className="flex items-start gap-2">
+                          <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-destructive" />
+                          <div className="min-w-0 flex-1">
+                            <p className="mb-0.5 whitespace-pre-wrap break-words text-xs font-semibold text-foreground">
+                              {req.question}
+                            </p>
+                            <p className="text-[11px] text-muted-foreground">
+                              {req.source.kind} · {timeAgo(req.createdAt)}
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void restoreSettingsNudge(req);
+                              }}
+                              disabled={openingRequestId === req.id}
+                              className="mt-1.5 inline-flex items-center gap-1 rounded-xl border border-destructive/40 bg-destructive/10 px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-destructive/20 disabled:opacity-50"
+                            >
+                              <RotateCcw className="h-3 w-3" />
+                              {action.label || "Restore my settings"}
+                            </button>
+                          </div>
+                          <button
+                            onClick={() => {
+                              void cancelRequest(req.id);
+                            }}
+                            className="shrink-0 rounded p-0.5 transition-colors hover:bg-muted"
+                            title="Dismiss"
+                          >
+                            <X className="h-3 w-3 text-muted-foreground" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  }
+                  if (isOpenPathNudge(req)) {
+                    const action = req.action!;
+                    return (
+                      <div
+                        key={req.id}
+                        className="border-b border-border/50 bg-destructive/5 px-4 py-3"
+                      >
+                        <div className="flex items-start gap-2">
+                          <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-destructive" />
+                          <div className="min-w-0 flex-1">
+                            <p className="mb-0.5 whitespace-pre-wrap break-words text-xs font-semibold text-foreground">
+                              {req.question}
+                            </p>
+                            <p className="text-[11px] text-muted-foreground">
+                              {req.source.kind} · {timeAgo(req.createdAt)}
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void openPathNudge(req);
+                              }}
+                              disabled={openingRequestId === req.id}
+                              className="mt-1.5 inline-flex items-center gap-1 rounded-xl border border-destructive/40 bg-destructive/10 px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-destructive/20 disabled:opacity-50"
+                            >
+                              <ExternalLink className="h-3 w-3" />
+                              {action.label || "Open"}
+                            </button>
+                          </div>
+                          <button
+                            onClick={() => {
+                              void cancelRequest(req.id);
+                            }}
+                            className="shrink-0 rounded p-0.5 transition-colors hover:bg-muted"
+                            title="Dismiss"
+                          >
+                            <X className="h-3 w-3 text-muted-foreground" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  }
+                  // Open-chat nudge: a one-click "open a chat and start this
+                  // prompt" card (green/positive), no reply box.
+                  if (isOpenChatNudge(req)) {
+                    const action = req.action!;
+                    return (
+                      <div
+                        key={req.id}
+                        className="px-4 py-3 border-b border-border/50 bg-[hsl(var(--status-done))]/5"
+                      >
+                        <div className="flex items-start gap-2">
+                          <span className="w-1.5 h-1.5 rounded-full bg-[hsl(var(--status-done))] shrink-0 mt-1.5" />
+                          <div className="flex-1 min-w-0">
+                            <p className="text-xs font-semibold text-foreground mb-0.5 whitespace-pre-wrap break-words">
+                              {req.question}
+                            </p>
+                            <p className="text-[11px] text-muted-foreground">
+                              {req.source.kind} · {timeAgo(req.createdAt)}
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                openChatNudge(req);
+                              }}
+                              disabled={openingRequestId === req.id}
+                              className="mt-1.5 inline-flex items-center gap-1 rounded-xl border border-[hsl(var(--status-done))]/40 bg-[hsl(var(--status-done))]/10 px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-[hsl(var(--status-done))]/20 disabled:opacity-50"
+                              title="Open a chat and start this prompt"
+                            >
+                              <MessageSquarePlus className="h-3 w-3" />
+                              {action.label || "Open chat"}
+                            </button>
+                          </div>
+                          <button
+                            onClick={() => {
+                              void cancelRequest(req.id);
+                            }}
+                            className="shrink-0 p-0.5 rounded hover:bg-muted transition-colors"
+                            title="Dismiss"
+                          >
+                            <X className="w-3 h-3 text-muted-foreground" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  }
+                  const draft = replyDrafts[req.id] ?? "";
+                  const sending = sendingReplyId === req.id;
+                  return (
+                    <div
+                      key={req.id}
+                      className="px-4 py-3 border-b border-border/50 bg-destructive/5"
+                    >
+                      <div className="flex items-start gap-2 mb-2">
+                        <span className="w-1.5 h-1.5 rounded-full bg-destructive shrink-0 mt-1.5" />
+                        <div className="flex-1 min-w-0">
+                          <p className="text-xs font-semibold text-foreground mb-0.5 whitespace-pre-wrap break-words">
+                            {req.question}
+                          </p>
+                          <p className="text-[11px] text-muted-foreground">
+                            {req.source.kind} · {timeAgo(req.createdAt)}
+                            {req.channels.length > 0 && ` · sent to ${req.channels.join(", ")}`}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void openOperatorRequestContext(req);
+                            }}
+                            disabled={openingRequestId === req.id}
+                            className="mt-1 inline-flex items-center gap-1 rounded-xl border border-border bg-card px-2 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
+                            title="Open the chat or job this request came from"
+                          >
+                            <ExternalLink className="h-3 w-3" />
+                            Open source
+                          </button>
+                        </div>
+                        <button
+                          onClick={() => {
+                            void cancelRequest(req.id);
+                          }}
+                          className="shrink-0 p-0.5 rounded hover:bg-muted transition-colors"
+                          title="Dismiss"
+                        >
+                          <X className="w-3 h-3 text-muted-foreground" />
+                        </button>
+                      </div>
+                      {req.options && req.options.length > 0 ? (
+                        <div className="mb-1.5 flex flex-wrap gap-1.5" role="group" aria-label="Choices">
+                          {req.options.map((option) => (
+                            <button
+                              key={option}
+                              type="button"
+                              onClick={() => {
+                                void respondToRequest(req.id, option);
+                              }}
+                              disabled={sending}
+                              className="rounded-xl border border-border bg-card px-2 py-1 text-xs text-foreground transition-colors hover:bg-accent disabled:opacity-50"
+                            >
+                              {option}
+                            </button>
+                          ))}
+                        </div>
+                      ) : null}
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          value={draft}
+                          onChange={(e) =>
+                            setReplyDrafts((prev) => ({ ...prev, [req.id]: e.target.value }))
+                          }
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" && !e.shiftKey) {
+                              e.preventDefault();
+                              void submitReply(req);
+                            }
+                          }}
+                          placeholder="Type your reply..."
+                          className="flex-1 rounded-xl border border-border bg-card px-2 py-1 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/40"
+                          disabled={sending}
+                        />
+                        <button
+                          onClick={() => {
+                            void submitReply(req);
+                          }}
+                          disabled={sending || !draft.trim()}
+                          className="shrink-0 inline-flex items-center justify-center rounded-full bg-primary text-primary-foreground px-2 py-1 text-xs disabled:opacity-50 hover:bg-primary/90 transition-colors"
+                          title="Send reply"
+                        >
+                          <Send className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : null}
+            {group.messages.map((msg) => {
+              const isRead = msg.readBy.length > 0;
+              // The row's main action is a real button and Dismiss its
+              // sibling, never inside it: a role="button" row flattened
+              // the Dismiss button out of the tree (dev-skills/accessibility).
+              // The open button stretches over the row's left, top and
+              // bottom padding; a press on what is left of the row (the
+              // gap and the right padding) opens the chat too, as the
+              // whole row did. A read message dims through the muted text
+              // tone it already has, not opacity (ClearType, ruling 4).
+              return (
+                <div
+                  key={msg.id}
+                  data-operator-inbox-message
+                  onClick={(e) => {
+                    if (e.target === e.currentTarget) void openAlertChat(msg);
+                  }}
+                  className={cn(
+                    "flex items-center gap-2 px-4 py-1.5 border-b border-border cursor-pointer transition-colors",
+                    openingMessageId === msg.id ? "bg-accent" : "hover:bg-muted/40",
+                  )}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void openAlertChat(msg);
+                    }}
+                    className="-my-1.5 -ml-4 flex min-w-0 flex-1 items-center gap-2 self-stretch py-1.5 pl-4 text-left focus-visible:outline-offset-[-2px]"
+                  >
+                    {!isRead && (
+                      <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-destructive shrink-0" />
+                    )}
+                    <span
+                      className={cn(
+                        "text-xs truncate flex-1",
+                        isRead ? "text-muted-foreground" : "text-foreground",
+                      )}
+                    >
+                      {msg.subject || msg.bodyPreview}
+                    </span>
+                    <span className="text-[11px] text-muted-foreground shrink-0">
+                      {timeAgo(msg.sentAt)}
+                    </span>
+                  </button>
+                  {!isRead && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void markRead([msg.id]);
+                      }}
+                      className="shrink-0 p-0.5 rounded hover:bg-muted transition-colors"
+                      aria-label="Dismiss"
+                      title="Dismiss"
+                    >
+                      <X aria-hidden="true" className="w-3 h-3 text-muted-foreground" />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </section>
+        ))
+      )}
+    </>
+  );
+
+  if (phone) {
+    return (
+      <BellSheet
+        open={open}
+        onOpenChange={handleOpenChange}
+        trigger={trigger}
+        title="Operator Alerts"
+        head={head}
+        readouts={status?.readouts ?? []}
+      >
+        {list}
+      </BellSheet>
+    );
+  }
+
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
-      <PopoverTrigger asChild>
-        <button
-          className={cn(
-            "group relative flex items-center justify-center transition-all",
-            // The floating row's surface (.shell-float, B34) as a 32px circle.
-            "shell-float w-8",
-            // Neutral in every state. Open, it takes the pressed tone the mock
-            // gives its round buttons.
-            "text-foreground hover:bg-accent data-[state=open]:bg-accent",
-          )}
-          aria-label={
-            showFailed
-              ? `Needs attention (${negativeUnread} alerts)`
-              : showDone
-                ? `Tasks complete (${positiveUnreadCount})`
-                : "Operator alerts"
-          }
-          title={
-            showFailed
-              ? "Needs attention — click to review"
-              : showDone
-                ? "Tasks complete — click to dismiss"
-                : "Operator alerts"
-          }
-        >
-          {/* The row's glyph: 16px at the 1.75 stroke (the mock's svg.i). A new
-              arrival shakes it and rings the circle three times, then both
-              stop (B50); the shake moves a wrapper span, since Chrome cannot
-              run a transform animation on an svg on the compositor. */}
-          <span key={flashRun} className={cn("inline-flex", shouldFlash && "alert-bell-icon-flash")}>
-            <Bell className="h-4 w-4" strokeWidth={SEGMENT_ICON_STROKE} aria-hidden="true" />
-          </span>
-          {shouldFlash ? (
-            <span key={`ripple-${flashRun}`} aria-hidden="true" data-alert-ripple className="alert-bell-ripple" />
-          ) : null}
-          {/*
-           * The badge carries the state on a neutral bell:
-           *   red   -> count of negative unread (incl. pending requests)
-           *   green -> count of positive unread
-           *   quiet -> either count once it has been seen (the mock's
-           *            .badge.quiet, the muted tone)
-           * No badge when nothing's unread.
-           * The badge is the mock's (private-repo/1p/plans/ui-shell/ B16, B32): a 16px pill
-           * on an opaque fill with 10px semibold digits at -3px top and right
-           * of the circle, no ring, round rather than squircle.
-          */}
-          {showFailed || showDone ? (
-            <span
-              className={cn(
-                "absolute -right-[3px] -top-[3px] z-10 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-semibold leading-4 [corner-shape:round]",
-                highlightFailed
-                  ? "bg-destructive text-destructive-foreground"
-                  : highlightDone
-                    ? "bg-success text-success-foreground"
-                    : "bg-muted-foreground text-background",
-              )}
-            >
-              {showFailed
-                ? negativeUnread > 9 ? "9+" : negativeUnread
-                : positiveUnreadCount > 9 ? "9+" : positiveUnreadCount}
-            </span>
-          ) : null}
-          {/* A finger gets about 44px (dev-skills/ui-responsive). */}
-          <ShellTouchReach />
-        </button>
-      </PopoverTrigger>
+      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
       {/* 24rem is 384px, wider than the content box of a 390px phone: the
           panel sat edge to edge with its command text against the screen. The
           `min()` is the same shape the project selector's popover uses. */}
@@ -958,612 +1600,8 @@ export default function OperatorInbox() {
         data-shell-corner=""
         className="w-[min(24rem,calc(100vw-1rem))] p-0"
       >
-        <div className="flex items-center justify-between px-4 py-3 border-b border-border">
-          <span className="text-sm font-semibold text-foreground">Operator Alerts</span>
-          {activeMessages.length + pendingRequests.length > 0 && (
-            <button
-              onClick={() => {
-                // "Mark all read" should map to the operator's mental model:
-                // clear EVERYTHING that's keeping the bell red. Mailbox
-                // markAllRead handles the messages; we also fire-and-forget
-                // cancel each pending operator_request so a stale unanswered
-                // ask doesn't leave the bell red indefinitely.
-                void markAllRead();
-                for (const req of pendingRequests) {
-                  void cancelRequest(req.id).catch(() => {});
-                }
-              }}
-              className="text-xs text-muted-foreground hover:text-foreground transition-colors"
-            >
-              Mark all read
-            </button>
-          )}
-        </div>
-        <div className="flex items-center justify-between px-4 py-2.5 border-b border-border bg-muted/20">
-          <div className="flex items-center gap-2">
-            {soundEnabled ? (
-              <Volume2 className="w-3.5 h-3.5 text-muted-foreground" />
-            ) : (
-              <VolumeX className="w-3.5 h-3.5 text-muted-foreground" />
-            )}
-            <span className="text-xs text-foreground">Sound alerts</span>
-          </div>
-          <Switch
-            checked={soundEnabled}
-            onCheckedChange={(checked) => setSoundEnabled(Boolean(checked))}
-            aria-label="Toggle alert sound"
-          />
-        </div>
-        <div className="h-[min(22rem,calc(100dvh-14rem))] overflow-y-auto">
-          <ShareRequestsInboxSection
-            requests={shareJoinRequests}
-            onAnswered={refreshShareRequests}
-            onOpenChat={(sessionKey) => {
-              setOpen(false);
-              navigate(chatPathForSessionKey(sessionKey));
-            }}
-          />
-          {execApprovals.length > 0 || expiredExecApprovals.length > 0 ? (
-            <section className="border-b border-border">
-              <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-muted/90 px-4 py-1.5 backdrop-blur-sm">
-                <Terminal className="h-3.5 w-3.5 text-destructive" />
-                <span className="flex-1 text-xs font-semibold text-foreground">
-                  Command approvals
-                </span>
-                <span className="text-[10px] tabular-nums text-muted-foreground">
-                  {execApprovals.length}
-                </span>
-              </div>
-              {execApprovals.map((approval) => {
-                const command =
-                  approval.request.commandPreview?.trim() || approval.request.command.trim();
-                const resolving = resolvingExecApprovalId === approval.id;
-                const sessionKey = approval.request.sessionKey?.trim();
-                const alwaysAllow = describeAlwaysAllow(approval.request);
-                const programs = approvalProgramsOf(approval.request);
-                const alwaysChoice = describeAlwaysChoice({
-                  recursiveForceDelete: approval.request.recursiveForceDelete,
-                  programs,
-                  agentName: agentNameOf(approval.request.agentId),
-                });
-                const answer = (decision: "allow-once" | "allow-always" | "deny") => {
-                  void resolveExecApproval(approval.id, decision).then((result) => {
-                    if (!result.ok) toast.error(resolveFailureText(result));
-                  });
-                };
-                return (
-                  <div
-                    key={approval.id}
-                    className="border-b border-border/50 bg-destructive/5 px-4 py-3"
-                  >
-                    <div className="flex items-start gap-2">
-                      <ProgramIcon program={programs[0] ?? ""} className="mt-0.5 h-3.5 w-3.5 text-muted-foreground" />
-                      <div className="min-w-0 flex-1">
-                        <p className="text-xs font-semibold text-foreground">
-                          {approvalQuestion(approval.request, agentNameOf(approval.request.agentId))}
-                        </p>
-                        {/* Capped and scrollable, never clipped: on a 390px
-                            phone a wrapped command needs several times the
-                            height it once had, and the buttons stay on screen. */}
-                        <p
-                          data-exec-approval-command={approval.id}
-                          className="mt-1 max-h-24 touch-pan-x touch-pan-y touch-pinch-zoom overflow-auto overscroll-contain whitespace-pre-wrap break-words rounded bg-muted/60 px-2 py-1 font-mono text-[11px] text-foreground/80"
-                        >
-                          {command}
-                        </p>
-                        <p className="mt-1 text-[11px] text-muted-foreground">
-                          {timeAgo(new Date(approval.createdAtMs).toISOString())}
-                        </p>
-                        <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                          <button
-                            type="button"
-                            disabled={resolving}
-                            title="Run it this time only"
-                            onClick={() => answer("allow-once")}
-                            className="inline-flex items-center gap-1 rounded-xl bg-primary px-2.5 py-1 text-[11px] font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
-                          >
-                            <Play className="h-3 w-3" />
-                            Once
-                          </button>
-                          {alwaysAllow.offered ? (
-                            <button
-                              type="button"
-                              disabled={resolving}
-                              title={alwaysChoice.title}
-                              onClick={() => answer("allow-always")}
-                              className="inline-flex items-center gap-1 rounded-xl border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50"
-                            >
-                              <InfinityIcon className="h-3 w-3" />
-                              {alwaysChoice.label}
-                            </button>
-                          ) : null}
-                          <button
-                            type="button"
-                            disabled={resolving}
-                            title="Not this time"
-                            onClick={() => answer("deny")}
-                            className="inline-flex items-center gap-1 rounded-xl border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50"
-                          >
-                            <X className="h-3 w-3" />
-                            No
-                          </button>
-                          {sessionKey ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setOpen(false);
-                                navigateInProject(`/chat/${sessionKey.replaceAll(":", "/")}`);
-                              }}
-                              className="inline-flex items-center gap-1 rounded-xl px-2 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                            >
-                              <ExternalLink className="h-3 w-3" />
-                              Open chat
-                            </button>
-                          ) : null}
-                        </div>
-                        {alwaysAllow.offered && alwaysChoice.note ? (
-                          <p className="mt-1 text-[11px] text-muted-foreground" data-exec-approval-always-note>
-                            {alwaysChoice.note}
-                          </p>
-                        ) : null}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-              {/* Expired prompts stay on the list for an hour, marked and
-                  without actions. They carry no badge -- nothing needs doing --
-                  but they are the only answer to "the agent said it asked me
-                  and I never saw a prompt". */}
-              {expiredExecApprovals.map((approval) => {
-                const command =
-                  approval.request.commandPreview?.trim() || approval.request.command.trim();
-                const sessionKey = approval.request.sessionKey?.trim();
-                return (
-                  <div
-                    key={approval.id}
-                    className="border-b border-border/50 px-4 py-3 opacity-70"
-                    data-exec-approval-expired={approval.id}
-                  >
-                    <div className="flex items-start gap-2">
-                      <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-muted-foreground" />
-                      <div className="min-w-0 flex-1">
-                        <p className="text-xs font-semibold text-muted-foreground">
-                          {approvalQuestion(approval.request, agentNameOf(approval.request.agentId))}
-                        </p>
-                        <p
-                          data-exec-approval-command={approval.id}
-                          className="mt-1 max-h-24 touch-pan-x touch-pan-y touch-pinch-zoom overflow-auto overscroll-contain whitespace-pre-wrap break-words rounded bg-muted/40 px-2 py-1 font-mono text-[11px] text-muted-foreground"
-                        >
-                          {command}
-                        </p>
-                        <p className="mt-1 text-[11px] text-muted-foreground">
-                          {expiredApprovalMessage(approval.expiredAtMs ?? approval.expiresAtMs)}
-                        </p>
-                        {sessionKey ? (
-                          <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setOpen(false);
-                                navigateInProject(`/chat/${sessionKey.replaceAll(":", "/")}`);
-                              }}
-                              className="inline-flex items-center gap-1 rounded-xl px-2 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                            >
-                              <ExternalLink className="h-3 w-3" />
-                              Open chat
-                            </button>
-                          </div>
-                        ) : null}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </section>
-          ) : null}
-          {notificationGroups.length === 0 &&
-          execApprovals.length === 0 &&
-          expiredExecApprovals.length === 0 &&
-          shareJoinRequests.length === 0 ? (
-            <p className="text-xs text-muted-foreground text-center py-8">No alerts</p>
-          ) : (
-            notificationGroups.map((group) => (
-              <section key={group.key}>
-                <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-muted/90 px-4 py-1.5 backdrop-blur-sm">
-                  <FolderKanban className="h-3.5 w-3.5 shrink-0 text-brand-icon" />
-                  <span className="min-w-0 flex-1 truncate text-xs font-semibold text-foreground">
-                    {group.name}
-                  </span>
-                  {currentProjectId !== undefined && group.projectId === currentProjectId ? (
-                    <span className="text-[10px] font-medium text-brand-icon">Current</span>
-                  ) : null}
-                  <span className="text-[10px] tabular-nums text-muted-foreground">
-                    {group.requests.length + group.messages.length}
-                  </span>
-                </div>
-                {group.requests.length > 0 ? (
-                  <div className="border-b border-border">
-                    {group.requests.map((req) => {
-                      // A notice: read only, no answer box (#880). Opening
-                      // its source or dismissing it marks it read.
-                      if (isNotice(req)) {
-                        const critical = req.urgency === "critical";
-                        return (
-                          <div
-                            key={req.id}
-                            data-operator-notice={req.id}
-                            className="px-4 py-3 border-b border-border/50"
-                          >
-                            <div className="flex items-start gap-2">
-                              <span
-                                className={`w-1.5 h-1.5 rounded-full shrink-0 mt-1.5 ${
-                                  req.unread
-                                    ? critical
-                                      ? "bg-destructive"
-                                      : "bg-[hsl(var(--status-done))]"
-                                    : "bg-muted-foreground/40"
-                                }`}
-                              />
-                              <div className="flex-1 min-w-0">
-                                <p className="text-xs text-foreground mb-0.5 whitespace-pre-wrap break-words">
-                                  {req.question}
-                                </p>
-                                <p className="text-[11px] text-muted-foreground">
-                                  {req.source.kind} · {timeAgo(req.createdAt)}
-                                </p>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    readNotices([req.id]);
-                                    void openOperatorRequestContext(req);
-                                  }}
-                                  disabled={openingRequestId === req.id}
-                                  className="mt-1 inline-flex items-center gap-1 rounded-xl border border-border bg-card px-2 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
-                                  title="Open the chat or job this notice came from"
-                                >
-                                  <ExternalLink className="h-3 w-3" />
-                                  Open source
-                                </button>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  dismissNotice(req.id);
-                                }}
-                                className="shrink-0 p-0.5 rounded hover:bg-muted transition-colors"
-                                title="Dismiss"
-                              >
-                                <X className="w-3 h-3 text-muted-foreground" />
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      }
-                      // Critical repair nudge: open Help and send the repair
-                      // request. It stays red because background services are down.
-                      if (isSiteAssistNudge(req)) {
-                        const action = req.action!;
-                        return (
-                          <div
-                            key={req.id}
-                            className="px-4 py-3 border-b border-border/50 bg-destructive/5"
-                          >
-                            <div className="flex items-start gap-2">
-                              <span className="w-1.5 h-1.5 rounded-full bg-destructive shrink-0 mt-1.5" />
-                              <div className="flex-1 min-w-0">
-                                <p className="text-xs font-semibold text-foreground mb-0.5 whitespace-pre-wrap break-words">
-                                  {req.question}
-                                </p>
-                                <p className="text-[11px] text-muted-foreground">
-                                  {req.source.kind} · {timeAgo(req.createdAt)}
-                                </p>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    openSiteAssistNudge(req);
-                                  }}
-                                  disabled={openingRequestId === req.id}
-                                  className="mt-1.5 inline-flex items-center gap-1 rounded-xl border border-destructive/40 bg-destructive/10 px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-destructive/20 disabled:opacity-50"
-                                  title="Open Help and send this repair request"
-                                >
-                                  <MessageSquarePlus className="h-3 w-3" />
-                                  {action.label || "Fix with Player One"}
-                                </button>
-                              </div>
-                              <button
-                                onClick={() => {
-                                  void cancelRequest(req.id);
-                                }}
-                                className="shrink-0 p-0.5 rounded hover:bg-muted transition-colors"
-                                title="Dismiss"
-                              >
-                                <X className="w-3 h-3 text-muted-foreground" />
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      }
-                      if (isRestoreSettingsNudge(req)) {
-                        const action = req.action!;
-                        return (
-                          <div
-                            key={req.id}
-                            className="border-b border-border/50 bg-destructive/5 px-4 py-3"
-                          >
-                            <div className="flex items-start gap-2">
-                              <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-destructive" />
-                              <div className="min-w-0 flex-1">
-                                <p className="mb-0.5 whitespace-pre-wrap break-words text-xs font-semibold text-foreground">
-                                  {req.question}
-                                </p>
-                                <p className="text-[11px] text-muted-foreground">
-                                  {req.source.kind} · {timeAgo(req.createdAt)}
-                                </p>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    void restoreSettingsNudge(req);
-                                  }}
-                                  disabled={openingRequestId === req.id}
-                                  className="mt-1.5 inline-flex items-center gap-1 rounded-xl border border-destructive/40 bg-destructive/10 px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-destructive/20 disabled:opacity-50"
-                                >
-                                  <RotateCcw className="h-3 w-3" />
-                                  {action.label || "Restore my settings"}
-                                </button>
-                              </div>
-                              <button
-                                onClick={() => {
-                                  void cancelRequest(req.id);
-                                }}
-                                className="shrink-0 rounded p-0.5 transition-colors hover:bg-muted"
-                                title="Dismiss"
-                              >
-                                <X className="h-3 w-3 text-muted-foreground" />
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      }
-                      if (isOpenPathNudge(req)) {
-                        const action = req.action!;
-                        return (
-                          <div
-                            key={req.id}
-                            className="border-b border-border/50 bg-destructive/5 px-4 py-3"
-                          >
-                            <div className="flex items-start gap-2">
-                              <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-destructive" />
-                              <div className="min-w-0 flex-1">
-                                <p className="mb-0.5 whitespace-pre-wrap break-words text-xs font-semibold text-foreground">
-                                  {req.question}
-                                </p>
-                                <p className="text-[11px] text-muted-foreground">
-                                  {req.source.kind} · {timeAgo(req.createdAt)}
-                                </p>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    void openPathNudge(req);
-                                  }}
-                                  disabled={openingRequestId === req.id}
-                                  className="mt-1.5 inline-flex items-center gap-1 rounded-xl border border-destructive/40 bg-destructive/10 px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-destructive/20 disabled:opacity-50"
-                                >
-                                  <ExternalLink className="h-3 w-3" />
-                                  {action.label || "Open"}
-                                </button>
-                              </div>
-                              <button
-                                onClick={() => {
-                                  void cancelRequest(req.id);
-                                }}
-                                className="shrink-0 rounded p-0.5 transition-colors hover:bg-muted"
-                                title="Dismiss"
-                              >
-                                <X className="h-3 w-3 text-muted-foreground" />
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      }
-                      // Open-chat nudge: a one-click "open a chat and start this
-                      // prompt" card (green/positive), no reply box.
-                      if (isOpenChatNudge(req)) {
-                        const action = req.action!;
-                        return (
-                          <div
-                            key={req.id}
-                            className="px-4 py-3 border-b border-border/50 bg-[hsl(var(--status-done))]/5"
-                          >
-                            <div className="flex items-start gap-2">
-                              <span className="w-1.5 h-1.5 rounded-full bg-[hsl(var(--status-done))] shrink-0 mt-1.5" />
-                              <div className="flex-1 min-w-0">
-                                <p className="text-xs font-semibold text-foreground mb-0.5 whitespace-pre-wrap break-words">
-                                  {req.question}
-                                </p>
-                                <p className="text-[11px] text-muted-foreground">
-                                  {req.source.kind} · {timeAgo(req.createdAt)}
-                                </p>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    openChatNudge(req);
-                                  }}
-                                  disabled={openingRequestId === req.id}
-                                  className="mt-1.5 inline-flex items-center gap-1 rounded-xl border border-[hsl(var(--status-done))]/40 bg-[hsl(var(--status-done))]/10 px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-[hsl(var(--status-done))]/20 disabled:opacity-50"
-                                  title="Open a chat and start this prompt"
-                                >
-                                  <MessageSquarePlus className="h-3 w-3" />
-                                  {action.label || "Open chat"}
-                                </button>
-                              </div>
-                              <button
-                                onClick={() => {
-                                  void cancelRequest(req.id);
-                                }}
-                                className="shrink-0 p-0.5 rounded hover:bg-muted transition-colors"
-                                title="Dismiss"
-                              >
-                                <X className="w-3 h-3 text-muted-foreground" />
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      }
-                      const draft = replyDrafts[req.id] ?? "";
-                      const sending = sendingReplyId === req.id;
-                      return (
-                        <div
-                          key={req.id}
-                          className="px-4 py-3 border-b border-border/50 bg-destructive/5"
-                        >
-                          <div className="flex items-start gap-2 mb-2">
-                            <span className="w-1.5 h-1.5 rounded-full bg-destructive shrink-0 mt-1.5" />
-                            <div className="flex-1 min-w-0">
-                              <p className="text-xs font-semibold text-foreground mb-0.5 whitespace-pre-wrap break-words">
-                                {req.question}
-                              </p>
-                              <p className="text-[11px] text-muted-foreground">
-                                {req.source.kind} · {timeAgo(req.createdAt)}
-                                {req.channels.length > 0 && ` · sent to ${req.channels.join(", ")}`}
-                              </p>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  void openOperatorRequestContext(req);
-                                }}
-                                disabled={openingRequestId === req.id}
-                                className="mt-1 inline-flex items-center gap-1 rounded-xl border border-border bg-card px-2 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
-                                title="Open the chat or job this request came from"
-                              >
-                                <ExternalLink className="h-3 w-3" />
-                                Open source
-                              </button>
-                            </div>
-                            <button
-                              onClick={() => {
-                                void cancelRequest(req.id);
-                              }}
-                              className="shrink-0 p-0.5 rounded hover:bg-muted transition-colors"
-                              title="Dismiss"
-                            >
-                              <X className="w-3 h-3 text-muted-foreground" />
-                            </button>
-                          </div>
-                          {req.options && req.options.length > 0 ? (
-                            <div className="mb-1.5 flex flex-wrap gap-1.5" role="group" aria-label="Choices">
-                              {req.options.map((option) => (
-                                <button
-                                  key={option}
-                                  type="button"
-                                  onClick={() => {
-                                    void respondToRequest(req.id, option);
-                                  }}
-                                  disabled={sending}
-                                  className="rounded-xl border border-border bg-card px-2 py-1 text-xs text-foreground transition-colors hover:bg-accent disabled:opacity-50"
-                                >
-                                  {option}
-                                </button>
-                              ))}
-                            </div>
-                          ) : null}
-                          <div className="flex items-center gap-1.5">
-                            <input
-                              type="text"
-                              value={draft}
-                              onChange={(e) =>
-                                setReplyDrafts((prev) => ({ ...prev, [req.id]: e.target.value }))
-                              }
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter" && !e.shiftKey) {
-                                  e.preventDefault();
-                                  void submitReply(req);
-                                }
-                              }}
-                              placeholder="Type your reply..."
-                              className="flex-1 rounded-xl border border-border bg-card px-2 py-1 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/40"
-                              disabled={sending}
-                            />
-                            <button
-                              onClick={() => {
-                                void submitReply(req);
-                              }}
-                              disabled={sending || !draft.trim()}
-                              className="shrink-0 inline-flex items-center justify-center rounded-full bg-primary text-primary-foreground px-2 py-1 text-xs disabled:opacity-50 hover:bg-primary/90 transition-colors"
-                              title="Send reply"
-                            >
-                              <Send className="w-3 h-3" />
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                ) : null}
-                {group.messages.map((msg) => {
-                  const isRead = msg.readBy.length > 0;
-                  // The row's main action is a real button and Dismiss its
-                  // sibling, never inside it: a role="button" row flattened
-                  // the Dismiss button out of the tree (dev-skills/accessibility).
-                  // The open button stretches over the row's left, top and
-                  // bottom padding; a press on what is left of the row (the
-                  // gap and the right padding) opens the chat too, as the
-                  // whole row did. A read message dims through the muted text
-                  // tone it already has, not opacity (ClearType, ruling 4).
-                  return (
-                    <div
-                      key={msg.id}
-                      data-operator-inbox-message
-                      onClick={(e) => {
-                        if (e.target === e.currentTarget) void openAlertChat(msg);
-                      }}
-                      className={cn(
-                        "flex items-center gap-2 px-4 py-1.5 border-b border-border cursor-pointer transition-colors",
-                        openingMessageId === msg.id ? "bg-accent" : "hover:bg-muted/40",
-                      )}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          void openAlertChat(msg);
-                        }}
-                        className="-my-1.5 -ml-4 flex min-w-0 flex-1 items-center gap-2 self-stretch py-1.5 pl-4 text-left focus-visible:outline-offset-[-2px]"
-                      >
-                        {!isRead && (
-                          <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-destructive shrink-0" />
-                        )}
-                        <span
-                          className={cn(
-                            "text-xs truncate flex-1",
-                            isRead ? "text-muted-foreground" : "text-foreground",
-                          )}
-                        >
-                          {msg.subject || msg.bodyPreview}
-                        </span>
-                        <span className="text-[11px] text-muted-foreground shrink-0">
-                          {timeAgo(msg.sentAt)}
-                        </span>
-                      </button>
-                      {!isRead && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            void markRead([msg.id]);
-                          }}
-                          className="shrink-0 p-0.5 rounded hover:bg-muted transition-colors"
-                          aria-label="Dismiss"
-                          title="Dismiss"
-                        >
-                          <X aria-hidden="true" className="w-3 h-3 text-muted-foreground" />
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
-              </section>
-            ))
-          )}
-        </div>
+        {head}
+        <div className="h-[min(22rem,calc(100dvh-14rem))] overflow-y-auto">{list}</div>
       </PopoverContent>
     </Popover>
   );

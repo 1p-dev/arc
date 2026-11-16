@@ -33,17 +33,15 @@
  *
  * The icon widgets are 32px round controls, opaque bg-card on the raised tier
  * with the inset square backing and popovers 8px below (rulings 4 and 22,
- * B21), at every width. On a phone the corner leaves the pill out (B1 as
- * overturned, ShellCorner): a readout that declares `renderRound` shows that
- * round control instead, so provider status and resources keep their panels
- * and their alerts there (the verify:audit finding A6), and jobs keeps its
- * running count (B68: the briefcase in a circle with the spinning count as
- * its badge, shown only while jobs run, as the segment is). The other
- * readouts stay on the desktop.
+ * B21). On a phone the corner is the bell alone (mobile shell section 04,
+ * Frank 2026-11-15): the chosen widgets are rows in the bell's sheet, under
+ * the notifications. Provider status and resources open their own panels in
+ * the sheet's place, notes opens its sheet, and a widget with a `route` opens
+ * that page (mobile/usePhoneBellStatus).
  *
  * Provider status always comes first (B74): in the corner's row, the pill on
- * a desktop and the round forms on a phone, and in the chevron menu, whatever
- * order the layout was stored in. orderCornerWidgets applies the shared rule
+ * a desktop and the bell sheet's rows on a phone, and in the chevron menu,
+ * whatever order the layout was stored in. orderCornerWidgets applies the shared rule
  * (lib/providers-first); every other widget keeps its stored or registry
  * order. Like B33 and B43 it is a display rule: the stored layout keeps the
  * order it was written in.
@@ -55,7 +53,16 @@ import { providersFirst } from "@/lib/providers-first";
 import { SystemResourcesChip, segmentBytes } from "@/components/system-resources/SystemResourcesChip";
 import { ProviderStatusIndicator } from "./provider-status/ProviderStatusIndicator";
 import { formatTokenCount } from "./provider-status/header-chips";
-import { JobsRound, JobsSegment, RunningSegment, ScheduledSegment, TokensSegment } from "./corner-segments";
+import {
+  ACTIVE_AGENTS_ROUTE,
+  ACTIVE_JOBS_ROUTE,
+  JobsSegment,
+  RunningSegment,
+  SCHEDULED_ROUTE,
+  ScheduledSegment,
+  TokensSegment,
+  USAGE_ROUTE,
+} from "./corner-segments";
 
 export { ACTIVE_AGENTS_ROUTE, ACTIVE_JOBS_ROUTE, SCHEDULED_ROUTE, USAGE_ROUTE } from "./corner-segments";
 
@@ -85,10 +92,10 @@ export interface CornerWidget {
   /** An icon widget returns its round control; a readout returns the segment's content. */
   render: (ctx: CornerWidgetContext) => ReactNode;
   /**
-   * A readout's round control, for a phone, where the pill is left out. A
-   * readout without one is not shown there; an icon widget never needs it.
+   * The page the widget's figure comes from, which its row in the phone's bell sheet opens (mobile shell section 04).
+   * A built-in with a panel of its own (provider status, resources) or a sheet (notes) leaves it out.
    */
-  renderRound?: (ctx: CornerWidgetContext) => ReactNode;
+  route?: string;
   /** The short muted text the menu shows beside the row, such as "3 running"; null when unknown. */
   preview?: (ctx: CornerWidgetContext) => string | null;
   /** Whether the widget has something to show now; a "whenActive" widget is absent while it says no. */
@@ -110,6 +117,7 @@ export const CORNER_WIDGETS: readonly CornerWidget[] = [
     icon: Activity,
     origin: "builtin",
     render: ({ agentsRunning }) => (agentsRunning === null ? null : <RunningSegment count={agentsRunning} />),
+    route: ACTIVE_AGENTS_ROUTE,
     preview: ({ agentsRunning }) => (agentsRunning === null ? null : `${agentsRunning} running`),
     visibility: "whenActive",
     isActive: ({ agentsRunning }) => agentsRunning !== null && agentsRunning > 0,
@@ -121,6 +129,7 @@ export const CORNER_WIDGETS: readonly CornerWidget[] = [
     icon: Coins,
     origin: "builtin",
     render: ({ tokensToday }) => (tokensToday === null ? null : <TokensSegment tokens={tokensToday} />),
+    route: USAGE_ROUTE,
     preview: ({ tokensToday }) => (tokensToday === null ? null : `${formatTokenCount(tokensToday)} tok`),
   },
   {
@@ -130,7 +139,6 @@ export const CORNER_WIDGETS: readonly CornerWidget[] = [
     icon: Plug,
     origin: "builtin",
     render: () => <ProviderStatusIndicator variant="readout" />,
-    renderRound: () => <ProviderStatusIndicator variant="corner" />,
   },
   {
     key: "resources",
@@ -141,9 +149,6 @@ export const CORNER_WIDGETS: readonly CornerWidget[] = [
     render: ({ activeJobs, scheduledTasks }) => (
       <SystemResourcesChip variant="readout" activeJobs={activeJobs} scheduledTasks={scheduledTasks} />
     ),
-    renderRound: ({ activeJobs, scheduledTasks }) => (
-      <SystemResourcesChip variant="corner" activeJobs={activeJobs} scheduledTasks={scheduledTasks} />
-    ),
     preview: ({ memory }) => (memory === null ? null : segmentBytes(memory.workingSetBytes)),
   },
   {
@@ -153,7 +158,7 @@ export const CORNER_WIDGETS: readonly CornerWidget[] = [
     icon: Briefcase,
     origin: "builtin",
     render: ({ activeJobs }) => <JobsSegment count={activeJobs} />,
-    renderRound: ({ activeJobs }) => <JobsRound count={activeJobs} />,
+    route: ACTIVE_JOBS_ROUTE,
     preview: ({ activeJobs }) => `${activeJobs} active`,
     visibility: "whenActive",
     isActive: ({ activeJobs }) => activeJobs > 0,
@@ -165,6 +170,7 @@ export const CORNER_WIDGETS: readonly CornerWidget[] = [
     icon: Clock,
     origin: "builtin",
     render: ({ scheduledTasks }) => <ScheduledSegment count={scheduledTasks} />,
+    route: SCHEDULED_ROUTE,
     preview: ({ scheduledTasks }) => `${scheduledTasks} scheduled`,
   },
   {
