@@ -156,7 +156,7 @@ async function page(urlPath: string, headers: Record<string, string> = {}) {
 /** A file's preview path on the page, by the name it shows. */
 function previewOf(body: string, name: string): string {
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const found = new RegExp(`href="(/__a2a__/read/[^"/]+/p/[A-Za-z0-9_-]+)">${escaped} `).exec(body);
+  const found = new RegExp(`href="(/__a2a__/read/[^"/]+/p/[A-Za-z0-9_-]+)"[^>]*>${escaped} `).exec(body);
   if (!found?.[1]) {
     throw new Error(`no preview of ${name}`);
   }
@@ -433,7 +433,9 @@ describe("The chat's shared files", () => {
     const html = await preview.text();
     expect(html).toContain("<h1>Shoot plan</h1>");
     expect(html).toContain("&lt;script&gt;");
-    expect(html).not.toMatch(/<script/i);
+    // The page's own script, once, after the content; the file's "<script>" is text.
+    expect(html.match(/<script/gi)).toHaveLength(1);
+    expect(html.indexOf("<script>")).toBeGreaterThan(html.indexOf("</main>"));
   });
 
   it("shows text as text, and offers a PDF and anything else only as a download", async () => {
@@ -511,7 +513,7 @@ describe("The chat's shared files", () => {
     const body = await page(pagePath);
     expect(body).toContain("And a note.");
     expect(body).not.toContain("workspace://");
-    expect(body).not.toContain("data-file");
+    expect(body).not.toMatch(/<a [^>]*data-file=/);
   });
 
   it("follows the file in Live: its contents change with the next refresh", async () => {
@@ -609,6 +611,43 @@ describe("A file the agent links, and a file the operator does not share", () =>
     expect(previewOf(body, "notes.txt")).toMatch(/\/p\//);
     expect(body).not.toContain(`data-file="${idOf(plan)}"`);
     expect((await get(plan)).status).toBe(404);
+  });
+
+  it("keeps a file unshared while it is away, when the dialog changes another", async () => {
+    tabs = [
+      { workspaceId: "ws-1", path: "docs/plan.md" },
+      { workspaceId: "ws-1", path: "docs/notes.txt" },
+    ];
+    const copy = await made({ live: true });
+    const before = await page(copy.path);
+    const plan = idOf(previewOf(before, "plan.md"));
+    const notes = idOf(previewOf(before, "notes.txt"));
+    await updateReadonlyShare(PERSON, { shareId: copy.id, excluded: [plan] }, tick(), deps);
+    // The plan's tab closes; the dialog, which lists only what is offered now, stops sharing the notes.
+    tabs = [{ workspaceId: "ws-1", path: "docs/notes.txt" }];
+    await refreshLiveReadonlyCopy(copy.id, tick(), deps);
+    await updateReadonlyShare(PERSON, { shareId: copy.id, excluded: [notes] }, tick(), deps);
+    expect(getReadonlyCopy(copy.id)?.excluded.toSorted()).toEqual([notes, plan].toSorted());
+    // The plan's tab opens again: it is still not shared.
+    tabs = [
+      { workspaceId: "ws-1", path: "docs/plan.md" },
+      { workspaceId: "ws-1", path: "docs/notes.txt" },
+    ];
+    await refreshLiveReadonlyCopy(copy.id, tick(), deps);
+    expect(await page(copy.path)).not.toMatch(new RegExp(`data-file="(${plan}|${notes})"`));
+  });
+
+  it("offers only a file the reply links as a link, never one written in code, and never draws a path", async () => {
+    tabs = [];
+    say(
+      "assistant",
+      "In code: `workspace://ws-1/docs/notes.txt`.\n\n```\n[x](workspace://ws-1/docs/plan.md)\n```\n\n![](workspace://ws-1/docs/header.txt)",
+    );
+    const copy = await made();
+    expect(getReadonlyCopy(copy.id)?.offered.map((file) => file.name)).toEqual(["header.txt"]);
+    const body = await page(copy.path);
+    expect(body).toMatch(/<a class="file-ref" href="[^"]+" data-file="[^"]+">Image<\/a>/);
+    expect(body).not.toContain("workspace://ws-1/docs/header.txt");
   });
 
   it("keeps only file addresses in the list, each once", async () => {

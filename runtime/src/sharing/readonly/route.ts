@@ -181,7 +181,7 @@ async function cachedSnapshot(copy: ReadonlyCopyRecord): Promise<Cached | null> 
 }
 
 function pageKey(copy: ReadonlyCopyRecord): string {
-  return `${copy.linkGeneration}:${copy.live ? "live" : "copy"}:${copy.access}:${[...copy.excluded].sort().join(",")}`;
+  return `${copy.linkGeneration}:${copy.live ? "live" : "copy"}:${copy.access}:${copy.excluded.toSorted().join(",")}`;
 }
 
 /** How the page is drawn for this copy now: read from the row at each request. */

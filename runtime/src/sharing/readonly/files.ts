@@ -16,14 +16,17 @@
  * (`readUploadBytes`).
  */
 
+import MarkdownIt from "markdown-it";
 import { readPanels } from "../../panels/store.js";
 import { messageSpeakerKind } from "../../sessions/message-speaker.js";
 import { parseWorkspaceMediaReference } from "../../workspaces/media-reference-grammar.js";
 import { admitShareDocument, shareableTabFile } from "../documents.js";
 import { READONLY_SHARED_FILES_MAX, type ReadonlyFilePick } from "./types.js";
 
-/** Every `workspace://` token in a reply's text; what one is, is the parser's to say. */
-const WORKSPACE_LINK = /workspace:\/\/[^\s<>()[\]"'`]+/gi;
+/** A reader of the agent's Markdown as the page reads it (`render.ts`), to find its links. */
+const links = new MarkdownIt({ html: false, linkify: false });
+type MarkdownPart = ReturnType<MarkdownIt["parse"]>[number];
+links.validateLink = (url: string) => /^workspace:\/\//i.test(url.trim());
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
@@ -47,7 +50,25 @@ export function workspaceLinkPick(link: string): ReadonlyFilePick | null {
   }
 }
 
-/** The files the agent links in its replies' text, in the order it linked them. */
+/** The `workspace://` targets of a reply's Markdown links and images, as the page would draw them: never one in code. */
+function workspaceLinksIn(text: string): string[] {
+  const found: string[] = [];
+  const walk = (parts: readonly MarkdownPart[]) => {
+    for (const part of parts) {
+      const target = part.type === "link_open" ? part.attrGet("href") : part.type === "image" ? part.attrGet("src") : null;
+      if (target && /^workspace:\/\//i.test(target)) {
+        found.push(target);
+      }
+      if (part.children) {
+        walk(part.children);
+      }
+    }
+  };
+  walk(links.parse(text, {}));
+  return found;
+}
+
+/** The files the agent links in its replies, in the order it linked them. */
 export function linkedFilePicks(messages: readonly unknown[]): ReadonlyFilePick[] {
   const picks: ReadonlyFilePick[] = [];
   for (const raw of messages) {
@@ -60,8 +81,8 @@ export function linkedFilePicks(messages: readonly unknown[]): ReadonlyFilePick[
       if (record?.type !== "text" || typeof record.text !== "string") {
         continue;
       }
-      for (const link of record.text.match(WORKSPACE_LINK) ?? []) {
-        const pick = workspaceLinkPick(link.replace(/[.,;:!?]+$/, ""));
+      for (const link of workspaceLinksIn(record.text)) {
+        const pick = workspaceLinkPick(link);
         if (pick) {
           picks.push(pick);
         }
@@ -87,15 +108,19 @@ export async function admitReadonlyFiles(
   admit: typeof admitShareDocument = admitShareDocument,
 ): Promise<ReadonlyFilePick[]> {
   const admitted: ReadonlyFilePick[] = [];
-  const seen = new Set<string>();
+  const tried = new Set<string>();
+  const kept = new Set<string>();
   for (const pick of picks) {
-    if (admitted.length >= READONLY_SHARED_FILES_MAX || seen.has(key(pick))) {
+    if (admitted.length >= READONLY_SHARED_FILES_MAX || tried.has(key(pick))) {
       continue;
     }
-    seen.add(key(pick));
+    tried.add(key(pick));
     const result = await admit({ workspaceId: pick.workspaceId, path: pick.path, caller }).catch(() => null);
-    if (result?.ok) {
-      admitted.push({ workspaceId: pick.workspaceId, path: pick.path });
+    // The admitted path is the plain one, so two spellings of one file are one file, with one id.
+    const plain = result?.ok ? { workspaceId: result.document.workspaceId, path: result.document.path } : null;
+    if (plain && !kept.has(key(plain))) {
+      kept.add(key(plain));
+      admitted.push(plain);
     }
   }
   return admitted;

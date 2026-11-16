@@ -228,6 +228,21 @@ function excludedList(ids: readonly string[]): string[] {
   return [...new Set(ids.filter((id) => /^[A-Za-z0-9_-]{1,22}$/.test(id)))].slice(0, READONLY_EXCLUDED_MAX);
 }
 
+/**
+ * The excluded ids after a change from the dialog, which lists only the files
+ * offered now: its list decides those, and an id it cannot see (a file not
+ * offered at the moment, whose tab closed) is kept, so it stays unshared when
+ * it comes back.
+ */
+function mergedExcluded(
+  copy: ReadonlyCopyRecord,
+  asked: readonly string[],
+  offeredAfter: ReadonlyCopyRecord["offered"] | undefined,
+): string[] {
+  const seen = new Set([...copy.offered, ...(offeredAfter ?? [])].map((file) => file.id));
+  return excludedList([...asked, ...copy.excluded.filter((id) => !seen.has(id))]);
+}
+
 /** Update copy is the change that names no setting at all. */
 function namesNoSetting(input: ReadonlyUpdateInput): boolean {
   return (
@@ -307,7 +322,7 @@ async function updateLocked(
     {
       ...settings,
       ...snapshot,
-      ...(input.excluded !== undefined ? { excluded: excludedList(input.excluded) } : {}),
+      ...(input.excluded !== undefined ? { excluded: mergedExcluded(copy, input.excluded, snapshot?.offered) } : {}),
       ...(input.expiresInDays !== undefined ? { expiresAt: expiryFromDays(input.expiresInDays, now) } : {}),
     },
     now,

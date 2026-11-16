@@ -150,10 +150,7 @@ export async function takeReadonlySnapshot(
   // share admits one, after the messages' own files. Which of them the operator does not share is the
   // route's to apply at each request (`excluded`), never the snapshot's.
   const shared: number[] = [];
-  const picks = [
-    ...(deps.panelFiles ?? panelFilePicks)(input.sessionKey, input.now),
-    ...linkedFilePicks(messages),
-  ];
+  const picks = [...(deps.panelFiles ?? panelFilePicks)(input.sessionKey, input.now), ...linkedFilePicks(messages)];
   const admitted = await (deps.admitFiles ?? admitReadonlyFiles)(picks, {
     agentId: input.agentId,
     sessionKey: input.sessionKey,

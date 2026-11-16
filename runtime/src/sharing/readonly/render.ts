@@ -23,7 +23,6 @@ import {
   READONLY_LIVE_PAGE_REFRESH_SECONDS,
   READONLY_ROUTE_PREFIX,
   type ReadonlyAccess,
-  type ReadonlyFile,
   type ReadonlySnapshot,
 } from "./types.js";
 
@@ -88,10 +87,12 @@ function createMarkdown(): MarkdownIt {
     const src = image?.attrGet("src") ?? "";
     const alt = escapeHtml(image?.content || src);
     if (WORKSPACE_LINK.test(src)) {
+      // Named by its alt text alone: a workspace path is never drawn.
+      const label = escapeHtml(image?.content || "Image");
       const target = env?.fileLink?.(src) ?? null;
       return target
-        ? `<a class="file-ref" href="${escapeHtml(target.href)}" data-file="${escapeHtml(target.id)}">${alt}</a>`
-        : alt;
+        ? `<a class="file-ref" href="${escapeHtml(target.href)}" data-file="${escapeHtml(target.id)}">${label}</a>`
+        : label;
     }
     return SAFE_LINK.test(src)
       ? `<a href="${escapeHtml(src)}" rel="noopener noreferrer nofollow ugc" target="_blank">${alt}</a>`

@@ -267,7 +267,7 @@ export function isShareJoinLink(value: unknown): value is string {
  * waiting for Update copy (`runtime/src/sharing/readonly/types.ts`,
  * `READONLY_WAITING_PARTS`; pinned by the parity test).
  */
-export const READONLY_WAITING_PARTS = ["operator_name", "files"] as const;
+export const READONLY_WAITING_PARTS = ["operator_name"] as const;
 export type ReadonlyWaitingPart = (typeof READONLY_WAITING_PARTS)[number];
 
 /** A read-only copy's page (`runtime/src/sharing/readonly/types.ts`, `READONLY_ROUTE_PREFIX`). */

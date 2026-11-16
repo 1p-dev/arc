@@ -107,6 +107,11 @@ function open(html: string) {
         get(this: Element) {
           return isRoot(this) ? view.top : 0;
         },
+        set(this: Element, top: number) {
+          if (isRoot(this)) {
+            view.top = top;
+          }
+        },
       });
       window.HTMLElement.prototype.scrollTo = function (this: Element, options?: ScrollToOptions | number) {
         if (isRoot(this) && typeof options === "object") {

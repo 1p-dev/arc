@@ -49,7 +49,7 @@ const note = (words) => {
 const load = async (id, keep) => {
   const top = keep ? vbody.scrollTop : 0;
   if (!keep) note("Opening\\u2026");
-  let words = "This file cannot be shown here.";
+  let words = "This file cannot be shown here.", gone = false;
   try {
     const res = await fetch(base + "/p/" + id, { cache: "no-store", credentials: "same-origin", redirect: "manual" });
     if (current !== id) return;
@@ -61,9 +61,13 @@ const load = async (id, keep) => {
         vbody.scrollTop = top;
         return;
       }
-    } else if (res.status === 404) words = "This file is no longer shared.";
+    } else if (res.status === 404) {
+      words = "This file is no longer shared.";
+      gone = true;
+    }
   } catch (e) {}
-  if (current === id) note(words);
+  // A Live update that could not be read leaves what is shown; a file that stopped being shared says so.
+  if (current === id && (!keep || gone)) note(words);
 };
 const select = (id) => {
   current = id;
@@ -114,10 +118,16 @@ const openFile = (id, name, from) => {
     shut.setAttribute("aria-hidden", "true");
     shut.textContent = "\\u00d7";
     tab.append(label, shut);
-    tab.setAttribute("aria-label", name + ". Delete closes it.");
+    tab.setAttribute("aria-label", name + ". Arrow keys move between files; Delete closes it.");
     tab.addEventListener("click", (event) => (event.target === shut ? closeTab(id) : select(id)));
     tab.addEventListener("keydown", (event) => {
-      if (event.key === "Delete" || event.key === "Backspace") closeTab(id);
+      if (event.key === "Delete" || event.key === "Backspace") return closeTab(id);
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      const ids = [...tabs.keys()];
+      const next = ids[(ids.indexOf(id) + (event.key === "ArrowRight" ? 1 : ids.length - 1)) % ids.length];
+      event.preventDefault();
+      select(next);
+      tabs.get(next).focus();
     });
     vtabs.append(tab);
     tabs.set(id, tab);

@@ -103,7 +103,7 @@ describe("the share permission kind", () => {
       // Open to anyone with its link, always: the signed-in-only choice was taken out (Frank, 16 Nov).
       expect("access" in live.change).toBe(false);
       expect(describePermissionRequest(PARTIES, live.change)).toMatch(
-        /Live read-only copy.*anyone with its link.*following the chat, with the files shared in it/,
+        /Live read-only copy.*anyone with its link.*following the chat as it goes on, with the files shared in it/,
       );
     }
     if (normalized.ok) {
