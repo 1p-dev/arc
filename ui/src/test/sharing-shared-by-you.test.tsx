@@ -113,7 +113,7 @@ describe("a files share on Shared by you", () => {
     expect(chip?.className).not.toContain("line-through");
   });
 
-  it("offers Open, Copy link, New link and Stop sharing, and no version, Go back or Changes control", async () => {
+  it("offers Copy link, New link and Stop sharing, and no version, Go back or Changes control", async () => {
     render(
       <MemoryRouter initialEntries={["/admin/agent-sharing"]}>
         <Connections />
@@ -121,7 +121,9 @@ describe("a files share on Shared by you", () => {
     );
     await waitFor(() => expect(document.querySelector('[data-share-row="share_files"]')).not.toBeNull());
     const row = document.querySelector('[data-share-row="share_files"]') as HTMLElement;
-    expect(within(row).getByRole("link", { name: /^Open$/ })).toBeInTheDocument();
+    // The title opens the chat, so there is no Open beside it.
+    expect(within(row).queryByRole("link", { name: /^Open$/ })).toBeNull();
+    expect(within(row).queryByRole("button", { name: /^Open/ })).toBeNull();
     for (const name of [/Copy link/, /^Stop sharing$/, /^More for/]) {
       expect(within(row).getByRole("button", { name })).toBeInTheDocument();
     }
@@ -198,7 +200,7 @@ describe("a chat invite on Shared by you", () => {
     );
   }
 
-  it("says how many joins it has admitted of how many and how long it works, with Open, Copy link, New link and Stop sharing", async () => {
+  it("says how many joins it has admitted of how many and how long it works, with Copy link, New link and Stop sharing", async () => {
     renderWith(INVITE);
     await waitFor(() => expect(document.querySelector('[data-share-row="share_invite"]')).not.toBeNull());
     const row = document.querySelector('[data-share-row="share_invite"]') as HTMLElement;
@@ -206,7 +208,9 @@ describe("a chat invite on Shared by you", () => {
     expect(row).toHaveTextContent("Chat invite by");
     expect(row).toHaveTextContent("1 of 3 joins used");
     expect(row).toHaveTextContent("expires in 5 days");
-    expect(within(row).getByRole("link", { name: /^Open$/ })).toBeInTheDocument();
+    // The title opens the chat, so there is no Open beside it.
+    expect(within(row).queryByRole("link", { name: /^Open$/ })).toBeNull();
+    expect(within(row).queryByRole("button", { name: /^Open/ })).toBeNull();
     for (const name of [/Copy link/, /^Stop sharing$/, /^More for/]) {
       expect(within(row).getByRole("button", { name })).toBeInTheDocument();
     }

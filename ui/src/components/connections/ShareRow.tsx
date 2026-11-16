@@ -6,7 +6,6 @@ import {
   ExternalLink,
   FileText,
   Link2,
-  MessageSquare,
   MessageSquarePlus,
   MoreHorizontal,
   Radio,
@@ -21,7 +20,6 @@ import { RowAction } from "@/components/connections/RowAction";
 import { SharingKindIcon, SharingStateBadge } from "@/components/connections/ConnectionsSection";
 import type { ShareView } from "@/components/sharing/share-types";
 import { Button } from "@/components/ui/button";
-import { chatPathForSessionKey } from "@/lib/chat-routes";
 import { cn } from "@/lib/utils";
 
 import { isOwnedShareLive, shareRowChip, shareRowMetaParts } from "./share-row-words";
@@ -53,13 +51,14 @@ export type ShareRowHandlers = {
  * One share, as one tidy row: the kind's icon (or the agent's own face), the
  * share's name with at most one chip (Live or Copy for a read-only copy;
  * nothing for a share that simply stands), one meta line saying what it is,
- * who shared it, when and how it is used, and on the right Open and Copy link,
+ * who shared it, when and how it is used, and on the right Open copy (a read-only
+ * copy only) and Copy link,
  * a "more" menu for the rest (new link, Update copy, Live or Copy) and the
  * small red Stop sharing, which stays in sight because it was once too hard to
  * find (Frank, 2026-11-16).
  *
  * The link is never on the row: Copy link asks for it again. A share that has
- * ended or run out is drawn quietly with Open chat only.
+ * ended or run out is drawn quietly, its title still the way into its chat.
  */
 export function ShareRow({
   share,
@@ -85,23 +84,15 @@ export function ShareRow({
   // The strike-through says "turned off" on a share that stands; on an ended one the heading says it all.
   const struck = (doc: (typeof documents)[number]) => live && doc.state === "off";
   const metaParts = shareRowMetaParts(share, now, live);
-  const chatPath = share.sessionKey ? chatPathForSessionKey(share.sessionKey) : null;
   // The title opens the chat the share comes from, once that chat is known to be there.
   const titleChatPath = useShareChatPath(share.sessionKey);
 
-  // A read-only copy is opened at its own address, and its title opens the chat it was
-  // taken from; any other share opens its chat with Open as well as with the title.
+  // The title is the way into the chat, so no control says it a second time. Open copy is
+  // the one other place a row can go: a read-only copy's own page, which the title is not.
   const open =
     live && share.kind === "readonly" && share.hasLink && handlers.onOpenCopy ? (
       <RowAction icon={ExternalLink} disabled={busy} onClick={handlers.onOpenCopy}>
         Open copy
-      </RowAction>
-    ) : chatPath ? (
-      <RowAction asChild>
-        <Link to={chatPath}>
-          <MessageSquare aria-hidden="true" />
-          Open
-        </Link>
       </RowAction>
     ) : null;
 

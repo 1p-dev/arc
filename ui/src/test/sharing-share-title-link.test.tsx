@@ -148,6 +148,9 @@ describe("a share's title on Shared now", () => {
     const row = await renderRow(FILES.shareId);
     const title = await within(row).findByRole("link", { name: "Contract review" });
     expect(title).toHaveAttribute("href", chatPathForSessionKey(FILES_CHAT));
+    // The title is the one way in: no Open beside it doing the same thing.
+    expect(within(row).getAllByRole("link")).toEqual([title]);
+    expect(within(row).queryByRole("button", { name: /^Open/ })).toBeNull();
   });
 
   it("stays plain text when the source chat no longer exists", async () => {
