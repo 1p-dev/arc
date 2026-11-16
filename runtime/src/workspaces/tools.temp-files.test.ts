@@ -25,7 +25,11 @@ vi.mock("../agents/session-project-workspace.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   resolveSessionProjectWorkspace: (sessionKey: string) => {
     if (sessionKey === PROJECT_SESSION) {
-      return { workspaceDir: roots[PROJECT_WORKSPACE_ID], workspaceId: PROJECT_WORKSPACE_ID, workspaceName: "Lighthouse" };
+      return {
+        workspaceDir: roots[PROJECT_WORKSPACE_ID],
+        workspaceId: PROJECT_WORKSPACE_ID,
+        workspaceName: "Lighthouse",
+      };
     }
     if (sessionKey === DEFAULT_PROJECT_SESSION) {
       return { workspaceDir: roots[DEFAULT_WORKSPACE_ID], workspaceId: DEFAULT_WORKSPACE_ID, workspaceName: "Default" };
