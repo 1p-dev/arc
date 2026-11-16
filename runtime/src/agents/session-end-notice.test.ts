@@ -189,8 +189,8 @@ describe("a session's work ends", () => {
 describe("who is told", () => {
   it("is the manager the session reports to now: a moved session tells its new one", async () => {
     const { rows, woken, end } = setup();
-    // Started by LEAD, then moved: the stored link is rewritten, nothing else.
-    rows[WORKER] = { ...rows[WORKER], parentSessionKey: NEW_LEAD };
+    // Started by LEAD, then moved: the move writes its place, and who started it stays as history.
+    rows[WORKER] = { ...rows[WORKER], reportsTo: NEW_LEAD };
 
     await end();
 

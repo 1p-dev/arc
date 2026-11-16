@@ -39,7 +39,15 @@ export type SessionDeath = "run-failed" | "timed-out" | "restart";
 export type SessionEndRow = Partial<
   Pick<
     SessionEntry,
-    "spawnedBy" | "parentSessionKey" | "label" | "startedAt" | "lastReportedAt" | "haltedAt" | "acp" | "sessionId"
+    | "reportsTo"
+    | "spawnedBy"
+    | "parentSessionKey"
+    | "label"
+    | "startedAt"
+    | "lastReportedAt"
+    | "haltedAt"
+    | "acp"
+    | "sessionId"
   >
 >;
 
