@@ -99,8 +99,11 @@ html[data-phone-shell] [data-player-one-modal-layer] {
  * round it, so its card runs to the screen's sides, and the top row takes the same card. The clock's room above keeps
  * the page's colour and its wash.
  */
+html[data-phone-shell]:has(.phone-frame [data-page-shell-sticky-header]) {
+  --top-edge: var(--card);
+}
 .phone-frame:has([data-page-shell-sticky-header]) [data-phone-top-row] {
-  background-color: hsl(var(--card));
+  background-color: hsl(var(--top-edge));
 }
 .phone-frame [data-page-shell-sticky-gutter] {
   padding-inline: 0;
@@ -114,6 +117,21 @@ html[data-phone-shell] [data-player-one-modal-layer] {
 .phone-frame.page-backdrop .page-backdrop {
   background-color: transparent;
   background-image: none;
+}
+
+/*
+ * The seam under the clock (Frank, 2026-11-16, from his iPhone: "the page background needs to go up to the header too
+ * - not just a white block - it looks like a cutoff line"). Under the `default` status-bar style iOS paints the clock's
+ * strip itself, flat, in `theme-color`, and the page starts under it; the wash is strongest at the page's top edge, so
+ * a flat block met a tinted page in a line. The frame's top edge is now the page's own colour, `theme-color` exactly
+ * (lib/theme-colour.ts reads the same --top-edge), and the wash fades in over the first 112px, so the strip and the
+ * page meet with nothing between them. A page with tabs of its own sets --top-edge to its band's card, so the strip
+ * takes the band's colour there.
+ */
+.phone-frame.page-backdrop {
+  background-image:
+    linear-gradient(to bottom, hsl(var(--top-edge, var(--background))), hsl(var(--top-edge, var(--background)) / 0) 112px),
+    var(--page-wash);
 }
 
 /* The top row and the page under it: the box the sidebar icon, the corner and the Menu's swipe edge stand in. */

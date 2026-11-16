@@ -2382,10 +2382,11 @@
 .page-backdrop {
   /* The demo's two washes (private-repo/1p/plans/ui-shell/, shell-mock.html .main::before): a faint cool one top left and a faint
      warm one top right. They used to be tinted with --brand-icon, which B24 made the neutral primary, so they turned
-     into a grey smudge. */
-  background-image:
+     into a grey smudge. Named, so the phone's frame can lay its top fade over the same two (mobile/phone-shell.css). */
+  --page-wash:
     radial-gradient(60% 50% at 15% 0%, hsl(var(--wash-cool) / var(--wash-cool-alpha)), transparent 70%),
     radial-gradient(50% 45% at 100% 0%, hsl(var(--wash-warm) / var(--wash-warm-alpha)), transparent 70%);
+  background-image: var(--page-wash);
 }
 
 /* The search page wears one wash across its input row and its results (pages/Search.tsx): the result branches' own

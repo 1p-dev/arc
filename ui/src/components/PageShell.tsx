@@ -1,5 +1,6 @@
 import { useRef, useState, useEffect, useCallback, type ReactNode, type MutableRefObject } from "react";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
+import { repaintThemeColour } from "@/lib/theme-colour";
 
 interface PageShellProps {
   /** Overrides the page body's padding. Horizontal values should stay on
@@ -44,6 +45,14 @@ export default function PageShell({
     el.addEventListener("scroll", onScroll, { passive: true });
     onScroll();
     return () => el.removeEventListener("scroll", onScroll);
+  }, [hasStickyHeader]);
+
+  // On a phone a page with tabs of its own makes the top edge its band's card, which `theme-color` follows: paint it
+  // again as the band comes and goes (lib/theme-colour.ts; mobile shell, the seam under the clock).
+  useEffect(() => {
+    if (!hasStickyHeader) return;
+    repaintThemeColour();
+    return () => repaintThemeColour();
   }, [hasStickyHeader]);
 
   return (

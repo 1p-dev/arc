@@ -157,8 +157,10 @@ describe("the phone's frame holds the phone's room", () => {
 
   // Frank, 2026-11-16: on a page with tabs the strip's white runs edge to edge, under the top row's icons too.
   it("makes the top row and a page's strip of tabs one edge-to-edge band in the strip's card", () => {
+    // The band's card is the top edge's colour, which theme-color follows too (lib/theme-colour.ts).
+    expect(block("html[data-phone-shell]:has(.phone-frame [data-page-shell-sticky-header])")).toContain("--top-edge: var(--card);");
     expect(block(".phone-frame:has([data-page-shell-sticky-header]) [data-phone-top-row]")).toContain(
-      "background-color: hsl(var(--card));",
+      "background-color: hsl(var(--top-edge));",
     );
     expect(block(".phone-frame [data-page-shell-sticky-gutter]")).toContain("padding-inline: 0;");
     expect(read("src/components/PageShell.tsx")).toContain("<div data-page-shell-sticky-gutter className=");

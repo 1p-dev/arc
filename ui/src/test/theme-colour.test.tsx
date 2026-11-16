@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { followThemeColour, THEME_COLOUR } from "@/lib/theme-colour";
+import { followThemeColour, repaintThemeColour, THEME_COLOUR } from "@/lib/theme-colour";
 
 /**
  * `theme-color` follows the page in the current theme: Android's status bar, a desktop app window and Chrome's own
@@ -37,8 +37,19 @@ afterEach(() => {
 });
 
 describe("theme-color", () => {
-  it("is the page background, the colour every tenant's chrome wears", () => {
-    expect(THEME_COLOUR).toBe("hsl(var(--background))");
+  it("is the colour at the page's top edge: the page background, or on a phone a page's band of tabs", () => {
+    expect(THEME_COLOUR).toBe("hsl(var(--top-edge, var(--background)))");
+  });
+
+  it("paints again when asked, for a top edge that changes with no theme class (a band of tabs coming or going)", async () => {
+    const stop = followThemeColour(document, "#fdf6e3");
+    light.setAttribute("content", "stale");
+    try {
+      repaintThemeColour(window);
+      await waitFor(() => expect(light.getAttribute("content")).toBe("rgb(253, 246, 227)"));
+    } finally {
+      stop();
+    }
   });
 
   it("points both tags at the colour resolved in the current theme, and puts index.html's back when it stops", () => {
@@ -110,6 +121,22 @@ describe("the page under the status bar", () => {
   it("covers the whole page with the boot splash, reading none of the phone's room", () => {
     expect(indexHtml).toMatch(/#app-loader \{[^}]*inset: 0;/);
     expect(indexHtml).not.toContain("env(safe-area-inset");
+  });
+
+  // Frank, 2026-11-16, from his iPhone: "the page background needs to go up to the header too - not just a white
+  // block - it looks like a cutoff line". iOS paints the clock's strip flat in theme-color; the page meets it there.
+  it("starts the phone's page at the top edge's own colour and fades the wash in, so the strip meets it with no line", () => {
+    const phoneCss = read("src/mobile/phone-shell.css");
+    const frame = phoneCss.match(/\n\.phone-frame\.page-backdrop \{([^}]*)\}/)![1];
+    expect(frame).toContain(
+      "linear-gradient(to bottom, hsl(var(--top-edge, var(--background))), hsl(var(--top-edge, var(--background)) / 0) 112px)",
+    );
+    expect(frame).toContain("var(--page-wash)");
+    expect(indexCss).toMatch(/\n\.page-backdrop \{[^}]*--page-wash:[^}]*background-image: var\(--page-wash\);/);
+    // A page with tabs of its own: its band is the top edge, for the top row and theme-color alike.
+    expect(phoneCss).toMatch(/html\[data-phone-shell\]:has\(\.phone-frame \[data-page-shell-sticky-header\]\) \{\s*--top-edge: var\(--card\);/);
+    expect(phoneCss).toMatch(/\[data-phone-top-row\] \{\s*background-color: hsl\(var\(--top-edge\)\);/);
+    expect(read("src/components/PageShell.tsx")).toContain("repaintThemeColour()");
   });
 
   it("starts side sheets below the strip", () => {

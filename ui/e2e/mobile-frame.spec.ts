@@ -169,6 +169,33 @@ test("on a page with tabs the top row and the strip of tabs are one edge-to-edge
   }
 });
 
+// Frank, 2026-11-16, from his iPhone: "the page background needs to go up to the header too - not just a white block -
+// it looks like a cutoff line". Under the default status-bar style iOS paints the clock's strip flat in theme-color, so
+// theme-color is the colour at the frame's top edge, and the wash fades in below it rather than starting at full tint.
+test("theme-color is the colour at the page's top edge, with the wash fading in under it, light and dark", async ({ page }) => {
+  for (const theme of ["light", "dark"]) {
+    for (const name of ["new", "accounts"]) {
+      await open(page, FRANK, `page=${name}&app=installed${theme === "dark" ? "&theme=dark" : ""}`);
+      // Painted on the next frame after a band comes or goes (repaintThemeColour).
+      await page.waitForTimeout(100);
+      const edge = await page.evaluate(() => {
+        const frame = document.querySelector<HTMLElement>("[data-phone-frame]")!;
+        const row = getComputedStyle(document.querySelector("[data-phone-top-row]")!).backgroundColor;
+        return {
+          meta: [...document.querySelectorAll('meta[name="theme-color"]')].map((meta) => meta.getAttribute("content")),
+          top: row === "rgba(0, 0, 0, 0)" ? getComputedStyle(frame).backgroundColor : row,
+          wash: getComputedStyle(frame).backgroundImage,
+        };
+      });
+      const where = `${theme} ${name}`;
+      expect(edge.meta, where).toEqual([edge.top, edge.top]);
+      // The fade is the frame's first layer, over the two washes, opaque at the top edge.
+      expect(edge.wash.startsWith("linear-gradient("), where).toBe(true);
+      expect((edge.wash.match(/radial-gradient\(/g) ?? []).length, where).toBe(2);
+    }
+  }
+});
+
 test("the keyboard closes the bar's row and the home indicator's room, so the composer sits on the frame's foot", async ({ page }) => {
   await open(page, FRANK, "page=chat&app=installed");
   await page.getByPlaceholder("Write to Mai...").focus();
