@@ -82,6 +82,12 @@ export const IDEMPOTENCY_KEY_HEADER = `${PREFIX}idempotency-key`;
 export const VOICE_MODEL_HEADER = `${PREFIX}voice-model`;
 /** The provider of that pin. */
 export const VOICE_MODEL_PROVIDER_HEADER = `${PREFIX}voice-model-provider`;
+/**
+ * A voice-bot's own resume after a reconnect mid-reply (`voice/voice-resume.ts`): `1` runs the request on the typed
+ * resume entry, not its messages; the second carries the last words the caller heard, percent-encoded.
+ */
+export const VOICE_RESUME_HEADER = `${PREFIX}voice-resume`;
+export const VOICE_RESUME_HEARD_HEADER = `${PREFIX}voice-resume-heard`;
 
 // -- The APNs push relay. Stored format: the relay is a separately deployed
 //    service outside this repository that reads these exact names, so they
@@ -178,6 +184,8 @@ export const WIRE_HEADER_NAMES: readonly string[] = [
   IDEMPOTENCY_KEY_HEADER,
   VOICE_MODEL_HEADER,
   VOICE_MODEL_PROVIDER_HEADER,
+  VOICE_RESUME_HEADER,
+  VOICE_RESUME_HEARD_HEADER,
   ROUTING_SURFACE_HEADER,
   HARNESS_SESSION_HEADER,
   HARNESS_RUN_HEADER,

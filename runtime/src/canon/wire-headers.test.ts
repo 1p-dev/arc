@@ -42,6 +42,8 @@ describe("the header table", () => {
       "x-player-one-idempotency-key",
       "x-player-one-voice-model",
       "x-player-one-voice-model-provider",
+      "x-player-one-voice-resume",
+      "x-player-one-voice-resume-heard",
       "x-player-one-routing-surface",
       "x-player-one-harness-session",
       "x-player-one-harness-run",

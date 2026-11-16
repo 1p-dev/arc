@@ -39,10 +39,8 @@ export const VOICE_RESUME_TEXT =
 /** The line a resume turn is given as its message; it is never prompted (the typed entry is the input). */
 export const VOICE_RESUME_MESSAGE = "Continue the voice reply the dropped connection cut off, as its typed entry says.";
 
-/** The header the voice-bot sends on its own resume request: the endpoint runs the typed entry, not the messages. */
-export const VOICE_RESUME_HEADER = "x-player-one-voice-resume";
-/** The words the caller last heard before the drop, percent-encoded, which the voice-bot sends with it. */
-export const VOICE_RESUME_HEARD_HEADER = "x-player-one-voice-resume-heard";
+/** The headers the voice-bot sends on its own resume request (canon/wire-headers.ts). */
+export { VOICE_RESUME_HEADER, VOICE_RESUME_HEARD_HEADER } from "../canon/wire-headers.js";
 /** How much of what the caller heard the entry quotes: the end of it, where the reply was cut. */
 const HEARD_MAX_CHARS = 600;
 
