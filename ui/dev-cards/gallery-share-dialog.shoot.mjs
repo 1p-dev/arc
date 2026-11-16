@@ -101,19 +101,35 @@ for (const [size, width, height, touch] of SIZES) {
   await context.close();
 }
 
-{
-  // Make link for a read-only copy, with the settings chosen: one shares.create of kind readonly.
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 });
+for (const [size, width, height, touch] of SIZES) {
+  // Make link for a read-only copy, with the settings chosen: one shares.create of kind readonly, then the new link in
+  // view with the keyboard on Copy link (Frank, 2026-11-16), scrolled from the bottom of the form.
+  const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch, deviceScaleFactor: 2 });
   const { tab } = await open(context, "scenario=new");
   await tab.getByRole("switch", { name: "Show me as Operator" }).click();
+  await tab.evaluate(() => {
+    const body = document.querySelector("[data-share-dialog-body]");
+    if (body) body.scrollTop = body.scrollHeight;
+  });
   await tab.getByRole("button", { name: "Make link" }).click();
-  await tab.waitForTimeout(600);
+  await tab.waitForTimeout(1200);
   const wrote = await tab.evaluate(() => window.__writes);
-  console.log(JSON.stringify({ move: "make-copy", wrote }));
+  const landed = await tab.evaluate(() => {
+    const block = document.querySelector("[data-share-link-block]");
+    const body = document.querySelector("[data-share-dialog-body]");
+    if (!block || !body) return { block: false };
+    const b = block.getBoundingClientRect();
+    const v = body.getBoundingClientRect();
+    return { block: true, inView: b.top >= v.top - 1 && b.bottom <= v.bottom + 1, focused: document.activeElement?.hasAttribute("data-share-link-copy") ?? false };
+  });
+  console.log(JSON.stringify({ move: `make-copy-${size}`, wrote, landed }));
   const create = wrote.find((w) => w.method === "shares.create");
-  if (!create || create.params.kind !== "readonly" || create.params.operatorLabel !== "operator") {
+  if (!create || create.params.kind !== "readonly" || create.params.operatorLabel !== "operator" || "access" in create.params) {
     failures.push(`make-copy wrote ${JSON.stringify(wrote)}`);
   }
+  if (!landed.block || !landed.inView || !landed.focused) failures.push(`make-copy-${size}: link not in view or Copy link not focused ${JSON.stringify(landed)}`);
+  await tab.screenshot({ path: path.join(out, `dialog-made-copy-${size}.png`) });
+  console.log("wrote", `dialog-made-copy-${size}.png`);
   await tab.close();
   await context.close();
 }

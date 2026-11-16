@@ -40,7 +40,7 @@ export function ShareAgentsPanel({
   showDraft: boolean;
   stagedTabIds?: readonly string[];
   made: { shareId: string; link: string | null } | null;
-  /** The one share whose End or Leave stands in the dialog's footer. */
+  /** The one share whose end stands outside its entry: Stop sharing on the choice, or Leave in the footer. */
   footerShareId: string | null;
   onMade: (made: { shareId: string; link: string | null }) => void;
   /** Absent when the form is all there is to show. */

@@ -62,7 +62,6 @@ describe("a Live copy an agent suggested", () => {
       operatorLabel: "name",
       expiresInDays: null,
       live: true,
-      access: "signed_in",
       includeFiles: true,
       files: [{ workspaceId: "ws-1", path: "docs/plan.md" }],
     };
@@ -73,7 +72,6 @@ describe("a Live copy an agent suggested", () => {
         input: expect.objectContaining({
           sessionKey: CHAT,
           live: true,
-          access: "signed_in",
           includeFiles: true,
           files: [{ workspaceId: "ws-1", path: "docs/plan.md" }],
         }),

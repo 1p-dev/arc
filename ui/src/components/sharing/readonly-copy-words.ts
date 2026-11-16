@@ -12,19 +12,13 @@ import type { ShareView } from "./share-types";
 export type ReadonlyCopyDraft = { settings: ReadonlyCopySettings; expiresInDays: number | null };
 
 export const EMPTY_READONLY_DRAFT: ReadonlyCopyDraft = {
-  settings: { includeToolDetails: false, operatorLabel: "name", live: false, access: "anyone", includeFiles: false, files: null },
+  settings: { includeToolDetails: false, operatorLabel: "name", live: false, includeFiles: false, files: null },
   expiresInDays: null,
 };
 
 /** The line under Copy or Live, as the dialog and the page say it. */
 export const READONLY_LIVE_LINE = "Live: new messages appear here as the chat goes on.";
 export const READONLY_COPY_LINE = "A snapshot of the chat as it is now. Update copy takes a new one.";
-
-/** Who may open it, as the dialog, the row and the page say it. */
-export const READONLY_ACCESS_WORDS: Readonly<Record<"anyone" | "signed_in", string>> = {
-  anyone: "Anyone with the link",
-  signed_in: "Only people signed in to this instance",
-};
 
 /** Under an existing copy's settings: what applies at once, and what waits. */
 export const READONLY_COPY_CHANGE_LINE = "Turning something off shows at once; turning something on waits for Update copy.";

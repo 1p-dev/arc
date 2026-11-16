@@ -1,24 +1,23 @@
 /**
  * A read-only copy's settings, for a new copy and an existing one alike:
- * Copy or Live, who can open it, what readers see, and the files it offers to
- * preview. On a new one they wait for Make link. On an existing one each is
- * saved at once: Copy or Live takes it again (Live to Copy freezes it at that
- * moment), who can open it applies without taking it again, and what readers
- * see applies at once to a Live copy. On a Copy, turning something off applies
+ * Copy or Live, what readers see, and the files it offers to preview. Anyone
+ * with the link can read it: "Only people signed in here" was taken out
+ * before release (Frank, 16 Nov). On a new one they wait for Make link. On an
+ * existing one each is saved at once: Copy or Live takes it again (Live to
+ * Copy freezes it at that moment), and what readers see applies at once to a
+ * Live copy. On a Copy, turning something off applies
  * at once to the snapshot it has, and turning something on waits for Update
  * copy, which the panel then names.
  */
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import { Checkbox } from "@/components/ui/checkbox";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Switch } from "@/components/ui/switch";
 import { SegmentedFilter } from "@/components/SegmentedFilter";
 import { useGateway } from "@/gateway/hooks";
 import { listReadonlyFiles, type ReadonlyCopySettings, type ReadonlyFileCandidate, type SharesGateway } from "@/gateway/sharesApi";
 import type { ReadonlyWaitingPart } from "@/lib/sharing-vocabulary";
 import {
-  READONLY_ACCESS_WORDS,
   READONLY_COPY_CHANGE_LINE,
   READONLY_COPY_LINE,
   READONLY_LIVE_CHANGE_LINE,
@@ -28,7 +27,6 @@ import {
 import { ShareSection, ShareSettingRow } from "./ShareSection";
 
 type Follow = "copy" | "live";
-type Access = ReadonlyCopySettings["access"];
 
 const SOURCE_WORDS: Readonly<Record<ReadonlyFileCandidate["source"], string>> = {
   tab: "Open in a tab",
@@ -138,7 +136,6 @@ export function ReadonlyCopySettingsSections({
   waiting?: readonly ReadonlyWaitingPart[];
   onChange: (next: Partial<ReadonlyCopySettings>) => void;
 }) {
-  const accessId = useId();
   return (
     <>
       <ShareSection title="Copy or Live">
@@ -158,32 +155,6 @@ export function ReadonlyCopySettingsSections({
           {settings.live ? READONLY_LIVE_LINE : READONLY_COPY_LINE}
           {existing && settings.live ? " Switching to Copy freezes it as it is then." : ""}
         </p>
-      </ShareSection>
-      <ShareSection title="Who can open it">
-        <RadioGroup
-          aria-labelledby={`${accessId}-label`}
-          value={settings.access}
-          disabled={busy}
-          onValueChange={(next) => onChange({ access: next === "signed_in" ? "signed_in" : "anyone" })}
-          className="gap-1"
-        >
-          <span id={`${accessId}-label`} className="sr-only">
-            Who can open it
-          </span>
-          {(["anyone", "signed_in"] as Access[]).map((mode) => (
-            <label key={mode} className="flex min-w-0 cursor-pointer items-start gap-3 py-1.5">
-              <RadioGroupItem value={mode} aria-label={READONLY_ACCESS_WORDS[mode]} className="mt-0.5" />
-              <span className="min-w-0">
-                <span className="block text-sm text-foreground">{READONLY_ACCESS_WORDS[mode]}</span>
-                <span className="block text-xs leading-4 text-muted-foreground">
-                  {mode === "anyone"
-                    ? "No sign-in. Whoever has the link can read it."
-                    : "They sign in to this Player One first, then read it."}
-                </span>
-              </span>
-            </label>
-          ))}
-        </RadioGroup>
       </ShareSection>
       <ShareSection title="What readers see">
         <ShareSettingRow

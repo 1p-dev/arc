@@ -53,7 +53,6 @@ const COPY = {
     includeToolDetails: false,
     operatorLabel: "name",
     live: false,
-    access: "signed_in",
     includeFiles: true,
     files: null,
   },
@@ -112,12 +111,12 @@ describe("a read-only copy on Shared by you", () => {
     }
   });
 
-  it("says whether it is Live or a Copy, who can open it and that it offers files, and switches to Live", async () => {
+  it("says whether it is Live or a Copy and that it offers files, and switches to Live", async () => {
     const row = await renderPage();
     expect(row.querySelector("[data-share-copy-follow]")).toHaveTextContent("Copy");
-    expect(row.querySelector("[data-share-copy-access]")).toHaveTextContent(
-      "Only people signed in to this instance · Files included",
-    );
+    expect(row.querySelector("[data-share-copy-files-included]")).toHaveTextContent("Files included");
+    // Anyone with the link reads a copy: there is no sign-in choice to name (Frank, 16 Nov).
+    expect(row).not.toHaveTextContent("signed in");
     await act(async () => {
       fireEvent.click(within(row).getByRole("button", { name: /Make it Live/ }));
     });

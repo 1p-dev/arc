@@ -360,8 +360,6 @@ export type ReadonlyShareViewSlot = {
   operatorLabel: "name" | "operator";
   /** Live follows the chat after each turn; false is a snapshot until Update copy. */
   live: boolean;
-  /** Anyone with the link, or only people signed in to this instance. */
-  access: "anyone" | "signed_in";
   includeFiles: boolean;
   /** The files offered for preview, or null for the chat's own file tabs. */
   files: Array<{ workspaceId: string; path: string }> | null;

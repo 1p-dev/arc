@@ -159,7 +159,6 @@ async function shareCreateReadonly(ctx: ShareToolContext, sessionKey: string, ar
       operatorLabel: args.operatorLabel === "operator" ? "operator" : "name",
       // Live and the files only ever turn on through this card, which the operator answers.
       live: args.live === true,
-      access: args.access === "signed_in" ? "signed_in" : "anyone",
       includeFiles: args.includeFiles === true,
       // The chat's file tabs now, fixed on the card: the operator approves these files and no later tab.
       files:

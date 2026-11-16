@@ -186,7 +186,6 @@ export function createSharesHandlers(): GatewayRequestHandlers {
           ...(p.includeToolDetails !== undefined ? { includeToolDetails: p.includeToolDetails } : {}),
           ...(p.operatorLabel !== undefined ? { operatorLabel: p.operatorLabel } : {}),
           ...(p.live !== undefined ? { live: p.live } : {}),
-          ...(p.access !== undefined ? { access: p.access } : {}),
           ...(p.includeFiles !== undefined ? { includeFiles: p.includeFiles } : {}),
           ...(p.files !== undefined ? { files: p.files } : {}),
         });
@@ -213,8 +212,8 @@ export function createSharesHandlers(): GatewayRequestHandlers {
           : ({ ok: false, code: "share_not_found", message: "No such chat." } satisfies ShareRefusal);
       }
       if (getReadonlyCopy(p.shareId)) {
-        // A change to a copy can publish more of the chat (Update copy, Live, tool details, files,
-        // who can open it): a person's alone. Which change takes it again is `readonly/retake-rule.ts`.
+        // A change to a copy can publish more of the chat (Update copy, Live, tool details, files):
+        // a person's alone. Which change takes it again is `readonly/retake-rule.ts`.
         if (!isPerson(authority)) {
           return HUMAN_REQUIRED;
         }
@@ -225,7 +224,6 @@ export function createSharesHandlers(): GatewayRequestHandlers {
             : {}),
           ...(p.readonly?.operatorLabel !== undefined ? { operatorLabel: p.readonly.operatorLabel } : {}),
           ...(p.readonly?.live !== undefined ? { live: p.readonly.live } : {}),
-          ...(p.readonly?.access !== undefined ? { access: p.readonly.access } : {}),
           ...(p.readonly?.includeFiles !== undefined ? { includeFiles: p.readonly.includeFiles } : {}),
           ...(p.readonly?.files !== undefined ? { files: p.readonly.files } : {}),
           ...(p.expiresInDays !== undefined ? { expiresInDays: p.expiresInDays } : {}),

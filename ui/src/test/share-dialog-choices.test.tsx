@@ -1,6 +1,6 @@
 import type React from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { fakeGateway, memberRow, SESSION, selfOwnerRow, shareRow, type FakeGateway } from "./helpers/sharing-fixtures";
 
 // The Share dialog's two choices (Frank, 2026-11-15): "Share a read-only copy"
@@ -33,7 +33,7 @@ vi.mock("@/components/panels/usePanels", () => ({
 }));
 
 import { ShareDialog } from "@/components/sharing/ShareDialog";
-import { agentsStatus, READONLY_COPY_SIGNED_IN_LINE, readonlyCopyStatus, SHARE_CHOICE_WORDS } from "@/components/sharing/share-choice-status";
+import { agentsStatus, readonlyCopyStatus, SHARE_CHOICE_WORDS } from "@/components/sharing/share-choice-status";
 import { readShareView } from "@/components/sharing/share-types";
 import { resetSharesStoreForTest } from "@/components/sharing/shares-store";
 
@@ -56,7 +56,6 @@ function copyRow(overrides: Record<string, unknown> = {}): Record<string, unknow
       includeToolDetails: false,
       operatorLabel: "name",
       live: false,
-      access: "anyone",
       includeFiles: false,
       files: null,
     },
@@ -176,21 +175,21 @@ describe("a read-only copy", () => {
         includeToolDetails: true,
         operatorLabel: "operator",
         live: false,
-        access: "anyone",
         includeFiles: false,
         files: null,
       },
     ]);
   });
 
-  it("an existing copy open only to people signed in here says so on its choice", async () => {
-    gatewayWith([], [copyRow({ readonlyCopy: { ...(copyRow().readonlyCopy as object), access: "signed_in" } })]);
+  it("offers no choice of who can open it: anyone with the link reads it (Frank, 16 Nov)", async () => {
+    gatewayWith([]);
     const dialog = await openDialog();
-    await waitFor(() => expect(dialog.querySelector('[data-share-choice="copy"]')).toHaveTextContent(READONLY_COPY_SIGNED_IN_LINE));
-    expect(dialog.querySelector('[data-share-choice="copy"]')).not.toHaveTextContent("Anyone with the link");
+    expect(dialog.querySelector('[data-share-choice="copy"]')).toHaveTextContent(SHARE_CHOICE_WORDS.copy.line);
+    expect(dialog).not.toHaveTextContent("Who can open it");
+    expect(dialog).not.toHaveTextContent("signed in");
   });
 
-  it("a live copy shows its link with Copy, when it was taken and its views, Update copy and End", async () => {
+  it("a live copy shows its link with Copy, when it was taken and its views, and Update copy", async () => {
     gatewayWith([], [copyRow()]);
     const dialog = await openDialog();
     expect(await within(dialog).findByText(COPY_LINK)).toBeTruthy();
@@ -254,18 +253,83 @@ describe("a read-only copy", () => {
     expect(await within(dialog).findByText(NEW_COPY_LINK)).toBeTruthy();
   });
 
-  it("End asks first, says the copy is deleted, then ends it", async () => {
+  it("clicking anywhere on the link copies it, and Enter on it too, as the Copy button does", async () => {
+    // A stub clipboard: the test never reaches a real one.
+    const writeText = vi.fn(async (_text: string) => {});
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    onTestFinished(() => {
+      Reflect.deleteProperty(navigator, "clipboard");
+    });
+    gatewayWith([], [copyRow()]);
+    const dialog = await openDialog();
+    const field = within(dialog).getByRole("button", { name: "Click to copy link" });
+    expect(field).toHaveTextContent(COPY_LINK);
+    await act(async () => {
+      fireEvent.click(within(field).getByText(COPY_LINK), { clientX: 40, clientY: 20 });
+    });
+    await act(async () => {
+      fireEvent.keyDown(field, { key: "Enter" });
+    });
+    expect(writeText.mock.calls).toEqual([[COPY_LINK], [COPY_LINK]]);
+    // The Copy button stays beside it, outside the field.
+    expect(field.querySelector("button")).toBeNull();
+    expect(within(dialog).getByRole("button", { name: "Copy link" })).toBeTruthy();
+  });
+
+  it("Make link brings the new link into view and puts the keyboard on Copy link, with no motion when asked for less", async () => {
+    const copies: Array<Record<string, unknown>> = [];
+    gatewayWith([], copies, {
+      "shares.create": () => {
+        copies.push(copyRow());
+        return { ok: true, share: copyRow(), link: COPY_LINK };
+      },
+    });
+    const scrolled: ScrollIntoViewOptions[] = [];
+    const scrollIntoView = vi.fn(function (this: Element, options?: ScrollIntoViewOptions) {
+      if (this.matches("[data-share-link-block]") && options) scrolled.push(options);
+    });
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("reduce"), media: query, addEventListener() {}, removeEventListener() {} }));
+    const before = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      const dialog = await openDialog();
+      await act(async () => {
+        fireEvent.click(within(dialog).getByRole("button", { name: "Make link" }));
+      });
+      await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Copy link" })));
+      expect(scrolled).toEqual([{ block: "nearest", behavior: "auto" }]);
+    } finally {
+      Element.prototype.scrollIntoView = before;
+    }
+  });
+
+  it("Stop sharing on the copy's choice asks first, says the copy is deleted, then ends it, and never picks the choice", async () => {
     gatewayWith([], [copyRow()]);
     const dialog = await openDialog();
     await within(dialog).findByText(COPY_LINK);
-    fireEvent.click(within(dialog).getByRole("button", { name: "End" }));
+    fireEvent.click(choice(dialog, /Work with other agents/));
+    const stop = within(dialog).getByRole("button", { name: "Stop sharing" });
+    // On the copy's tile, beside its radio rather than in it, and a filled red button.
+    expect(choice(dialog, /Share a read-only copy/).contains(stop)).toBe(false);
+    expect(choice(dialog, /Share a read-only copy/).parentElement?.contains(stop)).toBe(true);
+    expect(stop.className).toContain("bg-destructive");
+    fireEvent.click(stop);
+    expect(choice(dialog, /Share a read-only copy/)).toHaveAttribute("aria-checked", "false");
     expect(state.gateway.calls("shares.end")).toHaveLength(0);
     const alert = await screen.findByRole("alertdialog");
     expect(alert).toHaveTextContent("the copy is deleted");
     await act(async () => {
-      fireEvent.click(within(alert).getByRole("button", { name: "End copy" }));
+      fireEvent.click(within(alert).getByRole("button", { name: "Stop sharing" }));
     });
     expect(state.gateway.calls("shares.end")).toEqual([{ shareId: COPY_ID }]);
+    expect(choice(dialog, /Work with other agents/)).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("shows no Stop sharing, and no End in the footer, while nothing is shared", async () => {
+    gatewayWith([]);
+    const dialog = await openDialog();
+    expect(within(dialog).queryByRole("button", { name: "Stop sharing" })).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: /^End/ })).toBeNull();
   });
 
   it("never draws a share link as a copy's link", async () => {
@@ -292,22 +356,19 @@ describe("Work with other agents with no files yet", () => {
   });
 });
 
-describe("Copy or Live, who can open it, and the files", () => {
-  it("a new copy can be Live, open only to people signed in here, and says so before it is made", async () => {
+describe("Copy or Live, and the files", () => {
+  it("a new copy can be Live, and says so before it is made", async () => {
     gatewayWith([], [], { "shares.create": () => ({ ok: true, share: copyRow(), link: COPY_LINK }) });
     const dialog = await openDialog();
     expect(dialog).toHaveTextContent("A snapshot of the chat as it is now.");
     fireEvent.click(within(dialog).getByRole("radio", { name: "Live" }));
     expect(dialog).toHaveTextContent("Live: new messages appear here as the chat goes on.");
     expect(dialog.querySelector('[data-share-choice="copy"]')).toHaveTextContent(SHARE_CHOICE_WORDS.copy.line);
-    fireEvent.click(within(dialog).getByRole("radio", { name: "Only people signed in to this instance" }));
-    const copyTile = dialog.querySelector('[data-share-choice="copy"]');
-    expect(copyTile).toHaveTextContent(READONLY_COPY_SIGNED_IN_LINE);
-    expect(copyTile).not.toHaveTextContent("Anyone with the link");
     await act(async () => {
       fireEvent.click(within(dialog).getByRole("button", { name: "Make link" }));
     });
-    expect(state.gateway.calls("shares.create")[0]).toMatchObject({ live: true, access: "signed_in" });
+    expect(state.gateway.calls("shares.create")[0]).toMatchObject({ live: true });
+    expect(state.gateway.calls("shares.create")[0]).not.toHaveProperty("access");
   });
 
   it("a Live copy says so on its choice, and switching it to Copy freezes it through shares.update", async () => {

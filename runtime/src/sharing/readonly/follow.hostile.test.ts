@@ -34,7 +34,7 @@ import { createReadonlyShare, refreshLiveReadonlyCopy, rotateReadonlyShare, upda
 import { readonlySigninPath } from "./reader.js";
 import { readonlyHttpHandler, resetReadonlyPageCacheForTests, resetReadonlyReadLimitForTests } from "./route.js";
 import { resetReadonlySigninForTests } from "./signin.js";
-import { getReadonlyCopy } from "./store.js";
+import { getReadonlyCopy, updateReadonlyCopy } from "./store.js";
 import type { TakeReadonlyDeps } from "./take.js";
 
 const ORIGIN = "https://p1.example";
@@ -127,6 +127,17 @@ async function made(overrides: Partial<Parameters<typeof createReadonlyShare>[1]
   const pagePath = new URL(result.link).pathname;
   const segment = pagePath.split("/").at(-1) ?? "";
   return { id: result.view.shareId, path: pagePath, token: segment }; // secret-scan-ok: read from the link the test made
+}
+
+/**
+ * A copy stored as open only to people signed in here. Nothing makes one any
+ * more (Frank, 16 Nov: the choice is gone before release), so the row is
+ * written directly; the route's gate still holds for it.
+ */
+async function signedInOnly() {
+  const copy = await made();
+  await updateReadonlyCopy(copy.id, { access: "signed_in" }, tick());
+  return copy;
 }
 
 function get(urlPath: string, headers: Record<string, string> = {}) {
@@ -281,10 +292,9 @@ describe("A Copy takes in no newer message unasked", () => {
     return body;
   }
 
-  it("through a change of who can open it or of its expiry (roll 61: 6 messages became 8)", async () => {
-    const copy = await frozen({ access: "signed_in" });
-    expect(await change(copy, { access: "anyone" })).toMatchObject({ access: "anyone", messages: 2, waitingFor: [] });
-    await change(copy, { expiresInDays: 7 });
+  it("through a change of its expiry (roll 61: 6 messages became 8)", async () => {
+    const copy = await frozen();
+    expect(await change(copy, { expiresInDays: 7 })).toMatchObject({ messages: 2, waitingFor: [] });
     expect(await asTaken(copy)).toContain("Anyone with the link can read this");
   });
 
@@ -542,9 +552,9 @@ describe("Include files", () => {
   });
 });
 
-describe("Only people signed in to this instance", () => {
+describe("A copy stored as open only to people signed in here", () => {
   it("sends a reader with no session to the instance's own sign-in page, and answers a file with the usual 404", async () => {
-    const copy = await made({ access: "signed_in" });
+    const copy = await signedInOnly();
     const res = await get(copy.path);
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe(`/read/${copy.token}`);
@@ -553,8 +563,8 @@ describe("Only people signed in to this instance", () => {
   });
 
   it("lets a signed-in reader in by a one-time code, to this copy's path alone, and shows only what is shared", async () => {
-    const copy = await made({ access: "signed_in" });
-    const other = await made({ access: "signed_in" });
+    const copy = await signedInOnly();
+    const other = await signedInOnly();
     const signin = readonlySigninPath(copy.token, Date.now());
     expect(signin).toMatch(/\/signin\?code=/);
     const landed = await get(signin ?? "");
@@ -574,19 +584,32 @@ describe("Only people signed in to this instance", () => {
     expect((await get(signin ?? "")).headers.get("set-cookie")).toBeNull();
   });
 
-  it("New link and a change of mode end every signed-in reader's way in", async () => {
-    const copy = await made({ access: "signed_in" });
+  it("New link ends every signed-in reader's way in", async () => {
+    const copy = await signedInOnly();
     const landed = await get(readonlySigninPath(copy.token, Date.now()) ?? "");
     const session = (landed.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
     expect((await get(copy.path, { cookie: session })).status).toBe(200);
-    await updateReadonlyShare(PERSON, { shareId: copy.id, access: "anyone" }, tick(), deps);
-    await updateReadonlyShare(PERSON, { shareId: copy.id, access: "signed_in" }, tick(), deps);
-    expect((await get(copy.path, { cookie: session })).status).toBe(302);
-    const again = await get(readonlySigninPath(copy.token, Date.now()) ?? "");
-    const fresh = (again.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
     const moved = await rotateReadonlyShare(PERSON, { shareId: copy.id });
     const newPath = moved.ok && moved.link ? new URL(moved.link).pathname : "";
-    expect((await get(newPath, { cookie: fresh })).status).toBe(302);
+    expect((await get(newPath, { cookie: session })).status).toBe(302);
+  });
+
+  it("never opens to anyone with the link: no change sets who can open it, and a change keeps the gate", async () => {
+    const copy = await signedInOnly();
+    const answers: Array<{ ok: boolean; error?: unknown }> = [];
+    await createSharesHandlers()[SHARES_RPC_METHODS.update]?.({
+      params: { shareId: copy.id, readonly: { access: "anyone" } },
+      respond: (ok: boolean, _payload: unknown, error?: unknown) => answers.push({ ok, error }),
+      client: null,
+    } as never);
+    expect(answers[0]).toMatchObject({ ok: false, error: { code: "INVALID_REQUEST" } });
+    for (const patch of [{ includeToolDetails: true }, { live: true }, {}]) {
+      expect(await updateReadonlyShare(PERSON, { shareId: copy.id, ...patch }, tick(), deps)).toMatchObject({ ok: true });
+    }
+    expect(getReadonlyCopy(copy.id)?.access).toBe("signed_in");
+    expect((await get(copy.path)).status).toBe(302);
+    // And a new copy is open to anyone with the link, as every copy made now is.
+    expect(getReadonlyCopy((await made()).id)?.access).toBe("anyone");
   });
 
   it("an anyone-link never reads a cookie, and has no signin path", async () => {
@@ -620,7 +643,7 @@ describe("Only people signed in to this instance", () => {
   });
 
   it("the one-time code is a person's own page's alone", async () => {
-    const copy = await made({ access: "signed_in" });
+    const copy = await signedInOnly();
     const handlers = createSharesHandlers();
     const answers: unknown[] = [];
     const client = { connect: { client: { id: "cli", mode: "cli" } } } as unknown as Parameters<

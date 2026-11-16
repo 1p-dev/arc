@@ -17,15 +17,20 @@ import { SHARE_SMALL_BUTTON } from "./ShareSection";
 /**
  * How the asking button looks: `outline` beside other buttons, `quiet` for a
  * small text action in a row (New link, Remove), `danger` for End and Leave
- * at the foot of a share. All are the compact h-8 controls.
+ * at the foot of a share, `solid` for the filled red destructive button that
+ * must be easy to find (Stop sharing on the Share dialog's choices, Frank,
+ * 2026-11-16: "bottom right, in red box"). All are the compact h-8 controls.
  */
-export type ConfirmActionTone = "outline" | "quiet" | "danger";
+export type ConfirmActionTone = "outline" | "quiet" | "danger" | "solid";
 
 const TONE_CLASS: Record<ConfirmActionTone, string> = {
   outline: "",
   quiet: "text-muted-foreground",
   danger: "text-destructive hover:bg-destructive/10 hover:text-destructive",
+  solid: "",
 };
+
+const TONE_VARIANT = { outline: "outline", quiet: "ghost", danger: "ghost", solid: "destructive" } as const;
 
 /**
  * A button that asks first: End, Leave, Remove, Rotate and Refuse all each
@@ -58,7 +63,7 @@ export function ConfirmAction({
       <Button
         type="button"
         size="sm"
-        variant={tone === "outline" ? "outline" : "ghost"}
+        variant={TONE_VARIANT[tone]}
         className={cn(SHARE_SMALL_BUTTON, "gap-1.5", TONE_CLASS[tone])}
         disabled={disabled}
         onClick={() => setOpen(true)}

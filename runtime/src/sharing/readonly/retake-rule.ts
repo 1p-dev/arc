@@ -17,16 +17,16 @@
  *     files taken off the picks;
  *   - widening waits for Update copy, and the copy says what waits: tool
  *     details or files on, the operator's name back, files added.
- * - **Who can open it** and **how long its link works** never take it again:
- *   the route reads them from the row at each request.
+ * - **How long its link works** never takes it again: the route reads it from
+ *   the row at each request.
  *
  * Pure: the arm (`arm.ts`) applies it.
  */
 
-import type { ReadonlyAccess, ReadonlyContentSettings, ReadonlyFilePick, ReadonlyWaitingPart } from "./types.js";
+import type { ReadonlyContentSettings, ReadonlyFilePick, ReadonlyWaitingPart } from "./types.js";
 
 /** A copy's settings as the update rule reads them. */
-export type ReadonlySettingsState = ReadonlyContentSettings & { live: boolean; access: ReadonlyAccess };
+export type ReadonlySettingsState = ReadonlyContentSettings & { live: boolean };
 
 /** What a copy holds beyond the chat, out of all its settings. */
 export function readonlyContentOf(settings: ReadonlyContentSettings): ReadonlyContentSettings {

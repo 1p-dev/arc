@@ -13,9 +13,11 @@
  *
  * The title stays pinned; the choices and the chosen panel scroll under it
  * (on a phone the choices then leave the panel the screen), and nothing in
- * the body is wider than the dialog. Focus opens on the chosen choice. The footer holds the house's
- * two edges for the chosen panel: End at the left, its primary action at the
- * right. On a phone the two choices stack.
+ * the body is wider than the dialog. Focus opens on the chosen choice. While a
+ * choice shares, its tile carries Stop sharing at its bottom right, a small red
+ * button (Frank, 2026-11-16). The footer holds the chosen panel's primary
+ * action at the right, and a member's Leave at the left. On a phone the two
+ * choices stack.
  */
 
 import { useRef, useState, type RefObject } from "react";
@@ -26,6 +28,7 @@ import { ReadonlyCopyFooter, ReadonlyCopyPanel } from "./ReadonlyCopyPanel";
 import { ShareAgentsPanel } from "./ShareAgentsPanel";
 import { ShareChoicePicker } from "./ShareChoicePicker";
 import { ShareEndAction } from "./ShareEntry";
+import { ShareStopSharing } from "./ShareStopSharing";
 import { SHARE_SMALL_BUTTON } from "./ShareSection";
 import { EMPTY_READONLY_DRAFT, type ReadonlyCopyDraft } from "./readonly-copy-words";
 import { agentsStatus, initialShareChoice, readonlyCopyStatus, type ShareChoice } from "./share-choice-status";
@@ -66,8 +69,10 @@ export function ShareDialog({
   const nothingYet = live.length === 0 && !hostedChat;
   const showDraft = drafting || staged || nothingYet;
   const choice = picked ?? initialShareChoice({ staged, hostedChat, shares: chat.shares, copy: chat.readonlyCopy });
-  // One share on screen: its End or Leave stands at the footer's left edge.
-  const footerShare = live.length === 1 && !showDraft ? live[0] : null;
+  // The one share this chat owns and runs: Stop sharing on its choice ends it.
+  const owned = live.length === 1 && live[0]?.role === "owner" && live[0].state === "active" ? live[0] : null;
+  // One share on screen that this chat joined or asked to: its Leave stands at the footer's left edge.
+  const footerShare = live.length === 1 && !showDraft && !owned ? live[0] : null;
 
   const close = (next: boolean) => {
     if (!next) {
@@ -135,7 +140,12 @@ export function ShareDialog({
             onChange={setPicked}
             copyStatus={readonlyCopyStatus(chat.readonlyCopy)}
             agentsStatus={agentsStatus(chat.shares)}
-            copyAccess={chat.readonlyCopy ? (chat.readonlyCopy.readonlyCopy?.access ?? "anyone") : copyDraft.settings.access}
+            copyStop={
+              chat.readonlyCopy?.state === "active" ? (
+                <ShareStopSharing sessionKey={sessionKey} share={chat.readonlyCopy} what="copy" />
+              ) : null
+            }
+            agentsStop={owned ? <ShareStopSharing sessionKey={sessionKey} share={owned} what="agents" /> : null}
             selectedRef={selectedChoiceRef}
           />
           <div className="mt-4 border-t border-border pt-4">
@@ -156,7 +166,7 @@ export function ShareDialog({
                 showDraft={showDraft}
                 stagedTabIds={stagedTabIds}
                 made={made}
-                footerShareId={footerShare?.shareId ?? null}
+                footerShareId={(owned ?? footerShare)?.shareId ?? null}
                 onMade={(next) => {
                   setMade(next);
                   setDrafting(false);

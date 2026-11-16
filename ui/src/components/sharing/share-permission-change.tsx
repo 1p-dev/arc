@@ -43,8 +43,7 @@ export function ShareChangeWhat({ change }: { change: ShareChange }): ReactNode 
       if (change.shareKind === "readonly") {
         return (
           <>
-            make a {change.live ? "Live " : ""}read-only copy of this chat that{" "}
-            {change.access === "signed_in" ? "people signed in here" : "anyone with the link"} can read, as{" "}
+            make a {change.live ? "Live " : ""}read-only copy of this chat that anyone with the link can read, as{" "}
             {named(change.name, "a copy")}
           </>
         );
@@ -148,7 +147,7 @@ export function ShareChangeDetail({ change }: { change: ShareChange }) {
           <div className="mt-1.5">
             <div className="flex flex-wrap gap-1">
               <Chip>{change.live ? "Live: follows the chat" : "Read-only copy"}</Chip>
-              <Chip>{change.access === "signed_in" ? "Only people signed in here" : "Anyone with the link"}</Chip>
+              <Chip>Anyone with the link</Chip>
               <Chip>{change.includeToolDetails ? "Tool details included" : "Tool steps by name only"}</Chip>
               <Chip>{change.operatorLabel === "operator" ? "You are shown as Operator" : "Your name is shown"}</Chip>
               <Chip>{expiryWords(change.expiresInDays)}</Chip>

@@ -21,6 +21,9 @@ import { cn } from "@/lib/utils";
  * - The block is a button in the tab order: Enter or Space copies it.
  * - `text` is what is copied, in full. `shown` is what is drawn when that
  *   differs, as when a key inside it is masked on screen.
+ * - `line` draws it as one line cut short with an ellipsis, a link's field
+ *   (`ShareLink`, Frank, 2026-11-16: "clicking anywhere on the copy link
+ *   should copy it"), rather than as a block.
  *
  * It holds no button, since a button inside a `role="button"` is dropped from
  * the accessibility tree: a Copy button belongs beside the block, not in it.
@@ -38,6 +41,7 @@ export function CopyablePrompt({
   shown = text,
   copyWhat,
   wrap = false,
+  line = false,
   onCopied,
   className,
 }: {
@@ -49,6 +53,8 @@ export function CopyablePrompt({
   copyWhat: string;
   /** Wrap long lines (a prompt) rather than scroll them (a command). */
   wrap?: boolean;
+  /** One line with an ellipsis (a link), not a block. */
+  line?: boolean;
   /** Told once the text is on the clipboard, by a click or a key. */
   onCopied?: () => void;
   className?: string;
@@ -94,19 +100,32 @@ export function CopyablePrompt({
         className,
       )}
     >
-      <pre
-        className={cn(
-          "overflow-x-auto rounded-lg bg-muted p-3 font-mono text-[11px] leading-relaxed text-foreground transition-colors group-hover/prompt:bg-[color-mix(in_srgb,hsl(var(--muted))_85%,hsl(var(--foreground)))]",
-          wrap ? "whitespace-pre-wrap break-words" : "whitespace-pre",
-        )}
-      >
-        {shown}
-      </pre>
+      {line ? (
+        <code
+          className="block min-w-0 truncate py-1.5 font-mono text-[11px] text-muted-foreground transition-colors group-hover/prompt:text-foreground"
+          title={shown === text ? text : undefined}
+          translate="no"
+        >
+          {shown}
+        </code>
+      ) : (
+        <pre
+          className={cn(
+            "overflow-x-auto rounded-lg bg-muted p-3 font-mono text-[11px] leading-relaxed text-foreground transition-colors group-hover/prompt:bg-[color-mix(in_srgb,hsl(var(--muted))_85%,hsl(var(--foreground)))]",
+            wrap ? "whitespace-pre-wrap break-words" : "whitespace-pre",
+          )}
+        >
+          {shown}
+        </pre>
+      )}
       {/* select-none keeps the label out of a drag-select. */}
       <span
         aria-hidden="true"
         data-copyable-prompt-hint
-        className="pointer-events-none absolute right-2 top-2 inline-flex select-none items-center gap-1 rounded-xl border border-border bg-popover px-2 py-0.5 text-xs text-popover-foreground opacity-0 shadow-sm transition-opacity group-hover/prompt:opacity-100 group-focus-visible/prompt:opacity-100"
+        className={cn(
+          "pointer-events-none absolute right-2 inline-flex select-none items-center gap-1 rounded-xl border border-border bg-popover px-2 py-0.5 text-xs text-popover-foreground opacity-0 shadow-sm transition-opacity group-hover/prompt:opacity-100 group-focus-visible/prompt:opacity-100",
+          line ? "top-1/2 -translate-y-1/2" : "top-2",
+        )}
       >
         {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
         {copied ? "Copied" : "Click to copy"}

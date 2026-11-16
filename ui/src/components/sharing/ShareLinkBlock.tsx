@@ -82,7 +82,7 @@ export function ShareLinkBlock({
   return (
     <div data-share-link-block className="min-w-0 space-y-2 py-1">
       {state.kind === "shown" ? (
-        <ShareLink url={state.link} label="Link" className="min-h-9 rounded-lg border border-input bg-background pl-3 pr-1" />
+        <ShareLink url={state.link} label="Link" clickToCopy className="min-h-9 rounded-lg border border-input bg-background pl-1 pr-1" />
       ) : state.kind === "unavailable" ? (
         <p data-share-link-unavailable className="text-xs text-muted-foreground">
           This link cannot be shown. New link makes a new one.

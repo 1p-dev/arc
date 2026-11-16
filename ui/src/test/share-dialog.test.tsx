@@ -214,16 +214,16 @@ describe("an owner's share", () => {
     expect(await within(dialog).findByText(NEW_LINK)).toBeTruthy();
   });
 
-  it("End asks first, then ends", async () => {
+  it("Stop sharing on its choice asks first, then ends", async () => {
     gatewayWith([shareRow()]);
     await openDialog();
     await screen.findByText(LINK);
-    fireEvent.click(screen.getByRole("button", { name: "End share" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stop sharing" }));
     expect(state.gateway.calls("shares.end")).toHaveLength(0);
     const alert = await screen.findByRole("alertdialog");
     expect(alert).toHaveTextContent("Every member is told");
     await act(async () => {
-      fireEvent.click(within(alert).getByRole("button", { name: "End share" }));
+      fireEvent.click(within(alert).getByRole("button", { name: "Stop sharing" }));
     });
     expect(state.gateway.calls("shares.end")).toEqual([{ shareId: SHARE_ID }]);
   });
@@ -354,12 +354,13 @@ describe("the dialog's layout (operator, 2026-10-26: no overflow, every control 
     expect(body.contains(within(dialog).getByRole("heading", { name: "Share" }))).toBe(false);
   });
 
-  it("with one share, End share stands in the footer, outside the share's sections", async () => {
+  it("with one share it owns, Stop sharing stands on its choice, outside the share's sections, and nowhere else", async () => {
     gatewayWith([shareRow()]);
     const dialog = await openDialog();
-    const end = await within(dialog).findByRole("button", { name: "End share" });
-    expect(end.closest("[data-share-entry]")).toBeNull();
-    expect(end.closest("[data-share-dialog-body]")).toBeNull();
+    const stop = await within(dialog).findByRole("button", { name: "Stop sharing" });
+    expect(stop.closest("[data-share-entry]")).toBeNull();
+    expect(dialog.querySelector('[data-share-stop="agents"]')).toContainElement(stop);
+    expect(within(dialog).queryByRole("button", { name: "End share" })).toBeNull();
     expect(within(dialog).getByRole("button", { name: "New share" }).closest("[data-share-dialog-body]")).toBeNull();
   });
 

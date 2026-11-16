@@ -13,7 +13,6 @@ const Tabs = Type.Array(Type.Object({ tabId: Type.String({ minLength: 1, maxLeng
 const OperatorLabel = Type.Union([Type.Literal("name"), Type.Literal("operator")]);
 /** A read-only copy's link segment: 43 base64url characters. */
 const CopyLinkSegment = Type.String({ minLength: 43, maxLength: 43, pattern: "^[A-Za-z0-9_-]{43}$" });
-const ReadonlyAccess = Type.Union([Type.Literal("anyone"), Type.Literal("signed_in")]);
 /** A read-only copy's picked files, or null for the chat's own file tabs. */
 const ReadonlyFiles = Type.Union([
   Type.Array(
@@ -52,7 +51,6 @@ export const SHARES_RPC_PARAMS = {
     includeToolDetails: Type.Optional(Type.Boolean()),
     operatorLabel: Type.Optional(OperatorLabel),
     live: Type.Optional(Type.Boolean()),
-    access: Type.Optional(ReadonlyAccess),
     includeFiles: Type.Optional(Type.Boolean()),
     files: Type.Optional(ReadonlyFiles),
   }),
@@ -81,7 +79,6 @@ export const SHARES_RPC_PARAMS = {
               includeToolDetails: Type.Optional(Type.Boolean()),
               operatorLabel: Type.Optional(OperatorLabel),
               live: Type.Optional(Type.Boolean()),
-              access: Type.Optional(ReadonlyAccess),
               includeFiles: Type.Optional(Type.Boolean()),
               files: Type.Optional(ReadonlyFiles),
             },

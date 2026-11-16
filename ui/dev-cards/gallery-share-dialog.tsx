@@ -3,7 +3,7 @@
  *
  * - `new`: nothing shared yet, two file tabs open (the dialog opens on the read-only copy);
  * - `copy`: a read-only copy, read three times;
- * - `live`: that copy Live, open only to people signed in here, with its files;
+ * - `live`: that copy Live, with its files;
  * - `agents`: a files share with two members and one join request waiting, and the copy too;
  * - `hosted`: a chat another installation started with a shared agent, nothing shared yet.
  *
@@ -110,7 +110,6 @@ const COPY = {
     includeToolDetails: false,
     operatorLabel: "name",
     live: scenario === "live",
-    access: scenario === "live" ? "signed_in" : "anyone",
     includeFiles: scenario === "live",
     files: null,
   },
@@ -171,6 +170,8 @@ function answer(method: string, p: Record<string, unknown>): unknown {
   }
   if (method.startsWith("shares.")) {
     writes.push({ method, params: p });
+    // A copy made here is listed from then on, so the dialog moves to its link as it would live.
+    if (method === "shares.create" && p.kind === "readonly" && !copies.includes(COPY)) copies.push(COPY);
     return { ok: true, share: p.kind === "readonly" ? COPY : FILES_SHARE, link: p.kind === "readonly" ? COPY_LINK : LINK };
   }
   return undefined;

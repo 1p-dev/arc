@@ -1,24 +1,25 @@
 /**
  * "Share a read-only copy": a page people can read, made from this chat: a
  * Copy (a snapshot until Update copy) or Live (taken again after each turn).
- * Before there is one, its settings (Copy or Live, who can open it, what
- * readers see, its files) and how long its link works, and Make link; once
- * there is one, its link with Copy and New link, when it was taken and how
- * often it was read, and its settings: who can open it applies at once, and a
- * change to what readers see applies at once to a Live copy; on a Copy, what
- * shows readers less applies at once and what shows them more waits for Update
- * copy (the runtime's `retake-rule.ts`). Update copy and End stand in the
- * dialog's footer (`ReadonlyCopyFooter`).
+ * Anyone with the link can read it. Before there is one, its settings (Copy
+ * or Live, what readers see, its files) and how long its link works, and Make
+ * link; once there is one, its link with Copy and New link (the link itself
+ * copies on a click), when it was taken and how often it was read, and its
+ * settings: a change to what readers see applies at once to a Live copy; on a
+ * Copy, what shows readers less applies at once and what shows them more waits
+ * for Update copy (the runtime's `retake-rule.ts`). Update copy stands in the
+ * dialog's footer (`ReadonlyCopyFooter`), and Stop sharing on the choice
+ * above (`ShareStopSharing`).
  *
  * Making, updating and ending a copy are a person's own calls from this page
  * (`shares.create`, `shares.update`, `shares.end`); an agent only suggests one
  * on a card.
  */
 
+import { useEffect, useRef, type RefObject } from "react";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { createShare, endShare, updateReadonlyCopy, type ReadonlyCopySettings } from "@/gateway/sharesApi";
-import { ConfirmAction } from "./ConfirmAction";
+import { createShare, updateReadonlyCopy, type ReadonlyCopySettings } from "@/gateway/sharesApi";
 import { PeerText } from "./PeerText";
 import { ShareExpiryField } from "./ShareExpiryField";
 import { ReadonlyCopySettingsSections } from "./ReadonlyCopySettings";
@@ -28,6 +29,22 @@ import { readonlyCopyFacts, type ReadonlyCopyDraft } from "./readonly-copy-words
 import type { ShareView } from "./share-types";
 import { useRefreshShares } from "./useChatShares";
 import { useShareAction } from "./useShareAction";
+
+/**
+ * A copy just made: its link and Copy button scroll into view, smoothly unless
+ * the person asked for less motion, and the keyboard lands on Copy (Frank,
+ * 2026-11-16: "the window should scroll up to the copy link"). Once per link.
+ */
+function useMadeLinkInView(panel: RefObject<HTMLDivElement | null>, madeLink: string | null | undefined) {
+  useEffect(() => {
+    if (!madeLink) return;
+    const block = panel.current?.querySelector<HTMLElement>("[data-share-link-block]");
+    if (!block) return;
+    const still = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    block.scrollIntoView?.({ block: "nearest", behavior: still ? "auto" : "smooth" });
+    block.querySelector<HTMLButtonElement>("[data-share-link-copy]")?.focus({ preventScroll: true });
+  }, [panel, madeLink]);
+}
 
 export function ReadonlyCopyPanel({
   sessionKey,
@@ -45,6 +62,8 @@ export function ReadonlyCopyPanel({
 }) {
   const action = useShareAction(sessionKey);
   const refresh = useRefreshShares(sessionKey);
+  const panel = useRef<HTMLDivElement | null>(null);
+  useMadeLinkInView(panel, copy ? madeLink : null);
 
   if (!copy) {
     return (
@@ -68,12 +87,11 @@ export function ReadonlyCopyPanel({
     includeToolDetails: slot?.includeToolDetails ?? false,
     operatorLabel: slot?.operatorLabel ?? "name",
     live: slot?.live ?? false,
-    access: slot?.access ?? "anyone",
     includeFiles: slot?.includeFiles ?? false,
     files: slot?.files ?? null,
   };
   return (
-    <div data-share-copy-panel="live" data-share-copy={copy.shareId} className="min-w-0 divide-y divide-border">
+    <div ref={panel} data-share-copy-panel="live" data-share-copy={copy.shareId} className="min-w-0 divide-y divide-border">
       <ShareSection title="Link">
         <p className="min-w-0 truncate text-sm font-medium text-foreground">
           <PeerText value={copy.name || "Read-only copy"} />
@@ -104,8 +122,9 @@ export function ReadonlyCopyPanel({
 }
 
 /**
- * The footer's two edges for the copy: End at the left once there is a copy,
- * and the one primary action at the right (Make link, or Update copy).
+ * The footer's primary action for the copy, at the right: Make link, or
+ * Update copy once there is one. Stop sharing stands on the choice itself
+ * (`ShareStopSharing`, Frank, 2026-11-16).
  */
 export function ReadonlyCopyFooter({
   sessionKey,
@@ -144,23 +163,12 @@ export function ReadonlyCopyFooter({
   }
   return (
     <>
-      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-        <ConfirmAction
-          label="End"
-          title="End the read-only copy?"
-          description="The link stops working and the copy is deleted. This cannot be undone."
-          confirmLabel="End copy"
-          tone="danger"
-          disabled={action.busy}
-          onConfirm={() => void action.run((gw) => endShare(gw, copy.shareId))}
-        />
-        <ShareFailure sentence={action.failure?.sentence} />
-      </div>
+      <ShareFailure sentence={action.failure?.sentence} />
       <Button
         type="button"
         size="sm"
         variant={copy.readonlyCopy?.waitingFor.length ? "default" : "outline"}
-        className={`${SHARE_SMALL_BUTTON} gap-1.5`}
+        className={`${SHARE_SMALL_BUTTON} ml-auto gap-1.5`}
         disabled={action.busy}
         onClick={() => void action.run((gw) => updateReadonlyCopy(gw, copy.shareId))}
       >

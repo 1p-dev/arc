@@ -90,22 +90,23 @@ describe("the share permission kind", () => {
       expiresInDays: null,
     };
     const normalized = normalizePermissionRequestChange(readonly);
-    // A card raised before Live and the files existed reads as a snapshot open to anyone, with no files.
+    // A card raised before Live and the files existed reads as a snapshot with no files.
     expect(normalized).toEqual({
       ok: true,
-      change: { ...readonly, live: false, access: "anyone", includeFiles: false, files: [] },
+      change: { ...readonly, live: false, includeFiles: false, files: [] },
     });
     const live = normalizePermissionRequestChange({
       ...readonly,
       live: true,
-      access: "signed_in",
       includeFiles: true,
       files: [{ workspaceId: "ws-1", path: "docs/plan.md" }],
     });
-    expect(live).toMatchObject({ ok: true, change: { live: true, access: "signed_in", includeFiles: true } });
+    expect(live).toMatchObject({ ok: true, change: { live: true, includeFiles: true } });
     if (live.ok) {
+      // Open to anyone with its link, always: the signed-in-only choice was taken out (Frank, 16 Nov).
+      expect("access" in live.change).toBe(false);
       expect(describePermissionRequest(PARTIES, live.change)).toMatch(
-        /Live read-only copy.*people signed in to this instance.*following the chat.*docs\/plan\.md to preview/,
+        /Live read-only copy.*anyone with its link.*following the chat.*docs\/plan\.md to preview/,
       );
     }
     if (normalized.ok) {
@@ -118,7 +119,6 @@ describe("the share permission kind", () => {
       { ...readonly, expiresInDays: 0 },
       { ...readonly, sessionKey: "agent:other:web:x" },
       { ...readonly, live: "yes" },
-      { ...readonly, access: "everyone" },
       { ...readonly, includeFiles: 1 },
       { ...readonly, files: [{ workspaceId: "ws-1", path: "a.md" }] },
       { ...readonly, includeFiles: true, files: [{ workspaceId: "ws-1", path: "../secret.md" }] },

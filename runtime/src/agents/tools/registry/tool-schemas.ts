@@ -1230,12 +1230,6 @@ export const ShareInput = {
       description:
         "create with kind readonly: true to suggest a Live copy that follows the chat after each turn, not a snapshot. The operator decides on the card.",
     },
-    access: {
-      type: "string",
-      enum: ["anyone", "signed_in"],
-      description:
-        "create with kind readonly: anyone (the default) opens it with the link alone; signed_in only for people signed in to this instance.",
-    },
     includeFiles: {
       type: "boolean",
       description: "create with kind readonly: true to offer the chat's file tabs for preview with the copy.",

@@ -22,7 +22,6 @@ export type ShareChange =
       operatorLabel: "name" | "operator";
       expiresInDays: number | null;
       live: boolean;
-      access: "anyone" | "signed_in";
       includeFiles: boolean;
       files: SharePick[];
     }
@@ -102,7 +101,6 @@ export function readShareChange(value: unknown): ShareChange | null {
           operatorLabel: raw.operatorLabel === "operator" ? "operator" : "name",
           expiresInDays: days(raw.expiresInDays),
           live: raw.live === true,
-          access: raw.access === "signed_in" ? "signed_in" : "anyone",
           includeFiles: raw.includeFiles === true,
           files: readPicks(raw.files),
         };

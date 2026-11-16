@@ -40,7 +40,7 @@ import {
   type ReadonlyCopyRecord,
 } from "./store.js";
 import { readonlySecretValues, takeReadonlySnapshot, type TakeReadonlyDeps } from "./take.js";
-import type { ReadonlyAccess, ReadonlyFilePick, ReadonlyOperatorLabel } from "./types.js";
+import type { ReadonlyFilePick, ReadonlyOperatorLabel } from "./types.js";
 
 export type ReadonlyResult<T> = ({ ok: true } & T) | ShareRefusal;
 
@@ -77,7 +77,6 @@ export function readonlyShareView(copy: ReadonlyCopyRecord, now: number): ShareV
       includeToolDetails: copy.includeToolDetails,
       operatorLabel: copy.operatorLabel,
       live: copy.live,
-      access: copy.access,
       includeFiles: copy.includeFiles,
       files: copy.files,
       waitingFor: readonlyWaitingFor(readonlyContentOf(copy), copy.taken),
@@ -135,7 +134,6 @@ export type ReadonlyCreateInput = {
   includeToolDetails?: boolean;
   operatorLabel?: ReadonlyOperatorLabel;
   live?: boolean;
-  access?: ReadonlyAccess;
   includeFiles?: boolean;
   files?: ReadonlyFilePick[] | null;
 };
@@ -201,7 +199,8 @@ export async function createReadonlyShare(
       includeToolDetails,
       operatorLabel,
       live,
-      access: input.access ?? "anyone",
+      // Open to anyone with the link: "Only people signed in here" was taken out before release (Frank, 16 Nov).
+      access: "anyone",
       includeFiles,
       files,
       taken: readonlyContentOf({ includeToolDetails, operatorLabel, includeFiles, files }),
@@ -229,7 +228,6 @@ export type ReadonlyUpdateInput = {
   expiresInDays?: number | null;
   /** Live follows the chat; Copy freezes it at this moment. Either takes the copy again now. */
   live?: boolean;
-  access?: ReadonlyAccess;
   includeFiles?: boolean;
   files?: ReadonlyFilePick[] | null;
 };
@@ -241,7 +239,6 @@ function namesNoSetting(input: ReadonlyUpdateInput): boolean {
     input.operatorLabel === undefined &&
     input.expiresInDays === undefined &&
     input.live === undefined &&
-    input.access === undefined &&
     input.includeFiles === undefined &&
     input.files === undefined
   );
@@ -252,9 +249,9 @@ function namesNoSetting(input: ReadonlyUpdateInput): boolean {
  * the settings given are kept, and the copy is taken again only as
  * `retake-rule.ts` says. Update copy and a switch between Copy and Live take a
  * new snapshot of the chat as it is now; a Copy keeps its snapshot through a
- * change of who can open it, its expiry or what readers see: what shows them
- * less is trimmed from the stored snapshot at once, what shows them more waits
- * for Update copy. Widening, since it can publish more of the chat. The link
+ * change of its expiry or what readers see: what shows them less is trimmed
+ * from the stored snapshot at once, what shows them more waits for Update
+ * copy. Widening, since it can publish more of the chat. The link
  * and the count of views stay.
  */
 export async function updateReadonlyShare(
@@ -283,7 +280,6 @@ async function updateLocked(
     includeToolDetails: input.includeToolDetails ?? copy.includeToolDetails,
     operatorLabel: input.operatorLabel ?? copy.operatorLabel,
     live: input.live ?? copy.live,
-    access: input.access ?? copy.access,
     includeFiles: input.includeFiles ?? copy.includeFiles,
     files: input.files !== undefined ? input.files : copy.files,
   };
@@ -314,10 +310,6 @@ async function updateLocked(
       snapshot = { taken };
     }
   }
-  if (settings.access !== copy.access) {
-    // A change of who may open it ends every signed-in reader's way in.
-    forgetReadonlySessions(copy.localId);
-  }
   const updated = await updateReadonlyCopy(
     copy.localId,
     {
@@ -340,7 +332,7 @@ async function updateLocked(
 
 type ReadonlySettings = Pick<
   ReadonlyCopyRecord,
-  "includeToolDetails" | "operatorLabel" | "live" | "access" | "includeFiles" | "files"
+  "includeToolDetails" | "operatorLabel" | "live" | "includeFiles" | "files"
 >;
 
 /** Take a copy again with these settings, through the same rules every time. */

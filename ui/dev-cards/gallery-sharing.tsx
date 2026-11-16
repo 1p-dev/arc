@@ -191,7 +191,6 @@ const SHARES = [
       includeToolDetails: false,
       operatorLabel: "name",
       live: true,
-      access: "signed_in",
       includeFiles: true,
       files: null,
     },

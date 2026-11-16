@@ -25,9 +25,14 @@ export async function copyTextQuietly(text: string, what: string): Promise<boole
   return false;
 }
 
+/** The toast a copy says ("Link copied"), for a caller that copied by other means. */
+export function sayCopied(what: string): void {
+  toast.success(`${what} copied`);
+}
+
 /** Copy a value and say so in a toast ("Link copied"), or hand the person a box to copy from. */
 export function copyText(text: string, what: string): void {
   void copyTextQuietly(text, what).then((copied) => {
-    if (copied) toast.success(`${what} copied`);
+    if (copied) sayCopied(what);
   });
 }

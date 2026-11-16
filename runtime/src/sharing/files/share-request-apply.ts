@@ -164,7 +164,6 @@ export async function applyShareRequest(
             includeToolDetails: change.includeToolDetails,
             operatorLabel: change.operatorLabel,
             live: change.live,
-            access: change.access,
             includeFiles: change.includeFiles,
             // The files the card showed, never the tabs open when it is approved.
             files: change.files,

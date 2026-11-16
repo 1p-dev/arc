@@ -149,12 +149,11 @@ export async function updateShare(gateway: SharesGateway, shareId: string, patch
   return shareOrThrow(await call(gateway, M.update, { shareId, ...patch }));
 }
 
-/** How a read-only copy is taken and opened: what it shows, whether it follows the chat, who may open it, its files. */
+/** How a read-only copy is taken: what it shows, whether it follows the chat, its files. */
 export type ReadonlyCopySettings = {
   includeToolDetails: boolean;
   operatorLabel: "name" | "operator";
   live: boolean;
-  access: "anyone" | "signed_in";
   includeFiles: boolean;
   /** The files picked for preview, or null for the chat's own file tabs as they change. */
   files: Array<{ workspaceId: string; path: string }> | null;
