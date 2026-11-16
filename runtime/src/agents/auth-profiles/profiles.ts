@@ -10,6 +10,7 @@ import {
 } from "../../vault/oauth-credentials.js";
 import { storeProviderVaultCredential } from "../../vault/provider-credentials.js";
 import { normalizeProviderId, normalizeProviderIdForAuth } from "../provider-id.js";
+import type { YesSource } from "./account-yes.js";
 import {
   chooseOAuthProfileId,
   readStoredAccounts,
@@ -32,7 +33,6 @@ import {
 } from "./oauth-refresh-failure.js";
 import { announceOAuthTerminalTransition } from "./oauth-terminal-events.js";
 import { announceOAuthTransientStreak } from "./oauth-transient-streak.js";
-import type { YesSource } from "./account-yes.js";
 import { writeNewAccountPlacements } from "./routability.js";
 import { publishAuthProfileCredentialUpdate } from "./runtime-credential-updates.js";
 import {

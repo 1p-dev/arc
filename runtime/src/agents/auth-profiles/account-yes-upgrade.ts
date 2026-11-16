@@ -89,7 +89,9 @@ export async function recordYesForAutomaticUses(
     }
     return recorded;
   } catch (err) {
-    params.log?.warn(`evt=${ACCOUNT_YES_RECORDED_EVENT}-skipped reason=${err instanceof Error ? err.message : String(err)}`);
+    params.log?.warn(
+      `evt=${ACCOUNT_YES_RECORDED_EVENT}-skipped reason=${err instanceof Error ? err.message : String(err)}`,
+    );
     return undefined;
   }
 }
