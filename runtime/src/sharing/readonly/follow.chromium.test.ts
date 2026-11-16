@@ -245,7 +245,9 @@ withChromium(`a Live page in Chromium (${executablePath ? "found" : "skipped: no
       const answer = await viewed;
       expect(answer.status()).toBe(200);
       expect(answer.headers()["content-type"]).toBe("application/pdf");
-      expect(answer.headers()["content-security-policy"]).toBe("default-src 'none'; frame-ancestors 'self'");
+      // What Chromium reports is the response its PDF viewer was handed, which keeps only the frame-ancestors
+      // directive of the route's CSP; the route's own headers are pinned in follow.hostile.test.ts.
+      expect(answer.headers()["content-security-policy"]).toBe("frame-ancestors 'self'");
 
       // The panel is the whole screen on a phone, and the viewer most of it.
       const panel = await page.locator(".viewer").boundingBox();
