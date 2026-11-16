@@ -487,12 +487,15 @@ function mergeSessionEntryIntoCombined(params: {
       ...entry,
       ...existing,
       spawnedBy: canonicalizeSpawnedByForAgent(cfg, agentId, existing.spawnedBy ?? entry.spawnedBy),
+      // The place is a spawn-path key as spawnedBy is, so whole-map readers see it the same way.
+      reportsTo: canonicalizeSpawnedByForAgent(cfg, agentId, existing.reportsTo ?? entry.reportsTo),
     };
   } else {
     combined[canonicalKey] = {
       ...existing,
       ...entry,
       spawnedBy: canonicalizeSpawnedByForAgent(cfg, agentId, entry.spawnedBy ?? existing?.spawnedBy),
+      reportsTo: canonicalizeSpawnedByForAgent(cfg, agentId, entry.reportsTo ?? existing?.reportsTo),
     };
   }
 }
@@ -2097,8 +2100,11 @@ async function buildPageRelationshipIndex(
   for (let offset = 0; offset < aliasList.length; offset += CHILD_LOOKUP_PARENTS_PER_CHUNK) {
     const slice = aliasList.slice(offset, offset + CHILD_LOOKUP_PARENTS_PER_CHUNK);
     for (const row of findChildKeysByParents(targets, slice)) {
+      // `reportsTo` holds a key as the spawn paths write `spawnedBy`, so it is read the same way.
       const parentKey =
-        row.relation === "spawnedBy" ? canonicalizeSpawnedByForAgent(cfg, row.agentId, row.parentKey) : row.parentKey;
+        row.relation === "parentSessionKey"
+          ? row.parentKey
+          : canonicalizeSpawnedByForAgent(cfg, row.agentId, row.parentKey);
       if (!parentKey || !pageKeys.has(parentKey)) {
         continue;
       }

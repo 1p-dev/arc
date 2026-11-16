@@ -278,6 +278,47 @@ describe("lost-update regression: a lifecycle write must not revert a mid-run to
     expect(SessionStore.get(storePath, KEY)).toMatchObject({ arcApprovedAt: 9, updatedAt: 5 });
   });
 
+  // A move rewrites a session's place mid-run, through the partial update
+  // (teammate action=move). The run's end writes back the snapshot it took at
+  // its start, which still holds the old place.
+  it("keeps a move's new place against the run-end snapshot taken before it", async () => {
+    const before = {
+      sessionId: "worker",
+      updatedAt: 1,
+      spawnedBy: "agent:main:subagent:old-manager",
+      reportsTo: "agent:main:subagent:old-manager",
+      arcTeam: "div-old1",
+      role: "worker",
+      spawnDepth: 2,
+      rootSessionKey: "agent:main:main",
+    } as SessionEntry;
+    await SessionStore.upsert(storePath, KEY, before);
+    const stale = SessionStore.get(storePath, KEY)!;
+    const moved = {
+      reportsTo: "agent:main:subagent:new-manager",
+      arcTeam: "div-new2",
+      role: "specialist",
+      spawnDepth: 3,
+      rootSessionKey: "agent:main:main",
+    };
+    await SessionStore.update(storePath, KEY, async () => ({ ...moved, updatedAt: 2 }));
+
+    // The lifecycle merge, as the reply and agent paths call it.
+    await SessionStore.mutate(storePath, KEY, (existing) =>
+      mergeSessionEntryPreservingLoadState(existing, { ...stale, updatedAt: 3 } as SessionEntry),
+    );
+    expect(SessionStore.get(storePath, KEY)).toMatchObject({ ...moved, updatedAt: 3 });
+
+    // A writer that puts the whole snapshot back: the chokepoint keeps the place.
+    await upsertSessionStoreEntry({
+      storePath,
+      sessionKey: KEY,
+      entry: { ...stale, updatedAt: 4 } as SessionEntry,
+      preserveLoadState: true,
+    });
+    expect(SessionStore.get(storePath, KEY)).toMatchObject({ ...moved, spawnedBy: before.spawnedBy, updatedAt: 4 });
+  });
+
   it("does not let a stale active snapshot re-enable a disabled conversation mode", async () => {
     await SessionStore.upsert(storePath, KEY, {
       sessionId: "onboarding",

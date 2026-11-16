@@ -28,6 +28,7 @@ import { createInternalHookEvent, triggerInternalHook } from "../hooks/internal-
 import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import { createPluginRuntime } from "../plugins/runtime/index.js";
 import { isSubagentSessionKey, normalizeAgentId, parseAgentSessionKey } from "../routing/session-key.js";
+import { leadKeyOf } from "../sessions/session-lineage.js";
 import { dropIndexBestEffort } from "./chat-history-index.js";
 import { ErrorCodes, errorShape } from "./protocol/index.js";
 import {
@@ -496,6 +497,11 @@ export async function performGatewaySessionReset(params: {
       ...(currentEntry?.teamChatDisplay ? { teamChatDisplay: currentEntry.teamChatDisplay } : {}),
       subagentRoutingScope: currentEntry?.subagentRoutingScope,
       label: currentEntry?.label,
+      // Who the position reports to, and the depth and root that follow from
+      // it: a reset gives the session a new conversation, not a new place.
+      reportsTo: leadKeyOf(currentEntry) ?? undefined,
+      spawnDepth: leadKeyOf(currentEntry) ? currentEntry?.spawnDepth : undefined,
+      rootSessionKey: leadKeyOf(currentEntry) ? currentEntry?.rootSessionKey : undefined,
       // The position's place in arc's teams and its role, as its label is (`sessions/arc-team.ts`).
       arcTeam: currentEntry?.arcTeam,
       role: currentEntry?.role,

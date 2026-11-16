@@ -89,8 +89,9 @@ export const readLeadEntryFromStore: LeadEntryReader = (sessionKey) => {
 /**
  * Fill the derived lineage fields on an entry that has a lead.
  *
- * Fills, never overwrites: `spawnDepth` and `rootSessionKey` are immutable once
- * set (see the patch gate), and a spawner that stamped its own exact depth
+ * Fills, never overwrites: `reportsTo` is rewritten only by a move, and
+ * `spawnDepth` and `rootSessionKey` are immutable once set to anything but a
+ * move (see the patch gate), and a spawner that stamped its own exact depth
  * knows better than a derivation from one row. Returns the lineage the row now
  * reads as -- the value to project -- or null when the chat has no lead, in
  * which case there is nothing to fix and the projection is left alone.
@@ -100,6 +101,11 @@ export function stampEntryLineage(params: { sessionKey: string; entry: SessionEn
   const lead = leadKeyOf(params.entry);
   if (!sessionKey || !lead || lead === sessionKey) {
     return null;
+  }
+  // The place, stored: who the row reports to is the lead it was written with
+  // until a move rewrites it, while `spawnedBy` keeps who started it.
+  if (!params.entry.reportsTo?.trim()) {
+    params.entry.reportsTo = lead;
   }
   const storedDepth =
     typeof params.entry.spawnDepth === "number" && Number.isFinite(params.entry.spawnDepth)

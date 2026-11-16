@@ -8,7 +8,9 @@ import {
   dbCountEntries,
   dbGetMeta,
   dbListEntriesWithAcp,
+  dbReadChildKeysByParents,
   dbReadEntriesByParent,
+  dbReadEntriesByParents,
   dbReadEntry,
   dbUpsertEntry,
   migrationMarkerKey,
@@ -122,6 +124,89 @@ describe("sessions sqlite store", () => {
         sessionId: "dashboard",
       },
     ]);
+  });
+
+  // A move rewrites reportsTo and leaves spawnedBy as history: every children
+  // query reads the place, so the moved row hangs under its new manager only.
+  it("finds a moved row under the session it reports to, never the one that started it", async () => {
+    const mainStore = agentStorePath(root, "main");
+    const oldManager = "agent:main:subagent:old-manager";
+    const newManager = "agent:main:subagent:new-manager";
+    await saveSessionStore(mainStore, {
+      "agent:main:subagent:moved": entry("moved", 3, { spawnedBy: oldManager, reportsTo: newManager }),
+      "agent:main:subagent:stayed": entry("stayed", 2, { spawnedBy: oldManager }),
+      "agent:main:subagent:blank": entry("blank", 1, { reportsTo: "  ", spawnedBy: newManager }),
+    });
+
+    const under = (parent: string) => dbReadEntriesByParent([mainStore], parent).map((row) => row.sessionKey);
+    expect(under(newManager)).toEqual(["agent:main:subagent:blank", "agent:main:subagent:moved"]);
+    expect(under(oldManager)).toEqual(["agent:main:subagent:stayed"]);
+
+    const childKeys = dbReadChildKeysByParents([mainStore], [oldManager, newManager]);
+    expect(childKeys.map((row) => [row.parentKey, row.sessionKey, row.relation])).toEqual([
+      [newManager, "agent:main:subagent:blank", "spawnedBy"],
+      [newManager, "agent:main:subagent:moved", "reportsTo"],
+      [oldManager, "agent:main:subagent:stayed", "spawnedBy"],
+    ]);
+    expect(dbReadEntriesByParents([mainStore], [oldManager]).map((row) => row.sessionKey)).toEqual([
+      "agent:main:subagent:stayed",
+    ]);
+  });
+
+  it("fills reportsTo once from spawnedBy, else parentSessionKey, keeping one a row already has", async () => {
+    const dbFile = path.join(root, "sessions.db");
+    const storePath = agentStorePath(root, "main");
+    await saveSessionStore(storePath, { "agent:main:seed": entry("s0", 1) });
+    closeSessionsDb();
+    const { DatabaseSync } = requireNodeSqlite();
+    const raw = (key: string, data: Record<string, unknown>) => {
+      const db = new DatabaseSync(dbFile);
+      db.prepare(`INSERT INTO sessions (agent_id, session_key, updated_at, data_json) VALUES ('main', ?, 1, ?)`).run(
+        key,
+        JSON.stringify(data),
+      );
+      db.close();
+    };
+    // As a store from before reportsTo: no marker, and rows carry only the old fields.
+    const db = new DatabaseSync(dbFile);
+    db.exec(`DELETE FROM sessions_meta WHERE key = 'reports_to_filled'`);
+    db.close();
+    raw("agent:main:subagent:spawned", { sessionId: "s1", updatedAt: 1, spawnedBy: " agent:main:main " });
+    raw("agent:main:dashboard:child", { sessionId: "s2", updatedAt: 1, parentSessionKey: "agent:main:main" });
+    raw("agent:main:subagent:both", {
+      sessionId: "s3",
+      updatedAt: 1,
+      spawnedBy: "agent:main:subagent:a",
+      parentSessionKey: "agent:main:subagent:b",
+    });
+    raw("agent:main:subagent:moved", {
+      sessionId: "s4",
+      updatedAt: 1,
+      spawnedBy: "agent:main:subagent:a",
+      reportsTo: "agent:main:subagent:c",
+    });
+    raw("agent:main:subagent:blank", { sessionId: "s5", updatedAt: 1, spawnedBy: "   " });
+
+    setSessionsDbPathForTests(dbFile);
+    expect(dbReadEntry(storePath, "agent:main:subagent:spawned")?.reportsTo).toBe("agent:main:main");
+    expect(dbReadEntry(storePath, "agent:main:dashboard:child")?.reportsTo).toBe("agent:main:main");
+    expect(dbReadEntry(storePath, "agent:main:subagent:both")?.reportsTo).toBe("agent:main:subagent:a");
+    expect(dbReadEntry(storePath, "agent:main:subagent:moved")?.reportsTo).toBe("agent:main:subagent:c");
+    expect(dbReadEntry(storePath, "agent:main:subagent:blank")).not.toHaveProperty("reportsTo");
+    expect(dbReadEntry(storePath, "agent:main:seed")).not.toHaveProperty("reportsTo");
+    // spawnedBy stays, as history.
+    expect(dbReadEntry(storePath, "agent:main:subagent:moved")?.spawnedBy).toBe("agent:main:subagent:a");
+    expect(dbGetMeta("reports_to_filled")).toBeDefined();
+    closeSessionsDb();
+
+    // Once only: a row written after the marker is left as it is.
+    raw("agent:main:subagent:late", { sessionId: "s6", updatedAt: 1, spawnedBy: "agent:main:main" });
+    setSessionsDbPathForTests(dbFile);
+    expect(dbReadEntry(storePath, "agent:main:subagent:late")).not.toHaveProperty("reportsTo");
+    // Its children query still finds it under its lead, from spawnedBy.
+    expect(dbReadEntriesByParent([storePath], "agent:main:main").map((row) => row.sessionKey)).toContain(
+      "agent:main:subagent:late",
+    );
   });
 
   it("imports a legacy sessions.json once, sets a marker, and backs up the file", async () => {
@@ -334,7 +419,13 @@ describe("sessions sqlite store", () => {
     const ver = check.prepare(`SELECT value_json FROM sessions_meta WHERE key = 'schema_version'`).get() as {
       value_json: string;
     };
-    expect(Number(JSON.parse(ver.value_json))).toBe(8);
+    expect(Number(JSON.parse(ver.value_json))).toBe(9);
+
+    // v9: the lead index every children query reads.
+    const leadIndex = check
+      .prepare(`SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_sessions_lead'`)
+      .get() as { sql: string } | undefined;
+    expect(leadIndex?.sql).toContain("'$.reportsTo'");
     check.close();
   });
 

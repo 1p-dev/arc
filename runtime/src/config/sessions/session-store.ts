@@ -136,6 +136,16 @@ export const SessionStore = {
   },
 
   /**
+   * Write one entry whole, keeping nothing of a row already at the key: what a
+   * restore that replaces a chat does. `upsert` keeps the live row's load state
+   * and place over a snapshot's (merge-load-state.ts); this is the declared
+   * replacement that does not.
+   */
+  replace(storePath: string, sessionKey: string, entry: SessionEntry): Promise<SessionEntry> {
+    return upsertSessionStoreEntry({ storePath, sessionKey, entry, preserveLoadState: false });
+  },
+
+  /**
    * Locked create-or-update by full value: the mutator gets the current entry
    * (or undefined) and returns the next entry, or undefined for no change.
    */

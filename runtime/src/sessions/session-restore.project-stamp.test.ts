@@ -17,7 +17,7 @@ const mocks = vi.hoisted(() => ({
   setProjectIdsSync: vi.fn(() => []),
   importChats: vi.fn(),
   deleteChats: vi.fn(),
-  upsert: vi.fn(async () => {}),
+  replace: vi.fn(async () => {}),
   setTitle: vi.fn(async () => {}),
   deleteIfSessionId: vi.fn(async () => {}),
   emitUpdated: vi.fn(),
@@ -35,7 +35,7 @@ vi.mock("../chat-catalog/store.js", () => ({
 
 vi.mock("../config/sessions/session-store.js", () => ({
   SessionStore: {
-    upsert: mocks.upsert,
+    replace: mocks.replace,
     setTitle: mocks.setTitle,
     deleteIfSessionId: mocks.deleteIfSessionId,
   },

@@ -24,7 +24,7 @@ import {
   type DeliveryContext,
 } from "../../utils/delivery-context.js";
 import { enforceSessionDiskBudget, type SessionDiskBudgetSweepResult } from "./disk-budget.js";
-import { mergeSessionEntryPreservingLoadState } from "./merge-load-state.js";
+import { LIVE_ROW_PLACE_FIELDS, mergeSessionEntryPreservingLoadState } from "./merge-load-state.js";
 import { deriveSessionMetaPatch } from "./metadata.js";
 import {
   closeSessionsDb,
@@ -1014,15 +1014,15 @@ export function findSessionEntriesBySessionIds(
 }
 
 export type SessionParentLookupBatchEntry = SessionParentLookupEntry & {
-  /** The stored `spawnedBy` / `parentSessionKey` value, not canonicalised. */
+  /** The stored lead (`reportsTo`, `spawnedBy` or `parentSessionKey`), not canonicalised. */
   parentKey: string;
   relation: SessionParentRelation;
 };
 
 /**
- * Child entries for MANY parents at once, one indexed statement per
- * relationship instead of two per parent. A listing needs every returned row's
- * children; at a page of 200 the per-parent form is 400 round trips.
+ * Child entries for MANY parents at once, one indexed statement instead of one
+ * per parent. A listing needs every returned row's children; at a page of 200
+ * the per-parent form is 400 round trips.
  */
 export function findSessionEntriesByParents(
   targets: readonly SessionParentLookupTarget[],
@@ -1857,10 +1857,11 @@ function changedPluginSessionState(
   skills: string[];
   modesChanged: boolean;
   hydratedChanged: boolean;
+  placeChanged: string[];
   revived: string[];
 } {
   if (!existing) {
-    return { tools: [], skills: [], modesChanged: false, hydratedChanged: false, revived: [] };
+    return { tools: [], skills: [], modesChanged: false, hydratedChanged: false, placeChanged: [], revived: [] };
   }
   // A drop is not the only way a stale snapshot loses an intentional change.
   // The clears (a project change dropping loadedSkills, a new session dropping todos)
@@ -1879,6 +1880,7 @@ function changedPluginSessionState(
       "pins",
       "arcTeamsLed",
       "arcApprovedAt",
+      ...LIVE_ROW_PLACE_FIELDS,
     ] as const
   ).filter((field) => existing[field] === undefined && next[field] !== undefined);
   const droppedOf = (field: "loadedTools" | "loadedSkills"): string[] => {
@@ -1908,11 +1910,17 @@ function changedPluginSessionState(
     (existing.pins !== undefined && !isDeepStrictEqual(existing.pins, next.pins)) ||
     (existing.arcTeamsLed !== undefined && !isDeepStrictEqual(existing.arcTeamsLed, next.arcTeamsLed)) ||
     (existing.arcApprovedAt !== undefined && existing.arcApprovedAt !== next.arcApprovedAt);
+  // A session's place, which only a move changes, and through the partial
+  // update: a full-value write that differs from a set place is a stale one.
+  const placeChanged = LIVE_ROW_PLACE_FIELDS.filter(
+    (field) => existing[field] !== undefined && existing[field] !== next[field],
+  );
   return {
     tools: droppedOf("loadedTools"),
     skills: droppedOf("loadedSkills"),
     modesChanged,
     hydratedChanged,
+    placeChanged,
     revived,
   };
 }
@@ -1956,6 +1964,7 @@ async function persistResolvedSessionEntry(params: {
       changed.skills.length > 0 ||
       changed.modesChanged ||
       changed.hydratedChanged ||
+      changed.placeChanged.length > 0 ||
       changed.revived.length > 0
     ) {
       // A writer that did NOT declare intent to change plugin state is about
@@ -1973,6 +1982,7 @@ async function persistResolvedSessionEntry(params: {
           `tools[-${changed.tools.join(",") || "·"}] skills[-${changed.skills.join(",") || "·"}] ` +
           `modes[${changed.modesChanged ? "changed" : "·"}] ` +
           `hydrated[${changed.hydratedChanged ? "changed" : "·"}] ` +
+          `place[${changed.placeChanged.join(",") || "·"}] ` +
           `revived[${changed.revived.join(",") || "·"}] ` +
           `- a full-value writer would have overwritten live state; rescued at the chokepoint. ` +
           `An intentional reset must route through updateSessionStoreEntry or pass preserveLoadState: false.`,

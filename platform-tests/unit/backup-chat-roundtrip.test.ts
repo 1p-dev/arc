@@ -850,6 +850,44 @@ describe("chat export and import", () => {
     expect(transcriptHeader(deeperKey).parentSession).toBe(helperKey);
   });
 
+  // A move rewrites who a chat reports to and keeps who started it; a backup
+  // carries both, so the chat comes back in the place the move gave it.
+  it("brings a moved helper back under the manager it reports to, with who started it kept", async () => {
+    const managerKey = "agent:main:subagent:move-manager";
+    const movedKey = "agent:main:subagent:move-worker";
+    const store = sessionStorePathForAgent(AGENT_ID);
+    await seedHelper(managerKey, "77777777-6666-5555-4444-555555555555", SESSION_KEY, [movedKey]);
+    await restoreChatSession({
+      agentId: AGENT_ID,
+      sessionKey: movedKey,
+      sessionId: "77777777-6666-5555-4444-666666666666",
+      sourceTranscriptPath: FIXTURE,
+      projectId: DEFAULT_PROJECT_ID,
+      title: `Helper ${movedKey}`,
+      runtime: {},
+      lineage: { spawnedBy: SESSION_KEY, reportsTo: managerKey },
+    });
+    const place = { spawnedBy: SESSION_KEY, reportsTo: managerKey, rootSessionKey: SESSION_KEY, spawnDepth: 2 };
+    expect(SessionStore.get(store, movedKey)).toMatchObject(place);
+    expect(catalogueLineage(movedKey)).toMatchObject({ leadKey: managerKey, rootKey: SESSION_KEY, depth: 2 });
+
+    const chats = [SESSION_KEY, managerKey, movedKey];
+    const { importId } = await stageExport(await runExport(true, { chats, includeDependencies: true }));
+    for (const key of [SESSION_KEY, managerKey, movedKey]) {
+      const chat = getChat(key)!;
+      nodeFs.rmSync(resolveSessionTranscriptPath(chat.sessionId, AGENT_ID), { force: true });
+      await SessionStore.deleteIfSessionId(store, key, chat.sessionId);
+      deleteChats([key]);
+    }
+    await previewImport(importId);
+    const result = await applyImport(importId, { perEntity: {}, missingDeps: "abort" });
+    expect(result.applied).toBe(3);
+
+    expect(SessionStore.get(store, movedKey)).toMatchObject(place);
+    expect(catalogueLineage(movedKey)).toMatchObject({ leadKey: managerKey, rootKey: SESSION_KEY, depth: 2 });
+    expect(transcriptHeader(movedKey).parentSession).toBe(managerKey);
+  });
+
   it("a helper whose lead is live here is linked to it; one whose lead is nowhere becomes a root of its own", async () => {
     const helperKey = "agent:main:subagent:orphan-helper";
     const store = sessionStorePathForAgent(AGENT_ID);

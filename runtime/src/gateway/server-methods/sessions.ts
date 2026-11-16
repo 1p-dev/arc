@@ -1999,11 +1999,15 @@ export const sessionsHandlers: GatewayRequestHandlers = {
           sessionId: newSessionId,
           updatedAt: Date.now(),
         };
+        // The lead the request names is also where the chat now sits: a
+        // reportsTo left from before would outrank it in `leadKeyOf`.
         if (typeof p.spawnedBy === "string" && p.spawnedBy.trim()) {
           next.spawnedBy = p.spawnedBy.trim();
+          next.reportsTo = next.spawnedBy;
           delete next.parentSessionKey;
         } else if (typeof p.parentSessionKey === "string" && p.parentSessionKey.trim()) {
           next.parentSessionKey = p.parentSessionKey.trim();
+          next.reportsTo = next.parentSessionKey;
           delete next.spawnedBy;
         }
         if (targetPlayerOneSessionVersion !== undefined) {

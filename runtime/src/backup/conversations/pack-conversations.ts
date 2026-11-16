@@ -269,6 +269,7 @@ async function packOne(params: {
     catalogue: conversationCatalogue(conversation, transcript),
     runtime: {},
     links: {
+      reportsTo: null,
       spawnedBy: null,
       parentSessionKey: null,
       rootSessionKey: null,

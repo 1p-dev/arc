@@ -1761,6 +1761,40 @@ describe("gateway server sessions", () => {
     ws.close();
   });
 
+  test("sessions.reset keeps who the session reports to, so a reset worker stays in its place", async () => {
+    await createSessionStoreDir();
+    await writeSessionStore({
+      entries: {
+        "agent:main:subagent:worker": {
+          sessionId: "sess-arc-worker",
+          updatedAt: Date.now(),
+          spawnedBy: "agent:main:subagent:first-manager",
+          reportsTo: "agent:main:subagent:new-manager",
+          spawnDepth: 2,
+          rootSessionKey: "agent:main:main",
+          arcTeam: "div-b2c3",
+          role: "worker",
+        },
+      },
+    });
+
+    const { ws } = await openClient();
+    const reset = await rpcReq<{
+      ok: true;
+      entry: { sessionId: string; reportsTo?: string; spawnDepth?: number; rootSessionKey?: string };
+    }>(ws, "sessions.reset", { key: "agent:main:subagent:worker" });
+
+    expect(reset.ok).toBe(true);
+    expect(reset.payload?.entry).toMatchObject({
+      reportsTo: "agent:main:subagent:new-manager",
+      spawnDepth: 2,
+      rootSessionKey: "agent:main:main",
+    });
+    expect(reset.payload?.entry.sessionId).not.toBe("sess-arc-worker");
+
+    ws.close();
+  });
+
   test("sessions.patch sets a chat's compaction settings and sessions.reset keeps them", async () => {
     await createSessionStoreDir();
     await writeSessionStore({

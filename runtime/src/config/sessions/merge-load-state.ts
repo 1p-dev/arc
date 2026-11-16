@@ -1,6 +1,16 @@
 import type { SessionEntry } from "./types.js";
 
 /**
+ * A session's place: who it reports to, its division, its role, and the depth
+ * and root restamped below it. A move rewrites them while the session may be
+ * mid-run, through the partial update, and no lifecycle write originates them
+ * for a row that exists: the patch gate, the reset and the arc team writes all
+ * go round this merge. So a run-end snapshot taken before a move cannot put the
+ * old place back. The chokepoint also checks these for a change while set.
+ */
+export const LIVE_ROW_PLACE_FIELDS = ["reportsTo", "arcTeam", "role", "spawnDepth", "rootSessionKey"] as const;
+
+/**
  * `loadedTools` / `loadedSkills`, `conversationModes`, and conversation
  * `todos` are owned by plugin tools and the web UI. Those mutate the fields
  * OUT OF BAND mid-run, through the locked partial-update path
@@ -53,6 +63,7 @@ const LIVE_ROW_OWNS = [
   "arcTeamsLed",
   // The operator's go-ahead for an arc, set or withdrawn by `arc.approve` while its top chat may be mid-run.
   "arcApprovedAt",
+  ...LIVE_ROW_PLACE_FIELDS,
 ] as const satisfies readonly (keyof SessionEntry)[];
 
 export function mergeSessionEntryPreservingLoadState(

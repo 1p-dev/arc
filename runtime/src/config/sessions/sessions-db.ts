@@ -35,7 +35,7 @@ import type { SessionEntry, SessionTitleSource } from "./types.js";
 
 const log = createSubsystemLogger("sessions/db");
 
-const SCHEMA_VERSION = 8;
+const SCHEMA_VERSION = 9;
 const readSessionsSchema = readSettingsSchema("sessions_meta", "value_json");
 
 /**
@@ -206,6 +206,114 @@ function quarantineMalformedSessionRows(db: DatabaseSync): number {
     | undefined;
   db.exec(`DELETE FROM sessions WHERE json_valid(data_json) = 0;`);
   return Number(moved?.n ?? 0);
+}
+
+/**
+ * Who a row reports to, in SQL: the mirror of `leadKeyOf`
+ * (sessions/session-lineage.ts), `reportsTo`, else `spawnedBy`, else
+ * `parentSessionKey`, a blank value read as none. `idx_sessions_lead` is built
+ * on exactly this text, and SQLite reads an expression index only for a query
+ * that spells the expression the same way, so every query names this constant.
+ * It reads all three, not `reportsTo` alone, so a row a writer left without the
+ * stamp is still found under its lead.
+ */
+const LEAD_SQL =
+  "COALESCE(NULLIF(TRIM(json_extract(data_json, '$.reportsTo')), ''), " +
+  "NULLIF(TRIM(json_extract(data_json, '$.spawnedBy')), ''), " +
+  "NULLIF(TRIM(json_extract(data_json, '$.parentSessionKey')), ''))";
+
+/** Which field gave LEAD_SQL its value, which says how the caller canonicalises it. */
+const LEAD_RELATION_SQL =
+  "CASE WHEN NULLIF(TRIM(json_extract(data_json, '$.reportsTo')), '') IS NOT NULL THEN 'reportsTo' " +
+  "WHEN NULLIF(TRIM(json_extract(data_json, '$.spawnedBy')), '') IS NOT NULL THEN 'spawnedBy' " +
+  "ELSE 'parentSessionKey' END";
+
+/** Set once every row with a lead carries it as `reportsTo`. */
+const REPORTS_TO_FILLED_MARKER = "reports_to_filled";
+
+/**
+ * The one-time fill of `reportsTo` (2026-11-16, moving a session in an arc): a
+ * row's place becomes its own stored field, which a move rewrites, and
+ * `spawnedBy` stays as who started it. Every row with a lead and no
+ * `reportsTo` takes `spawnedBy ?? parentSessionKey`, which is what `leadKeyOf`
+ * already read for it, so no answer changes.
+ *
+ * The renameArcRoleToRoleOnce pattern: its own marker in `sessions_meta`, one
+ * UPDATE in one transaction with the marker, only where `reportsTo` is absent
+ * or blank, the `instr` prefilter and the `json_valid` guard, and a failure
+ * that degrades to "the next open tries again". `SCHEMA_VERSION` moves to 9 so
+ * the store is copied before this rewrite.
+ */
+function fillReportsToOnce(db: DatabaseSync): void {
+  const done = db.prepare(`SELECT 1 FROM sessions_meta WHERE key = ?`).get(REPORTS_TO_FILLED_MARKER);
+  if (done) {
+    return;
+  }
+  try {
+    db.exec("BEGIN IMMEDIATE");
+    const lead =
+      "COALESCE(NULLIF(TRIM(json_extract(data_json, '$.spawnedBy')), ''), " +
+      "NULLIF(TRIM(json_extract(data_json, '$.parentSessionKey')), ''))";
+    const result = db
+      .prepare(
+        `UPDATE sessions
+            SET data_json = json_set(data_json, '$.reportsTo', ${lead})
+          WHERE (instr(data_json, '"spawnedBy"') > 0 OR instr(data_json, '"parentSessionKey"') > 0)
+            AND CASE WHEN json_valid(data_json)
+                  THEN NULLIF(TRIM(json_extract(data_json, '$.reportsTo')), '') IS NULL AND ${lead} IS NOT NULL
+                  ELSE 0 END`,
+      )
+      .run();
+    db.prepare(
+      `INSERT INTO sessions_meta (key, value_json) VALUES (?, ?)
+       ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
+    ).run(REPORTS_TO_FILLED_MARKER, JSON.stringify(Date.now()));
+    db.exec("COMMIT");
+    const filled = Number(result.changes ?? 0);
+    if (filled > 0) {
+      log.info(`filled reportsTo on ${filled} session row(s)`);
+    }
+  } catch (err) {
+    try {
+      db.exec("ROLLBACK");
+    } catch {
+      // No transaction was open: BEGIN itself failed (the write lock was busy).
+    }
+    // Degrade, do not crash-loop: leadKeyOf reads the old fields meanwhile.
+    log.warn(`reportsTo fill not applied: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+/**
+ * The index the children queries read: who each row reports to (LEAD_SQL),
+ * then its namespace. Gated on the index being absent, as v6 is, so its order
+ * against another lane's step does not matter. It evaluates `json_extract` over
+ * every row, so it takes the v3 quarantine-and-retry, and like v3's it must
+ * exist: the queries name it.
+ *
+ * The v3 indexes on `spawnedBy` and `parentSessionKey` stay, unread by this
+ * build, because an older build that a tenant rolls back to names them in
+ * `INDEXED BY` and fails without them.
+ */
+function ensureLeadIndex(db: DatabaseSync): void {
+  const present = db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_sessions_lead'`).get();
+  if (present) {
+    return;
+  }
+  const create = () => db.exec(`CREATE INDEX IF NOT EXISTS idx_sessions_lead ON sessions(${LEAD_SQL}, agent_id);`);
+  try {
+    create();
+  } catch (err) {
+    const quarantined = quarantineMalformedSessionRows(db);
+    if (quarantined === 0) {
+      throw err;
+    }
+    log.warn(
+      `quarantined ${quarantined} session row(s) with malformed data_json during schema migration; ` +
+        `preserved in sessions_quarantine`,
+    );
+    create();
+  }
 }
 
 /** Set once the rows' `arcRole` has been renamed to `role`. */
@@ -567,6 +675,8 @@ function migrate(db: DatabaseSync): void {
     }
   }
   renameArcRoleToRoleOnce(db);
+  fillReportsToOnce(db);
+  ensureLeadIndex(db);
   if (current < SCHEMA_VERSION) {
     db.prepare(
       `INSERT INTO sessions_meta (key, value_json) VALUES ('schema_version', ?)
@@ -1414,10 +1524,10 @@ export function dbReadEntriesByKeys(storePath: string, sessionKeys: readonly str
 }
 
 /**
- * Read every persisted child that points at `parentSessionKey`, restricted to
- * the supplied store namespaces. Both relationship fields are indexed, so this
- * reverse lookup deserialises only matching child rows rather than every
- * session in the database.
+ * Read every persisted child that reports to `parentSessionKey` (LEAD_SQL, the
+ * one rule), restricted to the supplied store namespaces. The lead is indexed,
+ * so this reverse lookup deserialises only matching child rows rather than
+ * every session in the database.
  */
 export function dbReadEntriesByParent(
   storePaths: readonly string[],
@@ -1430,42 +1540,21 @@ export function dbReadEntriesByParent(
   }
   const namespaces = [...new Set(storePaths.map((storePath) => sessionStoreNamespace(storePath)))];
   const out: SessionDbNamespacedRow[] = [];
-  const seen = new Set<string>();
   const namespaceChunkSize = 500;
   for (let offset = 0; offset < namespaces.length; offset += namespaceChunkSize) {
     const chunk = namespaces.slice(offset, offset + namespaceChunkSize);
     const placeholders = chunk.map(() => "?").join(", ");
-    const relationshipQueries = [
+    const rows = stmt(
+      s,
       `SELECT agent_id, session_key, data_json, title, titleSource, titleUpdatedAt
-       FROM sessions INDEXED BY idx_sessions_spawned_by
-       WHERE NULLIF(TRIM(json_extract(data_json, '$.spawnedBy')), '') = ?
-         AND agent_id IN (${placeholders})`,
-      `SELECT agent_id, session_key, data_json, title, titleSource, titleUpdatedAt
-       FROM sessions INDEXED BY idx_sessions_parent_session_key
-       WHERE NULLIF(TRIM(json_extract(data_json, '$.parentSessionKey')), '') = ?
-         AND agent_id IN (${placeholders})`,
-    ];
-    for (const query of relationshipQueries) {
-      const rows = stmt(s, query).all(parentKey, ...chunk) as Array<
-        RawSessionDataRow & {
-          agent_id: string;
-          session_key: string;
-        }
-      >;
-      for (const row of rows) {
-        const identity = `${row.agent_id}\u0000${row.session_key}`;
-        if (seen.has(identity)) {
-          continue;
-        }
-        seen.add(identity);
-        const entry = deserializeSessionRow(row);
-        if (entry) {
-          out.push({
-            namespace: row.agent_id,
-            sessionKey: row.session_key,
-            entry,
-          });
-        }
+         FROM sessions INDEXED BY idx_sessions_lead
+        WHERE ${LEAD_SQL} = ?
+          AND agent_id IN (${placeholders})`,
+    ).all(parentKey, ...chunk) as Array<RawSessionDataRow & { agent_id: string; session_key: string }>;
+    for (const row of rows) {
+      const entry = deserializeSessionRow(row);
+      if (entry) {
+        out.push({ namespace: row.agent_id, sessionKey: row.session_key, entry });
       }
     }
   }
@@ -2390,7 +2479,7 @@ function dbReadEntriesByIndexedPath(
 export type SessionDbChildKeyRow = {
   namespace: string;
   sessionKey: string;
-  /** The stored `spawnedBy` / `parentSessionKey` value, NOT canonicalised. */
+  /** The stored lead (LEAD_SQL's value), NOT canonicalised. */
   parentKey: string;
   relation: SessionParentRelation;
 };
@@ -2402,12 +2491,12 @@ export type SessionDbChildKeyRow = {
  * and nothing else. Reading `data_json` for every child and JSON-parsing it to
  * then throw the entry away is pure waste, and on an unbounded listing the
  * children of the page ARE most of the store, so it means parsing a large part
- * of it a second time (every child row is also a page row). Both relationship
- * indexes cover `(<the json value>, agent_id)`, and `session_key` comes off the
- * table row, so this stays an index-driven read.
+ * of it a second time (every child row is also a page row). The lead index
+ * covers `(<the lead>, agent_id)`, and `session_key` comes off the table row,
+ * so this stays an index-driven read.
  *
  * Chunked at 500 parents, which is one statement per 500 parents rather than one
- * per parent: a 6,000-row page is 12 statements per relationship, not 6,000.
+ * per parent: a 6,000-row page is 12 statements, not 6,000.
  */
 export function dbReadChildKeysByParents(
   storePaths: readonly string[],
@@ -2426,43 +2515,28 @@ export function dbReadChildKeysByParents(
   for (let offset = 0; offset < parents.length; offset += parentChunkSize) {
     const chunk = parents.slice(offset, offset + parentChunkSize);
     const placeholders = chunk.map(() => "?").join(", ");
-    const queries: Array<{ relation: SessionParentRelation; sql: string }> = [
-      {
-        relation: "spawnedBy",
-        sql: `SELECT agent_id, session_key,
-                     NULLIF(TRIM(json_extract(data_json, '$.spawnedBy')), '') AS parent_key
-                FROM sessions INDEXED BY idx_sessions_spawned_by
-               WHERE NULLIF(TRIM(json_extract(data_json, '$.spawnedBy')), '') IN (${placeholders})
-                 AND agent_id IN (${nsPlaceholders})`,
-      },
-      {
-        relation: "parentSessionKey",
-        sql: `SELECT agent_id, session_key,
-                     NULLIF(TRIM(json_extract(data_json, '$.parentSessionKey')), '') AS parent_key
-                FROM sessions INDEXED BY idx_sessions_parent_session_key
-               WHERE NULLIF(TRIM(json_extract(data_json, '$.parentSessionKey')), '') IN (${placeholders})
-                 AND agent_id IN (${nsPlaceholders})`,
-      },
-    ];
-    for (const { relation, sql } of queries) {
-      const rows = stmt(s, sql).all(...chunk, ...namespaces) as Array<{
-        agent_id: string;
-        session_key: string;
-        parent_key: string;
-      }>;
-      for (const row of rows) {
-        const identity = `${relation}\u0000${row.parent_key}\u0000${row.agent_id}\u0000${row.session_key}`;
-        if (seen.has(identity)) {
-          continue;
-        }
-        seen.add(identity);
-        out.push({
-          namespace: row.agent_id,
-          sessionKey: row.session_key,
-          parentKey: row.parent_key,
-          relation,
-        });
+    const sql = `SELECT agent_id, session_key, ${LEAD_SQL} AS parent_key, ${LEAD_RELATION_SQL} AS relation
+                   FROM sessions INDEXED BY idx_sessions_lead
+                  WHERE ${LEAD_SQL} IN (${placeholders})
+                    AND agent_id IN (${nsPlaceholders})`;
+    const rows = stmt(s, sql).all(...chunk, ...namespaces) as Array<{
+      agent_id: string;
+      session_key: string;
+      parent_key: string;
+      relation: SessionParentRelation;
+    }>;
+    for (const row of rows) {
+      const identity = `${row.parent_key}\u0000${row.agent_id}\u0000${row.session_key}`;
+      if (seen.has(identity)) {
+        continue;
       }
+      seen.add(identity);
+      out.push({
+        namespace: row.agent_id,
+        sessionKey: row.session_key,
+        parentKey: row.parent_key,
+        relation: row.relation,
+      });
     }
   }
   out.sort(
@@ -2474,8 +2548,12 @@ export function dbReadChildKeysByParents(
   return out;
 }
 
-/** Which field made a row a child: the two are canonicalised differently. */
-export type SessionParentRelation = "spawnedBy" | "parentSessionKey";
+/**
+ * Which field made a row a child, which says how its value is canonicalised:
+ * `reportsTo` and `spawnedBy` as a spawn path writes them, `parentSessionKey`
+ * as it was stored.
+ */
+export type SessionParentRelation = "reportsTo" | "spawnedBy" | "parentSessionKey";
 
 export type SessionDbParentRow = SessionDbNamespacedRow & {
   /** The stored value, NOT canonicalised -- the caller owns that. */
@@ -2484,7 +2562,7 @@ export type SessionDbParentRow = SessionDbNamespacedRow & {
 };
 
 /**
- * Child rows for MANY parents in one indexed statement per relationship.
+ * Child rows for MANY parents in one indexed statement.
  *
  * A listing needs every returned row's children; asking per row is two indexed
  * queries per row, which at a page of 200 is 400 round trips for an answer one
@@ -2508,48 +2586,34 @@ export function dbReadEntriesByParents(
     const chunk = parents.slice(offset, offset + parentChunkSize);
     const placeholders = chunk.map(() => "?").join(", ");
     const nsPlaceholders = namespaces.map(() => "?").join(", ");
-    const queries: Array<{ relation: SessionParentRelation; sql: string }> = [
-      {
-        relation: "spawnedBy",
-        sql: `SELECT agent_id, session_key, data_json, title, titleSource, titleUpdatedAt,
-              NULLIF(TRIM(json_extract(data_json, '$.spawnedBy')), '') AS parent_key
-         FROM sessions INDEXED BY idx_sessions_spawned_by
-        WHERE NULLIF(TRIM(json_extract(data_json, '$.spawnedBy')), '') IN (${placeholders})
-          AND agent_id IN (${nsPlaceholders})`,
-      },
-      {
-        relation: "parentSessionKey",
-        sql: `SELECT agent_id, session_key, data_json, title, titleSource, titleUpdatedAt,
-              NULLIF(TRIM(json_extract(data_json, '$.parentSessionKey')), '') AS parent_key
-         FROM sessions INDEXED BY idx_sessions_parent_session_key
-        WHERE NULLIF(TRIM(json_extract(data_json, '$.parentSessionKey')), '') IN (${placeholders})
-          AND agent_id IN (${nsPlaceholders})`,
-      },
-    ];
-    for (const { relation, sql } of queries) {
-      const rows = stmt(s, sql).all(...chunk, ...namespaces) as Array<
-        RawSessionDataRow & {
-          agent_id: string;
-          session_key: string;
-          parent_key: string;
-        }
-      >;
-      for (const row of rows) {
-        const identity = `${relation}\u0000${row.parent_key}\u0000${row.agent_id}\u0000${row.session_key}`;
-        if (seen.has(identity)) {
-          continue;
-        }
-        seen.add(identity);
-        const entry = deserializeSessionRow(row);
-        if (entry) {
-          out.push({
-            namespace: row.agent_id,
-            sessionKey: row.session_key,
-            entry,
-            parentKey: row.parent_key,
-            relation,
-          });
-        }
+    const sql = `SELECT agent_id, session_key, data_json, title, titleSource, titleUpdatedAt,
+                        ${LEAD_SQL} AS parent_key, ${LEAD_RELATION_SQL} AS relation
+                   FROM sessions INDEXED BY idx_sessions_lead
+                  WHERE ${LEAD_SQL} IN (${placeholders})
+                    AND agent_id IN (${nsPlaceholders})`;
+    const rows = stmt(s, sql).all(...chunk, ...namespaces) as Array<
+      RawSessionDataRow & {
+        agent_id: string;
+        session_key: string;
+        parent_key: string;
+        relation: SessionParentRelation;
+      }
+    >;
+    for (const row of rows) {
+      const identity = `${row.parent_key}\u0000${row.agent_id}\u0000${row.session_key}`;
+      if (seen.has(identity)) {
+        continue;
+      }
+      seen.add(identity);
+      const entry = deserializeSessionRow(row);
+      if (entry) {
+        out.push({
+          namespace: row.agent_id,
+          sessionKey: row.session_key,
+          entry,
+          parentKey: row.parent_key,
+          relation: row.relation,
+        });
       }
     }
   }

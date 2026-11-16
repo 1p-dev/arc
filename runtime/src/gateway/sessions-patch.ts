@@ -50,7 +50,7 @@ import { applyModelOverrideToSessionEntry } from "../sessions/model-overrides.js
 import { normalizeSendPolicy } from "../sessions/send-policy.js";
 import { parseSessionLabel } from "../sessions/session-label.js";
 import { stampEntryLineage } from "../sessions/session-lineage-stamp.js";
-import type { SessionLineage } from "../sessions/session-lineage.js";
+import { leadKeyOf, type SessionLineage } from "../sessions/session-lineage.js";
 import { diffSessionSettings, type SessionSettingsDelta } from "../sessions/settings-change.js";
 import { spawnChatDescription } from "../sessions/spawn-chat-identity.js";
 import { trashedLabelHolderNote } from "../trash/chat-trash-label.js";
@@ -221,6 +221,15 @@ export async function applySessionsPatchToStore(params: {
       }
       if (existing?.spawnedBy && existing.spawnedBy !== trimmed) {
         return invalid("spawnedBy cannot be changed once set");
+      }
+      // The team-chat thread path records parentSessionKey on create and
+      // spawnedBy here, later. A place the stamp filled from the first is
+      // derived again below from this one, as `leadKeyOf` read it before the
+      // place was stored.
+      const placeIsTheCreateLink =
+        existing !== undefined && leadKeyOf(existing) === leadKeyOf({ parentSessionKey: existing.parentSessionKey });
+      if (!existing?.spawnedBy && placeIsTheCreateLink) {
+        delete next.reportsTo;
       }
       next.spawnedBy = trimmed;
     }

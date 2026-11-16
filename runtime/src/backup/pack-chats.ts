@@ -93,6 +93,8 @@ export type ChatBundle = {
    * that is neither in the archive nor on the target.
    */
   links: {
+    /** The session this chat reports to now, where a move put it. */
+    reportsTo: string | null;
     /** The lead that spawned this chat, as the spawn paths record it. */
     spawnedBy: string | null;
     /** The lead a dashboard-created child records. */
@@ -570,6 +572,7 @@ export const chatPacker: EntityPacker = {
         catalogue: portableChatCatalogue(record),
         runtime: portableChatRuntime(runtime),
         links: {
+          reportsTo: runtime?.reportsTo ?? null,
           spawnedBy: runtime?.spawnedBy ?? null,
           parentSessionKey: runtime?.parentSessionKey ?? null,
           rootSessionKey: runtime?.rootSessionKey ?? null,

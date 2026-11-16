@@ -53,6 +53,8 @@ export type ChatTranscriptCopyResult = {
  * has on THIS instance. The caller maps them; this function only writes them.
  */
 export type RestoreChatLineage = {
+  /** The session this chat reports to now, where a move put it. */
+  reportsTo?: string | null;
   /** The lead that spawned this chat. */
   spawnedBy?: string | null;
   /** The lead a dashboard-created child records. */
@@ -64,7 +66,13 @@ export type RestoreChatLineage = {
 };
 
 /** The row fields that name another chat, written only from `lineage`. */
-const LINEAGE_ENTRY_KEYS = ["spawnedBy", "parentSessionKey", "rootSessionKey", "childSessionKeys"] as const;
+const LINEAGE_ENTRY_KEYS = [
+  "reportsTo",
+  "spawnedBy",
+  "parentSessionKey",
+  "rootSessionKey",
+  "childSessionKeys",
+] as const;
 
 export type RestoreChatSessionInput = {
   agentId: string;
@@ -190,6 +198,7 @@ function trimmedKey(value: string | null | undefined): string | undefined {
 /** The lead a restored chat hangs under, by the one rule (`leadKeyOf`). */
 function leadOf(lineage: RestoreChatLineage | undefined): string | null {
   return leadKeyOf({
+    reportsTo: trimmedKey(lineage?.reportsTo),
     spawnedBy: trimmedKey(lineage?.spawnedBy),
     parentSessionKey: trimmedKey(lineage?.parentSessionKey),
   });
@@ -206,15 +215,19 @@ function leadOf(lineage: RestoreChatLineage | undefined): string | null {
  * that is no longer there is dropped with it.
  */
 function applyLineage(sessionKey: string, entry: SessionEntry, lineage: RestoreChatLineage | undefined) {
+  const reportsTo = trimmedKey(lineage?.reportsTo);
   const spawnedBy = trimmedKey(lineage?.spawnedBy);
   const parentSessionKey = trimmedKey(lineage?.parentSessionKey);
   const children = (lineage?.childSessionKeys ?? []).map((key) => key.trim()).filter(Boolean);
   if (children.length > 0) {
     entry.childSessionKeys = [...new Set(children)];
   }
-  if (!spawnedBy && !parentSessionKey) {
+  if (!leadOf(lineage)) {
     delete entry.spawnDepth;
     return null;
+  }
+  if (reportsTo) {
+    entry.reportsTo = reportsTo;
   }
   if (spawnedBy) {
     entry.spawnedBy = spawnedBy;
@@ -294,7 +307,9 @@ export async function restoreChatSession(input: RestoreChatSessionInput): Promis
     delete entry[key];
   }
   const lineage = applyLineage(sessionKey, entry, input.lineage);
-  await SessionStore.upsert(storePath, sessionKey, entry);
+  // Whole: an import may replace a chat in the Trash, whose row is still here,
+  // and it brings its own place.
+  await SessionStore.replace(storePath, sessionKey, entry);
 
   if (input.title !== undefined) {
     if (input.titleSource) {

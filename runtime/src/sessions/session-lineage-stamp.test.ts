@@ -7,6 +7,7 @@ import { closeChatCatalogDbForTests, getChatCatalogDb, setChatCatalogDbPathForTe
 import { clearConfigCache, type PlayerOneConfig } from "../config/config.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
 import type { SessionEntry } from "../config/sessions/types.js";
+import { validateSessionsPatchParams } from "../gateway/protocol/index.js";
 import { applySessionsPatchToStore } from "../gateway/sessions-patch.js";
 import { projectSessionLineage } from "./session-lineage-stamp.js";
 
@@ -174,6 +175,29 @@ describe("every spawn path stamps helper lineage", () => {
     expect(patched.spawnDepth).toBe(1);
     expect(patched.rootSessionKey).toBe(LEAD_KEY);
     expect(projectionOf(THREAD_KEY).chatKind).toBe("helper");
+    // The place is stored as well, the lead it was written with.
+    expect(created.reportsTo).toBe(LEAD_KEY);
+    expect(patched.reportsTo).toBe(LEAD_KEY);
+  });
+
+  // `leadKeyOf` reads reportsTo first, so the place stored on create must not
+  // outrank a spawnedBy the second call names, as it did not before.
+  it("a later first spawnedBy re-derives the place the create stored from parentSessionKey", async () => {
+    const otherLead = "agent:main:aa:other-lead";
+    seedAgentStore(LEAD_AGENT, { [LEAD_KEY]: entry(), [otherLead]: entry() });
+    const store: Record<string, SessionEntry> = {};
+    await applyAndProject({ storeKey: THREAD_KEY, patch: { key: THREAD_KEY }, parentSessionKey: LEAD_KEY, store });
+    const patch = { key: THREAD_KEY, spawnedBy: otherLead };
+    const patched = await applyAndProject({ storeKey: THREAD_KEY, patch, store });
+    expect(patched.reportsTo).toBe(otherLead);
+    expect(patched.parentSessionKey).toBe(LEAD_KEY);
+  });
+
+  // Only a move rewrites the place, so sessions.patch, which an agent's tools
+  // and every client reach, has no field for it.
+  it("never lets a patch name the place: reportsTo is not a patch field", () => {
+    expect(validateSessionsPatchParams({ key: THREAD_KEY, label: "x" })).toBe(true);
+    expect(validateSessionsPatchParams({ key: THREAD_KEY, reportsTo: "agent:main:aa:someone-else" })).toBe(false);
   });
 
   it("the subagent spawn path: an explicit depth is kept, the root is stamped", async () => {

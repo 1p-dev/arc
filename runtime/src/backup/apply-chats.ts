@@ -29,6 +29,7 @@ import {
   extractAttachmentManifestFromText,
   type ChatAttachmentManifestRef,
 } from "../sessions/chat-attachment-manifest.js";
+import { leadKeyOf } from "../sessions/session-lineage.js";
 import { restoreChatSession } from "../sessions/session-restore.js";
 import { workspaceGet } from "../workspaces/manager.js";
 import { assertUnder, mappedId, readJsonFromStaging } from "./apply-fs.js";
@@ -50,6 +51,8 @@ export type ChatBundle = {
   catalogue?: Record<string, unknown>;
   runtime?: Record<string, unknown>;
   links?: {
+    /** Who the chat reports to now; absent from bundles written before 2026-11-16. */
+    reportsTo?: string | null;
     /** Bundle version 2: the row's own field. Version 1: the lead, whichever field held it. */
     parentSessionKey?: string | null;
     /** Bundle version 2 only. */
@@ -136,10 +139,18 @@ function mappedLineage(bundle: ChatBundle, ctx: ApplyContext) {
   const versionOne = (bundle.bundleVersion ?? 1) < 2;
   const spawnedBy = linkedChatKey(ctx, versionOne ? (links.parentSessionKey ?? links.spawnedBy) : links.spawnedBy);
   const parentSessionKey = versionOne ? null : linkedChatKey(ctx, links.parentSessionKey);
+  const reportsTo = versionOne ? null : linkedChatKey(ctx, links.reportsTo);
   return {
+    reportsTo,
     spawnedBy,
     parentSessionKey,
-    rootSessionKey: (spawnedBy ?? parentSessionKey) ? linkedChatKey(ctx, links.rootSessionKey) : null,
+    rootSessionKey: leadKeyOf({
+      reportsTo: reportsTo ?? undefined,
+      spawnedBy: spawnedBy ?? undefined,
+      parentSessionKey: parentSessionKey ?? undefined,
+    })
+      ? linkedChatKey(ctx, links.rootSessionKey)
+      : null,
     childSessionKeys: (links.childSessionKeys ?? [])
       .map((key) => linkedChatKey(ctx, key))
       .filter((key): key is string => key !== null),
