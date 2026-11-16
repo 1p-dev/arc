@@ -36,9 +36,28 @@ export interface UsedForRow {
   coveredBy?: string[];
   /** Where the account's provider comes in the kind's order, 1 first, while the use is on. */
   position?: number;
+  /** The operator's yes to this use, when the runtime recorded one: who, when (ms) and from where. */
+  allowed?: UsedForAllowed;
 }
 
-export type UsedForWhy = "held" | "plan_covers" | "placed_off";
+/** Why a use is off: the last step holds it, it bills and waits for the operator's OK, a plan covers it, or placed off. */
+export type UsedForWhy = "held" | "needs_ok" | "plan_covers" | "placed_off";
+
+/** The operator's yes as the runtime records it: their own, or the upgrade's for a use already on before it. */
+export interface UsedForAllowed {
+  by: "operator" | "upgrade";
+  at: number;
+  via: string;
+}
+
+function parseAllowed(value: unknown): UsedForAllowed | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const allowed = value as Record<string, unknown>;
+  if ((allowed.by !== "operator" && allowed.by !== "upgrade") || typeof allowed.at !== "number" || !Number.isFinite(allowed.at)) {
+    return undefined;
+  }
+  return { by: allowed.by, at: allowed.at, via: typeof allowed.via === "string" ? allowed.via : "" };
+}
 
 export interface UsedForAnswer {
   profileId: string;
@@ -74,11 +93,17 @@ function parseRow(value: unknown): UsedForRow | undefined {
     ...(isPlace(row.proposed) ? { proposed: row.proposed } : {}),
     ...(row.held === true ? { held: true as const } : {}),
     ...(row.decidedBy === "account" || row.decidedBy === "nothing" ? { decidedBy: row.decidedBy } : {}),
-    ...(row.why === "held" || row.why === "plan_covers" || row.why === "placed_off" ? { why: row.why } : {}),
+    ...(row.why === "held" || row.why === "needs_ok" || row.why === "plan_covers" || row.why === "placed_off"
+      ? { why: row.why }
+      : {}),
     ...(Array.isArray(row.coveredBy)
       ? { coveredBy: row.coveredBy.filter((id): id is string => typeof id === "string" && id.length > 0) }
       : {}),
     ...(typeof row.position === "number" && Number.isInteger(row.position) && row.position >= 1 ? { position: row.position } : {}),
+    ...(() => {
+      const allowed = parseAllowed(row.allowed);
+      return allowed ? { allowed } : {};
+    })(),
   };
 }
 

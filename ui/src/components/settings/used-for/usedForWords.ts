@@ -27,7 +27,20 @@ export const USED_FOR_WORDS = {
   on: "Used automatically.",
   off: "Only when you pick it.",
   held: "Off until you choose what it is used for.",
+  needsOk: "Needs your OK: it can bill, so switch it on to use it automatically.",
 } as const;
+
+const DAY = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
+
+/**
+ * When the operator said yes to a use that bills, from the runtime's record: "Allowed by you on 16 Nov 2026.", or,
+ * for a use the upgrade found already on, "On before 16 Nov 2026.". Nothing for a use that cannot bill.
+ */
+export function allowedWords(row: UsedForRow): string | undefined {
+  if (!row.canBill || !row.allowed) return undefined;
+  const day = DAY.format(new Date(row.allowed.at));
+  return row.allowed.by === "upgrade" ? `On before ${day}.` : `Allowed by you on ${day}.`;
+}
 
 /** What a switch that is on means for the bound kinds, where the order chooses once. */
 function boundOnWords(kind: RoutingKind, position: number | undefined): string | undefined {
@@ -55,8 +68,12 @@ export function usedForNote(
 ): string {
   if (on) {
     const position = row.routable ? row.position : undefined;
-    return boundOnWords(row.kind, position) ?? (position ? choiceWords(position) : USED_FOR_WORDS.on);
+    const lead = boundOnWords(row.kind, position) ?? (position ? choiceWords(position) : USED_FOR_WORDS.on);
+    // The record speaks only for the use as the runtime has it: not for a switch the person just moved.
+    const yes = row.routable && !inStep ? allowedWords(row) : undefined;
+    return yes ? `${lead} ${yes}` : lead;
   }
+  if (row.why === "needs_ok" && !inStep) return USED_FOR_WORDS.needsOk;
   if (row.why === "plan_covers") {
     const names = [...new Set((row.coveredBy ?? []).map(nameOf).filter((name): name is string => Boolean(name)))];
     const kind = ROUTING_KIND_LABELS[row.kind];

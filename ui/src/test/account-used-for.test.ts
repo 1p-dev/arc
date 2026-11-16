@@ -12,6 +12,18 @@ import {
 // The Used for answer is the runtime's: the page reads it off the wire, names
 // what it can name, and says what the person's switches write.
 describe("reading the Used for answer", () => {
+  // Frank, 2026-11-16 (the production sweep's answer 2): the row carries the operator's recorded yes and needs_ok.
+  it("keeps the operator's recorded yes and the needs-ok reason, and drops a yes it cannot read", () => {
+    const rows = parseUsedForRows([
+      { kind: "chat", place: "not_routable", routable: false, phrase: "pay_per_use", canBill: true, why: "needs_ok" },
+      { kind: "embedding", place: "routable", routable: true, phrase: "pay_per_use", canBill: true, allowed: { by: "operator", at: 5, via: "page", phrase: "pay_per_use" } },
+      { kind: "transcription", place: "routable", routable: true, phrase: "pay_per_use", canBill: true, allowed: { by: "agent", at: 5 } },
+    ]);
+    expect(rows[0]).toMatchObject({ why: "needs_ok" });
+    expect(rows[1]?.allowed).toEqual({ by: "operator", at: 5, via: "page" });
+    expect(rows[2]).not.toHaveProperty("allowed");
+  });
+
   it("keeps the runtime's rows in its order, with the UI's words for each phrase", () => {
     const answer = parseUsedFor({
       ok: true,

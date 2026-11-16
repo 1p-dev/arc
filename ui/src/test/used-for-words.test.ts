@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { UsedForRow } from "@/gateway/accountUsedFor";
-import { usedForNote } from "@/components/settings/used-for/usedForWords";
+import { allowedWords, USED_FOR_WORDS, usedForNote } from "@/components/settings/used-for/usedForWords";
 
 const off = (kind: UsedForRow["kind"], extra: Partial<UsedForRow> = {}): UsedForRow =>
   ({ kind, place: "not_routable", routable: false, phrase: "pay_per_use", canBill: true, decidedBy: "account", why: "plan_covers", ...extra }) as UsedForRow;
@@ -16,5 +16,31 @@ describe("the Used for note names a kind with its own capitals", () => {
 
   it("keeps them when no plan account can be named", () => {
     expect(usedForNote(off("pdf-reading"), false, () => undefined)).toBe("Off: a plan you have covers Reading PDFs.");
+  });
+});
+
+// Frank, 2026-11-16 (the production sweep's answer 2): the operator's yes to a use that bills is recorded, and the
+// Used for row says when; a use that bills with no yes reads Needs your OK.
+describe("the operator's yes on a Used for row", () => {
+  const NOW = Date.UTC(2026, 10, 16, 12);
+  const on = (extra: Partial<UsedForRow> = {}): UsedForRow =>
+    ({ kind: "spoken-replies", place: "routable", routable: true, phrase: "pay_per_use", canBill: true, ...extra }) as UsedForRow;
+
+  it("says when the operator allowed a use that bills, and when the upgrade found it on", () => {
+    expect(usedForNote(on({ allowed: { by: "operator", at: NOW, via: "page" } }), true, () => undefined)).toBe(
+      "Used automatically. Allowed by you on 16 Nov 2026.",
+    );
+    expect(usedForNote(on({ position: 2, allowed: { by: "upgrade", at: NOW, via: "upgrade" } }), true, () => undefined)).toBe(
+      "Second choice. On before 16 Nov 2026.",
+    );
+  });
+
+  it("says nothing of a yes for a use that cannot bill, or in the last step, where the switch is the person's", () => {
+    expect(allowedWords(on({ canBill: false, phrase: "in_your_plan", allowed: { by: "operator", at: NOW, via: "add" } }))).toBeUndefined();
+    expect(usedForNote(on({ allowed: { by: "operator", at: NOW, via: "add" } }), true, () => undefined, true)).toBe("Used automatically.");
+  });
+
+  it("reads Needs your OK for a use that bills and has no yes", () => {
+    expect(usedForNote(off("chat", { why: "needs_ok" }), false, () => undefined)).toBe(USED_FOR_WORDS.needsOk);
   });
 });
