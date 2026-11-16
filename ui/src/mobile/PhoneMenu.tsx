@@ -95,8 +95,12 @@ export default function PhoneMenu({
           // The phone's room: the clock's above the title row and a sideways
           // phone's at the left; the sheet keeps the home indicator's under
           // the foot itself (ui/sheet.tsx).
-          className="top-0 flex h-full w-[90vw] max-w-none flex-col gap-0 overflow-hidden overscroll-contain border-r-0 bg-sidebar p-0 pl-safe-left pt-safe-top text-sidebar-foreground shadow-[6px_0_18px_-10px_hsl(var(--gray-900)/0.18)] sm:max-w-none [&>button]:hidden"
-          style={closeSwipe.style}
+          className="flex h-full w-[90vw] max-w-none flex-col gap-0 overflow-hidden overscroll-contain border-r-0 bg-sidebar p-0 pl-safe-left pt-safe-top text-sidebar-foreground shadow-[6px_0_18px_-10px_hsl(var(--gray-900)/0.18)] sm:max-w-none [&>button]:hidden"
+          // From the frame's top, as tall as the frame (the layer is the frame's box on a phone, so it follows the
+          // frame's measured height, which 100dvh does not in an iPhone app added under the old status-bar style).
+          // The top is set here, not as top-0: tailwind-merge does not know the safe-* spacing keys, so a top-0 would
+          // not replace the side sheet's top-safe-top, and the Menu would start a clock's room down.
+          style={{ ...closeSwipe.style, top: 0 }}
           onEscapeKeyDown={keepEscapeForTheSearch}
           onCloseAutoFocus={(event) => {
             if (!triggerRef?.current) return;

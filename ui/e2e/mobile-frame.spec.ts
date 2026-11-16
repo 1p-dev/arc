@@ -348,8 +348,13 @@ test("the Menu reaches the screen's foot in an old copy whose viewport reads sho
   const menu = page.locator("[data-mobile-navigation-drawer]");
   await expect(menu).toBeVisible();
   await page.waitForTimeout(600);
-  const box = await menu.evaluate((el) => el.getBoundingClientRect().bottom);
-  expect(box).toBeCloseTo(SCREEN.height, 0);
+  const box = await menu.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return { top: r.top, bottom: r.bottom, padTop: Number.parseFloat(getComputedStyle(el).paddingTop) };
+  });
+  expect(box.top, "from the screen's top").toBeCloseTo(0, 0);
+  expect(box.padTop, "keeping the clock's room above its title row").toBeCloseTo(CLOCK, 0);
+  expect(box.bottom, "to the screen's foot").toBeCloseTo(SCREEN.height, 0);
 });
 
 test("an icon added under the old style asks once to be added again, and a dismissal is kept on the device", async ({ page }) => {
