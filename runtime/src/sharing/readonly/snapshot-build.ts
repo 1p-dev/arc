@@ -27,12 +27,12 @@ import {
   extractAttachmentManifestFromText,
   type ChatAttachmentManifestRef,
 } from "../../sessions/chat-attachment-manifest-codec.js";
-import { stripProgressNoteLines } from "../../shared/text/progress-notes.js";
 import { normalizeInputProvenance } from "../../sessions/input-provenance.js";
 import { isAssistantMessageHidden } from "../../sessions/message-display.js";
 import { messageSpeakerKind, userSpeakerLabel } from "../../sessions/message-speaker.js";
 import { isTypedSystemEntry } from "../../sessions/system-entry-reader.js";
 import { normalizeTeamChatRecord } from "../../sessions/team-chat.js";
+import { stripProgressNoteLines } from "../../shared/text/progress-notes.js";
 import { stripInlineDirectiveTagsForDisplay } from "../../utils/directive-tags.js";
 import { READONLY_TEXT_MAX_CHARS, type ReadonlyAgentMessages, type ReadonlyItem } from "./types.js";
 

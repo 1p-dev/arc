@@ -67,12 +67,18 @@ describe("tool steps", () => {
 });
 
 describe("progress notes and reasoning", () => {
-  const reply = (...blocks: unknown[]) => [operator("Look at the docs"), { role: "assistant", timestamp: 2, content: blocks }];
+  const reply = (...blocks: unknown[]) => [
+    operator("Look at the docs"),
+    { role: "assistant", timestamp: 2, content: blocks },
+  ];
   const parts = (items: ReadonlyItem[]) => items.flatMap((item) => (item.kind === "agent" ? item.parts : []));
 
   it("keep a mixed reply's text and drop its [*] lines", () => {
     const { items } = buildReadonlyItems(
-      reply({ type: "text", text: "[*] Looking at the Example Org docs folder\nThe plan is ready.\n\n[*] Writing it up\nSee below." }),
+      reply({
+        type: "text",
+        text: "[*] Looking at the Example Org docs folder\nThe plan is ready.\n\n[*] Writing it up\nSee below.",
+      }),
       options(),
       deps,
     );

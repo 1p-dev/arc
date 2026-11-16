@@ -60,7 +60,11 @@ describe("the read page's words for its readers", () => {
     const html = renderReadonlyPage(
       snapshot({
         items: [
-          { kind: "agent", at: null, parts: [{ type: "text", text: "[*] Looking at the docs folder\nThe plan is ready." }] },
+          {
+            kind: "agent",
+            at: null,
+            parts: [{ type: "text", text: "[*] Looking at the docs folder\nThe plan is ready." }],
+          },
           { kind: "agent", at: null, parts: [{ type: "text", text: "[*] Only a note" }] },
         ],
       }),
