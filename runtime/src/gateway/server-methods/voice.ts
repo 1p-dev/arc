@@ -304,6 +304,25 @@ function signVoiceBotStart(
 }
 
 /** The call a `voice.bot.*` or `voice.session.*` request names. */
+/**
+ * The operator's call runs as the owner: the chat its start or prime made is stamped as a chat
+ * the operator typed in is (`voice-call-owner-authority.ts`). Never stops the call.
+ */
+async function stampCallOwner(sessionKey: string, scopes: readonly string[] | null | undefined): Promise<void> {
+  if (!scopes?.length) {
+    return;
+  }
+  try {
+    // Loaded on first use: the session store it writes is not something the rest of this module needs.
+    const { stampCallOwnerAuthority } = await import("../voice-call-owner-authority.js");
+    await stampCallOwnerAuthority({ sessionKey, scopes });
+  } catch (error) {
+    logVoice.warn(
+      `voice call ${sessionKey}: owner stamp failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
+
 function voiceSessionLookup(params: unknown): { sessionKey?: string; callId?: string; instanceId?: string } {
   return {
     sessionKey: readVoiceParam(params, "sessionKey", "session_key") as string | undefined,
@@ -361,7 +380,7 @@ export const voiceHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "voice.session.start": async ({ params, respond }) => {
+  "voice.session.start": async ({ params, respond, client }) => {
     // The plugin passed this in; `api.runtime.state.resolveStateDir` IS this
     // call, re-exported through `config/paths.ts`, so the value is unchanged.
     const stateDir = resolvePlayerOneStateDir();
@@ -591,6 +610,7 @@ export const voiceHandlers: GatewayRequestHandlers = {
             });
             throw error;
           }
+          await stampCallOwner(session.sessionKey, client?.connect?.scopes);
         }
         if (supportsPreparationAck) {
           armVoiceSessionPreparationLease(session);
@@ -615,7 +635,7 @@ export const voiceHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "voice.session.prime": async ({ params, respond }) => {
+  "voice.session.prime": async ({ params, respond, client }) => {
     try {
       const lookup = {
         sessionKey: readVoiceParam(params, "sessionKey", "session_key") as string | undefined,
@@ -636,6 +656,7 @@ export const voiceHandlers: GatewayRequestHandlers = {
         });
       }
       const result = await primeVoiceCall(session);
+      await stampCallOwner(session.sessionKey, client?.connect?.scopes);
       respond(true, {
         runId: result.runId,
         sessionKey: session.sessionKey,
