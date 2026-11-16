@@ -593,7 +593,12 @@ export const AccountUsedForRowSchema = Type.Object(
      * covers the kind, or it was placed off.
      */
     why: Type.Optional(
-      Type.Union([Type.Literal("held"), Type.Literal("needs_ok"), Type.Literal("plan_covers"), Type.Literal("placed_off")]),
+      Type.Union([
+        Type.Literal("held"),
+        Type.Literal("needs_ok"),
+        Type.Literal("plan_covers"),
+        Type.Literal("placed_off"),
+      ]),
     ),
     /** The operator's yes to this use, when one is recorded (canon `AccountYes`). */
     allowed: Type.Optional(

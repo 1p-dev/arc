@@ -63,7 +63,13 @@ describe("providers.setAccountPlace: who may move an account up", () => {
     // No kind named is chat, the one place there was before. The operator's move up is their yes, recorded as the
     // page's (Frank, 2026-11-16: the operator's yes to every use that bills is recorded); a move down needs none.
     expect(place.placeAccountForKind.mock.calls.map((call) => call[0])).toEqual([
-      { profileId: "anthropic:key", kind: "chat", place: "routable", yes: { via: "page" }, agentDir: expect.any(String) },
+      {
+        profileId: "anthropic:key",
+        kind: "chat",
+        place: "routable",
+        yes: { via: "page" },
+        agentDir: expect.any(String),
+      },
       { profileId: "anthropic:key", kind: "chat", place: "not_routable", agentDir: expect.any(String) },
     ]);
     expect(place.clearAccountPlace).toHaveBeenCalledOnce();

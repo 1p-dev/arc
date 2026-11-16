@@ -69,9 +69,9 @@ describe("allowing a model places the account it bills for the kind", () => {
       },
       { elevenlabs: ["elevenlabs:second", "elevenlabs:default"] },
     );
-    expect(await placeAccountForAllowedModel({ provider: "elevenlabs", kind: "transcription", via: "page", agentDir: dir })).toBe(
-      "elevenlabs:second",
-    );
+    expect(
+      await placeAccountForAllowedModel({ provider: "elevenlabs", kind: "transcription", via: "page", agentDir: dir }),
+    ).toBe("elevenlabs:second");
     expect(place("elevenlabs:second", "transcription")).toBe("routable");
     expect(place("elevenlabs:default", "transcription")).toBe("not_routable");
   });
@@ -93,7 +93,12 @@ describe("allowing a model places the account it bills for the kind", () => {
       await placeAccountForAllowedModel({ provider: "openai", kind: "transcription", via: "page", agentDir: dir }),
     ).toBeUndefined();
     expect(
-      await placeAccountForAllowedModel({ provider: "player-one-test-harness", kind: "chat", via: "page", agentDir: dir }),
+      await placeAccountForAllowedModel({
+        provider: "player-one-test-harness",
+        kind: "chat",
+        via: "page",
+        agentDir: dir,
+      }),
     ).toBeUndefined();
   });
 });

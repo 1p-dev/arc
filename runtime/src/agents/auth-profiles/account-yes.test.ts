@@ -18,7 +18,13 @@ const HOUR = 60 * 60 * 1000;
 const NOW = Date.UTC(2026, 10, 16, 12);
 const CODEX = "openai-codex:me";
 const KEY = "openai:key";
-const codex = { type: "oauth" as const, provider: "openai-codex", access: "a", refresh: "r", expires: Date.now() + HOUR };
+const codex = {
+  type: "oauth" as const,
+  provider: "openai-codex",
+  access: "a",
+  refresh: "r",
+  expires: Date.now() + HOUR,
+};
 const key = { type: "api_key" as const, provider: "openai", key: "sk-o" }; // secret-scan-ok
 
 describe("the yes, kept in the credential store", () => {
@@ -61,17 +67,22 @@ describe("the yes, kept in the credential store", () => {
     const before = read();
     const automatic = (profileId: string, kind: "chat" | "spoken-replies") =>
       readAccountPlace(before, profileId, kind) !== "not_routable";
-    expect([automatic(KEY, "chat"), automatic(KEY, "spoken-replies"), automatic("openai:held", "spoken-replies")]).toEqual([
-      true,
-      true,
-      false,
-    ]);
+    expect([
+      automatic(KEY, "chat"),
+      automatic(KEY, "spoken-replies"),
+      automatic("openai:held", "spoken-replies"),
+    ]).toEqual([true, true, false]);
 
     const recorded = await recordYesForAutomaticUses({ agentDir, now: NOW, log });
     expect(recorded?.since).toBe(NOW);
     const after = read();
     expect(after.accountYesSince).toBe(NOW);
-    expect(readAccountYes(after, KEY, "chat")).toEqual({ by: "upgrade", at: NOW, via: "upgrade", phrase: "pay_per_use" });
+    expect(readAccountYes(after, KEY, "chat")).toEqual({
+      by: "upgrade",
+      at: NOW,
+      via: "upgrade",
+      phrase: "pay_per_use",
+    });
     // A sign-in's uses are recorded too, so a later change in how it bills does not take them away by surprise.
     expect(readAccountYes(after, CODEX, "chat")).toMatchObject({ by: "upgrade", phrase: "in_your_plan" });
     // What waited still waits: the held use has no yes, and reads as it did.
@@ -118,10 +129,23 @@ describe("the yes, kept in the credential store", () => {
     await upsertAuthProfileWithLock({ profileId: KEY, credential: key, agentDir, holdBillingUses: true });
     expect(readAccountPlace(read(), KEY, "spoken-replies")).toBe("not_routable");
 
-    await placeAccountForKind({ profileId: KEY, kind: "spoken-replies", place: "routable", yes: { via: "page", now: NOW }, agentDir });
-    expect(readAccountYes(read(), KEY, "spoken-replies")).toEqual({ by: "operator", at: NOW, via: "page", phrase: "pay_per_use" });
+    await placeAccountForKind({
+      profileId: KEY,
+      kind: "spoken-replies",
+      place: "routable",
+      yes: { via: "page", now: NOW },
+      agentDir,
+    });
+    expect(readAccountYes(read(), KEY, "spoken-replies")).toEqual({
+      by: "operator",
+      at: NOW,
+      via: "page",
+      phrase: "pay_per_use",
+    });
     expect(readAccountPlace(read(), KEY, "spoken-replies")).toBe("routable");
-    expect(accountUsedFor({ store: read(), profileId: KEY })?.find((row) => row.kind === "spoken-replies")).toMatchObject({
+    expect(
+      accountUsedFor({ store: read(), profileId: KEY })?.find((row) => row.kind === "spoken-replies"),
+    ).toMatchObject({
       routable: true,
       allowed: { by: "operator", at: NOW, via: "page" },
     });
@@ -136,7 +160,13 @@ describe("the yes, kept in the credential store", () => {
   it("records the yes of the last step of adding, of an add that does not hold, and of the model-allow card", async () => {
     await recordYesForAutomaticUses({ agentDir, now: NOW });
     await upsertAuthProfileWithLock({ profileId: KEY, credential: key, agentDir, holdBillingUses: true });
-    await confirmAccountPlaces({ profileId: KEY, places: { transcription: "routable" }, via: "add", agentDir, now: NOW });
+    await confirmAccountPlaces({
+      profileId: KEY,
+      places: { transcription: "routable" },
+      via: "add",
+      agentDir,
+      now: NOW,
+    });
     expect(readAccountYes(read(), KEY, "transcription")).toMatchObject({ by: "operator", via: "add" });
     expect(readAccountYes(read(), KEY, "spoken-replies")).toBeUndefined();
 
@@ -148,7 +178,12 @@ describe("the yes, kept in the credential store", () => {
     // The model-allow card places the provider's first account for the kind, with the card's yes.
     await placeAccountForKind({ profileId: "openai:second", kind: "embedding", place: "not_routable", agentDir });
     await placeAccountForKind({ profileId: KEY, kind: "embedding", place: "not_routable", agentDir });
-    const placed = await placeAccountForAllowedModel({ provider: "openai", kind: "embedding", via: "model-allow", agentDir });
+    const placed = await placeAccountForAllowedModel({
+      provider: "openai",
+      kind: "embedding",
+      via: "model-allow",
+      agentDir,
+    });
     expect(placed).toBeDefined();
     expect(readAccountYes(read(), placed ?? "", "embedding")).toMatchObject({ by: "operator", via: "model-allow" });
   });

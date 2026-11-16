@@ -115,7 +115,9 @@ export async function switchOnAccountUses(
     }
   } else {
     for (const kind of kinds) {
-      if (!(await placeAccountForKind({ profileId, kind, place: "routable", yes: { via: "use-for" }, agentDir })).found) {
+      if (
+        !(await placeAccountForKind({ profileId, kind, place: "routable", yes: { via: "use-for" }, agentDir })).found
+      ) {
         return "gone";
       }
     }

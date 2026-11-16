@@ -201,7 +201,11 @@ export function createPermissionRequestHost(deps: PermissionRequestHostDeps): Pe
           if (isRoutingKind(change.routingKind)) {
             setModelSwitch(change.routingKind, change.rowKey, "always");
             // Its account is placed for the kind too, as the kind's page does, so the page and Accounts agree.
-            await placeAccountForAllowedModel({ provider: change.provider, kind: change.routingKind, via: "model-allow" });
+            await placeAccountForAllowedModel({
+              provider: change.provider,
+              kind: change.routingKind,
+              via: "model-allow",
+            });
           }
           return;
         }

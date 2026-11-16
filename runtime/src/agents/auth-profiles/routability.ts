@@ -37,8 +37,8 @@ import { accountKindForCredential } from "../account-plan-predicate.js";
 import { isNonSecretApiKeyMarker } from "../model-auth-markers.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { describeConnectionUnavailable } from "../providers/provider-access-message.js";
-import { evaluateStoredCredentialEligibility } from "./credential-state.js";
 import { writeYesInStore, yesRecord } from "./account-yes.js";
+import { evaluateStoredCredentialEligibility } from "./credential-state.js";
 import type { AuthProfileStore } from "./types.js";
 
 /**
@@ -612,7 +612,8 @@ export function accountUsedFor(params: {
     const proposed = proposals?.get(kind);
     const held = stepOpen && canBill && proposed === "routable" && place === "not_routable";
     // Off only for want of the operator's yes: nothing stored keeps it out, and it can bill.
-    const needsOk = !verdict.routable && !held && canBill && storedAccountPlace(store, profileId, kind) !== "not_routable";
+    const needsOk =
+      !verdict.routable && !held && canBill && storedAccountPlace(store, profileId, kind) !== "not_routable";
     const allowed = readAccountYes(store, profileId, kind);
     // The rule's own answer for the row at the account's level: its place decides, or nothing above it does.
     const decidedBy = resolveRowRoutability({
@@ -631,8 +632,8 @@ export function accountUsedFor(params: {
         : needsOk
           ? "needs_ok"
           : coveredBy.length > 0
-          ? "plan_covers"
-          : "placed_off";
+            ? "plan_covers"
+            : "placed_off";
     return {
       kind,
       place,

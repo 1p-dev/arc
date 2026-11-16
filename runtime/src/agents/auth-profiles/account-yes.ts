@@ -26,7 +26,12 @@ export function yesRecord(source: YesSource, phrase: BillingPhrase): AccountYes 
 }
 
 /** Record a yes for one use in the store in hand (the caller holds the lock). */
-export function writeYesInStore(store: AuthProfileStore, profileId: string, kind: RoutableKind, record: AccountYes): void {
+export function writeYesInStore(
+  store: AuthProfileStore,
+  profileId: string,
+  kind: RoutableKind,
+  record: AccountYes,
+): void {
   store.accountYes = { ...store.accountYes, [profileId]: { ...store.accountYes?.[profileId], [kind]: record } };
 }
 

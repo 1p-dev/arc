@@ -32,6 +32,7 @@ import { isFixtureProvider } from "../../canon/fixture-providers.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { resetKeptOutProviderCache } from "../routing/kept-out-providers.js";
 import { clearAllowedModelsOfProvider } from "../routing/store.js";
+import { dropYesInStore, writeYesInStore, yesRecord, type YesSource } from "./account-yes.js";
 import {
   billingPhraseOfStoredProfile,
   profileIdsOfProvider,
@@ -39,7 +40,6 @@ import {
   servedKindsOfStoredProfile,
   storedAccountPlace,
 } from "./routability.js";
-import { dropYesInStore, writeYesInStore, yesRecord, type YesSource } from "./account-yes.js";
 import { updateAuthProfileStoreWithLock } from "./store.js";
 import type { AuthProfileStore } from "./types.js";
 
