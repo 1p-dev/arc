@@ -22,12 +22,18 @@
  *
  * Every answer carries `noindex`, `no-referrer` and `no-store`; the page's
  * Content-Security-Policy allows its one stylesheet by hash, images from this
- * origin and nothing else (no script, no form, no frame); a file is
+ * origin and nothing else (no form, no frame, and no script on a Copy). A
+ * Live page adds its one fixed script by hash and asks this same address,
+ * nothing else, for a newer update: the page carries the version it was drawn
+ * at, and a request naming it (`If-None-Match`) while it is still current is
+ * a 304 with no body. Such a request is the page following, not a reader
+ * opening it, so it is not counted as a view. A file is
  * sandboxed, and only plain image types are served inline, every other type
  * as an `application/octet-stream` download, so an uploaded SVG or HTML file
  * can never run on this origin.
  */
 
+import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { resolveA2aClientAddress } from "../../a2a/http/client-address.js";
 import {
@@ -41,6 +47,7 @@ import { buildContentDisposition } from "../../gateway/player-one-http/content-d
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { shareLinkDigest } from "../link.js";
 import { findReadonlyFile } from "./file-id.js";
+import { READONLY_FOLLOW_SCRIPT_HASH } from "./follow-script.js";
 import { parseReadonlyPath, readonlySigninCode, type ReadonlyRequest } from "./link.js";
 import { READONLY_PAGE_STYLE_HASH } from "./page-style.js";
 import { renderReadonlyPage, renderReadonlyPreview } from "./render.js";
@@ -66,14 +73,17 @@ const COMMON_HEADERS: Readonly<Record<string, string>> = {
   "Cross-Origin-Resource-Policy": "same-origin",
 };
 
-const PAGE_CSP = [
+const PAGE_CSP_PARTS = [
   "default-src 'none'",
   "img-src 'self'",
   `style-src ${READONLY_PAGE_STYLE_HASH}`,
   "base-uri 'none'",
   "form-action 'none'",
   "frame-ancestors 'none'",
-].join("; ");
+];
+const PAGE_CSP = PAGE_CSP_PARTS.join("; ");
+/** A Live page: the same, with its one script by hash and its asks to this origin. */
+const LIVE_PAGE_CSP = [...PAGE_CSP_PARTS, `script-src ${READONLY_FOLLOW_SCRIPT_HASH}`, "connect-src 'self'"].join("; ");
 
 const FILE_CSP = "default-src 'none'; sandbox; frame-ancestors 'none'";
 
@@ -169,12 +179,44 @@ async function cachedSnapshot(copy: ReadonlyCopyRecord): Promise<Cached | null> 
   return entry;
 }
 
-function pageOf(entry: Cached, copy: ReadonlyCopyRecord, token: string): string {
-  const key = `${copy.linkGeneration}:${copy.live ? "live" : "copy"}:${copy.access}`;
+function pageKey(copy: ReadonlyCopyRecord): string {
+  return `${copy.linkGeneration}:${copy.live ? "live" : "copy"}:${copy.access}`;
+}
+
+/**
+ * What a page is drawn from, as a short opaque name: the snapshot and how the
+ * copy is opened, plus the file for a preview. It is the page's ETag and the
+ * version a Live page asks with; it says nothing of the copy or its token.
+ */
+function versionOf(copy: ReadonlyCopyRecord, file = ""): string {
+  return createHash("sha256")
+    .update(`${copy.localId}:${copy.snapshotAt ?? 0}:${copy.rev}:${pageKey(copy)}:${file}`)
+    .digest("base64url")
+    .slice(0, 22);
+}
+
+function pageOf(entry: Cached, copy: ReadonlyCopyRecord, token: string, version: string): string {
+  const key = pageKey(copy);
   if (entry.page?.key !== key) {
-    entry.page = { key, html: renderReadonlyPage(entry.snapshot, token, { live: copy.live, access: copy.access }) };
+    entry.page = {
+      key,
+      html: renderReadonlyPage(entry.snapshot, token, { live: copy.live, access: copy.access, version }),
+    };
   }
   return entry.page.html;
+}
+
+/** A Live page asking whether it is still current: it names the version it was drawn at. */
+function askedWith(req: IncomingMessage): string | null {
+  const raw = req.headers["if-none-match"];
+  return typeof raw === "string" ? raw.trim() : null;
+}
+
+/** The page is still what the asker holds: a 304, no body, and no view counted. */
+function notModified(res: ServerResponse, etag: string, csp: string): true {
+  res.writeHead(304, { ...COMMON_HEADERS, ETag: etag, "Content-Security-Policy": csp });
+  res.end();
+  return true;
 }
 
 /**
@@ -279,16 +321,22 @@ export async function readonlyHttpHandler(req: IncomingMessage, res: ServerRespo
     return notFound(req, res, head, false);
   }
   const snapshot = entry.snapshot;
-  const mode = { live: copy.live, access: copy.access };
+  const csp = copy.live ? LIVE_PAGE_CSP : PAGE_CSP;
+  const asked = askedWith(req);
   if (parsed.kind === "page") {
-    const page = pageOf(entry, copy, parsed.token);
-    if (!head) {
+    const version = versionOf(copy);
+    const etag = `"${version}"`;
+    if (asked === etag) {
+      return notModified(res, etag, csp);
+    }
+    const page = pageOf(entry, copy, parsed.token, version);
+    if (!head && asked === null) {
       await countReadonlyView(copy.localId, now).catch(() => undefined);
     }
     return send(
       res,
       200,
-      { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": PAGE_CSP },
+      { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": csp, ETag: etag },
       page,
       head,
     );
@@ -299,15 +347,22 @@ export async function readonlyHttpHandler(req: IncomingMessage, res: ServerRespo
   // A file that left the copy, or was never in it, is the same 404 as any miss.
   const index = findReadonlyFile(snapshot.files, parsed.address);
   const file = snapshot.files[index];
+  // A Live preview asking while its snapshot is unchanged: the same file, unread.
+  const version = versionOf(copy, parsed.address);
+  const etag = `"${version}"`;
+  if (parsed.kind === "preview" && file && !file.left && asked === etag) {
+    return notModified(res, etag, csp);
+  }
   const bytes = file ? await readReadonlyFile(copy.localId, index, snapshot.filesDir) : null;
   if (!file || !bytes) {
     return notFound(req, res, head, false);
   }
   if (parsed.kind === "preview") {
+    const mode = { live: copy.live, access: copy.access, version };
     return send(
       res,
       200,
-      { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": PAGE_CSP },
+      { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": csp, ETag: etag },
       renderReadonlyPreview(snapshot, index, parsed.token, bytes, mode),
       head,
     );

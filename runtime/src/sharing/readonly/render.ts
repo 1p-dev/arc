@@ -1,6 +1,8 @@
 /**
  * A read-only copy as one HTML page: the snapshot and nothing else, readable
- * and inert. No script, no form, no outside request: every string is escaped,
+ * and inert. No form, no outside request, and no script but a Live page's one
+ * fixed script that follows the chat in place (`follow-script.ts`), allowed by
+ * its hash: every string is escaped,
  * the agent's Markdown is rendered with raw HTML off and only `http(s)` and
  * `mailto` links, a Markdown image becomes a plain link, and the snapshot's
  * own images and files are the only things the page fetches, from this route.
@@ -9,6 +11,7 @@
 
 import MarkdownIt from "markdown-it";
 import { readonlyFileAddress } from "./file-id.js";
+import { READONLY_FOLLOW_SCRIPT } from "./follow-script.js";
 import { READONLY_PAGE_CSS } from "./page-style.js";
 import {
   READONLY_INLINE_IMAGE_TYPES,
@@ -172,15 +175,22 @@ function renderItem(snapshot: ReadonlySnapshot, item: ReadonlySnapshot["items"][
   }
 }
 
-/** How a copy is opened and whether it follows the chat: read from the copy at each request, never from the snapshot. */
-export type ReadonlyPageMode = { live: boolean; access: ReadonlyAccess };
+/**
+ * How a copy is opened and whether it follows the chat: read from the copy at
+ * each request, never from the snapshot. `version` names what the page was
+ * drawn from (the route's ETag), so a Live page asks only for a newer one.
+ */
+export type ReadonlyPageMode = { live: boolean; access: ReadonlyAccess; version?: string };
 
 const ACCESS_WORDS: Readonly<Record<ReadonlyAccess, string>> = {
   anyone: "Anyone with the link can read this",
   signed_in: "Only people signed in to this instance can read this",
 };
 
-/** The page's head: the one stylesheet, never indexed, no referrer, and a meta refresh only while Live. */
+/**
+ * The page's head: the one stylesheet, never indexed, no referrer. A Live page
+ * follows the chat by its script; a browser that runs none reloads it instead.
+ */
 function head(title: string, mode: ReadonlyPageMode): string {
   return `<!doctype html>
 <html lang="en">
@@ -189,9 +199,21 @@ function head(title: string, mode: ReadonlyPageMode): string {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow, noarchive">
 <meta name="referrer" content="no-referrer">
-${mode.live ? `<meta http-equiv="refresh" content="${READONLY_LIVE_PAGE_REFRESH_SECONDS}">\n` : ""}<title>${title}</title>
+${mode.live ? `<noscript><meta http-equiv="refresh" content="${READONLY_LIVE_PAGE_REFRESH_SECONDS}"></noscript>\n` : ""}<title>${title}</title>
 <style>${READONLY_PAGE_CSS}</style>
 </head>`;
+}
+
+/** The page's `<main>`: on a Live page it names what it follows and the version it was drawn at, for its script. */
+function mainOpen(mode: ReadonlyPageMode, follows: "thread" | "file"): string {
+  return mode.live
+    ? `<main class="page" data-live="${follows}" data-version="${escapeHtml(mode.version ?? "")}">`
+    : '<main class="page">';
+}
+
+/** The one script, after `<main>` and never inside it, so the content it swaps in can never carry it. */
+function followScript(mode: ReadonlyPageMode): string {
+  return mode.live ? `<script>${READONLY_FOLLOW_SCRIPT}</script>\n` : "";
 }
 
 function pageHref(token: string): string {
@@ -226,7 +248,7 @@ export function renderReadonlyPage(
   const taken = mode.live ? "Updated" : "Copied";
   return `${head(title, mode)}
 <body>
-<main class="page">
+${mainOpen(mode, "thread")}
 <header class="top">
 <span class="kicker">${kicker}</span>
 <h1>${title}</h1>
@@ -243,7 +265,7 @@ ${items || '<p class="empty">This copy holds no messages.</p>'}
       : "A copy of a Player One chat, as it was when it was copied. Stored secrets are hidden."
   }</footer>
 </main>
-</body>
+${followScript(mode)}</body>
 </html>
 `;
 }
@@ -279,7 +301,7 @@ export function renderReadonlyPreview(
   }
   return `${head(name, mode)}
 <body>
-<main class="page">
+${mainOpen(mode, "file")}
 <header class="top">
 <a class="back" href="${pageHref(token)}">Back to ${escapeHtml(snapshot.title)}</a>
 <h1>${name}</h1>
@@ -287,7 +309,7 @@ ${mode.live ? '<p class="meta live">Live: this file follows the chat as it chang
 </header>
 ${body}
 </main>
-</body>
+${followScript(mode)}</body>
 </html>
 `;
 }

@@ -1,0 +1,266 @@
+/**
+ * A Live page follows its chat in place (Frank, 2026-11-16: "the browser
+ * should scroll down when it receives new text"): the page's own script, run
+ * on pages the renderer drew, against a stand-in layout and fetch.
+ *
+ * - A reader at the bottom is taken to each new message; one who scrolled up
+ *   stays put and is offered "New messages ↓", which takes them down.
+ * - An unchanged copy (304) changes nothing; an ended one (404) stops the page
+ *   and says so; a hidden tab asks nothing until it is shown.
+ * - A Copy carries no script and never asks.
+ */
+
+import { JSDOM } from "jsdom";
+import { describe, expect, it } from "vitest";
+import { READONLY_FOLLOW_NEAR_PX } from "./follow-script.js";
+import { renderReadonlyPage } from "./render.js";
+import { READONLY_LIVE_POLL_MS, type ReadonlySnapshot } from "./types.js";
+
+const TOKEN = "A".repeat(43); // secret-scan-ok: a token-shaped placeholder
+const URL_PATH = `/__a2a__/read/${TOKEN}`;
+const VIEWPORT = 800;
+
+function snapshot(replies: number): ReadonlySnapshot {
+  const items: ReadonlySnapshot["items"] = [{ kind: "operator", at: 1, text: "Plan the shoot", files: [] }];
+  for (let n = 1; n <= replies; n += 1) {
+    items.push({ kind: "agent", at: n + 1, parts: [{ type: "text", text: `Reply ${n}.` }] });
+  }
+  return {
+    v: 1,
+    title: "Spring shoot",
+    takenAt: 1_763_300_000_000,
+    operatorName: "Frank",
+    agentName: "Mai",
+    includeToolDetails: false,
+    agentMessages: "show",
+    items,
+    files: [],
+    live: true,
+  };
+}
+
+function livePage(replies: number, version: string): string {
+  return renderReadonlyPage(snapshot(replies), TOKEN, { live: true, access: "anyone", version });
+}
+
+type Answer = { status: number; body?: string; type?: string };
+
+/** The page in a window with a layout of its own: each message 300 px tall, a viewport of 800. */
+function open(html: string) {
+  const timers = new Map<number, { run: () => void; ms: number }>();
+  let nextTimer = 1;
+  const asks: Array<{ path: string; version: string | null }> = [];
+  const answers: Answer[] = [];
+  const view = { top: 0, hidden: false };
+  const dom = new JSDOM(html, {
+    url: `https://p1.example${URL_PATH}`,
+    runScripts: "dangerously",
+    beforeParse(window) {
+      const isRoot = (el: Element) => el === el.ownerDocument.documentElement;
+      const height = () => 400 + 300 * (window.document.querySelector(".thread")?.children.length ?? 0);
+      const max = () => Math.max(0, height() - VIEWPORT);
+      Object.defineProperty(window.HTMLElement.prototype, "scrollHeight", {
+        configurable: true,
+        get(this: Element) {
+          return isRoot(this) ? height() : 0;
+        },
+      });
+      Object.defineProperty(window.HTMLElement.prototype, "clientHeight", {
+        configurable: true,
+        get(this: Element) {
+          return isRoot(this) ? VIEWPORT : 0;
+        },
+      });
+      Object.defineProperty(window.HTMLElement.prototype, "scrollTop", {
+        configurable: true,
+        get(this: Element) {
+          return isRoot(this) ? view.top : 0;
+        },
+      });
+      window.HTMLElement.prototype.scrollTo = function (this: Element, options?: ScrollToOptions | number) {
+        if (isRoot(this) && typeof options === "object") {
+          view.top = Math.min(max(), Math.max(0, options.top ?? 0));
+          window.dispatchEvent(new window.Event("scroll"));
+        }
+      } as typeof window.HTMLElement.prototype.scrollTo;
+      Object.defineProperty(window.document, "hidden", { configurable: true, get: () => view.hidden });
+      window.matchMedia = ((query: string) => ({ matches: false, media: query })) as typeof window.matchMedia;
+      window.setTimeout = ((run: () => void, ms: number) => {
+        const id = nextTimer++;
+        timers.set(id, { run, ms });
+        return id;
+      }) as unknown as typeof window.setTimeout;
+      window.clearTimeout = ((id: number) => {
+        timers.delete(id);
+      }) as typeof window.clearTimeout;
+      window.fetch = (async (input: string, init?: RequestInit) => {
+        const headers = new Headers(init?.headers);
+        asks.push({ path: String(input), version: headers.get("If-None-Match") });
+        const answer = answers.shift() ?? { status: 304 };
+        return {
+          status: answer.status,
+          type: answer.type ?? "basic",
+          headers: new Headers(),
+          text: async () => answer.body ?? "",
+        };
+      }) as unknown as typeof window.fetch;
+    },
+  });
+  const { window } = dom;
+  const doc = window.document;
+  const max = () => Math.max(0, doc.documentElement.scrollHeight - VIEWPORT);
+  return {
+    doc,
+    asks,
+    view,
+    max,
+    pill: () => doc.querySelector<HTMLButtonElement>(".follow .pill"),
+    note: () => doc.querySelector<HTMLParagraphElement>(".follow .note"),
+    pending: () => timers.size,
+    /** How long the waiting poll waits. */
+    waits: () => [...timers.values()][0]?.ms,
+    /** The reader scrolls to this offset. */
+    scrollTo(top: number) {
+      view.top = top;
+      window.dispatchEvent(new window.Event("scroll"));
+    },
+    /** The next ask is answered with this; the waiting timer fires, and the page applies the answer. */
+    async poll(answer: Answer) {
+      answers.push(answer);
+      const [id, timer] = [...timers.entries()][0] ?? [];
+      expect(timer, "a poll was waiting").toBeDefined();
+      timers.delete(id as number);
+      timer?.run();
+      await settle();
+    },
+    async setHidden(hidden: boolean) {
+      view.hidden = hidden;
+      doc.dispatchEvent(new window.Event("visibilitychange"));
+      await settle();
+    },
+  };
+}
+
+async function settle() {
+  for (let i = 0; i < 5; i += 1) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
+describe("a Live page follows the chat in place", () => {
+  it("opens at the newest message, and a reader at the bottom is taken to each new one", async () => {
+    const page = open(livePage(2, "v1"));
+    expect(page.view.top).toBe(page.max());
+    expect(page.pending()).toBe(1);
+    await page.poll({ status: 200, body: livePage(3, "v2") });
+    expect(page.asks).toEqual([{ path: URL_PATH, version: '"v1"' }]);
+    expect(page.doc.body.textContent).toContain("Reply 3.");
+    expect(page.view.top).toBe(page.max());
+    expect(page.pill()?.classList.contains("on")).toBe(false);
+    // The next ask names the version it now holds.
+    await page.poll({ status: 304 });
+    expect(page.asks.at(-1)?.version).toBe('"v2"');
+  });
+
+  it(`counts a reader within ${READONLY_FOLLOW_NEAR_PX} px of the bottom as at the bottom`, async () => {
+    const page = open(livePage(3, "v1"));
+    page.scrollTo(page.max() - READONLY_FOLLOW_NEAR_PX + 10);
+    await page.poll({ status: 200, body: livePage(4, "v2") });
+    expect(page.view.top).toBe(page.max());
+  });
+
+  it("leaves a reader who scrolled up where they are, offers New messages, and takes them down when pressed", async () => {
+    const page = open(livePage(3, "v1"));
+    const first = page.doc.querySelector(".thread")?.firstElementChild;
+    page.scrollTo(100);
+    await page.poll({ status: 200, body: livePage(4, "v2") });
+    expect(page.view.top).toBe(100);
+    expect(page.doc.body.textContent).toContain("Reply 4.");
+    expect(page.pill()?.classList.contains("on")).toBe(true);
+    expect(page.pill()?.textContent).toBe("New messages ↓");
+    // What did not change is kept as it was, not drawn again.
+    expect(page.doc.querySelector(".thread")?.firstElementChild).toBe(first);
+    page.pill()?.click();
+    expect(page.view.top).toBe(page.max());
+    expect(page.pill()?.classList.contains("on")).toBe(false);
+  });
+
+  it("hides New messages once the reader scrolls down to it themselves", async () => {
+    const page = open(livePage(3, "v1"));
+    page.scrollTo(0);
+    await page.poll({ status: 200, body: livePage(4, "v2") });
+    expect(page.pill()?.classList.contains("on")).toBe(true);
+    page.scrollTo(page.max());
+    expect(page.pill()?.classList.contains("on")).toBe(false);
+  });
+
+  it("changes nothing on an unchanged copy (304) and asks again later", async () => {
+    const page = open(livePage(2, "v1"));
+    const before = page.doc.querySelector("main")?.innerHTML;
+    await page.poll({ status: 304 });
+    expect(page.doc.querySelector("main")?.innerHTML).toBe(before);
+    expect(page.pending()).toBe(1);
+  });
+
+  it("stops and says so when its link stops working (ended, expired or a new link)", async () => {
+    const page = open(livePage(2, "v1"));
+    await page.poll({ status: 404 });
+    expect(page.pending()).toBe(0);
+    expect(page.note()?.hidden).toBe(false);
+    expect(page.note()?.textContent).toBe("This link no longer works, so this page has stopped updating.");
+    expect(page.doc.querySelector(".meta.live")?.textContent).toBe(
+      "This link no longer works, so this page has stopped updating.",
+    );
+    // What the reader had stays on the page.
+    expect(page.doc.body.textContent).toContain("Reply 2.");
+  });
+
+  it("stops when a signed-in reader's session ran out, and says to reload", async () => {
+    const page = open(livePage(2, "v1"));
+    await page.poll({ status: 0, type: "opaqueredirect" });
+    expect(page.pending()).toBe(0);
+    expect(page.note()?.textContent).toBe("This page has stopped updating. Reload it to sign in again.");
+  });
+
+  it("stops asking once the copy is made a Copy, showing it as one", async () => {
+    const page = open(livePage(2, "v1"));
+    const frozen = renderReadonlyPage(snapshot(3), TOKEN, { live: false, access: "anyone" });
+    await page.poll({ status: 200, body: frozen });
+    expect(page.doc.body.textContent).toContain("Reply 3.");
+    expect(page.doc.querySelector(".kicker")?.textContent).toBe("Read-only copy");
+    expect(page.pending()).toBe(0);
+  });
+
+  it(`asks every ${READONLY_LIVE_POLL_MS / 1000} s, backs off after a failure and returns to that pace after a success`, async () => {
+    const page = open(livePage(2, "v1"));
+    expect(page.waits()).toBe(READONLY_LIVE_POLL_MS);
+    await page.poll({ status: 503 });
+    expect(page.waits()).toBe(READONLY_LIVE_POLL_MS * 2);
+    await page.poll({ status: 429 });
+    expect(page.waits()).toBe(READONLY_LIVE_POLL_MS * 4);
+    await page.poll({ status: 304 });
+    expect(page.waits()).toBe(READONLY_LIVE_POLL_MS);
+  });
+
+  it("asks nothing while the tab is hidden, and asks at once when it is shown again", async () => {
+    const page = open(livePage(2, "v1"));
+    await page.setHidden(true);
+    expect(page.pending()).toBe(0);
+    expect(page.asks).toHaveLength(0);
+    await page.setHidden(false);
+    expect(page.asks).toHaveLength(1);
+    expect(page.pending()).toBe(1);
+  });
+});
+
+describe("a Copy", () => {
+  it("carries no script and never asks", async () => {
+    const page = open(renderReadonlyPage(snapshot(2), TOKEN, { live: false, access: "anyone" }));
+    expect(page.doc.querySelector("script")).toBeNull();
+    expect(page.doc.querySelector(".follow")).toBeNull();
+    expect(page.pending()).toBe(0);
+    expect(page.view.top).toBe(0);
+    await settle();
+    expect(page.asks).toHaveLength(0);
+  });
+});

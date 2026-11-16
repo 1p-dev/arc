@@ -4,8 +4,9 @@
  * the real route and a real `1p.db`:
  *
  * - Live is taken again with the same rules and a fresh mask each time; Live
- *   to Copy freezes it, Copy to Live takes it at once; the page reloads itself
- *   by a meta refresh only while Live.
+ *   to Copy freezes it, Copy to Live takes it at once; only a Live page
+ *   carries its one script, allowed by hash, which asks the same address with
+ *   the version it holds: a 304 while it is current, never counted as a view.
  * - A Copy takes in no newer message unasked: who can open it and its expiry
  *   leave it as it is, a change that shows readers less applies at once to
  *   the snapshot it has, and one that shows them more waits for Update copy,
@@ -18,6 +19,7 @@
  *   one-time code; an anyone-link never reads a cookie at all.
  */
 
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -164,14 +166,68 @@ function bytesOf(preview: string): string {
 }
 
 describe("Live", () => {
-  it("is taken again with the chat as it is, and says so with a meta refresh only while Live", async () => {
+  it("is taken again with the chat as it is, and says so", async () => {
     const copy = await made({ live: true });
     const first = await page(copy.path);
     expect(first).toContain("Live: new messages appear here as the chat goes on.");
-    expect(first).toMatch(/<meta http-equiv="refresh" content="20">/);
     say("assistant", "A second plan, after another turn.");
     await refreshLiveReadonlyCopy(copy.id, tick(), deps);
     expect(await page(copy.path)).toContain("A second plan, after another turn.");
+  });
+
+  it("carries its one script only while Live, allowed by its hash, with a reload for a browser that runs none", async () => {
+    const copy = await made({ live: true });
+    const live = await get(copy.path);
+    const body = await live.text();
+    const scripts = [...body.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1] ?? "");
+    expect(scripts).toHaveLength(1);
+    const hash = `'sha256-${createHash("sha256").update(scripts[0] ?? "").digest("base64")}'`;
+    const csp = live.headers.get("content-security-policy") ?? "";
+    expect(csp).toContain(`script-src ${hash}`);
+    expect(csp).toContain("connect-src 'self'");
+    expect(csp).toContain("default-src 'none'");
+    expect(csp).not.toContain("unsafe-inline");
+    expect(body).toContain('<noscript><meta http-equiv="refresh" content="20"></noscript>');
+    // The script stands outside <main>, so content swapped in can never carry it.
+    expect(body.indexOf("<script>")).toBeGreaterThan(body.indexOf("</main>"));
+
+    await updateReadonlyShare(PERSON, { shareId: copy.id, live: false }, tick(), deps);
+    const frozen = await get(copy.path);
+    const frozenBody = await frozen.text();
+    expect(frozenBody).not.toContain("<script");
+    expect(frozenBody).not.toContain("refresh");
+    expect(frozen.headers.get("content-security-policy")).not.toContain("script-src");
+    expect(frozen.headers.get("content-security-policy")).not.toContain("connect-src");
+  });
+
+  it("answers a page asking with the version it holds by a 304 until the copy is taken again, never as a view", async () => {
+    const copy = await made({ live: true });
+    const opened = await get(copy.path);
+    const etag = opened.headers.get("etag") ?? "";
+    expect(etag).toMatch(/^"[A-Za-z0-9_-]{22}"$/);
+    expect(await opened.text()).toContain(`data-version="${etag.slice(1, -1)}"`);
+    const views = getReadonlyCopy(copy.id)?.views;
+
+    const unchanged = await get(copy.path, { "If-None-Match": etag });
+    expect(unchanged.status).toBe(304);
+    expect(await unchanged.text()).toBe("");
+    expect(unchanged.headers.get("cache-control")).toBe("no-store");
+
+    say("assistant", "Said after the reader opened it.");
+    await refreshLiveReadonlyCopy(copy.id, tick(), deps);
+    const newer = await get(copy.path, { "If-None-Match": etag });
+    expect(newer.status).toBe(200);
+    expect(newer.headers.get("etag")).not.toBe(etag);
+    expect(await newer.text()).toContain("Said after the reader opened it.");
+    // Following is not reading it again: only the first open counted.
+    expect(getReadonlyCopy(copy.id)?.views).toBe(views);
+  });
+
+  it("answers a page following an ended copy, or one under an old link, with the one 404", async () => {
+    const copy = await made({ live: true });
+    const etag = (await get(copy.path)).headers.get("etag") ?? "";
+    await rotateReadonlyShare(PERSON, { shareId: copy.id }, tick());
+    expect((await get(copy.path, { "If-None-Match": etag })).status).toBe(404);
   });
 
   it("Live to Copy freezes it at that moment, and a turn ending later changes nothing", async () => {

@@ -27,7 +27,9 @@ export type ReadonlyAccess = (typeof READONLY_ACCESS_MODES)[number];
 
 /** A Live copy's snapshot is taken again at most this often, after a turn in the chat ends. */
 export const READONLY_LIVE_REFRESH_MS = 15_000;
-/** How often a Live page reloads itself, by a meta refresh (no script). */
+/** How often a Live page asks for a newer update, in place (`follow-script.ts`); an unchanged copy costs a 304. */
+export const READONLY_LIVE_POLL_MS = 10_000;
+/** How often a Live page reloads itself when its reader's browser runs no script (a `<noscript>` meta refresh). */
 export const READONLY_LIVE_PAGE_REFRESH_SECONDS = 20;
 /** The most files a copy offers for preview. */
 export const READONLY_SHARED_FILES_MAX = 50;

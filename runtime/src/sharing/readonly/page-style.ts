@@ -57,6 +57,12 @@ footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--border);font-
 .shared{margin-bottom:24px}
 .shared .files{justify-content:flex-start}
 a.back{display:inline-block;font-size:12px;color:var(--muted-fg);text-decoration:underline;text-underline-offset:2px;margin-bottom:8px}
+.follow{position:fixed;left:0;right:0;bottom:16px;display:flex;flex-direction:column;align-items:center;gap:8px;padding:0 16px;pointer-events:none}
+.follow .pill{pointer-events:auto;font:600 13px/1 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--bg);background:var(--primary);border:0;border-radius:999px;padding:9px 14px;box-shadow:var(--shadow);cursor:pointer;opacity:0;visibility:hidden;transform:translateY(8px);transition:opacity .12s ease-in,transform .12s ease-in,visibility 0s linear .12s}
+.follow .pill.on{opacity:1;visibility:visible;transform:none;transition:opacity .18s cubic-bezier(.22,1,.36,1),transform .18s cubic-bezier(.22,1,.36,1)}
+.follow .pill:focus-visible{outline:2px solid var(--fg);outline-offset:2px}
+.follow .note{pointer-events:auto;margin:0;max-width:min(36rem,100%);font-size:13px;color:var(--fg);background:var(--card);border:1px solid var(--border);border-radius:12px;padding:8px 14px;box-shadow:var(--shadow);text-align:center}
+@media (prefers-reduced-motion:reduce){.follow .pill,.follow .pill.on{transition:none;transform:none}}
 `.trim();
 
 /** The CSP source that allows exactly this stylesheet. */
