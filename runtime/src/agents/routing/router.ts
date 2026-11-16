@@ -1153,7 +1153,10 @@ function notRoutableDrop(params: {
   return {
     reason: verdict.drop,
     // A held row is its own line: the card names the model that waits for the operator's OK.
-    once: verdict.level === "account" ? `account:${params.ref.provider}${verdict.needsOk ? `:${params.key}` : ""}` : `model:${params.key}`,
+    once:
+      verdict.level === "account"
+        ? `account:${params.ref.provider}${verdict.needsOk ? `:${params.key}` : ""}`
+        : `model:${params.key}`,
     ...(verdict.level === "account" && verdict.needsOk ? { needsOk: true as const } : {}),
   };
 }

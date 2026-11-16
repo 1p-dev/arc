@@ -142,7 +142,8 @@ export type TraceStep = {
 };
 
 /** The phrase for a held row (canon `needsOk`), after "Skipped <ref> — ". */
-export const NEEDS_OK_TRACE_PHRASE = "needs your OK: you allowed it, but its account bills and was never allowed for chat";
+export const NEEDS_OK_TRACE_PHRASE =
+  "needs your OK: you allowed it, but its account bills and was never allowed for chat";
 
 /**
  * The plain-language phrase for a trace reason, as it reads after
@@ -335,7 +336,11 @@ export function formatTraceStep(step: TraceStep, opts?: { now?: number }): strin
     return `Serving from ${step.ref}.`;
   }
   const verb = step.outcome === "skipped" ? "Skipped" : "Tried";
-  const phrase = describeTraceReason(step.reason, { until: step.until, now: opts?.now, needsOk: step.needsOk === true });
+  const phrase = describeTraceReason(step.reason, {
+    until: step.until,
+    now: opts?.now,
+    needsOk: step.needsOk === true,
+  });
   const note = step.note?.trim();
   return `${verb} ${step.ref} — ${phrase}${note ? ` (${note})` : ""}.`;
 }
