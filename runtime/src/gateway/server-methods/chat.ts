@@ -17,6 +17,7 @@ import {
 import { resolveSessionLane } from "../../agents/pi-embedded-runner/lanes.js";
 import { rewriteTranscriptEntriesInSessionFile } from "../../agents/pi-embedded-runner/transcript-rewrite.js";
 import { aliasGatewayEntry, markGatewayEntry } from "../../agents/pi-embedded-runner/turn-timing.js";
+import { sessionModelChosenBy } from "../../agents/routing/chosen-by.js";
 import { isAuthorizedSessionAgent } from "../../agents/session-agent-authority.js";
 import { hasQueuedSessionInput } from "../../agents/session-input/store.js";
 import {
@@ -53,7 +54,6 @@ import { normalizeInputProvenance, type InputProvenance } from "../../sessions/i
 import { placeJailedChatWebUploads } from "../../sessions/jailed-chat-web-uploads.js";
 import { upgradeLegacySessionVersion } from "../../sessions/legacy-session-version.js";
 import { reconcileSessionModelPin } from "../../sessions/reconcile-model-pin.js";
-import { sessionModelChosenBy } from "../../agents/routing/chosen-by.js";
 import { resolveSendPolicy } from "../../sessions/send-policy.js";
 import { parseAgentSessionKey } from "../../sessions/session-key-utils.js";
 import { acceptUiResponseAtDoor, type UiResponseAcceptance, uiResponseRefusalError } from "../../ui-cards/index.js";

@@ -23,9 +23,10 @@ describe("sessionModelChosenBy", () => {
       ),
     ).toEqual({ by: "auto", model: "openai/gpt-6", route: "coding" });
     // The move says more than who picked: the pin is not on the row the pick named.
-    expect(
-      sessionModelChosenBy(pinned({ modelInitiatedBy: "auto", modelOnPlan: { from: "openai/gpt-6" } })),
-    ).toEqual({ by: "plan", from: "openai/gpt-6" });
+    expect(sessionModelChosenBy(pinned({ modelInitiatedBy: "auto", modelOnPlan: { from: "openai/gpt-6" } }))).toEqual({
+      by: "plan",
+      from: "openai/gpt-6",
+    });
   });
 
   it("names Auto for a chat its route served with nothing pinned, and nothing for a chat that follows routing", () => {
