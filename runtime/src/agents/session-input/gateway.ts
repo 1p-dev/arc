@@ -1,7 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createRemoteSpeakerResolver } from "../../a2a/conversation/speaker-label.js";
-import { resolveA2aOpenTurn } from "../../a2a/open/turn.js";
 import { resolveSessionFilePath } from "../../config/sessions.js";
 import {
   preflightEngramRunAdmission,
@@ -28,7 +27,6 @@ import {
 import { getPlayerOneDb } from "../../player-one-db/database.js";
 import type { PluginRuntime, SubagentRunParams } from "../../plugins/runtime/types.js";
 import { isGatewayDraining } from "../../process/command-queue.js";
-import { CommandLane } from "../../process/lanes.js";
 import { readClientMessageId } from "../../sessions/client-message-id.js";
 import { isToolsLoadContinuationInputProvenance } from "../../sessions/input-provenance.js";
 import { buildTeamChatGuidanceSystemEntry } from "../../sessions/team-chat.js";
@@ -46,6 +44,7 @@ import {
   type SessionInputSteerCallbacks,
 } from "./service.js";
 import { createSessionInputQueueStore, type SessionInputQueueStore } from "./store.js";
+import { resolveSessionInputTurnLane } from "./turn-lane.js";
 import {
   type SessionInputRouting,
   hasTrustedOwnerTurnAuthorization,
@@ -521,6 +520,12 @@ export function createGatewaySessionInputDeliveryService(params: {
               })
             : undefined;
         const runDispatchId = resolveSessionInputRunDispatchId(item);
+        const turnLane = resolveSessionInputTurnLane({
+          sessionKey: loaded.canonicalKey,
+          entry: loaded.entry,
+          engramAdmitted: Boolean(engramAdmission),
+          operatorTyped: input.kind === "user" && input.inputProvenance === undefined,
+        });
         const preparedSystemEntry = prepared?.systemEntry
           ? {
               ...prepared.systemEntry,
@@ -547,9 +552,9 @@ export function createGatewaySessionInputDeliveryService(params: {
           ...(delivery?.groupId ? { groupId: delivery.groupId } : {}),
           ...(delivery?.groupChannel ? { groupChannel: delivery.groupChannel } : {}),
           ...(delivery?.groupSpace ? { groupSpace: delivery.groupSpace } : {}),
-          ...(engramAdmission ? { lane: "engram" } : {}),
-          // A public link's visitor: `main` is FIFO and is the operator's own chat.
-          ...(!engramAdmission && resolveA2aOpenTurn(item.sessionKey) ? { lane: CommandLane.Open } : {}),
+          // Engram's, a visitor's and a team worker's turns stay off `main`,
+          // which is FIFO and is the operator's own chat (turn-lane.ts).
+          ...(turnLane ? { lane: turnLane } : {}),
           // Separate the agent run ID from both public queue identities.
           idempotencyKey: runDispatchId,
           clientMessageId: item.idempotencyKey,

@@ -140,6 +140,12 @@ function resolveAllowInternalSystemEntryFromClient(client: GatewayRequestHandler
   return client?.internal?.allowInternalSystemEntry === true;
 }
 
+/**
+ * Only the runtime's own durable session-input dispatch is given this
+ * permission (`gateway/server-plugins.ts`); a nested in-process dispatch from
+ * inside such a turn can inherit it. So it also says a request is one of that
+ * queue's rows, or was made inside one.
+ */
 function resolveAllowRemoteAuthorFromClient(client: GatewayRequestHandlerOptions["client"]): boolean {
   return client?.internal?.allowRemoteAuthorAttribution === true;
 }
@@ -1254,8 +1260,15 @@ export const agentHandlers: GatewayRequestHandlers = {
         const hasRegisteredRun =
           request.lane === CommandLane.Subagent && Boolean(getSubagentRunByChildSessionKey(canonicalKey));
         const isSeamClient = client?.connect?.client?.id === GATEWAY_CLIENT_IDS.GATEWAY_CLIENT;
+        // A durable session-input row is input for a session that already
+        // exists (its dispatch refuses a missing one), never a spawn. A team
+        // worker's wake takes the subagent lane (session-input/turn-lane.ts)
+        // and has no registry run, so without this the first arm would read it
+        // as one and the governor would refuse it under pressure, dropping a
+        // teammate's message after its retries. The second arm still sees it.
+        const isSessionInputRow = resolveAllowRemoteAuthorFromClient(client);
         const looksLikeSpawn =
-          (request.lane === CommandLane.Subagent && !hasRegisteredRun) ||
+          (request.lane === CommandLane.Subagent && !hasRegisteredRun && !isSessionInputRow) ||
           (isNewSession && isSeamClient && /:(subagent|acp):/.test(canonicalKey));
         if (looksLikeSpawn) {
           const admission = checkGovernor("subagent-spawn", {
@@ -1276,11 +1289,13 @@ export const agentHandlers: GatewayRequestHandlers = {
             );
             return;
           }
-        } else if (hasRegisteredRun) {
+        } else if (hasRegisteredRun && !isSessionInputRow) {
           // Control messages (steer/announce to a live child) must not starve
           // behind the narrowed subagent lane while the governor is shedding:
           // they are how load gets reduced. Reroute them to the nested lane
-          // (exempt from narrowing) only while actively enforcing.
+          // (exempt from narrowing) only while actively enforcing. A queued
+          // row for a helper (a teammate's message, a wake) is its ordinary
+          // work and stays on the subagent lane, narrowed like the rest.
           const governor = getResourceGovernorStatus();
           if (
             governor.enabled &&

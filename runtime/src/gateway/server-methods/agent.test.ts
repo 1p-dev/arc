@@ -34,6 +34,9 @@ const mocks = vi.hoisted(() => ({
   resolveAgentIdFromSessionKey: vi.fn(() => "main"),
   listAgentIds: vi.fn(() => ["main"]),
   loadConfigReturn: {} as Record<string, unknown>,
+  /** Stand in for the load governor's decision and status when a test sets them; the real ones otherwise. */
+  governorDecision: undefined as undefined | ((choke: string) => unknown),
+  governorStatus: undefined as undefined | (() => unknown),
   claimedTasksBySession: new Map<string, Array<{ id: string; jobId: string; title: string }>>(),
 }));
 
@@ -126,6 +129,19 @@ vi.mock("../../infra/agent-events.js", async (importOriginal) => ({
   emitAgentEvent: mocks.emitAgentEvent,
   onAgentEvent: mocks.onAgentEvent,
 }));
+
+vi.mock("../../infra/resource-governor.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../infra/resource-governor.js")>();
+  return {
+    ...actual,
+    checkGovernor: (...args: Parameters<typeof actual.checkGovernor>) =>
+      (mocks.governorDecision?.(args[0]) as ReturnType<typeof actual.checkGovernor> | undefined) ??
+      actual.checkGovernor(...args),
+    getResourceGovernorStatus: () =>
+      (mocks.governorStatus?.() as ReturnType<typeof actual.getResourceGovernorStatus> | undefined) ??
+      actual.getResourceGovernorStatus(),
+  };
+});
 
 vi.mock("../../agents/subagent-registry.js", () => ({
   getSubagentRunByChildSessionKey: mocks.getSubagentRunByChildSessionKey,
@@ -2864,5 +2880,137 @@ describe("agent.wait", () => {
     const respond = await invokeAgentWait("run-not-queued");
 
     expect(respond).toHaveBeenCalledWith(true, { runId: "run-not-queued", status: "timeout", waitExpired: true });
+  });
+});
+
+describe("the load governor's spawn gate", () => {
+  // A manager's worker: an existing team-chat session with no registry run.
+  const workerKey = "agent:main:subagent:a2a-worker";
+  const governorChokes: string[] = [];
+
+  function primeWorkerWhileShedding() {
+    // Earlier cases leave these pointing elsewhere (an agent "ghost", say).
+    mocks.loadConfigReturn = {};
+    mocks.resolveAgentIdFromSessionKey.mockReturnValue("main");
+    mocks.listAgentIds.mockReturnValue(["main"]);
+    mocks.loadSessionEntry.mockReset();
+    mocks.loadSessionEntry.mockReturnValue({
+      cfg: {},
+      storePath: "/tmp/sessions.json",
+      entry: {
+        sessionId: "worker-session",
+        updatedAt: Date.now(),
+        spawnedBy: "agent:main:subagent:a2a-manager",
+        role: "worker",
+      },
+      canonicalKey: workerKey,
+    });
+    mocks.updateSessionStoreKeys.mockResolvedValue(undefined);
+    mocks.getSubagentRunByChildSessionKey.mockReturnValue(undefined);
+    mocks.agentCommand.mockClear();
+    mocks.agentCommand.mockResolvedValue({ payloads: [{ text: "ok" }], meta: { durationMs: 1 } });
+    governorChokes.length = 0;
+    mocks.governorDecision = (choke) => {
+      governorChokes.push(choke);
+      return {
+        allow: false,
+        wouldDeny: true,
+        posture: "shed",
+        mode: "enforce",
+        reason: "paused",
+        retryAfterMs: 30_000,
+      };
+    };
+  }
+
+  it("does not take a team worker's wake on the subagent lane for a spawn", async () => {
+    // The session-input queue sends a team worker's turns to the subagent lane
+    // (session-input/turn-lane.ts). Read as a spawn, the governor refused it
+    // under pressure and the teammate's message was dropped after its retries.
+    primeWorkerWhileShedding();
+    try {
+      await invokeAgent(
+        { message: "Part 3 changed", sessionKey: workerKey, idempotencyKey: "worker-wake", lane: "subagent" },
+        {
+          client: {
+            connect: { scopes: ["operator.write"] },
+            internal: { allowRemoteAuthorAttribution: true },
+          } as AgentHandlerArgs["client"],
+        },
+      );
+
+      await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
+      expect(mocks.agentCommand.mock.calls.at(-1)?.[0]).toEqual(expect.objectContaining({ lane: "subagent" }));
+      expect(governorChokes).not.toContain("subagent-spawn");
+    } finally {
+      mocks.governorDecision = undefined;
+    }
+  });
+
+  it("leaves a queued row for a registered helper on the subagent lane while shedding", async () => {
+    // The reroute to the nested lane is for steer and announce, the control
+    // messages that reduce load. A teammate's message to a sessions_spawn
+    // helper is its ordinary work: the nested lane is one wide and shared
+    // with cron's inner operations.
+    primeWorkerWhileShedding();
+    const registeredRun = {
+      runId: "run-old",
+      childSessionKey: workerKey,
+      controllerSessionKey: "agent:main:main",
+      requesterSessionKey: "agent:main:main",
+      requesterDisplayKey: "main",
+      task: "write part 3",
+      cleanup: "keep" as const,
+      createdAt: 1,
+      startedAt: 2,
+      endedAt: 3,
+      outcome: { status: "ok" as const },
+    };
+    mocks.getSubagentRunByChildSessionKey.mockReturnValue(registeredRun);
+    mocks.replaceSubagentRunAfterSteer.mockReturnValue(true);
+    mocks.governorStatus = () => ({ enabled: true, mode: "enforce", posture: "shed" });
+    try {
+      await invokeAgent(
+        { message: "Part 3 changed", sessionKey: workerKey, idempotencyKey: "helper-wake", lane: "subagent" },
+        {
+          client: {
+            connect: { scopes: ["operator.write"] },
+            internal: { allowRemoteAuthorAttribution: true },
+          } as AgentHandlerArgs["client"],
+        },
+      );
+      await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
+      expect(mocks.agentCommand.mock.calls.at(-1)?.[0]).toEqual(expect.objectContaining({ lane: "subagent" }));
+
+      // CONTROL: the same request from an ordinary connection is a steer, rerouted.
+      mocks.agentCommand.mockClear();
+      await invokeAgent(
+        { message: "steer", sessionKey: workerKey, idempotencyKey: "helper-steer", lane: "subagent" },
+        { client: { connect: { scopes: ["operator.write"] } } as AgentHandlerArgs["client"] },
+      );
+      await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
+      expect(mocks.agentCommand.mock.calls.at(-1)?.[0]).toEqual(expect.objectContaining({ lane: "nested" }));
+    } finally {
+      mocks.governorDecision = undefined;
+      mocks.governorStatus = undefined;
+      mocks.getSubagentRunByChildSessionKey.mockReset();
+      mocks.replaceSubagentRunAfterSteer.mockReset();
+    }
+  });
+
+  it("CONTROL: still refuses a new run on the subagent lane from an ordinary connection while shedding", async () => {
+    primeWorkerWhileShedding();
+    try {
+      const respond = await invokeAgent(
+        { message: "start", sessionKey: workerKey, idempotencyKey: "spawn-like", lane: "subagent" },
+        { client: { connect: { scopes: ["operator.write"] } } as AgentHandlerArgs["client"] },
+      );
+
+      expect(governorChokes).toContain("subagent-spawn");
+      expect(respond).toHaveBeenCalledWith(false, undefined, expect.objectContaining({ message: "paused" }));
+      expect(mocks.agentCommand).not.toHaveBeenCalled();
+    } finally {
+      mocks.governorDecision = undefined;
+    }
   });
 });
