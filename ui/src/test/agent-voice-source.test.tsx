@@ -1,0 +1,105 @@
+/** @vitest-environment jsdom */
+
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// Where an agent's voice comes from, in its voice panel (the agent page's Voice section and Chat settings › Voice):
+// its own voice, or the Voice Models lists. Frank, 2026-11-16: he put Microsoft first on Speech and calls still spoke
+// with the agent's own ElevenLabs voice, and nothing said so. The runtime says which holds (`ownVoice`), and choosing
+// the lists clears the agent's own provider and voice (`voice.config.set` with `followLists`).
+
+const state = vi.hoisted(() => {
+  const request = vi.fn();
+  return {
+    config: {} as Record<string, unknown>,
+    ownVoice: false,
+    request,
+    gateway: { request },
+    api: { listProviderVoices: vi.fn(async () => []) },
+  };
+});
+
+vi.mock("@/gateway/hooks", () => ({
+  useGateway: () => state.gateway,
+  useGatewayStatus: () => ({ status: "connected", error: null }),
+}));
+vi.mock("@/hooks/useVoiceConnections", () => ({
+  useVoiceConnections: () => ({
+    connections: [{ provider: "openai", connected: true as const, liveCalls: true as const }],
+    connected: ["openai"],
+    api: state.api,
+  }),
+}));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+
+import { AgentVoiceEditor } from "@/components/AgentVoiceEditor";
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  state.config = {};
+  state.ownVoice = false;
+  state.request.mockImplementation(async (method: string, params: { followLists?: boolean; config?: Record<string, unknown> }) => {
+    if (method === "voice.config.get") {
+      return { ok: true, payload: { config: state.config, ownVoice: state.ownVoice, voiceEnabled: true } };
+    }
+    if (method === "voice.models") return { ok: true, payload: { revision: 1, providers: {} } };
+    if (method === "voice.config.set") {
+      if (params.followLists) {
+        state.config = { ttsSpeed: state.config.ttsSpeed };
+        state.ownVoice = false;
+      }
+      return { ok: true, payload: { config: state.config, ownVoice: state.ownVoice } };
+    }
+    return { ok: true, payload: {} };
+  });
+});
+
+async function renderEditor() {
+  render(
+    <MemoryRouter>
+      <AgentVoiceEditor agentId="ada" />
+    </MemoryRouter>,
+  );
+  const own = await waitFor(() => screen.getByRole("radio", { name: /Use this agent's own voice/ }));
+  return { own, lists: screen.getByRole("radio", { name: /Follow the voice lists/ }) };
+}
+
+describe("where the agent's voice comes from", () => {
+  it("shows an agent with its own voice as such, and choosing the lists clears it at once", async () => {
+    state.config = { ttsProvider: "openai", ttsVoiceId: "marin", ttsSpeed: 1.1 };
+    state.ownVoice = true;
+    const { own, lists } = await renderEditor();
+    expect(own).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByText(/whatever the Voice Models lists say/)).toBeInTheDocument();
+
+    fireEvent.click(lists);
+
+    await waitFor(() => expect(lists).toHaveAttribute("aria-checked", "true"));
+    expect(state.request).toHaveBeenCalledWith("voice.config.set", { agentId: "ada", followLists: true });
+  });
+
+  it("shows an agent with no voice of its own following the lists, linking to Speech and Live calls", async () => {
+    const { own, lists } = await renderEditor();
+    expect(lists).toHaveAttribute("aria-checked", "true");
+    expect(own).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByRole("link", { name: "Speech" })).toHaveAttribute("href", "/admin/voice");
+    expect(screen.getByRole("link", { name: "Live calls" })).toHaveAttribute("href", "/admin/voice/calls");
+  });
+
+  it("asks for a voice before an agent following the lists has its own, and writes nothing until one is saved", async () => {
+    const { own } = await renderEditor();
+
+    fireEvent.click(own);
+
+    await waitFor(() => expect(own).toHaveAttribute("aria-checked", "true"));
+    expect(screen.getByText(/Choose a voice below and save it/)).toBeInTheDocument();
+    expect(state.request).not.toHaveBeenCalledWith("voice.config.set", expect.anything());
+  });
+
+  it("says that Fast voice runs the calls either way while it is on", async () => {
+    state.config = { realtimeMode: true };
+    await renderEditor();
+    expect(screen.getByText(/calls run on OpenAI Realtime either way/)).toBeInTheDocument();
+  });
+});

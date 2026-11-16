@@ -273,7 +273,11 @@ describe("an agent's voice list", () => {
       elevenlabs: [{ voiceId: "fixture-library-voice", name: "Fixture Library Voice" }],
       [THIRD]: [{ voiceId: "voice-a", name: "Fixture Voice A" }],
     };
-    render(<AgentVoiceEditor agentId="fixture-agent" />);
+    render(
+      <MemoryRouter>
+        <AgentVoiceEditor agentId="fixture-agent" />
+      </MemoryRouter>,
+    );
     expect(await screen.findByText("Fixture Voice A")).toBeTruthy();
     expect(screen.queryByText("Fixture Library Voice")).toBeNull();
     expect(screen.getByPlaceholderText("Search Player One Fixture Voice voices")).toBeTruthy();
@@ -286,7 +290,11 @@ describe("an agent's voice list", () => {
       elevenlabs: [{ voiceId: "fixture-library-voice", name: "Fixture Library Voice" }],
       [THIRD]: [{ voiceId: "voice-a", name: "Fixture Voice A" }],
     };
-    render(<AgentVoiceEditor agentId="fixture-agent" />);
+    render(
+      <MemoryRouter>
+        <AgentVoiceEditor agentId="fixture-agent" />
+      </MemoryRouter>,
+    );
     fireEvent.click(await screen.findByText("Fixture Voice A"));
     fireEvent.click(screen.getByRole("button", { name: /Save/ }));
     await waitFor(() =>
@@ -316,7 +324,11 @@ describe("an agent's voice list", () => {
         ? { ok: true, payload: { config: state.config, voiceEnabled: true, voicePlan: { refused: true, voiceId: "voice-nina", message } } }
         : base(method, params as never),
     );
-    render(<AgentVoiceEditor agentId="fixture-agent" />);
+    render(
+      <MemoryRouter>
+        <AgentVoiceEditor agentId="fixture-agent" />
+      </MemoryRouter>,
+    );
     expect((await screen.findByRole("status")).textContent).toBe(message);
 
     fireEvent.click(await screen.findByText("Alice"));

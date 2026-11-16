@@ -9,6 +9,7 @@ import { MODEL_ROW_HOVER_FILL, MODEL_ROW_PRIMARY_FILL } from "@/components/model
 import { AgentVoiceNotices, VoiceProviderNotConnected } from "@/components/agent-voice/AgentVoiceNotices";
 import { CurrentVoice } from "@/components/agent-voice/CurrentVoice";
 import { FastVoiceSetting } from "@/components/agent-voice/FastVoiceSetting";
+import { VoiceSourceChoice } from "@/components/agent-voice/VoiceSourceChoice";
 import { useAgentVoice } from "@/components/agent-voice/useAgentVoice";
 import { cn } from "@/lib/utils";
 
@@ -56,8 +57,8 @@ function voiceMatchesLabel(voice: VoiceProviderVoiceRecord, q: string): boolean 
 
 /**
  * An agent's voice, in both of its homes: the agent page's Voice section (`/agents/<id>/settings/voice`) and Chat
- * settings › All chats › Voice (`ChatAgentVoice`, Frank, 2026-11-15: "make a voice menu item"). The notices, Fast
- * voice, and the provider's voices to search, filter, preview and choose, saved with Save; what is read and saved is
+ * settings › All chats › Voice (`ChatAgentVoice`, Frank, 2026-11-15: "make a voice menu item"). The notices, where
+ * the voice comes from (its own, or the Voice Models lists), Fast voice, and the provider's voices to search, filter, preview and choose, saved with Save; what is read and saved is
  * `useAgentVoice`'s. On the agent page it is the page's section, an `h2` titled Voice; in the dialog, whose frame
  * titles the pane, it is a group under it (`nested`, an `h3` titled "Voice for <agent>").
  */
@@ -230,6 +231,7 @@ export function AgentVoiceEditor({ agentId, title = "Voice", nested = false }: {
         ),
       })}
       <AgentVoiceNotices voice={agentVoice} />
+      <VoiceSourceChoice voice={agentVoice} className="max-w-2xl" />
       <FastVoiceSetting fastVoice={agentVoice.fastVoice} className="max-w-2xl" />
 
       {!providerConnected ? (

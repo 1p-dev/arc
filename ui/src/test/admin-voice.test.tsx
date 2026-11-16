@@ -31,6 +31,8 @@ const state = vi.hoisted(() => ({
   agents: [] as Array<{ id: string; name?: string }>,
   voiceConfigs: {} as Record<string, Record<string, unknown>>,
   voicePlans: {} as Record<string, Record<string, unknown>>,
+  // Each agent's voice route (voice.config.get with route), the runtime's answer.
+  voiceRoutes: {} as Record<string, Record<string, unknown>>,
   voiceConfigParams: [] as Array<Record<string, unknown>>,
   // The voice providers whose connection serves voice (voice.connections).
   connected: [] as string[],
@@ -84,6 +86,7 @@ beforeEach(() => {
   state.agents = [];
   state.voiceConfigs = {};
   state.voicePlans = {};
+  state.voiceRoutes = {};
   state.voiceConfigParams = [];
   state.connected = [];
   state.providerVoices = {};
@@ -113,6 +116,10 @@ beforeEach(() => {
       case "routing.kind.reset":
         return { ok: true, payload: { ok: true } };
       case "voice.config.get": {
+        if (params.route === true) {
+          const route = state.voiceRoutes[params.agentId as string];
+          return { ok: true, payload: { config: {}, ...(route ? { route } : {}) } };
+        }
         state.voiceConfigParams.push(params);
         const voicePlan = params.checkPlan === true ? state.voicePlans[params.agentId as string] : undefined;
         return {
@@ -608,5 +615,75 @@ describe("Admin > Voice Models: Test on a row that runs on an account", () => {
     await waitFor(() => upperList());
     fireEvent.click(within(rowOf("player-one-fixture-l6/transcribe-file")).getByRole("button", { name: /^Test Fixture Transcribe File/ }));
     await waitFor(() => expect(calls("providers.testAccount")).toEqual([{ provider: "player-one-fixture-l6" }]));
+  });
+});
+
+// Frank, 2026-11-16: Microsoft first on Speech, and calls still spoke with ElevenLabs.
+describe("Admin > Voice Models: what a list is for, and who it does not decide for", () => {
+  const ownVoice = { call: { decidedBy: "agent", speaksWith: { provider: "elevenlabs" } }, speech: { decidedBy: "agent", provider: "elevenlabs" } };
+  const fastVoice = { call: { decidedBy: "fast-voice", speaksWith: { provider: "openai" } }, speech: { decidedBy: "list", provider: "microsoft" } };
+  const followsLists = { call: { decidedBy: "list", speaksWith: { provider: "openai" } }, speech: { decidedBy: "list", provider: "microsoft" } };
+
+  beforeEach(() => {
+    state.agents = [
+      { id: "fixture-own", name: "Fixture Own" },
+      { id: "fixture-fast", name: "Fixture Fast" },
+      { id: "fixture-lists", name: "Fixture Lists" },
+    ];
+    state.voiceRoutes = { "fixture-own": ownVoice, "fixture-fast": fastVoice, "fixture-lists": followsLists };
+  });
+
+  it("says Speech is for spoken replies and audio, not calls, and links to Live calls", async () => {
+    renderAt("/admin/voice");
+    const scope = await waitFor(() => {
+      const found = document.querySelector("[data-voice-list-scope='speech']");
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+    expect(scope.textContent).toContain("Calls do not use it");
+    expect(within(scope).getByRole("link", { name: "Live calls" }).getAttribute("href")).toBe("/admin/voice/calls");
+  });
+
+  it("names on Speech only the agents whose own voice bypasses it, each linking to its voice settings", async () => {
+    renderAt("/admin/voice");
+    const bypass = await waitFor(() => {
+      const found = document.querySelector("[data-voice-list-bypass]");
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+    expect(within(bypass).getByRole("link", { name: "Fixture Own" }).getAttribute("href")).toBe(
+      settingsSubTabPath("fixture-own", "voice"),
+    );
+    expect(bypass.textContent).toContain("its own voice, on ElevenLabs");
+    expect(within(bypass).queryByRole("link", { name: "Fixture Fast" })).toBeNull();
+    expect(within(bypass).queryByRole("link", { name: "Fixture Lists" })).toBeNull();
+    expect(calls("voice.config.get").filter((params) => params.route === true).map((params) => params.agentId)).toEqual([
+      "fixture-own",
+      "fixture-fast",
+      "fixture-lists",
+    ]);
+  });
+
+  it("names on Live calls the agents with their own voice and those on Fast voice, and says how to hand them back", async () => {
+    renderAt("/admin/voice/calls");
+    const bypass = await waitFor(() => {
+      const found = document.querySelector("[data-voice-list-bypass]");
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+    expect(within(bypass).getByRole("link", { name: "Fixture Own" })).toBeTruthy();
+    expect(within(bypass).getByRole("link", { name: "Fixture Fast" }).getAttribute("href")).toBe(
+      settingsSubTabPath("fixture-fast", "voice"),
+    );
+    expect(bypass.textContent).toContain("Fast voice, on OpenAI Realtime");
+    expect(bypass.textContent).toContain("Follow the voice lists");
+    expect(within(bypass).queryByRole("link", { name: "Fixture Lists" })).toBeNull();
+  });
+
+  it("names nobody when every agent follows the list", async () => {
+    state.voiceRoutes = { "fixture-own": followsLists, "fixture-fast": followsLists, "fixture-lists": followsLists };
+    renderAt("/admin/voice/calls");
+    await waitFor(() => expect(calls("voice.config.get").filter((params) => params.route === true)).toHaveLength(3));
+    expect(document.querySelector("[data-voice-list-bypass]")).toBeNull();
   });
 });

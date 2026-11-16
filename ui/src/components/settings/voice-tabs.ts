@@ -12,9 +12,9 @@ export const VOICE_SUB_TABS = [
     path: "/admin/voice",
     segment: "",
     description:
-      "The voices your agents answer with, in the order they are tried, and the model each provider speaks with. An agent's own voice wins over this order.",
+      "The voices your agents' spoken replies and audio use, in the order they are tried, and the model each provider speaks with. Calls use Live calls, and an agent's own voice wins over both.",
     prompt:
-      "Explain spoken replies: which provider speaks my agents' replies and in what order, which model each provider speaks with, and where an agent's own voice wins.",
+      "Explain spoken replies: which provider speaks my agents' replies and in what order, which model each provider speaks with, why calls do not use this list, and which agents' own voices win over it.",
   },
   {
     key: "transcription",
@@ -34,7 +34,7 @@ export const VOICE_SUB_TABS = [
     description:
       "The providers a live call starts on, in the order they are tried, with the models each listens and speaks with. A call stays on its provider until it ends.",
     prompt:
-      "Explain live calls: which provider a call starts on, which models it listens and speaks with, what Fast voice is, and where an agent's own voice wins.",
+      "Explain live calls: which provider a call starts on, which models it listens and speaks with, what Fast voice is, and which agents' own voice or Fast voice wins over this list.",
   },
   {
     key: "health",

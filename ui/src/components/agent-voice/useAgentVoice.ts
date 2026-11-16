@@ -45,6 +45,13 @@ export type AgentVoice = {
   saving: boolean;
   /** Saves the voice (and, for an agent with none, the provider it is from); the saved config, or null on failure. */
   saveVoice: (voiceId: string) => Promise<AgentVoiceConfig | null>;
+  /**
+   * The agent has a voice of its own, which its calls (and its spoken replies, with a provider stored) use whatever
+   * the Voice Models lists say: the runtime's answer (`voice.config.get` `ownVoice`, runtime/src/voice/own-voice.ts).
+   */
+  ownVoice: boolean;
+  /** "Follow the voice lists": clears the agent's own provider, voice and model pins (`voice.config.set` `followLists`). */
+  followLists: () => Promise<void>;
   fastVoice: {
     on: boolean;
     saving: boolean;
@@ -75,6 +82,7 @@ export function useAgentVoice(agentId: string): AgentVoice {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [config, setConfig] = useState<AgentVoiceConfig>({});
+  const [ownVoice, setOwnVoice] = useState(false);
   const [voicePlan, setVoicePlan] = useState<AgentVoicePlan | undefined>();
   const [voiceEnabled, setVoiceEnabled] = useState(true);
   const [voices, setVoices] = useState<VoiceProviderVoiceRecord[]>([]);
@@ -112,8 +120,14 @@ export function useAgentVoice(agentId: string): AgentVoice {
       .then((res) => {
         if (cancelled) return;
         if (res.ok && res.payload) {
-          const payload = res.payload as { config: AgentVoiceConfig; voiceEnabled?: boolean; voicePlan?: AgentVoicePlan };
+          const payload = res.payload as {
+            config: AgentVoiceConfig;
+            ownVoice?: boolean;
+            voiceEnabled?: boolean;
+            voicePlan?: AgentVoicePlan;
+          };
           setConfig(payload.config ?? {});
+          setOwnVoice(payload.ownVoice === true);
           setVoicePlan(payload.voicePlan);
           setVoiceEnabled(payload.voiceEnabled !== false);
         }
@@ -159,8 +173,10 @@ export function useAgentVoice(agentId: string): AgentVoice {
         };
         const res = await gw.request("voice.config.set", { agentId, config: patch });
         if (!res.ok) throw new Error((res.error as { message?: string })?.message ?? "Failed to save");
-        const updated = (res.payload as { config: AgentVoiceConfig }).config ?? {};
+        const saved = res.payload as { config: AgentVoiceConfig; ownVoice?: boolean };
+        const updated = saved.config ?? {};
         setConfig(updated);
+        setOwnVoice(saved.ownVoice === true);
         toast.success(`Voice updated${voiceName ? ` to ${voiceName}` : ""}`);
         return updated;
       } catch (err) {
@@ -172,6 +188,22 @@ export function useAgentVoice(agentId: string): AgentVoice {
     },
     [agentId, agentProvider, gw, provider, voices],
   );
+
+  const followLists = useCallback(async () => {
+    setSaving(true);
+    try {
+      const res = await gw.request("voice.config.set", { agentId, followLists: true });
+      if (!res.ok) throw new Error((res.error as { message?: string })?.message ?? "Failed to save");
+      const saved = res.payload as { config: AgentVoiceConfig; ownVoice?: boolean };
+      setConfig(saved.config ?? {});
+      setOwnVoice(saved.ownVoice === true);
+      toast.success("This agent now follows the voice lists");
+    } catch (err) {
+      toast.error(`Failed to change the voice: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setSaving(false);
+    }
+  }, [agentId, gw]);
 
   const setFastVoice = useCallback(
     async (enabled: boolean) => {
@@ -205,6 +237,8 @@ export function useAgentVoice(agentId: string): AgentVoice {
     refreshVoices,
     saving,
     saveVoice,
+    ownVoice,
+    followLists,
     fastVoice: {
       on: config.realtimeMode === true,
       saving: fastVoiceSaving,

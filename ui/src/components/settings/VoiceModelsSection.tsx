@@ -4,6 +4,7 @@ import { KindLists } from "@/components/settings/model-lists/KindLists";
 import { VoiceModelButton } from "@/components/settings/model-lists/VoiceModelButton";
 import type { VoiceSubTab } from "@/components/settings/voice-tabs";
 import { LiveCallSpeechNotes, PerProviderPicks, SavedPickNotes } from "@/components/settings/voice-model-picks";
+import { VoiceListScope } from "@/components/settings/VoiceListScope";
 import { providerFor, useVoiceModels, type VoicePurpose } from "@/components/settings/voice-model-state";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
@@ -29,7 +30,8 @@ import { Notice, NoticeText } from "@/components/ui/notice";
 // order and a move across the line one switch (`KindLists`). A model on a row is
 // one pick per provider, `agents.defaults.voiceModels.{speech, narration,
 // realtimeTranscription, realtimeVoice}[provider]`; picking the catalogue's
-// default clears it. An agent's own voice setting wins over all of these.
+// default clears it. An agent's own voice setting wins over all of these, and
+// Speech and Live calls name the agents it does (VoiceListScope).
 
 const VOICE_ASSIST_DEF = defineAssist({
   id: "settings-voice",
@@ -135,6 +137,7 @@ export function VoiceModelsSection({ tab }: { tab: Exclude<VoiceSubTab, "health"
     return (
       <div className="space-y-10">
         <section className="space-y-6" aria-label="Live call providers">
+          <VoiceListScope tab="calls" />
           <SavedPickNotes answers={[answers?.["realtime-transcription"], answers?.["realtime-voice"]]} />
           <LiveCallSpeechNotes answer={answers?.speech} tab="calls" />
           <KindLists
@@ -171,6 +174,7 @@ export function VoiceModelsSection({ tab }: { tab: Exclude<VoiceSubTab, "health"
   return (
     <div className="space-y-10">
       <section className="space-y-6" aria-label="Speech providers">
+        <VoiceListScope tab="speech" />
         <SavedPickNotes answers={[answers?.speech, answers?.narration]} />
         <LiveCallSpeechNotes answer={answers?.speech} tab="speech" />
         <KindLists
