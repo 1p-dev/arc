@@ -52,3 +52,5 @@ A member need not be in the team's project. `team_list` and `team_admin` say whe
 An operator may have described a team before Teams existed: a page of prose in a skill, a list in an agent's instruction file, notes or a document. Read it and write it with `team_admin`: a team for each group it describes, a member for each agent in it, with the role, title and notes the text gives. Ask one question about what it leaves unclear, and add no one it does not name. If it covered every project, add the team to each of them. Leave the original as it is until the operator says what to do with it.
 
 Sandboxed, customer-facing and system agents cannot be members.
+
+Never add the system agents, `flowdown-compiler` (the Flowdown compiler) and `coordinator`, to a team: they are system agents, not team members.
