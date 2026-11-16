@@ -37,8 +37,15 @@ for (const [state, words] of Object.entries(STATES)) {
     const tab = await context.newPage();
     const errors = [];
     tab.on("pageerror", (error) => errors.push(String(error)));
-    await tab.goto(`${base}/dev-cards/gallery-model-picker.html?chosen=${state}&theme=${theme}`, { waitUntil: "networkidle" });
     const tag = `${state}-${theme}`;
+    try {
+      // "load", not "networkidle": the dev server's own socket can keep the network busy.
+      await tab.goto(`${base}/dev-cards/gallery-model-picker.html?chosen=${state}&theme=${theme}`, { waitUntil: "load", timeout: 60_000 });
+    } catch (error) {
+      failures.push(`${tag}: did not load (${String(error).split("\n")[0]})`);
+      await tab.close();
+      continue;
+    }
     const actor = tab.locator("[data-composer-model-actor]").first();
     try {
       await actor.waitFor({ state: "visible", timeout: 30_000 });
