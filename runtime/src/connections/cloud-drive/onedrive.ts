@@ -47,8 +47,13 @@ const ONEDRIVE_API = [
     host: "graph.microsoft.com",
     pathPrefixes: ["/v1.0/me/drive", "/v1.0/drives/"],
     // Every file in a listing or a lookup comes with a link that downloads it for about an hour, no
-    // token needed (`@content.downloadUrl` is the older OneDrive API's name for it).
-    tokenFreeLinks: [{ keys: ["@microsoft.graph.downloadUrl", "@content.downloadUrl"] }],
+    // token needed (`@content.downloadUrl` is the older OneDrive API's name for it). A thumbnail's
+    // link carries a token of its own for hours, and the large one shows a page or a picture
+    // clearly: from `$expand=thumbnails` anywhere, and from the thumbnails calls themselves.
+    tokenFreeLinks: [
+      { keys: ["@microsoft.graph.downloadUrl", "@content.downloadUrl", "thumbnails"] },
+      { keys: ["url"], onPathsWith: "/thumbnails" },
+    ],
   },
 ];
 

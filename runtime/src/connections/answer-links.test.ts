@@ -138,6 +138,39 @@ describe("a direct call to a provider's API", () => {
     expect(answered.bytes).toBe(Buffer.byteLength(graphListing()));
   });
 
+  it("takes out OneDrive's thumbnails, which open with a token of their own, expanded or asked for directly", async () => {
+    const expanded = JSON.stringify({
+      value: [
+        {
+          id: "1",
+          name: "photo.jpg",
+          thumbnails: [{ id: "0", small: { url: "https://westeurope1-mediap.svc.ms/t?x=1" } }],
+        },
+      ],
+    });
+    const listed = await call(expanded);
+    expect(listed.body).not.toContain("svc.ms");
+    expect(JSON.parse(listed.body!).value[0]).toEqual({ id: "1", name: "photo.jpg", thumbnails: LEFT_OUT });
+
+    const keys = tokenFreeLinkKeys(graph.tokenFreeLinks!, "/v1.0/me/drive/items/1/thumbnails");
+    const direct = withoutTokenFreeLinks(
+      JSON.stringify({
+        value: [
+          {
+            id: "0",
+            small: { height: 96, width: 96, url: "https://x.svc.ms/1" },
+            large: { url: "https://x.svc.ms/2" },
+          },
+        ],
+      }),
+      keys,
+    );
+    expect(direct.leftOut).toBe(2);
+    expect(direct.text).not.toContain("svc.ms");
+    // A key named url anywhere else in Graph's answers is left as it was.
+    expect(tokenFreeLinkKeys(graph.tokenFreeLinks!, "/v1.0/me/drive/root/children")).not.toContain("url");
+  });
+
   it("leaves an API whose answers hold no such link as it was", async () => {
     const answered = await call(graphListing(), []);
     expect(answered.body).toBe(graphListing());
