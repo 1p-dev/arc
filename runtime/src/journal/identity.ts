@@ -16,10 +16,14 @@ import { JOURNAL_LIMITS } from "./fields.js";
  * (`sessions/session-lineage.ts`), so the journal and the tree always agree
  * about who sits under whom.
  *
- * Its role (Arc's reading of the stored one: a manager, else a worker) and its set of team ids come from the same rows: its own team, the
- * team it leads and the team of every session above it (`sessions/arc-team.ts`),
- * so no agent ever types a team id into an entry (Frank, 2026-11-10). Each
- * row is read once for both.
+ * Its role (Arc's reading of the stored one: a manager, else a worker) and
+ * its set of team ids come from the same rows: its own team, the team it leads
+ * and the team of every session above it (`sessions/arc-team.ts`), so no agent
+ * ever types a team id into an entry (Frank, 2026-11-10). Each row is read
+ * once for both. Both are whatever the session's start named, with no arc set
+ * up first: a start that named a role and no division gives its entries the
+ * role and no division (protocol test 2, 2026-11-16, where every entry of a
+ * run started with roles had none).
  *
  * Its project is the one its session is filed under now, from 1p.db: every
  * entry carries it, so a read keeps to the reader's project by default (Frank,
@@ -89,8 +93,8 @@ export function identifyJournalSession(
     who: (label || canonicalKey).slice(0, JOURNAL_LIMITS.whoChars),
     managerKey: lineage.leadKey,
     rootKey: lineage.rootKey,
-    // Arc's reading of the stored role, and only in an arc: a manager, or any other role as a worker.
-    role: teams.length > 0 ? (arcRoleOf(place?.role) ?? null) : null,
+    // Arc's reading of the role the start named, in a division or not: a manager, or any other role as a worker.
+    role: arcRoleOf(place?.role) ?? null,
     teams,
     arc: teams.length > 0 ? lineage.rootKey : null,
     project: deps.projectOf(canonicalKey),
