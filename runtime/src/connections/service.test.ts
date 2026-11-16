@@ -115,6 +115,11 @@ describe("generic connection service", () => {
         projectId: DEFAULT_PROJECT_ID,
         enabled: true,
         gives: ["storage"],
+        // What request and use take for it. Folder sync is the gateway's own, so `files` is not one.
+        capabilities: [
+          { id: "api", label: "Dropbox API" },
+          { id: "content", label: "Dropbox content API" },
+        ],
         connectedAt: 7,
       },
     ]);

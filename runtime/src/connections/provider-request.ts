@@ -28,22 +28,31 @@ const REFUSED_HEADERS = new Set([
 
 const TEXT_TYPE = /^(text\/|application\/(json|xml|[a-z.+-]*\+json|[a-z.+-]*\+xml|x-www-form-urlencoded))/iu;
 
-function refuse(message: string, adapter: string): never {
+/** The capability does not reach that: a path outside its part of the provider's API. */
+function outsideCapability(message: string, adapter: string): never {
   throw new ConnectionFailure("missing_capability", message, adapter);
+}
+
+/** The call itself is wrong, which the agent fixes; nothing is missing from the connection. */
+function invalid(message: string, adapter: string): never {
+  throw new ConnectionFailure("invalid_request", message, adapter);
 }
 
 function requestUrl(policy: VaultHttpUsePolicy, input: ConnectionRequestInput): URL {
   const adapter = input.connectionRef.adapter;
   const path = input.path.trim();
   if (!path.startsWith("/") || path.startsWith("//") || /[\s\\#?]/u.test(path) || path.split("/").includes("..")) {
-    refuse("The path must be a plain path on the provider's API, such as /2/files/list_folder.", adapter);
+    invalid(
+      "The path must be a plain path on the provider's API that starts with a slash, such as /2/files/list_folder; a query goes in query.",
+      adapter,
+    );
   }
   if (!policy.pathPrefixes.some((prefix) => path.startsWith(prefix))) {
-    refuse(`That capability reaches only ${policy.pathPrefixes.join(", ")} on ${policy.host}.`, adapter);
+    outsideCapability(`That capability reaches only ${policy.pathPrefixes.join(", ")} on ${policy.host}.`, adapter);
   }
   const url = new URL(`https://${policy.host}${path}`);
   if (url.hostname !== policy.host || url.pathname !== path) {
-    refuse("The path must stay on the provider's API.", adapter);
+    invalid("The path must stay on the provider's API.", adapter);
   }
   for (const [key, value] of Object.entries(input.query ?? {})) {
     url.searchParams.set(key, String(value));
@@ -55,15 +64,15 @@ function requestHeaders(input: ConnectionRequestInput): Headers {
   const headers = new Headers();
   const entries = Object.entries(input.headers ?? {});
   if (entries.length > MAX_HEADERS) {
-    refuse(`At most ${MAX_HEADERS} headers.`, input.connectionRef.adapter);
+    invalid(`At most ${MAX_HEADERS} headers.`, input.connectionRef.adapter);
   }
   for (const [name, value] of entries) {
     const key = name.trim().toLowerCase();
     if (!/^[a-z0-9-]{1,64}$/u.test(key) || REFUSED_HEADERS.has(key) || key.startsWith("proxy-")) {
-      refuse(`The ${name} header is the gateway's to set, or not a header.`, input.connectionRef.adapter);
+      invalid(`The ${name} header is the gateway's to set, or not a header.`, input.connectionRef.adapter);
     }
     if (typeof value !== "string" || value.length > 4_096 || /[\r\n]/u.test(value)) {
-      refuse(`The ${name} header's value is not allowed.`, input.connectionRef.adapter);
+      invalid(`The ${name} header's value is not allowed.`, input.connectionRef.adapter);
     }
     headers.set(key, value);
   }
@@ -113,16 +122,16 @@ export async function providerRequest(input: {
   const adapter = input.input.connectionRef.adapter;
   const method = input.input.method.trim().toUpperCase();
   if (!policy.methods.includes(method)) {
-    refuse(`That capability takes ${policy.methods.join(", ")}.`, adapter);
+    invalid(`That capability takes ${policy.methods.join(", ")}.`, adapter);
   }
   const url = requestUrl(policy, input.input);
   const headers = requestHeaders(input.input);
   const body = input.input.body;
   if (body !== undefined && Buffer.byteLength(body) > Math.min(MAX_REQUEST_BYTES, policy.maxRequestBytes)) {
-    refuse("The request body is too large for a direct request; use exec with connections use.", adapter);
+    invalid("The request body is too large for a direct request; use exec with connections use.", adapter);
   }
   if (body !== undefined && (method === "GET" || method === "HEAD")) {
-    refuse(`A ${method} request takes no body.`, adapter);
+    invalid(`A ${method} request takes no body.`, adapter);
   }
   const token = await input.token();
   headers.set("authorization", `Bearer ${token}`);

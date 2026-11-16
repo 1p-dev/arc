@@ -198,6 +198,25 @@ describe("connections tool: using a connection", () => {
     expect(runtime.request).not.toHaveBeenCalled();
   });
 
+  it("tells an agent whose call was wrong to correct it, and not to send the person to reconnect", async () => {
+    const request = vi.fn(async () => {
+      throw new ConnectionFailure(
+        "invalid_request",
+        "The path must be a plain path that starts with a slash.",
+        "dropbox",
+      );
+    });
+    const result = await answer(
+      { request },
+      { action: "request", connectionRef: ref, capability: "api", method: "POST", path: "2/files/list_folder" },
+    );
+    const text = JSON.stringify(result);
+    expect(text).toContain("invalid_request");
+    expect(text).toContain("call again");
+    expect(text).not.toContain("connectCard");
+    expect(text).not.toContain("reconnecting it on the Connections page");
+  });
+
   it("names a refusal from Vault not_allowed", async () => {
     const prepareUse = vi.fn(async () => {
       throw new VaultAccessDeniedError();

@@ -21,7 +21,7 @@ A thin map for "connect / hook up / authenticate / store a key / add my secret."
 
 **To call a provider's API under a connection,** use what you already know of the API: `connections` `request` with the `connectionRef`, a capability from `catalogue`, a method, a path and a body. The gateway makes the call and adds the token, so you never hold it, and each capability reaches one host. For a large or streamed transfer, `connections` `use` returns a `vaultBinding` for `exec` instead, where the runtime can carry it. There is no provider-specific tool to look for.
 
-**A failure says what to offer:** `not_connected` and `needs_reconnect` carry a `connectCard`; `missing_capability` means this connection does not give that; `not_allowed` means Vault has not given it to this agent, so ask with `oc_vault` `access_request`. Never ask for a key instead.
+**A failure says what to offer:** `not_connected` and `needs_reconnect` carry a `connectCard`; `missing_capability` means this connection does not give that; `invalid_request` means the call itself was wrong, so correct it and call again, and say nothing of reconnecting; `not_allowed` means Vault has not given it to this agent, so ask with `oc_vault` `access_request`. Never ask for a key instead.
 
 ## The rule that fixes the common failure
 

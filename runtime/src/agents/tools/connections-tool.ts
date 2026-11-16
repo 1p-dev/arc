@@ -85,7 +85,7 @@ const ConnectionsInput = Type.Object(
   {
     action: stringEnum(CONNECTION_ACTIONS, {
       description:
-        "list says what is connected and what each connection gives, and any agent may ask. request calls the provider's API for you, adding the token; use opens it to exec for large or streamed work. Both are for any agent Vault has given the account. catalogue lists connection adapters and their setup steps, each with its form as a ready card: show it with ui_show, passing the step's card as it is. requirements resolves tenant-specific setup facts such as callbacks and scopes. start consumes a securely captured client reference. status checks an intent or stored connection. disconnect revokes active use while retaining reusable client setup where the adapter supports it.",
+        "list says what is connected, what each connection gives and the capability ids request and use take for it, and any agent may ask. request calls the provider's API for you, adding the token; use opens it to exec for large or streamed work. Both are for any agent Vault has given the account. catalogue lists connection adapters and their setup steps, each with its form as a ready card: show it with ui_show, passing the step's card as it is. requirements resolves tenant-specific setup facts such as callbacks and scopes. start consumes a securely captured client reference. status checks an intent or stored connection. disconnect revokes active use while retaining reusable client setup where the adapter supports it.",
     }),
     adapter: Type.Optional(
       Type.String({
@@ -129,7 +129,8 @@ const ConnectionsInput = Type.Object(
       Type.String({
         minLength: 1,
         maxLength: 64,
-        description: "use: which part of the provider's API, from the capabilities catalogue lists for the adapter.",
+        description:
+          "request, use: which part of the provider's API, by one of the capability ids list gives for the connection.",
       }),
     ),
     method: Type.Optional(
@@ -282,6 +283,8 @@ const FAILURE_REMEDY: Record<ConnectionFailureCode, string> = {
     "Say plainly what this connection does not give. The list action says what it gives; asking for more means reconnecting it on the Connections page.",
   not_allowed:
     "This agent has not been given this account. Keep the same Vault reference, and ask for it with oc_vault access_request, or tell the person. Do not ask them for a key instead.",
+  invalid_request:
+    "The call was wrong and the connection is fine: correct what the message names and call again. Do not tell the person to reconnect or to change anything.",
 };
 
 export function createConnectionsTool(
@@ -444,7 +447,7 @@ export function createConnectionsTool(
             return failure(
               "request_fields_required",
               "request needs the connectionRef from list, a capability, a method and a path.",
-              "Call list for the connectionRef and catalogue for the adapter's capabilities.",
+              "Call list: it gives each connection's connectionRef and the capability ids it takes.",
               "config",
             );
           }
@@ -468,7 +471,7 @@ export function createConnectionsTool(
             return failure(
               "connection_ref_and_capability_required",
               "use needs the connectionRef from list and a capability.",
-              "Call list for the connectionRef and catalogue for the adapter's capabilities.",
+              "Call list: it gives each connection's connectionRef and the capability ids it takes.",
               "config",
             );
           }

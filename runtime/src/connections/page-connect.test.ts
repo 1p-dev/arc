@@ -273,18 +273,26 @@ describe("connecting from the Connections page, against a real Vault", () => {
       const connectionRef = await connected();
       const base = { connectionRef, capability: "api", method: "POST", caller: PAGE_CALLER };
       const runtime = connections(FRESH);
+      // Outside the capability's part of the API: the connection does not give that.
       await expect(runtime.request({ ...base, path: "/oauth2/token" })).rejects.toMatchObject({
         code: "missing_capability",
       });
+      // A call that is wrong in itself is the agent's to correct, and says nothing of reconnecting.
+      await expect(runtime.request({ ...base, path: "2/files/list_folder" })).rejects.toMatchObject({
+        code: "invalid_request",
+      });
       await expect(runtime.request({ ...base, path: "/2/../../oauth2/token" })).rejects.toMatchObject({
-        code: "missing_capability",
+        code: "invalid_request",
       });
       await expect(
         runtime.request({ ...base, path: "/2/files/list_folder", headers: { Authorization: "Bearer mine" } }),
-      ).rejects.toMatchObject({ code: "missing_capability" });
+      ).rejects.toMatchObject({ code: "invalid_request" });
       await expect(runtime.request({ ...base, method: "TRACE", path: "/2/files/list_folder" })).rejects.toMatchObject({
-        code: "missing_capability",
+        code: "invalid_request",
       });
+      await expect(
+        runtime.request({ ...base, method: "GET", path: "/2/files/list_folder", body: "{}" }),
+      ).rejects.toMatchObject({ code: "invalid_request" });
     });
 
     it("refuses the call to an agent Vault has not given the account", async () => {

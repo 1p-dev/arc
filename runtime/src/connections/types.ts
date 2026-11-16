@@ -299,6 +299,11 @@ export type ConnectionAccount = {
   projectId?: string;
   enabled: boolean;
   gives: ConnectionGives[];
+  /**
+   * The parts of the provider's API an agent can call through this connection, by the ids `use` and
+   * `request` take. Empty for a connection that offers no API, such as a mailbox.
+   */
+  capabilities: Array<{ id: string; label: string }>;
   connectedAt?: number;
 };
 

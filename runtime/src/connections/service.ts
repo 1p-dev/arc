@@ -21,6 +21,7 @@ import type { PlayerOneTestServiceConnectionAdapterDependencies } from "./player
 import { connectionVisibleToProject } from "./project-visibility.js";
 import { withProviderPack } from "./provider-packs.js";
 import { providerRequest } from "./provider-request.js";
+import { createConnectionRequestGate } from "./request-gate.js";
 import type {
   ConnectionAccount,
   ConnectionAdapter,
@@ -65,6 +66,20 @@ function connectionRef(value: ConnectionRef): ConnectionRef {
     adapter: adapterName(value.adapter),
     id: value.id.trim(),
   };
+}
+
+/** The capabilities an adapter will build a use for, which leaves out what it does itself, such as folder sync. */
+function callableCapabilities(adapter: ConnectionAdapter): Array<{ id: string; label: string }> {
+  return adapter.manifest.capabilities
+    .filter((capability) => {
+      try {
+        adapter.use({ capability: capability.id });
+        return true;
+      } catch {
+        return false;
+      }
+    })
+    .map((capability) => ({ id: capability.id, label: capability.label }));
 }
 
 function agentContext(caller: ConnectionCallerContext, consumer: string, purpose: string): VaultAuthorizationContext {
@@ -208,6 +223,8 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
     register(adapter);
   }
 
+  const requestGate = createConnectionRequestGate();
+
   const get = (id: string): ConnectionAdapter => {
     const normalized = adapterName(id);
     const adapter = adapters.get(normalized);
@@ -311,6 +328,7 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
           ...(item.projectId ? { projectId: item.projectId } : {}),
           enabled: item.status === "active",
           gives: [...(manifest.presentation?.gives ?? [])],
+          capabilities: callableCapabilities(adapter),
           ...(item.updatedAt ? { connectedAt: item.updatedAt } : {}),
         });
       }
@@ -345,7 +363,8 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
       }),
     request: async (params) => {
       const { adapter, spec, item, vault } = await authorizeUse(params);
-      if (spec.policy.protocol !== "http") {
+      const policy = spec.policy;
+      if (policy.protocol !== "http") {
         throw new ConnectionFailure("missing_capability", "That capability is not an HTTP API.", adapter.id);
       }
       const access = await vault.checkItemAccess(agentContext(params.caller, spec.consumer, spec.purpose), {
@@ -362,12 +381,16 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
           adapter.id,
         );
       }
-      return await providerRequest({
-        policy: spec.policy,
-        input: params,
-        token: async () => await adapter.requestToken!({ item }),
-        fetch: dependencies.fetch ?? globalThis.fetch,
-      });
+      return await requestGate(
+        { connectionId: item.id, adapter: adapter.id, maxConcurrent: spec.limits?.maxConcurrentRequests ?? 1 },
+        async () =>
+          await providerRequest({
+            policy,
+            input: params,
+            token: async () => await adapter.requestToken!({ item }),
+            fetch: dependencies.fetch ?? globalThis.fetch,
+          }),
+      );
     },
     prepareUse: async (params) => {
       const { spec, item, vault, ref } = await authorizeUse(params);
