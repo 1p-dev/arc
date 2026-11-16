@@ -161,6 +161,13 @@ export const GMAIL_MAILBOX = {
   description:
     "Lets Player One receive and send mail as this account with no app password. This gives it full access to the mailbox, sending and deleting included. Off unless you turn it on; needs Gmail with read and write access.",
   scope: "https://mail.google.com/",
+  afterConnect: {
+    title: "Set up the inbox",
+    description:
+      "Google lets Player One sign in to the mailbox now. The inbox itself is not set up yet: the assistant does it with this connection, no app password needed.",
+    assistantPrompt:
+      "Set up the email inbox for {account} with the Google Workspace connection I just connected, signing in with that connection and no app password. Let only mail from my own address reach an agent, and send nothing.",
+  },
 } as const;
 
 export type GoogleWorkspaceService = keyof typeof SERVICE_CATALOGUE;

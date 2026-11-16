@@ -17,7 +17,14 @@ const captureVaultMaterial = vi.fn();
 const openWithPrompt = vi.fn();
 
 // One client for the page's life, as the app has: a new one each render would reload it for ever.
-const gateway = { request, httpBaseUrl: "http://runtime.test", token: "operator-token" }; // secret-scan-ok: a test fixture
+// The events the page listens to, so a test can send one as the runtime would.
+const listeners = new Map<string, Array<(payload: unknown) => void>>();
+const on = (event: string, handler: (payload: unknown) => void) => {
+  listeners.set(event, [...(listeners.get(event) ?? []), handler]);
+  return () => listeners.set(event, (listeners.get(event) ?? []).filter((entry) => entry !== handler));
+};
+const emit = (event: string, payload: unknown) => (listeners.get(event) ?? []).forEach((handler) => handler(payload));
+const gateway = { request, on, httpBaseUrl: "http://runtime.test", token: "operator-token" }; // secret-scan-ok: a test fixture
 vi.mock("@/gateway/hooks", () => ({
   useGateway: () => gateway,
 }));
@@ -524,6 +531,103 @@ describe("the Connections page", () => {
     const asked = request.mock.calls.filter(([method]) => String(method).startsWith("channel.pair") || String(method).startsWith("channel.allow"));
     expect(asked.some(([, params]) => (params as { channel?: string }).channel === "email")).toBe(false);
   });
+
+  it("offers to set up the inbox once Google connects with the inbox option on, with the account in the ask", async () => {
+    const [options, credentials] = dropbox.setup.steps;
+    const withInbox: ConnectionManifest = {
+      ...dropbox,
+      setup: {
+        ...dropbox.setup,
+        steps: [
+          {
+            ...options,
+            form: {
+              ...options.form,
+              fields: [
+                ...options.form.fields,
+                {
+                  type: "confirm",
+                  id: "inbox",
+                  label: "Use this account as an email inbox",
+                  afterConnect: {
+                    title: "Set up the inbox",
+                    description: "The inbox itself is not set up yet.",
+                    assistantPrompt: "Set up the email inbox for {account}.",
+                  },
+                },
+              ],
+            },
+          },
+          credentials,
+        ],
+      },
+    };
+    answers({
+      "connections.catalogue": { adapters: [withInbox], signIn: { ready: true } },
+      "connections.status": { status: "complete", accountEmail: "me@example.com" },
+    });
+    captureVaultMaterial.mockResolvedValue({ persisted: { ref: { id: "item-1" } } });
+    page("/admin/connections?connect=dropbox");
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("App key"), { target: { value: "k" } });
+    fireEvent.click(within(dialog).getByRole("switch", { name: "Use this account as an email inbox" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Continue" }));
+    fireEvent.change(await within(dialog).findByLabelText("App secret"), { target: { value: "s" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save and connect" }));
+    const setUp = await within(dialog).findByRole("button", { name: "Set up the inbox with the assistant" }, { timeout: 6000 });
+    expect(within(dialog).getByText("The inbox itself is not set up yet.")).toBeInTheDocument();
+    fireEvent.click(setUp);
+    expect(openWithPrompt).toHaveBeenCalledWith("Set up the email inbox for me@example.com.", { mode: "send" });
+  }, 15000);
+
+  it("offers nothing more after connecting when no option asks for it", async () => {
+    answers({ "connections.status": { status: "complete", accountEmail: "me@example.com" } });
+    captureVaultMaterial.mockResolvedValue({ persisted: { ref: { id: "item-1" } } });
+    page("/admin/connections?connect=dropbox");
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("App key"), { target: { value: "k" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Continue" }));
+    fireEvent.change(await within(dialog).findByLabelText("App secret"), { target: { value: "s" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save and connect" }));
+    await within(dialog).findByRole("button", { name: "Done" }, { timeout: 6000 });
+    expect(within(dialog).queryByRole("button", { name: /with the assistant$/ })).toBeNull();
+  }, 15000);
+
+  it("says first that an inbox signs in with the account, and reads the messaging apps again after", async () => {
+    answers({
+      "connections.list": {
+        connections: [
+          {
+            adapter: "dropbox",
+            label: "Dropbox",
+            connectionRef: { id: "c1" },
+            accountEmail: "me@example.com",
+            enabled: true,
+            gives: ["storage"],
+            usedBy: [{ channel: "email", accountId: "work", address: "me@example.com" }],
+          },
+        ],
+      },
+    });
+    page();
+    fireEvent.click(await screen.findByRole("button", { name: "Disconnect" }));
+    const confirm = await screen.findByRole("dialog");
+    expect(confirm).toHaveTextContent("The email inbox me@example.com signs in with it, and stops receiving and sending mail");
+    const statusReads = () => request.mock.calls.filter(([method]) => method === "channels.status").length;
+    const before = statusReads();
+    fireEvent.click(within(confirm).getByRole("button", { name: "Disconnect" }));
+    await waitFor(() => expect(statusReads()).toBeGreaterThan(before), { timeout: 5000 });
+  }, 10000);
+
+  it("reads the messaging apps again when the channels' config changes, as when the assistant sets an inbox up", async () => {
+    page();
+    await channelCard("telegram");
+    const statusReads = () => request.mock.calls.filter(([method]) => method === "channels.status").length;
+    const before = statusReads();
+    emit("config.changed", { reasons: ["models.providers"] });
+    emit("config.changed", { reasons: ["channels.email"] });
+    await waitFor(() => expect(statusReads()).toBe(before + 1), { timeout: 4000 });
+  }, 10000);
 
   it("hands a person to the assistant from a row", async () => {
     page();

@@ -55,7 +55,8 @@ export function ConnectDialog({
   reconnect?: { itemId: string };
   onClose: () => void;
   onConnected: () => void;
-  onAskAssistant: () => void;
+  /** Hands the connection to the assistant: with a prompt of its own for what is left after connecting. */
+  onAskAssistant: (prompt?: string) => void;
 }) {
   const gw = useGateway();
   const brand = useMemo(() => brandOf(manifest), [manifest]);
@@ -216,7 +217,13 @@ export function ConnectDialog({
               Getting the sign-in ready
             </p>
           ) : phase.kind === "done" ? (
-            <Connected brand={brand} accountEmail={phase.accountEmail} steps={steps} values={values} />
+            <Connected
+              brand={brand}
+              accountEmail={phase.accountEmail}
+              steps={steps}
+              values={values}
+              onAfterConnect={(prompt) => onAskAssistant(prompt)}
+            />
           ) : phase.kind === "sign-in" ? (
             <SignIn brand={brand} authorizationUrl={phase.authorizationUrl} />
           ) : step?.stage === "credentials" ? (
@@ -247,7 +254,7 @@ export function ConnectDialog({
           {phase.kind === "done" ? (
             <span />
           ) : (
-            <Button size="sm" variant="ghost" className="text-muted-foreground" onClick={onAskAssistant}>
+            <Button size="sm" variant="ghost" className="text-muted-foreground" onClick={() => onAskAssistant()}>
               <Sparkles className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
               Set up with the assistant
             </Button>

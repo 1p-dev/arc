@@ -19,7 +19,7 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("@/gateway/hooks", () => ({
-  useGateway: () => ({ request: state.request }),
+  useGateway: () => ({ request: state.request, on: () => () => {} }),
 }));
 
 vi.mock("@/site-assist/SiteAssistContext", () => ({

@@ -146,6 +146,7 @@ export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
               id: GMAIL_MAILBOX.option,
               label: GMAIL_MAILBOX.label,
               description: GMAIL_MAILBOX.description,
+              afterConnect: { ...GMAIL_MAILBOX.afterConnect },
               required: false,
               showWhen: { field: "services", includes: GMAIL_MAILBOX.service },
               confirmLabel: "Turn on",

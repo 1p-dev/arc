@@ -30,6 +30,8 @@ export type ConnectionField = {
   chatOnly?: boolean;
   /** Shown only while another field's answer includes this value. */
   showWhen?: { field: string; includes: string };
+  /** What is still to do once connected with this turned on, offered to the assistant. `{account}` is the address. */
+  afterConnect?: AfterConnect;
   variant?: "shortText" | "longText";
   persist?: {
     name: string;
@@ -80,7 +82,22 @@ export type ConnectedAccount = {
   enabled: boolean;
   gives: string[];
   connectedAt?: number;
+  /** What else signs in with it, such as an email inbox, which a disconnect stops too. */
+  usedBy?: Array<{ channel: string; accountId: string; address?: string }>;
 };
+
+export type AfterConnect = { title: string; description: string; assistantPrompt: string };
+
+/** What is left to do after connecting, from the options turned on, with the connected address in each prompt. */
+export function afterConnectSteps(steps: ConnectionStep[], values: FieldValues, accountEmail?: string): AfterConnect[] {
+  return steps
+    .flatMap((step) => step.form.fields)
+    .filter((field) => field.afterConnect && field.type === "confirm" && values[field.id] === true && fieldShown(field, values))
+    .map((field) => ({
+      ...field.afterConnect!,
+      assistantPrompt: field.afterConnect!.assistantPrompt.replaceAll("{account}", accountEmail ?? "the account"),
+    }));
+}
 
 export type SignInReadiness = { ready: true } | { ready: false; reason: string };
 

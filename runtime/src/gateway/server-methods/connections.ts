@@ -3,15 +3,20 @@
  * tool uses, so a connection made either way shows in both. Secrets never pass
  * through here: the page captures a client secret into Vault and sends its reference.
  */
+import { loadConfig } from "../../config/config.js";
 import { resolveConnectionCallbackUrl } from "../../connections/callback-url.js";
 import { CHANNEL_CONNECT_PACKS } from "../../connections/channel-packs.js";
+import { connectionUsers } from "../../connections/connection-users.js";
 import { connectionOwnerAgentId } from "../../connections/owner-agent.js";
 import { CONNECTIONS_PAGE_SESSION, getGatewayConnectionRuntime } from "../../connections/runtime.js";
 import { withFreeSecretNames } from "../../connections/secret-names.js";
 import type { ConnectionCallerContext, ConnectionRuntime } from "../../connections/types.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { VaultRef } from "../../vault/types.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import type { GatewayRequestHandlers, RespondFn } from "./types.js";
+
+const log = createSubsystemLogger("connections");
 
 /** The page acts for this installation's default agent, which a connection made here then belongs to. */
 function pageCaller(): ConnectionCallerContext {
@@ -70,9 +75,15 @@ export const connectionsHandlers: GatewayRequestHandlers = {
   },
   "connections.list": async ({ params, respond }) => {
     const projectId = text(record(params).projectId);
-    await answer(respond, async (runtime) => ({
-      connections: await runtime.list(projectId ? { projectId } : {}),
-    }));
+    await answer(respond, async (runtime) => {
+      const config = loadConfig();
+      return {
+        connections: (await runtime.list(projectId ? { projectId } : {})).map((account) => {
+          const usedBy = connectionUsers(config, account.connectionRef.id);
+          return usedBy.length > 0 ? { ...account, usedBy } : account;
+        }),
+      };
+    });
   },
   "connections.requirements": async ({ params, respond }) => {
     const input = record(params);
@@ -112,7 +123,7 @@ export const connectionsHandlers: GatewayRequestHandlers = {
         }),
     );
   },
-  "connections.disconnect": async ({ params, respond }) => {
+  "connections.disconnect": async ({ params, respond, context }) => {
     const input = record(params);
     const adapter = text(input.adapter);
     const itemId = text(input.itemId);
@@ -120,9 +131,22 @@ export const connectionsHandlers: GatewayRequestHandlers = {
       refuse(respond, "adapter and itemId are required");
       return;
     }
-    await answer(
-      respond,
-      async (runtime) => await runtime.disconnect({ adapter, credentialRef: vaultRef(itemId), caller: pageCaller() }),
-    );
+    const users = connectionUsers(loadConfig(), itemId);
+    await answer(respond, async (runtime) => {
+      const result = await runtime.disconnect({ adapter, credentialRef: vaultRef(itemId), caller: pageCaller() });
+      // An inbox that signed in with this connection holds a session it can no longer renew. Start
+      // it again, so it shows that it needs the connection back instead of reading Connected.
+      for (const user of users) {
+        try {
+          await context.stopChannel(user.channel, user.accountId);
+          await context.startChannel(user.channel, user.accountId);
+        } catch (error) {
+          log.warn(
+            `evt=connection_user_restart_failed channel=${user.channel} account=${user.accountId}: ${String(error)}`,
+          );
+        }
+      }
+      return users.length > 0 ? { ...record(result), restarted: users } : result;
+    });
   },
 };
