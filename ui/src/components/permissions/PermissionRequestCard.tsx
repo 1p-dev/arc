@@ -54,6 +54,7 @@ import { PromptedByLine } from "@/components/sharing/PromptedByLine";
 import { ShareCopyBox } from "@/components/sharing/ShareCopyBox";
 import { ShareChangeDetail, ShareChangeIcon, ShareChangeWhat } from "@/components/sharing/share-permission-change";
 import { readShareChange, type ShareChange } from "@/components/sharing/share-permission-change-read";
+import { AccountPlaceTerms, readAccountPlaceChange, type AccountPlaceChange } from "./AccountPlaceTerms";
 
 /** The last stretch of the window, when the card says it will not wait much longer. */
 const EXPIRES_SOON_MS = 60 * 1000;
@@ -87,6 +88,7 @@ type Change =
     }
   | { kind: "model-pin"; provider: string; model: string; label: string; accountKind?: AccountKind }
   | { kind: "share"; share: ShareChange }
+  | AccountPlaceChange
   | { kind: "unknown" };
 
 function readChange(value: unknown): Change {
@@ -145,6 +147,8 @@ function readChange(value: unknown): Change {
       const share = readShareChange(raw);
       return share ? { kind: "share", share } : { kind: "unknown" };
     }
+    case "account-place":
+      return readAccountPlaceChange(raw) ?? { kind: "unknown" };
     default:
       return { kind: "unknown" };
   }
@@ -184,7 +188,7 @@ function ChangeIcon({ change }: { change: Change }) {
   if (change.kind === "share") {
     return <ShareChangeIcon />;
   }
-  if (change.kind === "model-default" || change.kind === "model-pin") {
+  if (change.kind === "model-default" || change.kind === "model-pin" || change.kind === "account-place") {
     return <ProviderLogo
         providerId={change.provider}
         name={resolveProviderFamily(change.provider).label}
@@ -216,6 +220,9 @@ function NameChips({ items, sign, attribute }: { items: string[]; sign: "+" | "â
 function ChangeDetail({ change }: { change: Change }) {
   if (change.kind === "share") {
     return <ShareChangeDetail change={change.share} />;
+  }
+  if (change.kind === "account-place") {
+    return <AccountPlaceTerms change={change} biller={resolveProviderFamily(change.provider).label} />;
   }
   if (change.kind === "mode") {
     return (
@@ -472,15 +479,21 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             <DecisionButton
               icon={Check}
-              label="Approve"
-              title={change.kind === "model-pin" ? "Let the agent use this model once" : "Make this change now"}
+              label={change.kind === "account-place" ? "Allow" : "Approve"}
+              title={
+                change.kind === "model-pin"
+                  ? "Let the agent use this model once"
+                  : change.kind === "account-place"
+                    ? "Use it automatically for these, on these terms"
+                    : "Make this change now"
+              }
               primary
               disabled={busy}
               onClick={() => void decide("approve")}
             />
             <DecisionButton
               icon={X}
-              label="No"
+              label={change.kind === "account-place" ? "Not now" : "No"}
               title="Change nothing"
               disabled={busy}
               onClick={() => void decide("deny")}
@@ -496,7 +509,11 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
               {failure}
             </p>
           ) : null}
-          {targetId && change.kind !== "model-default" && change.kind !== "model-pin" && change.kind !== "share" ? (
+          {targetId &&
+          change.kind !== "model-default" &&
+          change.kind !== "model-pin" &&
+          change.kind !== "share" &&
+          change.kind !== "account-place" ? (
             <Link
               to={permissionTabPath(targetId)}
               data-permission-request-permissions-link
