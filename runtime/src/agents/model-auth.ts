@@ -282,8 +282,9 @@ export async function resolveApiKeyForProvider(params: {
    * chat is `automatic` unless the caller says otherwise, the safe answer:
    * with no account the kind may use by itself it throws
    * `AccountKeptOutError` rather than hand over a kept-out key (Frank,
-   * 2026-11-14). A call that names the model, or runs one the operator
-   * allowed, passes `on-purpose`. Chat's picks leave it unset: each sits behind
+   * 2026-11-14). A call that names the model passes `on-purpose`; one that
+   * runs a model the operator allowed passes `allowed`, which takes a kept-out
+   * account only if it cannot bill (Frank, 2026-11-16). Chat's picks leave it unset: each sits behind
    * the router's and the walk's own judging, and a pin or an allowed model on
    * a kept-out account must still find its key there.
    */

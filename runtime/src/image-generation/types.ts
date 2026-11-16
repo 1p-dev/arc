@@ -42,10 +42,15 @@ export type ImageGenerationRequest = {
    */
   connection?: ImageGenerationConnection;
   /**
-   * The call named the model, or the operator allowed it: an account kept out of making images may serve it. An
-   * adapter that picks its own account (a sign-in) passes it to that pick; absent, the list chose the model by itself.
+   * The call named the model: an account kept out of making images may serve it. An adapter that picks its own
+   * account (a sign-in) passes it to that pick; absent, the list chose the model by itself.
    */
   onPurpose?: boolean;
+  /**
+   * The operator allowed the model, and the list chose it: an adapter's own account pick takes a kept-out account
+   * only if it cannot bill (Frank, 2026-11-16).
+   */
+  allowed?: boolean;
   timeoutMs?: number;
   count?: number;
   size?: string;

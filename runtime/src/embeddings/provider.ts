@@ -124,7 +124,7 @@ export async function createEmbeddingProvider(options: EmbeddingProviderOptions)
         model: target.model,
         outputDimensionality: offeredDimensions(target.provider, target.model, options.outputDimensionality),
       };
-      // The operator allowed the row: it is used by itself whatever its account's place, so chosen on purpose.
+      // The operator allowed the row: chosen by itself, it takes a kept-out account only if it cannot bill.
       const result = await attempt(
         target.provider,
         using,
