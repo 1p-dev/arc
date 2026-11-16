@@ -78,7 +78,8 @@ export function BellSheet({ open, onOpenChange, trigger, title, head, children, 
   const leaving = useRef<((open: boolean) => void) | undefined>(undefined);
 
   const leavePanel = () => {
-    leaving.current?.(false);
+    // The readout's own callback from this render while it is still there, the one kept at the press once it is gone.
+    (panel?.onOpenChange ?? leaving.current)?.(false);
     leaving.current = undefined;
     setView(null);
   };
