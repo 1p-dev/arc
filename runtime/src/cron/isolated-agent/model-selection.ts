@@ -1,6 +1,6 @@
 import { loadModelCatalog } from "../../agents/model-catalog.js";
-import { modelKey } from "../../agents/model-key.js";
 import { formatTerminalModelFailureForUser } from "../../agents/model-fallback-failure.js";
+import { modelKey } from "../../agents/model-key.js";
 import {
   buildModelAliasIndex,
   getModelRefStatus,
