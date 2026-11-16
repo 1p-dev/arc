@@ -949,7 +949,7 @@ describe("an agent's pin is strict about the catalogue; the operator's is not", 
     expect((result as { modelRefused?: unknown }).modelRefused).toBeUndefined();
     expect(entry.modelOverride).toBe("claude-imaginary-9");
   });
-  test("autoModel starts a chat with no pin on Auto", async () => {
+  test("autoModel starts a chat with no pin on Auto, as an agent's start", async () => {
     const entry = expectPatchOk(
       await runPatch({
         storeKey: "agent:main:subagent:child",
@@ -957,6 +957,8 @@ describe("an agent's pin is strict about the catalogue; the operator's is not", 
       }),
     );
     expect(entry.autoModelPending).toBe(true);
+    // Only agents start a chat on Auto through sessions.patch, and their start never overrides the operator's rule.
+    expect(entry.autoModelStartedByAgent).toBe(true);
   });
 
   test("autoModel is refused beside a named model or effort", async () => {

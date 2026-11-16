@@ -2273,6 +2273,38 @@ describe("agentCommand", () => {
       });
     });
 
+    // Frank (2026-11-16): an agent's Auto start never overrides the operator's rule. A worker, a sub-agent or a
+    // teammate an agent starts on Auto is served by the operator's rule that matches it, and Auto asks nothing.
+    it("lets the operator's rule serve a chat an agent started on Auto, asking nothing and pinning nothing", async () => {
+      await withTempHome(async (home) => {
+        const store = path.join(home, "sessions.json");
+        writeSessionStoreSeed(store, {
+          "agent:main:main": {
+            sessionId: "session-agent-started-auto",
+            updatedAt: Date.now(),
+            autoModelPending: true,
+            autoModelStartedByAgent: true,
+          },
+        });
+        writeRoutingTable(routesTable);
+        mockConfig(home, store, { models: routedModels });
+        vi.mocked(loadModelCatalog).mockResolvedValue(routedCatalogue);
+        work = vi.spyOn(autoModelRunModule, "autoWorkChoices");
+        const spy = vi.spyOn(autoModelRunModule, "runAutoModel");
+        auto = spy;
+
+        await agentCommand({ message: "Refactor the billing module", sessionKey: "agent:main:main" }, runtime);
+
+        expect(spy).not.toHaveBeenCalled();
+        expectLastRunProviderModel("openai", "gpt-4.1-mini");
+        const saved = readSessionStore<Record<string, unknown>>(store)["agent:main:main"];
+        expect(saved).not.toHaveProperty("modelOverride");
+        expect(saved).not.toHaveProperty("autoModelChoice");
+        expect(saved).not.toHaveProperty("autoModelPending");
+        expect(saved).not.toHaveProperty("autoModelStartedByAgent");
+      });
+    });
+
     it("resolves a rule set to Auto pick in one step, among its own models, and never asks the kind of work", async () => {
       await withTempHome(async (home) => {
         const store = path.join(home, "sessions.json");

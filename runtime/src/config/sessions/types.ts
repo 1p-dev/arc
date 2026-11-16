@@ -327,6 +327,13 @@ export type SessionEntry = {
    */
   autoModelPending?: true;
   /**
+   * An agent started the chat on Auto (sessions.patch `autoModel`, which the
+   * spawns, the workers and the teammates use), not the operator from the
+   * picker: a rule the operator wrote that matches the chat serves it before
+   * Auto (agents/auto-model/precedence.ts). Cleared with `autoModelPending`.
+   */
+  autoModelStartedByAgent?: true;
+  /**
    * Auto has been asked for this chat, because it started on Auto or its
    * route is an Auto pick, so an Auto pick does not ask again whatever the
    * answer was (agents/auto-model, commands/agent.ts).

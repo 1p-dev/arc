@@ -781,6 +781,8 @@ export async function applySessionsPatchToStore(params: {
       return invalid(unavailable);
     }
     next.autoModelPending = true;
+    // Only the agents' starts come through here; the operator's picker starts a chat on Auto through the agent RPC.
+    next.autoModelStartedByAgent = true;
   }
 
   // Reconcile the thinking level against the effective model's catalogue effort

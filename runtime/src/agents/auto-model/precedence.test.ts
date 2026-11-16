@@ -84,6 +84,39 @@ describe("autoRoutePlan, for a chat started on Auto", () => {
   });
 });
 
+// Frank (2026-11-16): an agent's Auto start never overrides the operator's rule. Only the operator's own Auto, from
+// the picker, is a pick for that chat that overrides the route it showed.
+describe("autoRoutePlan, for a chat an agent started on Auto", () => {
+  const agentStart = { startedOnAuto: true, startedBy: "agent" as const, table };
+
+  it("lets any rule of the operator's that matches serve it, the agent's own chain included", () => {
+    expect(autoRoutePlan({ route: ruleRoute("main-chain"), ...agentStart })).toEqual({
+      kind: "rule",
+      ruleId: "main-chain",
+    });
+  });
+
+  it("keeps the route for the kind of work the run declares as before", () => {
+    expect(autoRoutePlan({ route: ruleRoute("code"), ...agentStart, ownScope: "coding" })).toEqual({
+      kind: "route",
+      ruleId: "code",
+    });
+  });
+
+  it("lets a rule set to Auto pick choose among its own models", () => {
+    const route = ruleRoute("coder-auto", { autoPick: { models: ["openai/gpt-5.2"], ruleId: "coder-auto" } });
+    expect(autoRoutePlan({ route, ...agentStart })).toEqual({
+      kind: "pick",
+      ruleId: "coder-auto",
+      narrowTo: ["openai/gpt-5.2"],
+    });
+  });
+
+  it("asks Auto only where no rule matched", () => {
+    expect(autoRoutePlan({ route: defaultRoute(), ...agentStart })).toEqual({ kind: "classify", narrowTo: [] });
+  });
+});
+
 describe("autoRoutePlan, for a chat routed to an Auto pick", () => {
   it("resolves a rule set to Auto pick in one step, among its own models, and never asks the kind of work", () => {
     const route = ruleRoute("coder-auto", { autoPick: { models: ["openai/gpt-5.2"], ruleId: "coder-auto" } });

@@ -14,6 +14,13 @@
  * 3. A kind it names whose route has a model serves the chat (choose.ts).
  * 4. Only when no route applies does Auto make its own choice.
  *
+ * Started on Auto by an agent (a worker, a sub-agent or a teammate it
+ * starts with `auto: true`), the chat is not the operator's pick: a rule the
+ * operator wrote that matches it serves it, in its own order, or, when the rule
+ * is itself an Auto pick, by one choice among its models, and Auto chooses
+ * only where no rule matched (Frank, 2026-11-16: an agent's Auto start never
+ * overrides the operator's rule).
+ *
  * Not started on Auto, a route that matches the chat by its own conditions
  * already serves it, and Auto runs only when that route is itself an Auto
  * pick. A Default order set to Auto pick is top-level Auto and asks as above.
@@ -32,6 +39,8 @@ import { ruleRoutesScope, WORK_KIND_TEXT } from "./work-routes.js";
 export type AutoRoutePlan =
   /** The operator's route for the kind of work the run declares serves it, and Auto asks nothing. */
   | { kind: "route"; ruleId: string }
+  /** An agent started the chat on Auto and a rule the operator wrote matches it: the rule serves, and Auto asks nothing. */
+  | { kind: "rule"; ruleId: string }
   /** The chat's route is an Advanced Routing rule set to Auto pick: one choice among its models, no kind of work asked. */
   | { kind: "pick"; ruleId: string; narrowTo: readonly string[] }
   /** Top-level Auto: the work is matched to the operator's routes in the one call, then Auto's own choice. */
@@ -39,8 +48,10 @@ export type AutoRoutePlan =
 
 export function autoRoutePlan(params: {
   route: ResolvedRoute;
-  /** The operator started this chat on Auto from its model picker. */
+  /** The chat was started on Auto: by the operator from its model picker, or by an agent (`startedBy`). */
   startedOnAuto: boolean;
+  /** Who started it on Auto: an agent's start is no pick of the operator's, so their rules come first. */
+  startedBy?: "operator" | "agent";
   /** The scope the chat's run declares, when it declares one. */
   ownScope?: string;
   table: ModelRoutingConfig;
@@ -66,6 +77,15 @@ export function autoRoutePlan(params: {
       ruleRoutesScope(params.table, route.matchedRuleId, ownScope)
     ) {
       return { kind: "route", ruleId: route.matchedRuleId };
+    }
+  }
+  if (params.startedBy === "agent") {
+    // The operator's rule that matched the chat comes before an agent's Auto.
+    if (route.autoPick?.ruleId) {
+      return { kind: "pick", ruleId: route.autoPick.ruleId, narrowTo: route.autoPick.models };
+    }
+    if (route.primary && route.source === "rule" && route.matchedRuleId) {
+      return { kind: "rule", ruleId: route.matchedRuleId };
     }
   }
   return { kind: "classify", narrowTo: defaultPick };

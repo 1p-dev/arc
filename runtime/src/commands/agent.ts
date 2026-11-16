@@ -51,10 +51,8 @@ import {
 } from "../agents/agent-scope.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
 import { resolveProviderScopedAuthProfile } from "../agents/auth-profiles/provider-scope.js";
-import { autoHasRoutableChoice } from "../agents/auto-model/available.js";
-import { shouldAskAuto } from "../agents/auto-model/due.js";
-import { AUTO_ROUTE_DECISION_EVT, autoRoutePlan } from "../agents/auto-model/precedence.js";
-import { autoWorkChoices, runAutoModel } from "../agents/auto-model/run.js";
+import { askAutoBeforeTurn } from "../agents/auto-model/ask.js";
+import { autoMayAsk } from "../agents/auto-model/due.js";
 import { resolveBootstrapWarningSignaturesSeen } from "../agents/bootstrap-budget.js";
 import { runCliAgent } from "../agents/cli-runner.js";
 import { getCliSessionId, setCliSessionId } from "../agents/cli-session.js";
@@ -116,7 +114,6 @@ import { logModelRouteDecision } from "../agents/routing/decision-log.js";
 import { formatRouteDropReason, routeDropCause } from "../agents/routing/drop-reason.js";
 import { deriveRoutingContextFromSessionKey } from "../agents/routing/providers.js";
 import { resolveRoute } from "../agents/routing/router.js";
-import { readRoutingTable } from "../agents/routing/store.js";
 import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
 import { guardSessionManager } from "../agents/session-tool-result-guard-wrapper.js";
 import { acquireSessionWriteLock } from "../agents/session-write-lock.js";
@@ -196,11 +193,10 @@ import { isToolsLoadContinuationInputProvenance } from "../sessions/input-proven
 import { upgradeLegacySessionVersion } from "../sessions/legacy-session-version.js";
 import { applyVerboseOverride } from "../sessions/level-overrides.js";
 import { assertSessionFitsCandidateModel } from "../sessions/model-fit-check.js";
-import { AUTO_MODEL_PINNED_REASON, readModelInitiatedBy } from "../sessions/model-initiated-by.js";
+import { readModelInitiatedBy } from "../sessions/model-initiated-by.js";
 import { applyModelOverrideToSessionEntry } from "../sessions/model-overrides.js";
 import { reconcileSessionModelPin } from "../sessions/reconcile-model-pin.js";
 import { resolveSendPolicy } from "../sessions/send-policy.js";
-import { emitSessionLifecycleEvent } from "../sessions/session-lifecycle-events.js";
 import { buildSystemEntryMessage, type InboundSystemEntry, type InputSystemEntry } from "../sessions/system-entry.js";
 import { buildTeamChatModelText } from "../sessions/team-chat.js";
 import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
@@ -262,6 +258,7 @@ type OverrideFieldClearedByDelete =
   | "claudeCliSessionId"
   | "modelInitiatedBy"
   | "autoModelPending"
+  | "autoModelStartedByAgent"
   | "autoModelChoice"
   | "modelOnPlan"
   | "modelPromotedFrom";
@@ -280,6 +277,8 @@ const OVERRIDE_FIELDS_CLEARED_BY_DELETE: OverrideFieldClearedByDelete[] = [
   "modelInitiatedBy",
   // Cleared once Auto has asked, whatever it answered, so a chat is asked once.
   "autoModelPending",
+  // Spent with the start flag it describes.
+  "autoModelStartedByAgent",
   // Cleared with a pin that is not Auto's (sessions/model-overrides.ts).
   "autoModelChoice",
   // Cleared with the pin a move to a plan describes.
@@ -1961,189 +1960,37 @@ async function agentCommandInternalAdmitted(
     let preDispatchFallbackTransition: ModelFallbackTransition | undefined;
     const hasAllowlist = agentCfg?.models && Object.keys(agentCfg.models).length > 0;
     // A chat started on Auto, or one whose route is an Auto pick, chooses its
-    // model and effort before its turn: the decision model answers from the
-    // prompt, the routing table and the eligible models (an Auto pick's listed
-    // models only), and the answer is pinned as Auto's, then read below like
-    // any other pin, refusals and all. Auto never holds a turn up: a failure
-    // or an unsure answer leaves routing's own model, and the chat is not
-    // asked again (agents/auto-model).
-    const startedOnAuto = sessionEntry?.autoModelPending === true;
-    // Which of the operator's routes come before Auto's own choice, decided
-    // once from the route that serves the chat (agents/auto-model/precedence.ts):
-    // a chat started on Auto overrides the route it showed, except the route
-    // for the kind of work its run declares; a rule set to Auto pick picks
-    // among its own models and asks no kind of work.
-    const autoPlan =
-      startedOnAuto || route.autoPick
-        ? autoRoutePlan({
-            route,
-            startedOnAuto,
-            ...(routingContext.scope ? { ownScope: routingContext.scope } : {}),
-            table: readRoutingTable(),
-          })
-        : undefined;
-    // The level Auto writes as the chat's own, for THIS turn too. The chat's
-    // level was read when the session resolved, before Auto asked, so without
-    // this the first turn ran at routing's level and the second at Auto's, and
-    // the transcript showed the change as an effort divider (mai, 2026-11-11:
-    // "Effort Low" after the second reply of a chat Auto had set to low).
-    let autoThinking: ThinkLevel | undefined;
-    const autoDue =
-      sessionEntry !== undefined &&
-      shouldAskAuto({
-        startedOnAuto,
-        routeIsAutoPick: route.autoPick !== undefined,
-        askedBefore: sessionEntry.autoModelAsked === true,
-        pinned: Boolean(sessionEntry.modelOverride),
-        callerNamedModel: typeof opts.model === "string" || typeof opts.provider === "string",
-        liveVoiceRoute: voiceRouteOverridesSessionModel,
-      });
-    // The operator's route for the run's kind of work answers instead of the decision model.
-    const autoRouteServes = autoDue && autoPlan?.kind === "route";
-    const askAuto = autoDue && !autoRouteServes;
-    // Auto works only with what the rule lets run by itself: with no chat model
-    // used automatically it does not start, asks no decision model and spends
-    // neither flag, and the turn takes routing's answer, which with nothing
-    // routable is the "Select a model" refusal below (agents/no-model-failure.ts).
-    const autoCanStart = (startedOnAuto || askAuto) && autoHasRoutableChoice(cfg);
-    if ((startedOnAuto || askAuto) && !autoCanStart) {
-      log.info(`auto-model: not started for session ${sessionKey ?? "(none)"}: no chat model is used automatically`);
-    }
-    if (sessionEntry && autoCanStart && sessionStore && sessionKey) {
-      const entry = sessionEntry;
-      // The start flag is spent on the first turn, whether or not Auto could ask.
-      delete entry.autoModelPending;
-      if (autoRouteServes && autoPlan?.kind === "route" && route.primary && routingContext.scope) {
-        // The operator's route for this run's kind of work serves it, in its
-        // own order: nothing is pinned and no decision model is asked.
-        const chosen = modelKey(route.primary.provider, route.primary.model);
-        entry.autoModelChoice = { via: "route", model: chosen, route: routingContext.scope };
-        autoLog.info({
-          evt: AUTO_ROUTE_DECISION_EVT,
-          session: sessionKey,
-          via: "route",
-          route: routingContext.scope,
-          rule: autoPlan.ruleId,
-          model: chosen,
-        });
-      } else if (askAuto && autoPlan) {
-        entry.autoModelAsked = true;
-        const outcome = await runAutoModel({
+    // model and effort before its turn, pinned as Auto's and read below like
+    // any other pin (agents/auto-model/ask.ts, which a channel chat's turn
+    // calls too). Auto never holds a turn up.
+    const { thinking: autoThinking } = autoMayAsk(sessionEntry, route)
+      ? await askAutoBeforeTurn({
           cfg,
           agentDir,
+          agentId: sessionAgentId,
+          entry: sessionEntry,
+          sessionKey,
+          canPersist: Boolean(sessionStore && sessionKey),
+          route,
+          routingContext,
           prompt: body,
-          ...((route.autoPick?.ruleId ?? route.matchedRuleId)
-            ? { matchedRuleId: route.autoPick?.ruleId ?? route.matchedRuleId }
-            : {}),
-          ...(autoPlan.kind !== "route" && autoPlan.narrowTo.length > 0 ? { narrowTo: autoPlan.narrowTo } : {}),
-          // The operator's routes for kinds of work (an advanced rule on
-          // scope coding, say): a request that clearly is that work is served
-          // by that route, resolved in this chat's own context. Asked only of
-          // top-level Auto: a rule set to Auto pick is resolved in one step.
-          ...(autoPlan.kind === "classify"
-            ? {
-                workRoutes: autoWorkChoices({
-                  cfg,
-                  ...(route.matchedRuleId ? { ownRuleId: route.matchedRuleId } : {}),
-                  ...(routingContext.scope ? { ownScope: routingContext.scope } : {}),
-                  routeFor: (scope) => resolveRoute({ cfg, context: { ...routingContext, scope } }),
-                }),
-              }
-            : {}),
-          // Auto's effort starts from routing's level for the model it picks,
-          // the one this run would take with no level of the chat's own, and
-          // only moves it: down for a clearly basic request, up for a complex
-          // one (agents/auto-model/effort.ts).
-          ...(route.thinking ? { routeThinking: route.thinking } : {}),
-          effortBaseline: (provider, model, entryLevel) =>
-            resolveAttemptThinking({
-              cfg,
-              provider,
-              model,
-              agentId: sessionAgentId,
-              route: {
-                source: route.source,
-                ...(entryLevel ? { thinking: { [modelKey(provider, model)]: entryLevel } } : {}),
-              },
-            }).level,
+          callerNamedModel: typeof opts.model === "string" || typeof opts.provider === "string",
           ...(opts.abortSignal ? { signal: opts.abortSignal } : {}),
-        });
-        if (outcome.kind === "chosen") {
-          applyModelOverrideToSessionEntry({
-            entry,
-            selection: { provider: outcome.provider, model: outcome.model },
-            initiatedBy: "auto",
-          });
-          // A chat started on Auto asked for the model and the effort. A chat
-          // whose route is an Auto pick asked for neither, so a level it
-          // already holds is its own and beats routing's (R3 in
-          // canon/thinking-precedence.ts): the one its starter named with
-          // `effort`, or the one it set with models(action=switch), as an
-          // arc's main chat does at setup. Auto pins the model and leaves it.
-          // Auto asks on the first turn that comes through here, and chat.send
-          // does not, so for a chat driven that way the ask comes with a
-          // teammate's or a timer's turn, after the chat has chosen. On mai
-          // (2026-11-10) it read a manager's one-line report as an arc's main
-          // chat's prompt and answered low, which then held for every turn.
-          const ownLevel = startedOnAuto ? undefined : entry.thinkingLevel;
-          if (outcome.thinking && ownLevel === undefined) {
-            entry.thinkingLevel = outcome.thinking;
-            autoThinking = outcome.thinking;
-          }
-          const effortNote =
-            ownLevel !== undefined
-              ? `, keeping the chat's own ${ownLevel}`
-              : outcome.effort
-                ? outcome.effort.change === "kept"
-                  ? ` at routing's ${outcome.effort.baseline}`
-                  : ` at ${outcome.effort.level} (${outcome.effort.change} from routing's ${outcome.effort.baseline})`
-                : outcome.thinking
-                  ? ` at ${outcome.thinking}`
-                  : "";
-          const chosen = modelKey(outcome.provider, outcome.model);
-          entry.autoModelChoice = {
-            via: outcome.route ? "classified" : "auto",
-            model: chosen,
-            ...(outcome.route ? { route: outcome.route.scope } : {}),
-          };
-          autoLog.info(
-            {
-              evt: AUTO_ROUTE_DECISION_EVT,
-              session: sessionKey,
-              via: outcome.route ? "classified" : "auto",
-              ...(outcome.route ? { route: outcome.route.scope, rule: outcome.route.ruleId } : {}),
-              model: chosen,
-              p: outcome.probability.toFixed(2),
-              by: outcome.decidedBy,
-              ms: outcome.latencyMs,
-            },
-            `chose ${chosen}${effortNote}`,
-          );
-        } else {
-          autoLog.info(
-            {
-              evt: AUTO_ROUTE_DECISION_EVT,
-              session: sessionKey,
-              via: "none",
-              kept: outcome.reason,
-            },
-            `kept routing's model${outcome.detail ? ` (${outcome.detail})` : ""}`,
-          );
-        }
-      }
-      await persistSessionEntry({
-        sessionStore,
-        sessionKey,
-        storePath,
-        entry,
-        generationGuard: sessionGenerationWriteGuard,
-      });
-      // An open chat learns Auto's pin now: its picker otherwise reads the pin
-      // only on a full read, so it showed the routing default for the turn.
-      if (entry.modelInitiatedBy === "auto" && entry.modelOverride) {
-        emitSessionLifecycleEvent({ sessionKey, reason: AUTO_MODEL_PINNED_REASON });
-      }
-    }
+          persist: async (entry) => {
+            if (sessionStore && sessionKey) {
+              await persistSessionEntry({
+                sessionStore,
+                sessionKey,
+                storePath,
+                entry,
+                generationGuard: sessionGenerationWriteGuard,
+              });
+            }
+          },
+          log,
+          autoLog,
+        })
+      : {};
     // A chat pinned to a superseded model moves to its successor before the pin
     // is read (this entry in memory now, the stored entry off the turn's path).
     // A pin on a per-token key then moves to a subscription serving the same
