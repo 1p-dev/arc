@@ -78,7 +78,10 @@ describe("Allow on the use_for card", () => {
     // The page: the switches start where the step puts them (held uses on, the rest where they stand); the operator
     // leaves transcription on, switches the other held uses off, and presses Done, which writes every row.
     const places = Object.fromEntries(
-      before.rows.map((row) => [row.kind, row.kind === "transcription" || row.place === "routable" ? "routable" : "not_routable"]),
+      before.rows.map((row) => [
+        row.kind,
+        row.kind === "transcription" || row.place === "routable" ? "routable" : "not_routable",
+      ]),
     );
     await confirmAccountPlaces({ profileId: PROFILE, places, agentDir: viaStep });
 

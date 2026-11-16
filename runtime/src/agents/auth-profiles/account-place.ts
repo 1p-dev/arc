@@ -149,7 +149,8 @@ export async function placeAccountForAllowedModel(params: {
           servedKindsOfStoredProfile(store, id).includes(params.kind),
       );
       const on = ids.some(
-        (id) => resolveAccountRoutability({ kind: params.kind, place: readAccountPlace(store, id, params.kind) }).routable,
+        (id) =>
+          resolveAccountRoutability({ kind: params.kind, place: readAccountPlace(store, id, params.kind) }).routable,
       );
       if (ids.length === 0 || on) {
         return false;
