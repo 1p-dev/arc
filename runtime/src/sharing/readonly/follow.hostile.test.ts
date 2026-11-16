@@ -596,13 +596,23 @@ describe("A copy stored as open only to people signed in here", () => {
 
   it("never opens to anyone with the link: no change sets who can open it, and a change keeps the gate", async () => {
     const copy = await signedInOnly();
+    // Asking for who can open it is refused at the boundary, for a new copy as for this one.
     const answers: Array<{ ok: boolean; error?: unknown }> = [];
-    await createSharesHandlers()[SHARES_RPC_METHODS.update]?.({
-      params: { shareId: copy.id, readonly: { access: "anyone" } },
-      respond: (ok: boolean, _payload: unknown, error?: unknown) => answers.push({ ok, error }),
-      client: null,
-    } as never);
-    expect(answers[0]).toMatchObject({ ok: false, error: { code: "INVALID_REQUEST" } });
+    const handlers = createSharesHandlers();
+    for (const [method, params] of [
+      [SHARES_RPC_METHODS.update, { shareId: copy.id, readonly: { access: "anyone" } }],
+      [SHARES_RPC_METHODS.create, { sessionKey: CHAT, kind: "readonly", access: "signed_in" }],
+    ] as const) {
+      await handlers[method]?.({
+        params,
+        respond: (ok: boolean, _payload: unknown, error?: unknown) => answers.push({ ok, error }),
+        client: null,
+      } as never);
+    }
+    expect(answers).toMatchObject([
+      { ok: false, error: { code: "INVALID_REQUEST" } },
+      { ok: false, error: { code: "INVALID_REQUEST" } },
+    ]);
     for (const patch of [{ includeToolDetails: true }, { live: true }, {}]) {
       expect(await updateReadonlyShare(PERSON, { shareId: copy.id, ...patch }, tick(), deps)).toMatchObject({ ok: true });
     }

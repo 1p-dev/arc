@@ -298,6 +298,12 @@ describe("a read-only copy", () => {
       });
       await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Copy link" })));
       expect(scrolled).toEqual([{ block: "nearest", behavior: "auto" }]);
+      // Once per copy: picking the choice again later leaves the scroll and the keyboard where the person put them.
+      fireEvent.click(choice(dialog, /Work with other agents/));
+      fireEvent.click(choice(dialog, /Share a read-only copy/));
+      await within(dialog).findByText(COPY_LINK);
+      expect(scrolled).toHaveLength(1);
+      expect(document.activeElement).not.toBe(within(dialog).getByRole("button", { name: "Copy link" }));
     } finally {
       Element.prototype.scrollIntoView = before;
     }
@@ -310,11 +316,12 @@ describe("a read-only copy", () => {
     fireEvent.click(choice(dialog, /Work with other agents/));
     const stop = within(dialog).getByRole("button", { name: "Stop sharing" });
     // On the copy's tile, beside its radio rather than in it, and a filled red button.
-    expect(choice(dialog, /Share a read-only copy/).contains(stop)).toBe(false);
-    expect(choice(dialog, /Share a read-only copy/).parentElement?.contains(stop)).toBe(true);
+    const copyTile = choice(dialog, /Share a read-only copy/);
+    expect(copyTile.contains(stop)).toBe(false);
+    expect(copyTile.parentElement?.contains(stop)).toBe(true);
     expect(stop.className).toContain("bg-destructive");
     fireEvent.click(stop);
-    expect(choice(dialog, /Share a read-only copy/)).toHaveAttribute("aria-checked", "false");
+    expect(copyTile).toHaveAttribute("aria-checked", "false");
     expect(state.gateway.calls("shares.end")).toHaveLength(0);
     const alert = await screen.findByRole("alertdialog");
     expect(alert).toHaveTextContent("the copy is deleted");
@@ -322,7 +329,7 @@ describe("a read-only copy", () => {
       fireEvent.click(within(alert).getByRole("button", { name: "Stop sharing" }));
     });
     expect(state.gateway.calls("shares.end")).toEqual([{ shareId: COPY_ID }]);
-    expect(choice(dialog, /Work with other agents/)).toHaveAttribute("aria-checked", "true");
+    expect(dialog.querySelector('[data-share-choice="agents"]')).toHaveAttribute("aria-checked", "true");
   });
 
   it("shows no Stop sharing, and no End in the footer, while nothing is shared", async () => {

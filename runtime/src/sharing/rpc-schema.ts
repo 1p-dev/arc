@@ -51,6 +51,8 @@ export const SHARES_RPC_PARAMS = {
     includeToolDetails: Type.Optional(Type.Boolean()),
     operatorLabel: Type.Optional(OperatorLabel),
     live: Type.Optional(Type.Boolean()),
+    // No choice of who can open it (Frank, 16 Nov): an ask for one is refused, never made into an open copy.
+    access: Type.Optional(Type.Never()),
     includeFiles: Type.Optional(Type.Boolean()),
     files: Type.Optional(ReadonlyFiles),
   }),

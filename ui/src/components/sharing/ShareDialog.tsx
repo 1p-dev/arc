@@ -59,6 +59,8 @@ export function ShareDialog({
   const [drafting, setDrafting] = useState(false);
   const [made, setMade] = useState<Made | null>(null);
   const [madeCopy, setMadeCopy] = useState<Made | null>(null);
+  // The copy whose new link the dialog has moved to: once, not again when its choice is picked anew.
+  const [landedCopy, setLandedCopy] = useState<string | null>(null);
   const [copyDraft, setCopyDraft] = useState<ReadonlyCopyDraft>(EMPTY_READONLY_DRAFT);
   const [stagedDismissed, setStagedDismissed] = useState(false);
   const selectedChoiceRef = useRef<HTMLButtonElement | null>(null);
@@ -80,6 +82,7 @@ export function ShareDialog({
       setDrafting(false);
       setMade(null);
       setMadeCopy(null);
+      setLandedCopy(null);
       setCopyDraft(EMPTY_READONLY_DRAFT);
       setStagedDismissed(false);
     }
@@ -154,6 +157,8 @@ export function ShareDialog({
                 sessionKey={sessionKey}
                 copy={chat.readonlyCopy}
                 madeLink={madeCopy && madeCopy.shareId === chat.readonlyCopy?.shareId ? madeCopy.link : undefined}
+                landOnLink={madeCopy !== null && landedCopy !== madeCopy.shareId}
+                onLanded={() => setLandedCopy(madeCopy?.shareId ?? null)}
                 draft={copyDraft}
                 onDraft={setCopyDraft}
               />

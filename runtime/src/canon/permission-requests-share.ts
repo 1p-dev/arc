@@ -317,6 +317,10 @@ export function normalizeShareRequestChange(raw: Record<string, unknown>): Norma
         if (typeof live !== "boolean" || typeof includeFiles !== "boolean") {
           return refuse("a read-only copy is Live or a copy, with files or not");
         }
+        // A card that asked for fewer readers is refused, never approved into an open copy (Frank, 16 Nov).
+        if (raw.access !== undefined && raw.access !== "anyone") {
+          return refuse("a read-only copy is open to anyone with its link");
+        }
         // The files are fixed on the card, so what the operator approves is what is published, whatever tabs open later.
         const rawFiles = raw.files === undefined ? [] : raw.files;
         if (!Array.isArray(rawFiles) || rawFiles.length > MAX_PICKS || (!includeFiles && rawFiles.length > 0)) {

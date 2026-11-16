@@ -119,6 +119,7 @@ describe("the share permission kind", () => {
       { ...readonly, expiresInDays: 0 },
       { ...readonly, sessionKey: "agent:other:web:x" },
       { ...readonly, live: "yes" },
+      { ...readonly, access: "signed_in" },
       { ...readonly, includeFiles: 1 },
       { ...readonly, files: [{ workspaceId: "ws-1", path: "a.md" }] },
       { ...readonly, includeFiles: true, files: [{ workspaceId: "ws-1", path: "../secret.md" }] },

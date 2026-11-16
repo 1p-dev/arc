@@ -339,8 +339,11 @@ describe("the dialog's layout (operator, 2026-10-26: no overflow, every control 
     gatewayWith([shareRow()]);
     const dialog = await openDialog();
     const code = await within(dialog).findByText(LINK);
-    expect(code).toHaveClass("truncate", "min-w-0", "flex-1");
-    const row = code.parentElement as HTMLElement;
+    expect(code).toHaveClass("truncate", "min-w-0");
+    // The link is its own click-to-copy field, taking the row's room (Frank, 2026-11-16).
+    const field = code.closest("[data-copyable-prompt]") as HTMLElement;
+    expect(field).toHaveClass("min-w-0", "flex-1");
+    const row = field.parentElement as HTMLElement;
     expect(row).toHaveClass("min-w-0");
     expect(within(row).getByRole("button", { name: /Copy link/ })).toHaveClass("shrink-0");
     expect(row.closest("section")?.querySelector("h4")?.textContent).toBe("Link");

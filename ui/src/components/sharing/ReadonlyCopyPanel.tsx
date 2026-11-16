@@ -33,17 +33,21 @@ import { useShareAction } from "./useShareAction";
 /**
  * A copy just made: its link and Copy button scroll into view, smoothly unless
  * the person asked for less motion, and the keyboard lands on Copy (Frank,
- * 2026-11-16: "the window should scroll up to the copy link"). Once per link.
+ * 2026-11-16: "the window should scroll up to the copy link"). Once per copy:
+ * the dialog says when (`land`), and is told it happened (`onLanded`).
  */
-function useMadeLinkInView(panel: RefObject<HTMLDivElement | null>, madeLink: string | null | undefined) {
+function useMadeLinkInView(panel: RefObject<HTMLDivElement | null>, link: string | null, land: boolean, onLanded?: () => void) {
   useEffect(() => {
-    if (!madeLink) return;
+    if (!link || !land) return;
     const block = panel.current?.querySelector<HTMLElement>("[data-share-link-block]");
     if (!block) return;
     const still = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     block.scrollIntoView?.({ block: "nearest", behavior: still ? "auto" : "smooth" });
     block.querySelector<HTMLButtonElement>("[data-share-link-copy]")?.focus({ preventScroll: true });
-  }, [panel, madeLink]);
+    onLanded?.();
+    // Once the link is there and the dialog asks: a new `onLanded` each render is not a reason to land again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [panel, link, land]);
 }
 
 export function ReadonlyCopyPanel({
@@ -52,18 +56,23 @@ export function ReadonlyCopyPanel({
   madeLink,
   draft,
   onDraft,
+  landOnLink = false,
+  onLanded,
 }: {
   sessionKey: string;
   copy: ShareView | null;
   /** The link `shares.create` answered, shown at once for a copy just made. */
   madeLink?: string | null;
+  /** Bring that link into view and put the keyboard on Copy link: once, for a copy just made. */
+  landOnLink?: boolean;
+  onLanded?: () => void;
   draft: ReadonlyCopyDraft;
   onDraft: (draft: ReadonlyCopyDraft) => void;
 }) {
   const action = useShareAction(sessionKey);
   const refresh = useRefreshShares(sessionKey);
   const panel = useRef<HTMLDivElement | null>(null);
-  useMadeLinkInView(panel, copy ? madeLink : null);
+  useMadeLinkInView(panel, copy ? (madeLink ?? null) : null, landOnLink, onLanded);
 
   if (!copy) {
     return (
